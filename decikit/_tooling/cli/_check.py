@@ -27,7 +27,7 @@ def check(entry: str | None, config: str | None, data: str | None, fmt: str, fai
     """
     from decikit.lab import checks
     from decikit.exceptions import DecikitError
-    from decikit.steps._entry import import_flow
+    from decikit.pipeline.steps._entry import import_flow
 
     if list_:
         rows = checks.catalogue()

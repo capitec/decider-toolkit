@@ -9,8 +9,8 @@ import copy
 import typing as t
 from pathlib import Path
 
-from decikit.config import JsonFileStore
-from decikit.serving import RequestHandler
+from decikit.pipeline.config import JsonFileStore
+from decikit._tooling.serving import RequestHandler
 from decikit._tooling.bridge.loading import load_module
 from decikit._tooling.mcp._configs import Refusal, json_safe, read, refusing, save
 

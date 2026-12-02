@@ -1,4 +1,4 @@
 export { DatasetsPage } from './DatasetsPage';
-export { DataSourceExplorer } from './DataSourceExplorer';
+export { DatasetStoreExplorer } from './DatasetStoreExplorer';
 export { TablePreviewDialog } from './TablePreviewDialog';
 export { FileUploader } from './FileUploader';

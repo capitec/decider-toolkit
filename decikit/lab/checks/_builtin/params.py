@@ -6,7 +6,7 @@ from typing import Annotated, Iterator, Literal
 
 from pydantic import TypeAdapter, ValidationError
 
-from decikit.ops.measures import Percent, metadata_of
+from decikit.types.measures import Percent, metadata_of
 from decikit.lab.checks._base import Check, CheckContext
 from decikit.lab.checks._report import Finding, Severity
 

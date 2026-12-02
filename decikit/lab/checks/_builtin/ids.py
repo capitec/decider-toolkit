@@ -4,8 +4,8 @@ from typing import Iterator, Literal
 
 from decikit.lab.checks._base import Check, CheckContext, registered
 from decikit.lab.checks._report import Finding, Severity
-from decikit._suggest import hint
-from decikit.ir import BranchNode, CallNode, FiniteStateMachineNode, IRNode, LoopNode, ScatterGatherNode
+from decikit._utils.suggest import hint
+from decikit.pipeline.ir import BranchNode, CallNode, FiniteStateMachineNode, IRNode, LoopNode, ScatterGatherNode
 
 __all__ = ["DuplicateIds", "DurableIds", "UnknownSuppression"]
 

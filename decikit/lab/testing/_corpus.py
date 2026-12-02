@@ -5,9 +5,9 @@ from typing import Any
 
 import polars as pl
 
-from decikit._engine.wiring import resolve
-from decikit.ir import NullPolicy, base_annotation, decimal_info
-from decikit.ops.decimal import Decimal
+from decikit.pipeline._engine.wiring import resolve
+from decikit.pipeline.ir import NullPolicy, base_annotation, decimal_info
+from decikit.types.decimal import Decimal
 
 # One past the largest integer float64 holds exactly: where an int -> float cast first loses precision.
 INT_NEAR_2_53 = 2**53 + 1

@@ -1,0 +1,147 @@
+from datetime import date
+
+import pandas as pd
+import polars as pl
+import pytest
+
+from decikit.analytics.featurisation import Ratio, WindowFeature, ratio_pairs, window_features
+
+MONTHS = [date(2024, m, 1) for m in (1, 2, 3, 4, 5)]
+
+
+@pytest.fixture
+def data() -> pl.DataFrame:
+    return pl.DataFrame({
+        "account": ["a"] * 5 + ["b"] * 4,
+        "date": MONTHS + MONTHS[:4],
+        "x": [1.0, 2, 3, 4, 5, 10, 20, 30, 40],
+        "y": [2.0, 4, 8, 16, 32, 5, 5, 5, 5],
+    })
+
+
+def run(data, features, account="account"):
+    return window_features(data, features, "date", account)
+
+
+def test_credit_crate_parity_ratio_values(data):
+    # Reference numbers from credit_crate ratio_features (sorted by date there; per account here).
+    ratio = Ratio(WindowFeature("x", "sum", "1mo"), WindowFeature("x", "sum", "2mo"))
+    out = run(data, [ratio])
+    values = out[ratio.name].to_list()
+    assert values[:2] == [None, None]
+    assert values[2:5] == pytest.approx([0.6, 4 / 7, 5 / 9])
+    assert values[5:7] == [None, None]
+    assert values[7:] == pytest.approx([0.6, 4 / 7])
+
+
+def test_credit_crate_parity_one_month_ratios(data):
+    same = Ratio(WindowFeature("x", "sum", "1mo"), WindowFeature("x", "last", "1mo"))
+    out = run(data, [same])
+    assert out[same.name].to_list() == [None, 1.0, 1.0, 1.0, 1.0, None, 1.0, 1.0, 1.0]
+
+
+def test_window_is_half_open_on_the_left(data):
+    out = run(data, [WindowFeature("x", "sum", "2mo")])
+    # row 4 of account a (April): (Feb, Apr] = Mar + Apr
+    assert out["x_sum_2mo"].to_list() == [None, None, 5.0, 7.0, 9.0, None, None, 50.0, 70.0]
+
+
+def test_calendar_months_across_a_short_month():
+    d = pl.DataFrame({"date": [date(2024, 1, 31), date(2024, 2, 29), date(2024, 3, 31)], "x": [1.0, 2.0, 4.0]})
+    out = window_features(d, [WindowFeature("x", "sum", "1mo")], "date")
+    # Feb 29 less a month is Jan 29, before the first observation (Jan 31): not covered.
+    assert out["x_sum_1mo"].to_list() == [None, None, 4.0]
+
+
+def test_all_history_is_cumulative_and_always_covered(data):
+    out = run(data, [WindowFeature("x", "sum"), WindowFeature("x", "max"), WindowFeature("x", "first")])
+    assert out["x_sum_all"].to_list() == [1.0, 3.0, 6.0, 10.0, 15.0, 10.0, 30.0, 60.0, 100.0]
+    assert out["x_max_all"].to_list() == [1.0, 2, 3, 4, 5, 10, 20, 30, 40]
+    assert out["x_first_all"].to_list() == [1.0] * 5 + [10.0] * 4
+
+
+@pytest.mark.parametrize(("operation", "expected"), [
+    ("sum", 9.0), ("mean", 4.5), ("max", 5.0), ("min", 4.0), ("first", 4.0), ("last", 5.0),
+])
+def test_operations_over_two_months(data, operation, expected):
+    out = run(data, [WindowFeature("x", operation, "2mo")])
+    assert out[f"x_{operation}_2mo"][4] == expected
+
+
+def test_history_check_is_per_account():
+    # cc compared with the earliest date of the whole frame, so b's first months were wrongly filled.
+    d = pl.DataFrame({
+        "account": ["a", "a", "a", "b", "b", "b"],
+        "date": [date(2024, 1, 1), date(2024, 2, 1), date(2024, 3, 1)] * 2,
+        "x": [1.0] * 6,
+    })
+    d = d.with_columns(date=pl.when(pl.col("account") == "b").then(pl.col("date").dt.offset_by("2mo")).otherwise(pl.col("date")))
+    out = window_features(d, [WindowFeature("x", "sum", "2mo")], "date", "account")
+    assert out["x_sum_2mo"].to_list() == [None, None, 2.0, None, None, 2.0]
+
+
+def test_without_account_windows_roll_across_the_frame():
+    d = pl.DataFrame({"date": MONTHS, "x": [1.0, 2, 3, 4, 5]})
+    out = window_features(d, [WindowFeature("x", "sum", "2mo")], "date")
+    assert out["x_sum_2mo"].to_list() == [None, None, 5.0, 7.0, 9.0]
+
+
+def test_zero_denominator_gives_null_not_inf():
+    d = pl.DataFrame({"date": MONTHS, "x": [1.0, 2, 3, 4, 5], "z": [0.0, 0, 1, 0, 2]})
+    ratio = Ratio(WindowFeature("x", "last", "1mo"), WindowFeature("z", "last", "1mo"))
+    out = window_features(d, [ratio], "date")
+    assert out[ratio.name].to_list() == [None, None, 3.0, None, 2.5]
+
+
+def test_null_denominator_gives_null():
+    d = pl.DataFrame({"date": MONTHS, "x": [1.0] * 5, "z": [None, 1.0, None, 2.0, 4.0]})
+    ratio = Ratio(WindowFeature("x", "last", "1mo"), WindowFeature("z", "last", "1mo"))
+    assert window_features(d, [ratio], "date")[ratio.name].to_list() == [None, 1.0, None, 0.5, 0.25]
+
+
+def test_input_row_order_is_kept(data):
+    shuffled = data.sample(fraction=1.0, shuffle=True, seed=3)
+    out = run(shuffled, [WindowFeature("x", "sum", "2mo")])
+    assert out.select("account", "date", "x").equals(shuffled.select("account", "date", "x"))
+    expected = run(data, [WindowFeature("x", "sum", "2mo")]).join(shuffled.select("account", "date"), on=["account", "date"], how="semi")
+    assert out.sort("account", "date").equals(expected.sort("account", "date"))
+
+
+def test_ratio_adds_only_the_ratio_column(data):
+    ratio = Ratio(WindowFeature("x", "last", "1mo"), WindowFeature("y", "mean", "2mo"))
+    out = run(data, [ratio, WindowFeature("x", "max", "2mo")])
+    assert out.columns == [*data.columns, ratio.name, "x_max_2mo"]
+
+
+def test_ratio_pairs_feed_window_features(data):
+    pairs = ratio_pairs(["x"], operations=["sum"], windows=["1mo", "2mo"])
+    out = run(data, pairs)
+    assert out.columns[-2:] == [p.name for p in pairs]
+
+
+def test_lazyframe_in_lazyframe_out(data):
+    out = run(data.lazy(), [WindowFeature("x", "sum", "2mo")])
+    assert isinstance(out, pl.LazyFrame)
+    assert out.collect()["x_sum_2mo"][2] == 5.0
+
+
+def test_dataframe_in_dataframe_out(data):
+    assert isinstance(run(data, [WindowFeature("x", "sum", "2mo")]), pl.DataFrame)
+
+
+def test_pandas_keeps_index_and_order(data):
+    frame = data.to_pandas()
+    frame.index = pd.Index(range(100, 109), name="row")
+    out = run(frame, [WindowFeature("x", "sum", "2mo")])
+    assert isinstance(out, pd.DataFrame)
+    assert out.index.equals(frame.index)
+    assert out["x_sum_2mo"].tolist()[2:5] == [5.0, 7.0, 9.0]
+    assert out["x_sum_2mo"].isna().tolist()[:2] == [True, True]
+
+
+def test_inputs_not_mutated(data):
+    before = data.clone()
+    features = [WindowFeature("x", "sum", "2mo")]
+    run(data, features)
+    assert data.equals(before)
+    assert features == [WindowFeature("x", "sum", "2mo")]

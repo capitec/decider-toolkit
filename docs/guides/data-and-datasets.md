@@ -8,7 +8,7 @@ Serving never touches this module. A served pipeline gets its records from the H
 flowchart LR
     F["a file path<br/>loans.parquet, loans.jsonl"] --> R["read / scan"]
     B["bytes<br/>format=json|csv|parquet"] --> R
-    D["datasets/ folder<br/>and config.json"] --> P["datasets() / dataset(name)<br/>DatasetProvider"]
+    D["datasets/ folder<br/>and config.json"] --> P["datasets() / dataset(name)<br/>Dataset"]
     P --> L["load()<br/>LoadedData"]
     R --> FR["polars DataFrame<br/>or LazyFrame"]
     L --> FR
@@ -114,7 +114,7 @@ proj/
 ```
 
 <div class="diagram" markdown>
-![How the datasets folder turns into providers: files are inferred as file or folder datasets, config.json entries replace them, and each document is validated into a FileProvider or FolderProvider](../assets/diagrams/guide-data-catalog.svg)
+![How the datasets folder turns into datasets: files are inferred as file or folder datasets, config.json entries replace them, and each document is validated into a FileDataset or FolderDataset](../assets/diagrams/guide-data-catalog.svg)
 
 *Inference first, then `config.json`, then validation by `type`.*
 </div>
@@ -150,9 +150,9 @@ print(found["bureau"].load().frame.sort("client_id"))
 ```
 
 ```text
-bureau FolderProvider folder None {'client_id': 'Int64', 'score': 'Int64', 'region': 'String'}
-clients FileProvider file None {'client_id': 'Int64', 'income': 'Float64'}
-loans FolderProvider folder ('client_id',) {'client_id': 'Int64', 'debt': 'Int64'}
+bureau FolderDataset folder None {'client_id': 'Int64', 'score': 'Int64', 'region': 'String'}
+clients FileDataset file None {'client_id': 'Int64', 'income': 'Float64'}
+loans FolderDataset folder ('client_id',) {'client_id': 'Int64', 'debt': 'Int64'}
 shape: (2, 3)
 ┌───────────┬───────┬────────┐
 │ client_id ┆ score ┆ region │
@@ -175,7 +175,7 @@ DatasetError: mixed formats in folder '.../proj/datasets/loans': csv, json
 
 ### `config.json`
 
-`datasets/config.json` maps a name to a provider document. An entry replaces an inferred dataset of the same name, which is how a local folder gets a record `key`, and it can add datasets that do not live in the folder at all (a warehouse table, an S3 prefix).
+`datasets/config.json` maps a name to a dataset document. An entry replaces an inferred dataset of the same name, which is how a local folder gets a record `key`, and it can add datasets that do not live in the folder at all (a warehouse table, an S3 prefix).
 
 ```json
 {
@@ -185,19 +185,19 @@ DatasetError: mixed formats in folder '.../proj/datasets/loans': csv, json
 }
 ```
 
-- `type` is `file`, `folder`, the `type` alias of a registered provider class, or `"package.module:Class"`, which is imported on first use.
+- `type` is `file`, `folder`, the `type` alias of a registered dataset class, or `"package.module:Class"`, which is imported on first use.
 - A relative `path` resolves against the `datasets/` folder. A path containing `://` is left alone and read by polars with its default credentials.
 - `format` (`json`, `csv` or `parquet`) is needed only when the suffix does not say. A remote folder always needs it, because the decider toolkit cannot list it.
-- No `${VAR}` substitution happens in this file. A provider that needs credentials reads them itself.
+- No `${VAR}` substitution happens in this file. A dataset that needs credentials reads them itself.
 
-### The providers
+### The datasets
 
 | `type` | Class | Fields | What `scan()` does |
 |---|---|---|---|
-| `file` | `FileProvider` | `path`, `format=None`, `key=None` | `scan_parquet`, `scan_csv` or `scan_ndjson` by suffix; a glob or `s3://` URL works |
-| `folder` | `FolderProvider` | `path`, `format=None`, `key=None` | Parquet: `{path}/**/*.parquet` with hive partitioning; CSV: `{path}/*.csv`; JSON: `{path}/*.jsonl` (or the suffix found) |
+| `file` | `FileDataset` | `path`, `format=None`, `key=None` | `scan_parquet`, `scan_csv` or `scan_ndjson` by suffix; a glob or `s3://` URL works |
+| `folder` | `FolderDataset` | `path`, `format=None`, `key=None` | Parquet: `{path}/**/*.parquet` with hive partitioning; CSV: `{path}/*.csv`; JSON: `{path}/*.jsonl` (or the suffix found) |
 
-Every provider has the same methods:
+Every dataset has the same methods:
 
 | Method | Returns |
 |---|---|
@@ -228,7 +228,7 @@ loans 2 (('client_id', 'Int64'), ('debt', 'Int64')) ('client_id',) ac1ad9f9f9c8c
 | `dataset` | the dataset's name |
 | `row_count` | rows in `frame` |
 | `columns` | `(name, dtype)` pairs in column order |
-| `suggested_key` | the provider's `key`, or the id-column guess when there is none |
+| `suggested_key` | the dataset's `key`, or the id-column guess when there is none |
 | `fingerprint` | a content hash of the frame |
 | `summary` | the `InputFingerprint` holding all of the above except the frame |
 
@@ -236,7 +236,7 @@ loans 2 (('client_id', 'Int64'), ('debt', 'Int64')) ('client_id',) ac1ad9f9f9c8c
 
 A record key names the column(s) that identify one record. It matters wherever a result has to point back at a record later: a diff table keyed by application, an experiment divergence sample, a debug reproduction.
 
-Declare it with `key` in the provider document. `load()` then checks that every record has a key and that no two share one, and raises a `RecordKeyError` subclass if not:
+Declare it with `key` in the dataset document. `load()` then checks that every record has a key and that no two share one, and raises a `RecordKeyError` subclass if not:
 
 | Error | When |
 |---|---|
@@ -260,20 +260,20 @@ A row number is never a key. `decikit.lab.RecordRef` keeps an `ordinal` for disp
 
 `fingerprint(frame)` hashes the frame's schema and every row (`hash_rows`) with SHA-256. Two loads of unchanged data give the same fingerprint; any changed value, added row or changed dtype gives a different one. Experiments store it in the run manifest, so a result can say exactly which data it saw.
 
-Hashing every row costs a pass over the data. A provider whose source already has a cheap identity (a table version, an object ETag) should override `fingerprint`.
+Hashing every row costs a pass over the data. A dataset whose source already has a cheap identity (a table version, an object ETag) should override `fingerprint`.
 
-## Your own provider
+## Your own dataset
 
-For a source that is not a file, subclass `DatasetProvider`, give it a `type` alias and implement `scan()`. Keep the class in an importable module, since `config.json` refers to it by alias or import path.
+For a source that is not a file, subclass `Dataset`, give it a `type` alias and implement `scan()`. Keep the class in an importable module, since `config.json` refers to it by alias or import path.
 
 ```python
 # warehouse.py
 import sqlite3
 import typing as t
 import polars as pl
-from decikit.lab.data import DatasetProvider
+from decikit.lab.data import Dataset
 
-class SqliteTable(DatasetProvider):
+class SqliteTable(Dataset):
     type: t.Literal["sqlite"] = "sqlite"
     database: str
     table: str
@@ -301,10 +301,10 @@ print(loaded.frame.to_dicts(), loaded.fingerprint, loaded.suggested_key)
 [{'client_id': 1, 'income': 1000.0}, {'client_id': 2, 'income': 500.0}] clients.db:clients:2 ('client_id',)
 ```
 
-Only `path` is resolved against the datasets folder; `database` here is relative to the working directory. Provider documents are validated with `extra="forbid"`, so a misspelt field is an error naming the dataset. An installed package can register providers under the `decikit.datasets` entry-point group so the alias works without an import path; [Extending the decider toolkit](extending.md) covers the registry.
+Only `path` is resolved against the datasets folder; `database` here is relative to the working directory. Dataset documents are validated with `extra="forbid"`, so a misspelt field is an error naming the dataset. An installed package can register datasets under the `decikit.datasets` entry-point group so the alias works without an import path; [Extending the decider toolkit](extending.md) covers the registry.
 
-!!! warning "Defining a provider in a script you run directly"
-    A class defined in `__main__` and imported again by its module name registers twice, and validation fails with `type alias 'sqlite' is claimed by both __main__:SqliteTable and warehouse:SqliteTable`. Put providers in a module and import them.
+!!! warning "Defining a dataset in a script you run directly"
+    A class defined in `__main__` and imported again by its module name registers twice, and validation fails with `type alias 'sqlite' is claimed by both __main__:SqliteTable and warehouse:SqliteTable`. Put datasets in a module and import them.
 
 ## Where the folder is
 

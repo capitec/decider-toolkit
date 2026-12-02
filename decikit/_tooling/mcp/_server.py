@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from decikit.exceptions import wrap_import_errors
+from decikit._utils.optional_imports import wrap_import_errors
 from decikit._tooling.mcp import _configs as configs
 from decikit._tooling.mcp import _params as params
 from decikit._tooling.mcp import _scorecards as scorecards
@@ -271,9 +271,9 @@ def build_server(policy: Policy, bridge: EditorBridge | None = None) -> FastMCP:
             return bridge.send(workspace, {"kind": "set_breakpoints", "nodes": nodes})
 
         @tool(annotations={"destructiveHint": True})
-        def debug_flow(file: str, pipeline: str | None = None, dataset: str | None = None, workspace: str = ".") -> dict:
-            """Run a flow under the debugger in VS Code, on a named dataset or else the sample; waits for the first pause. Requires client confirmation."""
-            return bridge.send(workspace, {"kind": "debug_flow", "file": abs_path(workspace, file), "pipeline": pipeline, "dataset": dataset})
+        def debug_flow(file: str, pipeline: str | None = None, workspace: str = ".") -> dict:
+            """Run a flow under the debugger in VS Code, on the sample; waits for the first pause. Requires client confirmation."""
+            return bridge.send(workspace, {"kind": "debug_flow", "file": abs_path(workspace, file), "pipeline": pipeline})
 
         @tool(annotations={"destructiveHint": True})
         def debug_control(action: str, workspace: str = ".") -> dict:

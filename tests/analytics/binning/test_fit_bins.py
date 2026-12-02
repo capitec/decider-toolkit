@@ -1,0 +1,97 @@
+"""`fit_bins` finds Credit Crate's quantile cuts, isolates special values and missing, and sets the WOE."""
+from pathlib import Path
+
+import pandas as pd
+import polars as pl
+import pytest
+
+from decikit.analytics.binning import ManualBinning, OptimalBinning, QuantileBinning, bin_table, fit_bins
+from decikit.types.bins import Bins
+
+DATA = pl.read_csv(Path(__file__).parents[1] / "resources" / "iv_table_test_data.csv")
+
+
+def test_quantile_cuts_are_credit_crates_find_bin_buckets():
+    # Credit Crate: find_bin_buckets(df["age"], df["default"], bin_count=4) == [29, 38, 48]
+    bins = fit_bins(DATA["age"], DATA["default"], QuantileBinning(4))
+
+    assert bins.labels == ("(-inf, 29]", "(29, 38]", "(38, 48]", "(48, inf]", "missing")
+    assert bins.feature == "age"
+
+
+def test_docstring_example_of_find_bin_buckets():
+    # Credit Crate: find_bin_buckets(feature, target, "q_binning", 5) == [3, 5, 6, 8]
+    bins = fit_bins(pl.Series("variable", [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]), method=QuantileBinning(5))
+
+    assert [b.upper_bound for b in bins.bins[:4]] == [3, 5, 6, 8]
+
+
+def test_the_woe_of_each_bin_is_the_bin_tables():
+    bins = fit_bins(DATA["age"], DATA["default"], QuantileBinning(4))
+
+    assert [b.woe for b in bins.bins] == bin_table(DATA["age"], DATA["default"], bins)["woe"].to_list()
+
+
+def test_without_a_target_the_bins_have_no_woe():
+    assert all(b.woe is None for b in fit_bins(DATA["age"]).bins)
+
+
+def test_special_values_and_missing_do_not_move_the_cuts():
+    plain = fit_bins(pl.Series("x", [1, 2, 3, 4]), method=QuantileBinning(2))
+    noisy = fit_bins(pl.Series("x", [1, 2, 3, 4, -999, -999, -999, None]), method=QuantileBinning(2),
+                     special_values=[-999])
+
+    assert noisy.labels == (*plain.labels[:-1], "-999", "missing")
+
+
+def test_manual_cuts_and_labels():
+    bins = fit_bins(pl.Series("age", [22, 31, 45]), method=ManualBinning([25, 40], labels=["young", "mid", "old"]))
+
+    assert bins.labels == ("young", "mid", "old", "missing")
+
+
+def test_manual_groups_for_a_categorical_feature():
+    bins = fit_bins(pl.Series("tier", ["gold", "silver", "bronze"]), method=ManualBinning(["gold", ["silver", "bronze"]]))
+
+    assert bins.labels == ("gold", "silver, bronze", "missing")
+
+
+def test_quantile_binning_gives_a_categorical_feature_one_bin_per_level():
+    bins = fit_bins(pl.Series("tier", ["b", "a", None, "b"]), pl.Series("t", [0, 1, 1, 0]))
+
+    assert bins.labels == ("a", "b", "missing")
+    assert isinstance(Bins.load(bins.to_json()), Bins)
+
+
+def test_a_weighted_quantile_follows_the_weights():
+    bins = fit_bins(pl.Series("x", [1, 2, 3, 4]), method=QuantileBinning(2), weight=pl.Series([10.0, 1.0, 1.0, 1.0]))
+
+    assert bins.bins[0].upper_bound == 1
+
+
+def test_pandas_input():
+    bins = fit_bins(DATA["age"].to_pandas(), DATA["default"].to_pandas(), QuantileBinning(4))
+
+    assert bins.labels[:4] == ("(-inf, 29]", "(29, 38]", "(38, 48]", "(48, inf]")
+    assert fit_bins(pd.Series([1.0, None, 3.0])).labels[-1] == "missing"
+
+
+def test_optimal_binning_needs_a_target():
+    with pytest.raises(ValueError, match="pass target="):
+        fit_bins(DATA["age"], method=OptimalBinning())
+
+
+def test_optimal_binning_respects_its_constraints():
+    pytest.importorskip("ortools")
+    import numpy as np
+
+    rng = np.random.default_rng(1)
+    x = rng.normal(650, 90, 3000)
+    bad = (rng.random(3000) < 1 / (1 + np.exp((x - 620) / 45))).astype(int)
+    feature, target = pl.Series("score", x), pl.Series("bad", bad)
+
+    bins = fit_bins(feature, target, OptimalBinning(monotonic_trend="descending", max_n_bins=4))
+    rates = bin_table(feature, target, bins)["bad_rate"].drop_nulls().to_list()
+
+    assert len(rates) <= 4
+    assert rates == sorted(rates, reverse=True)

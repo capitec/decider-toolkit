@@ -1,6 +1,5 @@
 """Work on a flow away from serving: load data, check it, compare versions, test it, run experiments.
 
-- `data`: read datasets and the project's dataset catalog.
 - `checks`: static checks over a flow and the findings report (`decikit check`).
 - `diff`: compare two versions by structure, outputs over data, git revisions or proof (`decikit diff`).
 - `testing`: assertions for your own test suite: `assert_equivalent`, `no_recompile`, `corpus`.
@@ -12,13 +11,13 @@ finding or an experiment result points back at a step by its `StepRef`.
 
 Example::
 
-    from decikit.lab import checks, data, describe
-    frame = data.read("loans.parquet")
+    from decikit.lab import checks, describe
     checks.run(pipeline).ok
     [n.path for n in describe(pipeline).nodes]
 """
 from decikit.lab._describe import describe, resolve_step, source_location
 from decikit.lab._refs import CONTRACT_VERSION, EdgeRef, FlowDescription, FlowRef, RecordRef, StepRef, ValueSlotRef
+
 
 __all__ = [
     "CONTRACT_VERSION", "EdgeRef", "FlowDescription", "FlowRef", "RecordRef", "StepRef", "ValueSlotRef", "describe",

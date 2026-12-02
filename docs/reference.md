@@ -78,115 +78,95 @@ The public API, generated from the docstrings and grouped by what you use each n
 
 ## Value types
 
-::: decikit.ops.Text
+::: decikit.types.Text
 
-::: decikit.ops.decimal.Currency
+::: decikit.types.decimal.Currency
 
-::: decikit.ops.decimal.Decimal
+::: decikit.types.decimal.Decimal
 
-::: decikit.ops.Percent
+::: decikit.types.Percent
 
-::: decikit.ops.Duration
+::: decikit.types.Duration
 
-::: decikit.ops.Struct
+::: decikit.types.Struct
 
-::: decikit.ops.Columnar
+::: decikit.types.Columnar
 
-::: decikit.ops.FieldMetadata
+::: decikit.types.FieldMetadata
 
 ## Serving
 
-::: decikit.serving.RequestHandler
+::: decikit._tooling.serving.RequestHandler
 
 ## Config store
 
-::: decikit.config.ConfigStore
+::: decikit.pipeline.config.ConfigStore
 
-::: decikit.config.JsonFileStore
+::: decikit.pipeline.config.JsonFileStore
 
-::: decikit.config.Version
+::: decikit.pipeline.config.Version
 
-::: decikit.config.VersionPart
+::: decikit.pipeline.config.VersionPart
 
-::: decikit.config.VersionedConfig
+::: decikit.pipeline.config.VersionedConfig
 
 ## Debug
 
-::: decikit.debug.Session
+::: decikit.pipeline._engine.debug.Session
 
-::: decikit.debug.RunSummary
+::: decikit.pipeline._engine.debug.RunSummary
 
-::: decikit.debug.Event
+::: decikit.pipeline._engine.debug.Event
 
-::: decikit.debug.Paused
+::: decikit.pipeline._engine.debug.Paused
 
-::: decikit.debug.NodeStarted
+::: decikit.pipeline._engine.debug.NodeStarted
 
-::: decikit.debug.NodeFinished
+::: decikit.pipeline._engine.debug.NodeFinished
 
-::: decikit.debug.NodeVisited
+::: decikit.pipeline._engine.debug.NodeVisited
 
-::: decikit.debug.Overridden
+::: decikit.pipeline._engine.debug.Overridden
 
-::: decikit.debug.Edited
+::: decikit.pipeline._engine.debug.Edited
 
-::: decikit.debug.ParamsValidated
+::: decikit.pipeline._engine.debug.ParamsValidated
 
-::: decikit.debug.RunStarted
+::: decikit.pipeline._engine.debug.RunStarted
 
-::: decikit.debug.RunFinished
+::: decikit.pipeline._engine.debug.RunFinished
 
-::: decikit.debug.ReloadFailed
+::: decikit.pipeline._engine.debug.ReloadFailed
 
-::: decikit.debug.WarningEvent
+::: decikit.pipeline._engine.debug.WarningEvent
 
-::: decikit.debug.ErrorEvent
+::: decikit.pipeline._engine.debug.ErrorEvent
 
 ## Trace
 
-::: decikit.trace.TraceSink
+::: decikit.pipeline._engine.trace.TraceSink
 
-::: decikit.trace.TraceEvent
+::: decikit.pipeline._engine.trace.TraceEvent
 
-::: decikit.trace.Kind
+::: decikit.pipeline._engine.trace.Kind
 
-::: decikit.trace.Adapter
+::: decikit.pipeline._engine.trace.Adapter
 
-::: decikit.trace.PassThroughAdapter
+::: decikit.pipeline._engine.trace.PassThroughAdapter
 
-::: decikit.trace.TraceLossError
+::: decikit.pipeline._engine.trace.TraceLossError
 
 ## Lab: data
 
-::: decikit.lab.data.read
+::: decikit.lab._load.read
 
-::: decikit.lab.data.scan
+::: decikit.lab._formats.scan
 
-::: decikit.lab.data.dataset
+::: decikit.lab._load.LoadedData
 
-::: decikit.lab.data.datasets
+::: decikit.lab._input.InputFingerprint
 
-::: decikit.lab.data.DatasetProvider
-
-::: decikit.lab.data.FileProvider
-
-::: decikit.lab.data.FolderProvider
-
-::: decikit.lab.data.LoadedData
-
-::: decikit.lab.data.InputFingerprint
-
-::: decikit.lab.data.DatasetError
-
-::: decikit.lab.data.LoadError
-
-::: decikit.lab.data.RecordKeyError
-
-::: decikit.lab.data.MissingKeyColumnError
-
-::: decikit.lab.data.MissingRecordKeyError
-
-::: decikit.lab.data.DuplicateRecordKeyError
+::: decikit.lab._load.LoadError
 
 ## Lab: checks
 
@@ -290,18 +270,18 @@ The public API, generated from the docstrings and grouped by what you use each n
 
 ## Trees and expressions
 
-::: decikit.steps.trees.TreeConfig
+::: decikit.analytics.trees.TreeConfig
 
-::: decikit.steps.trees.expr_condition
+::: decikit.analytics.trees.expr_condition
 
-::: decikit.steps.trees.Route
+::: decikit.analytics.trees.Route
 
-::: decikit.steps.trees.Visit
+::: decikit.analytics.trees.Visit
 
 ## Flow files
 
-::: decikit.steps.flowfile.load_flow
+::: decikit.pipeline.steps.flowfile.load_flow
 
-::: decikit.steps.flowfile.read_flow
+::: decikit.pipeline.steps.flowfile.read_flow
 
-::: decikit.steps.flowfile.components
+::: decikit.pipeline.steps.flowfile.components

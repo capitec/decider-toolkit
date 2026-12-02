@@ -1,5 +1,5 @@
-// Runs inside VS Code: `pnpm test:vscode`. Shows the YAML example, sets a breakpoint on one use of a
-// shared step, debugs the flow under debugpy, and checks the pause is mapped to that node.
+// Runs inside VS Code: `pnpm test:vscode`, on examples/. Shows the YAML example, sets a breakpoint on one use
+// of a shared step, debugs the flow under debugpy, and checks the pause is mapped to that node.
 const assert = require("node:assert");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
@@ -31,42 +31,35 @@ function agent(folder, action, token) {
 
 exports.run = async function () {
   const api = await vscode.extensions.getExtension("capitec.decikit-vscode").activate();
-  const flow = path.join(vscode.workspace.workspaceFolders[0].uri.fsPath, "credit_flow", "flow.yaml");
+  const root = vscode.workspace.workspaceFolders[0].uri.fsPath;
+  const flow = path.join(root, "credit_flow", "flow.yaml");
+  const NODE = "credit/affordable/eligible";
+  // decikit comes from this repo's environment; `--no-sync` keeps uv from touching its lockfile.
+  const repo = path.resolve(__dirname, "..", "..", "..", "..");
+  await vscode.workspace.getConfiguration("decikit").update("python", ["uv", "run", "--no-sync", "--project", repo, "python"], vscode.ConfigurationTarget.Global);
 
   await vscode.commands.executeCommand("decikit.showFlow", vscode.Uri.file(flow));
   assert.ok(api.state().described, `describe failed: ${api.state().error}`);
-  const named = (await api.datasets()).map((d) => d.name ?? d.message);
-  assert.deepStrictEqual(named.sort(), ["applicants", "portfolio"], "the shown flow's project datasets");
 
-  await vscode.commands.executeCommand("decikit.toggleBreakpoint", { path: "credit/affordable/eligible" });
+  await vscode.commands.executeCommand("decikit.toggleBreakpoint", { path: NODE });
   const [bp] = vscode.debug.breakpoints;
   assert.match(bp.condition, /node_path\(\) == "credit\/affordable\/eligible"/);
 
   const debugging = vscode.commands.executeCommand("decikit.debugFlow", vscode.Uri.file(flow));
-  // The dataset picker opens once Python has listed the datasets, which takes longer on a cold start.
-  await until("the dataset pick", () => {
+  // The rows picker opens first; accept its default, the sample.
+  await until("the rows pick", () => {
     void vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
     return vscode.debug.activeDebugSession;
   });
   await debugging;
   await until("the pause", () => api.state().paused);
-  assert.strictEqual(api.state().paused, "credit/affordable/eligible");
+  assert.strictEqual(api.state().paused, NODE);
 
   await vscode.commands.executeCommand("workbench.action.debug.continue");
   await until("the run to end", () => !vscode.debug.activeDebugSession);
   vscode.debug.removeBreakpoints(vscode.debug.breakpoints);
 
-  // With a flow shown, debugging a dataset record starts at once on that flow: no flow picker.
-  let launched;
-  const sub = vscode.debug.onDidStartDebugSession((s) => (launched = s.configuration));
-  await vscode.commands.executeCommand("decikit.debugWithDataset", { name: "applicants", cwd: path.dirname(flow) }, 2);
-  await until("the dataset run to start", () => launched, 10000);
-  sub.dispose();
-  assert.deepStrictEqual(launched.args, [flow, "--dataset", "applicants", "--row", "2"]);
-  await until("the dataset run to end", () => !vscode.debug.activeDebugSession);
-
   // The agent socket: what an MCP host sees of this window.
-  const root = vscode.workspace.workspaceFolders[0].uri.fsPath;
   const ok = async (action) => {
     const r = await agent(root, action);
     assert.ok(r.ok, `${action.kind}: ${r.error}`);
@@ -74,12 +67,12 @@ exports.run = async function () {
   };
   const shown = await ok({ kind: "show_flow", file: "credit_flow/flow.yaml" });
   assert.ok(shown.described, `show_flow: ${shown.error}`);
-  assert.strictEqual((await ok({ kind: "highlight", nodes: ["credit/affordable/eligible"] })).highlighted, "credit/affordable/eligible");
-  assert.deepStrictEqual((await ok({ kind: "selection" })).structure_selection, ["credit/affordable/eligible"]);
-  assert.deepStrictEqual((await ok({ kind: "set_breakpoints", nodes: ["credit/affordable/eligible"] })).breakpoints, ["credit/affordable/eligible"]);
-  assert.strictEqual((await ok({ kind: "debug_flow", file: "credit_flow/flow.yaml" })).paused, "credit/affordable/eligible");
+  assert.strictEqual((await ok({ kind: "highlight", nodes: [NODE] })).highlighted, NODE);
+  assert.deepStrictEqual((await ok({ kind: "selection" })).structure_selection, [NODE]);
+  assert.deepStrictEqual((await ok({ kind: "set_breakpoints", nodes: [NODE] })).breakpoints, [NODE]);
+  assert.strictEqual((await ok({ kind: "debug_flow", file: "credit_flow/flow.yaml" })).paused, NODE);
   const sel = await ok({ kind: "selection" });
-  assert.strictEqual(sel.debug.paused, "credit/affordable/eligible");
+  assert.strictEqual(sel.debug.paused, NODE);
   assert.ok((await ok({ kind: "debug_evaluate", expression: "1 + 1" })).result.includes("2"));
   await ok({ kind: "set_breakpoints", nodes: [] });
   await ok({ kind: "debug_control", action: "continue" });

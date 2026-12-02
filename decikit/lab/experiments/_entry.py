@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import sys
 
-from decikit.ir import iter_nodes, to_ir
+from decikit.pipeline.ir import iter_nodes, to_ir
 
 
 def infer_entry(step) -> str:

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import typing as t
 
-from decikit import ConfigurableStep
+from decikit.pipeline.steps import ConfigurableStep
 from decikit._tooling.mcp._configs import Refusal, json_safe, read, refusing, save
 
 

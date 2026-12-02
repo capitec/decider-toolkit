@@ -1,0 +1,116 @@
+import math
+import polars as pl
+import pytest
+
+from decikit.analytics.lending import instalment, principal
+from decikit.types.data_frame import PandasSeries
+from tests.testing import Parameters, TestCase
+
+test = TestCase(principal)
+
+
+# Expected values from the loan take-up reference (naedo_capital in loan_takeup/lib/loan_math.py),
+# the capital a 3000 debit order repays.
+test.add_test(
+    name="monthly_loan_takeup_reference",
+    description="Verifies the principal a monthly instalment repays against the loan take-up reference.",
+    parameters=Parameters(
+        instalment={"instalment": [3000.0]},
+        annual_rate={"annual_rate": [0.2275]},
+        term={"term": [36]},
+        monthly_fee={"monthly_fee": [69.0]},
+    ),
+    expected={"instalment": [77482.23]},
+)
+
+
+test.add_test(
+    name="fortnightly_loan_takeup_reference",
+    description=(
+        "Verifies the principal a fortnightly instalment repays, with insurance, broken-period interest"
+        " and a capitalised fee, against the loan take-up reference."
+    ),
+    parameters=Parameters(
+        instalment={"instalment": [3000.0]},
+        annual_rate={"annual_rate": [0.245]},
+        term={"term": [72]},
+        monthly_fee={"monthly_fee": [69.0]},
+        insurance_rate={"insurance_rate": [0.009]},
+        broken_period_days={"broken_period_days": [15.0]},
+        capitalised_fee={"capitalised_fee": [34.0]},
+        periods_per_year=26.0,
+    ),
+    expected={"instalment": [192869.12]},
+)
+
+
+test.add_test(
+    name="weekly_loan_takeup_reference",
+    description="Verifies the principal a weekly instalment repays against the loan take-up reference.",
+    parameters=Parameters(
+        instalment={"instalment": [3000.0]},
+        annual_rate={"annual_rate": [0.2775]},
+        term={"term": [6]},
+        monthly_fee={"monthly_fee": [60.0]},
+        insurance_rate={"insurance_rate": [0.0045]},
+        broken_period_days={"broken_period_days": [10.0]},
+        capitalised_fee={"capitalised_fee": [19.73]},
+        periods_per_year=52.0,
+    ),
+    expected={"instalment": [71229.15]},
+)
+
+
+test.add_test(
+    name="zero_rate",
+    description="Verifies an interest-free instalment repays instalment times the term, less the fees.",
+    parameters=Parameters(
+        instalment={"instalment": [100.0, 109.17]}, annual_rate=0.0, term=12,
+        monthly_fee={"monthly_fee": [0.0, 10.0]},
+    ),
+    expected={"instalment": [1200.0, 1200.04]},
+)
+
+
+test.add_test(
+    name="missing_instalment_gives_nan",
+    description="Verifies a missing instalment has no principal in every form, NaN in a pandas Series included.",
+    parameters=Parameters(instalment={"instalment": [3000.0, None]}, annual_rate=0.2275, term=36, monthly_fee=69.0),
+    expected={"instalment": [77482.23, math.nan]},
+)
+
+
+test.add_test(
+    name="pandas_series_keeps_its_name",
+    description="Verifies a named pandas Series of instalments gives principals under the same name.",
+    parameters=Parameters(instalment=PandasSeries([3000.0], name="limit"), annual_rate=0.2275, term=36,
+                          monthly_fee=69.0),
+    expected=PandasSeries([77482.23], name="limit"),
+)
+
+
+@pytest.mark.parametrize("loan", [1000.0, 25000.0, 250000.0])
+@pytest.mark.parametrize("periods_per_year", [12.0, 26.0, 52.0])
+def test_inverts_instalment(loan, periods_per_year):
+    terms = dict(annual_rate=0.245, term=48, monthly_fee=69.0, broken_period_days=12.0, capitalised_fee=20.0,
+                 periods_per_year=periods_per_year)
+    payment = instalment(loan, **terms)
+    # Repaying with the instalment rounded to cents moves the principal by less than a cent per period.
+    assert principal(payment, **terms) == pytest.approx(loan, abs=0.01 * 48 * periods_per_year / 12)
+
+
+@pytest.mark.parametrize("engine", ["interpreted", "fused", "polars"])
+def test_bound_step_matches_the_direct_call(engine):
+    step = principal.bind(periods_per_year=26.0)
+    frame = pl.DataFrame({
+        "instalment": [3000.0, 3000.0, None], "annual_rate": [0.245, 0.2775, 0.2], "term": [72, 6, 12],
+        "monthly_fee": [69.0, 60.0, 0.0], "insurance_rate": [0.009, 0.0045, 0.0],
+    })
+
+    got = step.run(frame, engine=engine)["principal"].to_list()
+
+    rows = frame.drop("instalment").to_dicts()
+    # In a pipeline a missing input reads as NaN, so the loops around the step still pack into one kernel.
+    assert got[:2] == [principal(3000.0, periods_per_year=26.0, **rows[0]),
+                       principal(3000.0, periods_per_year=26.0, **rows[1])]
+    assert math.isnan(got[2])

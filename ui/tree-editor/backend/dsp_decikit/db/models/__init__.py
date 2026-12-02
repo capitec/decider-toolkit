@@ -9,6 +9,7 @@ from dsp_decikit.db.models.projects import (
 )
 from dsp_decikit.db.models.folders import Folder, FolderShare
 from dsp_decikit.db.models.cache import CacheEntry
+from dsp_decikit.db.models.dataset_queries import DatasetQuery
 
 __all__ = [
     "User",
@@ -23,4 +24,5 @@ __all__ = [
     "AccessMode",
     "ProjectType",
     "CacheEntry",
+    "DatasetQuery",
 ]

@@ -6,7 +6,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict
 
 from decikit.lab._refs import FlowRef, RecordRef
-from decikit.lab.data import InputFingerprint
+from decikit.lab._input import InputFingerprint
 from decikit.exceptions import DecikitError
 
 MANIFEST_VERSION = "1"
@@ -205,20 +205,6 @@ def check_manifest_version(version: str | None) -> None:
         raise DecikitError(
             f"manifest version {version} is newer than {MANIFEST_VERSION}; upgrade decikit to read it"
         )
-
-
-def source_is_stale(captured: str | None, current: str) -> bool:
-    """Whether source has moved on since `captured` was fingerprinted.
-
-    `None` means no fingerprint was captured (unknown, not stale); a mismatch
-    means the live graph, breakpoints or resolved steps should re-resolve, while
-    any manifest bound to `captured` stays as it is.
-
-    Example::
-
-        source_is_stale(manifest.source.fingerprint, fingerprint_now)
-    """
-    return captured is not None and captured != current
 
 
 def manifest_schema() -> dict[str, Any]:

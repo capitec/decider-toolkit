@@ -6,7 +6,7 @@ from collections import Counter
 import numpy as np
 import polars as pl
 
-from decikit.ir import BranchNode, iter_nodes, to_ir
+from decikit.pipeline.ir import BranchNode, iter_nodes, to_ir
 from decikit.lab.experiments.callbacks import Batch, NodeBatch, Run
 from decikit.lab.experiments.metrics._base import Metric, Summary
 

@@ -1,4 +1,4 @@
-![Decider toolkit](assets/decikit-icon.png){ .hero-icon }
+![Decider toolkit](assets/decikit-app-icon.svg){ .hero-icon }
 
 # Decider toolkit
 

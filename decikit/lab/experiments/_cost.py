@@ -4,7 +4,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
-from decikit._engine.wiring import resolve
+from decikit.pipeline._engine.wiring import resolve
 
 __all__ = ["CostEstimate", "estimate_cost"]
 

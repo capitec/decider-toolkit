@@ -25,24 +25,26 @@ import {
   X 
 } from 'lucide-react';
 import {
-  getTableDetailsApiV1DatasourcesDatasourceNameTablesTableNameGet,
-  previewTableDataApiV1DatasourcesDatasourceNameTablesTableNamePreviewGet
+  getTableDetailsApiV1DatasetStoresDatasetStoreNameTablesTableNameGet,
+  previewTableDataApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewGet
 } from "@/api";
 import { 
   TableInfo, 
   TableDetailResponse, 
   TablePreviewResponse 
-} from '../../types/datasource-types';
+} from '../../types/dataset-store-types';
 
 interface TablePreviewDialogProps {
-  datasourceName: string;
+  datasetStoreName: string;
   tableName: string;
+  canRerun?: boolean;
   onClose: () => void;
 }
 
 export const TablePreviewDialog: React.FC<TablePreviewDialogProps> = ({
-  datasourceName,
+  datasetStoreName,
   tableName,
+  canRerun,
   onClose
 }) => {
   const [tableDetails, setTableDetails] = useState<TableDetailResponse | null>(null);
@@ -52,31 +54,31 @@ export const TablePreviewDialog: React.FC<TablePreviewDialogProps> = ({
   const [error, setError] = useState<string | null>(null);
 
   // Using this to prevent a double fetch
-  const tableDsCompoundKey = useMemo(() => `${datasourceName}.${tableName}`, [datasourceName, tableName]);
+  const tableDsCompoundKey = useMemo(() => `${datasetStoreName}.${tableName}`, [datasetStoreName, tableName]);
 
   useEffect(() => {
     loadTableData();
   }, [tableDsCompoundKey]);
 
-  const loadTableData = async () => {
+  const loadTableData = async (refresh = false) => {
     try {
       setLoading(true);
       setError(null);
 
       // Load both table details and preview data
       const [detailsResponse, previewResponse] = await Promise.all([
-        getTableDetailsApiV1DatasourcesDatasourceNameTablesTableNameGet({
+        getTableDetailsApiV1DatasetStoresDatasetStoreNameTablesTableNameGet({
           path: {
-            datasource_name: datasourceName,
+            dataset_store_name: datasetStoreName,
             table_name: tableName
           }
         }),
-        previewTableDataApiV1DatasourcesDatasourceNameTablesTableNamePreviewGet({
+        previewTableDataApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewGet({
           path: {
-            datasource_name: datasourceName,
+            dataset_store_name: datasetStoreName,
             table_name: tableName
           },
-          query: { limit: 20 }
+          query: { limit: 20, refresh }
         })
       ]);
 
@@ -168,15 +170,21 @@ export const TablePreviewDialog: React.FC<TablePreviewDialogProps> = ({
               <Database className="w-5 h-5 mr-2" />
               {tableName}
               <Badge className="ml-2" variant="outline">
-                {datasourceName}
+                {datasetStoreName}
               </Badge>
             </div>
             {/* <Button onClick={onClose} variant="ghost" size="sm">
               <X className="w-4 h-4" />
             </Button> */}
           </DialogTitle>
+          {canRerun && !loading && (
+            <Button onClick={() => loadTableData(true)} variant="outline" size="sm" className="w-fit">
+              <RefreshCw className="w-4 h-4 mr-2" />
+              Re-run query
+            </Button>
+          )}
           <DialogDescription>
-            View table schema, preview data, and explore the structure of {tableName} from the {datasourceName} datasource.
+            View table schema, preview data, and explore the structure of {tableName} from the {datasetStoreName} dataset store.
           </DialogDescription>
         </DialogHeader>
 
@@ -191,7 +199,7 @@ export const TablePreviewDialog: React.FC<TablePreviewDialogProps> = ({
           <div className="text-center py-12">
             <div className="text-red-600 mb-2">Failed to load table data</div>
             <div className="text-sm text-gray-500 mb-4">{error}</div>
-            <Button onClick={loadTableData} variant="outline">
+            <Button onClick={() => loadTableData()} variant="outline">
               <RefreshCw className="w-4 h-4 mr-2" />
               Retry
             </Button>

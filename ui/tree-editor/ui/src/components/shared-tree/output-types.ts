@@ -1,7 +1,7 @@
 // Output configuration types that match the backend PED structure exactly
 // Based on the flat_rules.py example structure
 
-import { PolarsType, PolarsSchema } from '@/types/datasource-types';
+import { PolarsType, PolarsSchema } from '@/types/dataset-store-types';
 
 // Shared v2 types - canonical definitions in tree-types.ts
 import type {

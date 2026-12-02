@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict
 from decikit.exceptions import DecikitError
 from decikit.lab.experiments.metrics._base import Metric, Summary
 from decikit.lab.experiments.plots._base import Figure, Plot
-from decikit._registry import BaseRegistryModule, ref
+from decikit.pipeline.registry import BaseRegistryModule, ref
 
 if t.TYPE_CHECKING:
     from decikit.lab.experiments._experiments import ExperimentResult

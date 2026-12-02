@@ -2,7 +2,7 @@
 import json
 from pathlib import Path
 
-from decikit.config import JsonFileStore
+from decikit.pipeline.config import JsonFileStore
 
 from {{name}}.inference import Handler
 

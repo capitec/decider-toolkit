@@ -3,6 +3,8 @@ from pathlib import Path
 
 from decikit.lab.experiments import JobHandle
 
+from .rows import load_rows
+
 
 def _load_definition(bridge, definition, def_, file, pipeline):
     """An `ExperimentDef` from `definition` (a path or its JSON text) or an inline `def_` over `file`'s pipeline."""
@@ -16,15 +18,12 @@ def _load_definition(bridge, definition, def_, file, pipeline):
     raise ValueError("needs 'definition' or 'file'")
 
 
-def run_experiment(bridge, req, definition=None, def_=None, file=None, pipeline=None, data=None, out_dir=None,
-                   input=None, dataset=None):
+def run_experiment(bridge, req, definition=None, def_=None, file=None, pipeline=None, data=None, out_dir=None):
     """Run an experiment from an `experiment.json` path (or its text), or an inline `def_` over `file`'s pipeline.
 
-    `input` (a path) or `dataset` (a project dataset name), when given, override the definition's own input
-    (running the same experiment on other data). Streams `{"progress": {"done", "total"}}` lines on `req`'s id while it runs; a `{"cmd": "cancel",
+    `data` is the rows to run on (a file path or inline rows). Streams `{"progress": {"done", "total"}}` lines on `req`'s id while it runs; a `{"cmd": "cancel",
     "target": <that id>}` line stops it at the next batch boundary.
     """
-    from decikit.lab.experiments._experiments import InputSpec
     from decikit.lab.experiments._runner import _load, _run
     from decikit.lab.experiments.callbacks import Callback
 
@@ -33,15 +32,12 @@ def run_experiment(bridge, req, definition=None, def_=None, file=None, pipeline=
             bridge._reply(req, {"progress": {"done": done, "total": run_.total}})
 
     d = _load_definition(bridge, definition, def_, file, pipeline)
-    if input is not None:
-        d.input = InputSpec(path=input)
-    elif dataset is not None:
-        d.input = InputSpec(dataset=dataset)
     job = JobHandle(job_id=str(req["id"]), kind="experiment_run")
     bridge._jobs[req["id"]] = job
     try:
         if definition is not None:
-            _, step, frame = _load(d, None)
+            _, step = _load(d)
+            frame = load_rows(data).frame
         else:
             step, frame = bridge.step, bridge._rows(data)
         result = _run(d, step, frame, job=job, callbacks=[_StreamProgress()], out_dir=out_dir)
@@ -72,7 +68,7 @@ def experiment_schema(bridge):
 def experiment_validate(bridge, definition=None, def_=None, file=None, pipeline=None):
     """Every problem in the definition against its flow (unknown steps, bad overrides, ...), without running it."""
     from decikit.lab.experiments import validate
-    from decikit.steps._entry import import_flow
+    from decikit.pipeline.steps._entry import import_flow
 
     d = _load_definition(bridge, definition, def_, file, pipeline)
     step = import_flow(d.flow.entry) if definition is not None else bridge.step

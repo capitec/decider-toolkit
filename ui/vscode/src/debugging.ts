@@ -1,7 +1,9 @@
+import { promises as fs } from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { callNodes, type CallNodeJson, type IRNodeJson } from "@decikit/ui";
-import { ask, configuredExecutable } from "./python";
+import { configuredExecutable } from "./python";
 import { breakpointPaths, callsAt, fromRepr, NODE_PATH, onlyAt, pausedAt, type SourceLine } from "./locate";
 
 const PYTHON_DEBUGGERS = new Set(["debugpy", "python"]);
@@ -11,40 +13,74 @@ export interface DebugHooks {
   ir(): IRNodeJson | undefined;
   /** Show this flow, when a session for another one starts. */
   show(file: string, pipeline?: string): void;
-  paused(path: string | undefined): void;
+  paused(path: string | undefined, frame?: vscode.DebugStackFrame): void;
   breakpoints(paths: Set<string>): void;
 }
 
-/** Run a pipeline to the end under debugpy, in plain Python, so breakpoints in its steps stop. */
-export async function debugFlow(file: string, pipeline?: string, dataset?: string, row?: number, choose = true): Promise<void> {
+/** The rows of the last debug run, to run again in one pick. */
+let lastRows: { label: string; file: string } | undefined;
+
+type Pick = vscode.QuickPickItem & { run: () => Promise<string | undefined | null> };
+
+/** Ask which rows to debug on: the file path, `undefined` for the flow's own sample, `null` if cancelled. */
+async function chooseRows(file: string): Promise<string | undefined | null> {
+  const items: Pick[] = [
+    {
+      label: "$(beaker) Sample",
+      detail: "The module's SAMPLE, else sample_request.json in the project root (the run prints which)",
+      run: async () => undefined,
+    },
+    {
+      label: "$(file) Choose a file…",
+      detail: "JSON, CSV or Parquet rows",
+      run: async () => {
+        const picked = await vscode.window.showOpenDialog({ filters: { Rows: ["json", "csv", "parquet"] }, defaultUri: vscode.Uri.file(path.dirname(file)) });
+        return picked?.length ? remember(picked[0].fsPath, path.basename(picked[0].fsPath)) : null;
+      },
+    },
+    {
+      label: "$(clippy) Paste JSON from clipboard",
+      detail: "A record or a list of records",
+      run: async () => {
+        const text = await vscode.env.clipboard.readText();
+        try {
+          JSON.parse(text);
+        } catch {
+          void vscode.window.showErrorMessage("The clipboard doesn't hold valid JSON.");
+          return null;
+        }
+        const tmp = path.join(os.tmpdir(), `decikit-payload-${Date.now()}.json`);
+        await fs.writeFile(tmp, text);
+        return remember(tmp, "pasted JSON");
+      },
+    },
+  ];
+  if (lastRows) items.unshift({ label: `$(history) Run again: ${lastRows.label}`, detail: lastRows.file, run: async () => lastRows!.file });
+  const choice = await vscode.window.showQuickPick(items, { placeHolder: "Rows to debug the flow on" });
+  return choice ? choice.run() : null;
+}
+
+function remember(file: string, label: string): string {
+  lastRows = { label, file };
+  return file;
+}
+
+/** Run a pipeline to the end under debugpy, in plain Python, so breakpoints in its steps stop. `params` are merged over the flow's own. */
+export async function debugFlow(file: string, pipeline?: string, choose = true, params?: object): Promise<void> {
   let rows: string | undefined;
-  if (!dataset && choose) {
-    const named = await ask<{ datasets: { name: string; type: string; error?: string }[] }>(path.dirname(file), "datasets", { file })
-      .then((r) => r.datasets.filter((d) => !d.error))
-      .catch(() => []);
-    const data = await vscode.window.showQuickPick(
-      [
-        { label: "$(beaker) Sample", detail: "The module's SAMPLE, or sample_request.json beside configs/", value: undefined, name: undefined },
-        ...named.map((d) => ({ label: `$(database) ${d.name}`, detail: d.type, value: undefined, name: d.name })),
-        { label: "$(file) Choose a file…", detail: "JSON, CSV or Parquet rows", value: "pick", name: undefined },
-      ],
-      { placeHolder: "Rows to debug the flow on" },
-    );
-    if (!data) return;
-    dataset = data.name;
-    if (data.value) {
-    const picked = await vscode.window.showOpenDialog({ filters: { Rows: ["json", "csv", "parquet"] }, defaultUri: vscode.Uri.file(path.dirname(file)) });
-    if (!picked?.length) return;
-    rows = picked[0].fsPath;
-    }
+  if (choose) {
+    const picked = await chooseRows(file);
+    if (picked === null) return;
+    rows = picked;
   }
   const python = configuredExecutable(path.dirname(file));
+  const row = vscode.workspace.getConfiguration("decikit").get<number>("debug.record", 0);
   await vscode.debug.startDebugging(vscode.workspace.getWorkspaceFolder(vscode.Uri.file(file)), {
     type: "debugpy",
     request: "launch",
-    name: `decikit: ${pipeline ?? path.basename(file)}${dataset ? ` · ${dataset}${row == null ? "" : `#${row}`}` : ""}`,
+    name: `decikit: ${pipeline ?? path.basename(file)}`,
     module: "decikit._tooling.bridge.run",
-    args: [file, ...(pipeline ? ["--pipeline", pipeline] : []), ...(rows ? ["--data", rows] : []), ...(dataset ? ["--dataset", dataset] : []), ...(row == null ? [] : ["--row", String(row)])],
+    args: [file, ...(pipeline ? ["--pipeline", pipeline] : []), ...(rows ? ["--data", rows] : []), "--row", String(row), ...(params && Object.keys(params).length ? ["--params", JSON.stringify(params)] : [])],
     cwd: path.dirname(file),
     justMyCode: true,
     console: "integratedTerminal",
@@ -65,7 +101,7 @@ export function watchDebugger(hooks: DebugHooks): { disposables: vscode.Disposab
     const ir = hooks.ir();
     if (!(item instanceof vscode.DebugStackFrame) || !PYTHON_DEBUGGERS.has(item.session.type) || !ir) return hooks.paused(undefined);
     const at = await locate(item, ir);
-    if (ask === asked) hooks.paused(at);
+    if (ask === asked) hooks.paused(at, item);
   };
   const disposables = [
     vscode.debug.onDidStartDebugSession((s) => {

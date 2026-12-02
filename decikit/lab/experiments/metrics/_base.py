@@ -5,7 +5,7 @@ import typing as t
 from pydantic import BaseModel, ConfigDict
 
 from decikit.lab.experiments.callbacks import Callback
-from decikit._registry import BaseRegistryModule, ref
+from decikit.pipeline.registry import BaseRegistryModule, ref
 
 
 class Summary(BaseModel):

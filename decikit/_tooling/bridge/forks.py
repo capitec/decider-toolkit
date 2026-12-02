@@ -8,8 +8,8 @@ replay reaches the same state.
 """
 from __future__ import annotations
 
-from decikit import InterpretedEngine
-from decikit._engine.params import document_key, merge
+from decikit.pipeline._engine.run import InterpretedEngine
+from decikit.pipeline._engine.params import document_key, merge
 from decikit._tooling.bridge.replay import collect, steer
 
 

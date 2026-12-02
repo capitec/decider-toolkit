@@ -6,7 +6,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from decikit import ConfigurableStep
+from decikit.pipeline.steps import ConfigurableStep
 
 
 def read_doc(path: str) -> dict:

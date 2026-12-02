@@ -175,7 +175,6 @@ Directories that hold no Python file are left out, except the non-Python assets 
 | `_configurable.py` | `ConfigurableStep` (registry root, group `steps`), `StepRef`, the lazy built-in tags |
 | `_values.py` | `ParamRef`, `TableRef`, `Value`, `TableValue` |
 | `_helpers.py` | `@helper(signatures=...)`, `@allow_fallback` and the readers the compiler uses |
-| `_composites.py` | the constructors by name, read by `decikit ids` and flow files |
 | `_entry.py` | `import_flow("module:qualname")`, used by the lab and tooling to import a flow |
 | `expr/__init__.py` | `parse`, `Expr`, `ExprError`: a closed arithmetic grammar for computed tree features |
 | `expr/_postfix.py` | expressions as postfix opcode rows, evaluated by one njit kernel |
@@ -268,7 +267,7 @@ The [engine](engine/index.md) pages cover each folder.
 | `__init__.py` | `describe`, `resolve_step`, `source_location`, the refs, `CONTRACT_VERSION` |
 | `_refs.py` | `FlowRef`, `StepRef`, `EdgeRef`, `ValueSlotRef`, `RecordRef`, `FlowDescription` |
 | `_describe.py` | `describe()`: nodes from the IR, data edges from the resolved plan |
-| `data/` | `read`, `scan`, named datasets: `_load.py`, `_formats.py`, `_keys.py`, `_providers/` (`DatasetProvider` root, group `datasets`) |
+| `data/` | `read`, `scan`, named datasets: `_load.py`, `_formats.py`, `_keys.py`, `_datasets/` (`Dataset` root, group `datasets`) |
 | `checks/` | `run`, `Check` root (group `checks`), findings: `_base.py`, `_run.py`, `_report.py`, `_config.py`, `_ast.py`, `_builtin/` (`data`, `determinism`, `ids`, `numeric/`, `params`, `runtime`, `structure`) |
 | `diff/` | `structure`, `outputs`, `revisions`, `prove`: `_structure.py`, `_outputs.py`, `_revisions.py`, `_hash.py`, `_prove.py`, `_smt.py` (z3), `_worker.py` |
 | `testing/` | `assert_equivalent`, `corpus`, `no_recompile` |
@@ -345,7 +344,7 @@ an import of the module `decikit.x.y` when that file exists, so an allowlist key
 
 ## Extension points and entry-point groups
 
-Eight pydantic base classes are registry roots (`BaseRegistryModule, root=True`). A subclass registers itself by
+Nine pydantic base classes are registry roots (`BaseRegistryModule, root=True`). A subclass registers itself by
 import path and by its `type: Literal[...]` alias, a document names it by either, and an installed package can ship
 one without the user importing it, by declaring an entry point in the group `decikit.<group>`:
 
@@ -353,7 +352,8 @@ one without the user importing it, by declaring an entry point in the group `dec
 |---|---|---|---|
 | `ConfigurableStep` | `steps/_configurable.py` | `decikit.steps` | `tree`, `decision_table`, `scorecard` |
 | `ConfigStore` | `config/_store.py` | `decikit.config_stores` | |
-| `DatasetProvider` | `lab/data/_providers/base.py` | `decikit.datasets` | `file`, `folder` |
+| `Dataset` | `lab/data/_datasets/base.py` | `decikit.datasets` | `file`, `folder` |
+| `Storage` | `lab/data/_storage.py` | `decikit.storages` | `s3` (defined with the root) |
 | `Check` | `lab/checks/_base.py` | `decikit.checks` | the `_builtin/` catalogue, by alias |
 | `Engine` | `_engine/run/engines.py` | `decikit.engines` | `interpreted`, `stepped`, `fused` |
 | `Metric` | `lab/experiments/metrics/_base.py` | `decikit.metrics` | |

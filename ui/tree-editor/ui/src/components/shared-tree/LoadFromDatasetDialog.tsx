@@ -17,11 +17,11 @@ import {
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import {
-  listDatasourcesApiV1DatasourcesGet,
-  listDatasourceTablesApiV1DatasourcesDatasourceNameTablesGet,
-  getTableDetailsApiV1DatasourcesDatasourceNameTablesTableNameGet
+  listDatasetStoresApiV1DatasetStoresGet,
+  listDatasetStoreTablesApiV1DatasetStoresDatasetStoreNameTablesGet,
+  getTableDetailsApiV1DatasetStoresDatasetStoreNameTablesTableNameGet
 } from "@/api";
-import type { DataSourceInfo } from "@/api/types.gen";
+import type { DatasetStoreInfo } from "@/api/types.gen";
 import type { PolarsDataType } from '../flat-rules/output-types';
 
 type InputSchemaField = [string, PolarsDataType];
@@ -37,8 +37,8 @@ export const LoadFromDatasetDialog: React.FC<LoadFromDatasetDialogProps> = ({
   onClose,
   onSchemaLoaded
 }) => {
-  const [datasources, setDatasources] = useState<Record<string, DataSourceInfo>>({});
-  const [selectedDatasource, setSelectedDatasource] = useState<string>('');
+  const [datasetStores, setDatasetStores] = useState<Record<string, DatasetStoreInfo>>({});
+  const [selectedDatasetStore, setSelectedDatasetStore] = useState<string>('');
   const [selectedTable, setSelectedTable] = useState<string>('');
   const [tables, setTables] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
@@ -47,41 +47,41 @@ export const LoadFromDatasetDialog: React.FC<LoadFromDatasetDialogProps> = ({
 
   React.useEffect(() => {
     if (open) {
-      fetchDatasources();
+      fetchDatasetStores();
     }
   }, [open]);
 
   React.useEffect(() => {
-    if (selectedDatasource) {
-      fetchTables(selectedDatasource);
+    if (selectedDatasetStore) {
+      fetchTables(selectedDatasetStore);
     }
-  }, [selectedDatasource]);
+  }, [selectedDatasetStore]);
 
-  const fetchDatasources = async () => {
+  const fetchDatasetStores = async () => {
     try {
-      const response = await listDatasourcesApiV1DatasourcesGet();
+      const response = await listDatasetStoresApiV1DatasetStoresGet();
       if (response.data) {
-        const datasourceRecord: Record<string, DataSourceInfo> = {};
-        response.data.datasources.forEach(ds => {
-          datasourceRecord[ds.name] = ds;
+        const datasetStoreRecord: Record<string, DatasetStoreInfo> = {};
+        response.data.dataset_stores.forEach(ds => {
+          datasetStoreRecord[ds.name] = ds;
         });
-        setDatasources(datasourceRecord);
+        setDatasetStores(datasetStoreRecord);
       }
     } catch (error) {
-      console.error('Failed to fetch datasources:', error);
+      console.error('Failed to fetch dataset stores:', error);
       toast({
         title: "Error",
-        description: "Failed to load datasources",
+        description: "Failed to load dataset stores",
         variant: "destructive"
       });
     }
   };
 
-  const fetchTables = async (datasourceName: string) => {
+  const fetchTables = async (datasetStoreName: string) => {
     try {
       setLoadingTables(true);
-      const response = await listDatasourceTablesApiV1DatasourcesDatasourceNameTablesGet({
-        path: { datasource_name: datasourceName },
+      const response = await listDatasetStoreTablesApiV1DatasetStoresDatasetStoreNameTablesGet({
+        path: { dataset_store_name: datasetStoreName },
         query: { page: 1, page_size: 1000 }
       });
 
@@ -102,10 +102,10 @@ export const LoadFromDatasetDialog: React.FC<LoadFromDatasetDialogProps> = ({
   };
 
   const handleLoadSchema = async () => {
-    if (!selectedDatasource || !selectedTable) {
+    if (!selectedDatasetStore || !selectedTable) {
       toast({
         title: "Error",
-        description: "Please select both datasource and table",
+        description: "Please select both dataset store and table",
         variant: "destructive"
       });
       return;
@@ -113,9 +113,9 @@ export const LoadFromDatasetDialog: React.FC<LoadFromDatasetDialogProps> = ({
 
     try {
       setLoading(true);
-      const response = await getTableDetailsApiV1DatasourcesDatasourceNameTablesTableNameGet({
+      const response = await getTableDetailsApiV1DatasetStoresDatasetStoreNameTablesTableNameGet({
         path: {
-          datasource_name: selectedDatasource,
+          dataset_store_name: selectedDatasetStore,
           table_name: selectedTable
         }
       });
@@ -155,19 +155,19 @@ export const LoadFromDatasetDialog: React.FC<LoadFromDatasetDialogProps> = ({
         <DialogHeader>
           <DialogTitle>Load Schema from Dataset</DialogTitle>
           <DialogDescription>
-            Select a datasource and table to load its schema as input fields
+            Select a dataset store and table to load its schema as input fields
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4 py-4">
           <div className="space-y-2">
-            <label className="text-sm font-medium">Datasource</label>
-            <Select value={selectedDatasource} onValueChange={setSelectedDatasource}>
+            <label className="text-sm font-medium">Dataset Store</label>
+            <Select value={selectedDatasetStore} onValueChange={setSelectedDatasetStore}>
               <SelectTrigger>
-                <SelectValue placeholder="Select datasource" />
+                <SelectValue placeholder="Select dataset store" />
               </SelectTrigger>
               <SelectContent>
-                {Object.entries(datasources).map(([name, ds]) => (
+                {Object.entries(datasetStores).map(([name, ds]) => (
                   <SelectItem key={name} value={name}>
                     {ds.display_name}
                   </SelectItem>
@@ -181,7 +181,7 @@ export const LoadFromDatasetDialog: React.FC<LoadFromDatasetDialogProps> = ({
             <Select
               value={selectedTable}
               onValueChange={setSelectedTable}
-              disabled={!selectedDatasource || loadingTables}
+              disabled={!selectedDatasetStore || loadingTables}
             >
               <SelectTrigger>
                 <SelectValue placeholder={loadingTables ? "Loading tables..." : "Select table"} />

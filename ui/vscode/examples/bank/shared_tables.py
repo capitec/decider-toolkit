@@ -1,5 +1,5 @@
 """Tables every product reads: the channel discount and the credit life premium by age."""
-from decikit.steps.tables import DecisionTableConfig
+from decikit.analytics.tables import DecisionTableConfig
 
 channel_discounts = DecisionTableConfig(
     name="channel_discounts",

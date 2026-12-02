@@ -1,4 +1,4 @@
-import type { PolarsType } from '@/types/datasource-types';
+import type { PolarsType } from '@/types/dataset-store-types';
 import type { UITypeDef, UITypeDefStruct, UITypeDefs } from './output-types';
 
 const CONTAINERS = ['List', 'Set', 'Array'];

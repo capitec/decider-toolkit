@@ -49,18 +49,18 @@ Read this before changing decision tracing, step ids, datasets, the experiment r
 - It edits Python only; JSON configs accept an `id` but none is generated.
 - See: `docs/architecture/tooling.md`
 
-## A dataset provider is one dataset; clients bring their own sources
+## A dataset is one dataset; clients bring their own sources
 
-- The catalogue is `name -> provider`, built from the datasets folder plus `config.json`; an explicit entry replaces an inferred one. `DatasetProvider` is a registry model, so import-path lookup and `json_schema()` come for free.
+- The catalogue is `name -> dataset`, built from the datasets folder plus `config.json`; an explicit entry replaces an inferred one. `Dataset` is a registry model, so import-path lookup and `json_schema()` come for free.
 - Built-ins are `file` and `folder` only (`s3://` works through polars); warehouse sources are client subclasses that read their own credentials, with no `${VAR}` substitution. A folder has one format; mixed formats are an error.
-- Providers are read-only (a `save` would add write modes to every provider), and Python is the only source of truth: the extension keeps no datasets setting.
-- See: `decikit/lab/data/_providers/`, `docs/architecture/lab/data.md`
+- Datasets are read-only (a `save` would add write modes to every dataset), and Python is the only source of truth: the extension keeps no datasets setting.
+- See: `decikit/lab/data/_datasets/`, `docs/architecture/lab/data.md`
 
 ## `key` is the record key; the content hash is the fingerprint
 
-- A set `key` replaces the id-column guess, is validated on `load()`, and becomes the `RecordRef` key. A provider may override `fingerprint()` with a cheaper identity (table version, ETag).
+- A set `key` replaces the id-column guess, is validated on `load()`, and becomes the `RecordRef` key. A dataset may override `fingerprint()` with a cheaper identity (table version, ETag).
 - `${PROJECT_ROOT}` (nearest ancestor holding `configs/`, else the cwd) is the only placeholder in `datasets_path`; it cannot go in a `.env`, where python-dotenv expands it to empty.
-- See: `decikit/lab/data/_providers/base.py`, `decikit/GUIDE.md`
+- See: `decikit/lab/data/_datasets/base.py`, `decikit/GUIDE.md`
 
 ## One flat experiment definition; scenarios are the only axis of change
 

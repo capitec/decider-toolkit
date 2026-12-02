@@ -2,7 +2,7 @@
 
 import { type Client, type ClientMeta, formDataBodySerializer, type Options as Options2, type RequestResult, type TDataShape, urlSearchParamsBodySerializer } from './client';
 import { client } from './client.gen';
-import type { AddTeamMemberApiV1TeamsTeamIdMembersPostData, AddTeamMemberApiV1TeamsTeamIdMembersPostErrors, AddTeamMemberApiV1TeamsTeamIdMembersPostResponses, AuthLogoutApiAuthLogoutGetData, AuthLogoutApiAuthLogoutGetResponses, BasicLoginApiAuthBasicLoginPostData, BasicLoginApiAuthBasicLoginPostErrors, BasicLoginApiAuthBasicLoginPostResponses, BasicRegisterApiAuthBasicRegisterPostData, BasicRegisterApiAuthBasicRegisterPostErrors, BasicRegisterApiAuthBasicRegisterPostResponses, CompleteMultipartUploadApiV1DatasourcesDatasourceNameUploadUploadIdCompletePostData, CompleteMultipartUploadApiV1DatasourcesDatasourceNameUploadUploadIdCompletePostErrors, CompleteMultipartUploadApiV1DatasourcesDatasourceNameUploadUploadIdCompletePostResponses, CreateApiTokenApiV1AuthTokensPostData, CreateApiTokenApiV1AuthTokensPostErrors, CreateApiTokenApiV1AuthTokensPostResponses, CreateFolderApiV1FoldersPostData, CreateFolderApiV1FoldersPostErrors, CreateFolderApiV1FoldersPostResponses, CreateFolderShareApiV1FoldersFolderIdSharesPostData, CreateFolderShareApiV1FoldersFolderIdSharesPostErrors, CreateFolderShareApiV1FoldersFolderIdSharesPostResponses, CreateProjectApiV1ProjectsPostData, CreateProjectApiV1ProjectsPostErrors, CreateProjectApiV1ProjectsPostResponses, CreateTeamApiV1TeamsPostData, CreateTeamApiV1TeamsPostErrors, CreateTeamApiV1TeamsPostResponses, CreateViewFromSqlApiV1DatasourcesCreateViewPostData, CreateViewFromSqlApiV1DatasourcesCreateViewPostErrors, CreateViewFromSqlApiV1DatasourcesCreateViewPostResponses, DeleteApiTokenApiV1AuthTokensTokenIdDeleteData, DeleteApiTokenApiV1AuthTokensTokenIdDeleteErrors, DeleteApiTokenApiV1AuthTokensTokenIdDeleteResponses, DeleteFolderApiV1FoldersFolderIdDeleteData, DeleteFolderApiV1FoldersFolderIdDeleteErrors, DeleteFolderApiV1FoldersFolderIdDeleteResponses, DeleteFolderShareApiV1FoldersFolderIdSharesShareIdDeleteData, DeleteFolderShareApiV1FoldersFolderIdSharesShareIdDeleteErrors, DeleteFolderShareApiV1FoldersFolderIdSharesShareIdDeleteResponses, DeleteProfilePictureApiV1UserProfilePictureDeleteData, DeleteProfilePictureApiV1UserProfilePictureDeleteResponses, DeleteProjectApiV1ProjectsProjectIdDeleteData, DeleteProjectApiV1ProjectsProjectIdDeleteErrors, DeleteProjectApiV1ProjectsProjectIdDeleteResponses, DeleteTeamApiV1TeamsTeamIdDeleteData, DeleteTeamApiV1TeamsTeamIdDeleteErrors, DeleteTeamApiV1TeamsTeamIdDeleteResponses, ExportProjectApiV1ProjectsProjectIdExportGetData, ExportProjectApiV1ProjectsProjectIdExportGetErrors, ExportProjectApiV1ProjectsProjectIdExportGetResponses, GetApiTokenApiV1AuthTokensTokenIdGetData, GetApiTokenApiV1AuthTokensTokenIdGetErrors, GetApiTokenApiV1AuthTokensTokenIdGetResponses, GetAuthConfigApiAuthConfigGetData, GetAuthConfigApiAuthConfigGetResponses, GetDatasourcesByCapabilityApiV1DatasourcesCapabilitiesCapabilityGetData, GetDatasourcesByCapabilityApiV1DatasourcesCapabilitiesCapabilityGetErrors, GetDatasourcesByCapabilityApiV1DatasourcesCapabilitiesCapabilityGetResponses, GetFolderApiV1FoldersFolderIdGetData, GetFolderApiV1FoldersFolderIdGetErrors, GetFolderApiV1FoldersFolderIdGetResponses, GetFolderEffectivePermissionsApiV1FoldersFolderIdEffectivePermissionsGetData, GetFolderEffectivePermissionsApiV1FoldersFolderIdEffectivePermissionsGetErrors, GetFolderEffectivePermissionsApiV1FoldersFolderIdEffectivePermissionsGetResponses, GetOtherUserProfileApiV1UserUserIdProfileGetData, GetOtherUserProfileApiV1UserUserIdProfileGetErrors, GetOtherUserProfileApiV1UserUserIdProfileGetResponses, GetOverviewApiV1OverviewGetData, GetOverviewApiV1OverviewGetResponses, GetProjectApiV1ProjectsProjectIdGetData, GetProjectApiV1ProjectsProjectIdGetErrors, GetProjectApiV1ProjectsProjectIdGetResponses, GetProjectSharesApiV1ProjectsProjectIdSharesGetData, GetProjectSharesApiV1ProjectsProjectIdSharesGetErrors, GetProjectSharesApiV1ProjectsProjectIdSharesGetResponses, GetServerInfoApiV1ServerInfoGetData, GetServerInfoApiV1ServerInfoGetResponses, GetTableDetailsApiV1DatasourcesDatasourceNameTablesTableNameGetData, GetTableDetailsApiV1DatasourcesDatasourceNameTablesTableNameGetErrors, GetTableDetailsApiV1DatasourcesDatasourceNameTablesTableNameGetResponses, GetTeamApiV1TeamsTeamIdGetData, GetTeamApiV1TeamsTeamIdGetErrors, GetTeamApiV1TeamsTeamIdGetResponses, GetTeamSharedProjectsApiV1TeamsTeamIdSharedProjectsGetData, GetTeamSharedProjectsApiV1TeamsTeamIdSharedProjectsGetErrors, GetTeamSharedProjectsApiV1TeamsTeamIdSharedProjectsGetResponses, GetUserInfoApiV1UserInfoGetData, GetUserInfoApiV1UserInfoGetResponses, GetUserProfileApiV1UserProfileGetData, GetUserProfileApiV1UserProfileGetResponses, GetUserTeamsApiV1UserTeamsGetData, GetUserTeamsApiV1UserTeamsGetResponses, HealthCheckApiHealthGetData, HealthCheckApiHealthGetResponses, ImportProjectApiV1ProjectsImportPostData, ImportProjectApiV1ProjectsImportPostErrors, ImportProjectApiV1ProjectsImportPostResponses, InitiateMultipartUploadApiV1DatasourcesDatasourceNameUploadInitiatePostData, InitiateMultipartUploadApiV1DatasourcesDatasourceNameUploadInitiatePostErrors, InitiateMultipartUploadApiV1DatasourcesDatasourceNameUploadInitiatePostResponses, ListApiTokensApiV1AuthTokensGetData, ListApiTokensApiV1AuthTokensGetResponses, ListDatasourcesApiV1DatasourcesGetData, ListDatasourcesApiV1DatasourcesGetResponses, ListDatasourceTablesApiV1DatasourcesDatasourceNameTablesGetData, ListDatasourceTablesApiV1DatasourcesDatasourceNameTablesGetErrors, ListDatasourceTablesApiV1DatasourcesDatasourceNameTablesGetResponses, ListFoldersApiV1FoldersGetData, ListFoldersApiV1FoldersGetErrors, ListFoldersApiV1FoldersGetResponses, ListFolderSharesApiV1FoldersFolderIdSharesGetData, ListFolderSharesApiV1FoldersFolderIdSharesGetErrors, ListFolderSharesApiV1FoldersFolderIdSharesGetResponses, ListProjectsApiV1ProjectsGetData, ListProjectsApiV1ProjectsGetErrors, ListProjectsApiV1ProjectsGetResponses, ListTeamMembersApiV1TeamsTeamIdMembersGetData, ListTeamMembersApiV1TeamsTeamIdMembersGetErrors, ListTeamMembersApiV1TeamsTeamIdMembersGetResponses, ListTeamsApiV1TeamsGetData, ListTeamsApiV1TeamsGetResponses, MoveFolderApiV1FoldersFolderIdMovePostData, MoveFolderApiV1FoldersFolderIdMovePostErrors, MoveFolderApiV1FoldersFolderIdMovePostResponses, MoveProjectApiV1ProjectsProjectIdMovePostData, MoveProjectApiV1ProjectsProjectIdMovePostErrors, MoveProjectApiV1ProjectsProjectIdMovePostResponses, PreviewSqlQueryApiV1DatasourcesDatasourceNamePreviewQueryPostData, PreviewSqlQueryApiV1DatasourcesDatasourceNamePreviewQueryPostErrors, PreviewSqlQueryApiV1DatasourcesDatasourceNamePreviewQueryPostResponses, PreviewTableDataApiV1DatasourcesDatasourceNameTablesTableNamePreviewGetData, PreviewTableDataApiV1DatasourcesDatasourceNameTablesTableNamePreviewGetErrors, PreviewTableDataApiV1DatasourcesDatasourceNameTablesTableNamePreviewGetResponses, PreviewTableDataColumnarApiV1DatasourcesDatasourceNameTablesTableNamePreviewColumnarGetData, PreviewTableDataColumnarApiV1DatasourcesDatasourceNameTablesTableNamePreviewColumnarGetErrors, PreviewTableDataColumnarApiV1DatasourcesDatasourceNameTablesTableNamePreviewColumnarGetResponses, PreviewTableDataStreamApiV1DatasourcesDatasourceNameTablesTableNamePreviewStreamGetData, PreviewTableDataStreamApiV1DatasourcesDatasourceNameTablesTableNamePreviewStreamGetErrors, PreviewTableDataStreamApiV1DatasourcesDatasourceNameTablesTableNamePreviewStreamGetResponses, RemoveProjectShareApiV1ProjectsProjectIdSharesShareIdDeleteData, RemoveProjectShareApiV1ProjectsProjectIdSharesShareIdDeleteErrors, RemoveProjectShareApiV1ProjectsProjectIdSharesShareIdDeleteResponses, RemoveTeamMemberApiV1TeamsTeamIdMembersUserIdDeleteData, RemoveTeamMemberApiV1TeamsTeamIdMembersUserIdDeleteErrors, RemoveTeamMemberApiV1TeamsTeamIdMembersUserIdDeleteResponses, SearchDatasourceTablesApiV1DatasourcesDatasourceNameTablesSearchGetData, SearchDatasourceTablesApiV1DatasourcesDatasourceNameTablesSearchGetErrors, SearchDatasourceTablesApiV1DatasourcesDatasourceNameTablesSearchGetResponses, SearchTeamsApiV1TeamsSearchGetData, SearchTeamsApiV1TeamsSearchGetErrors, SearchTeamsApiV1TeamsSearchGetResponses, SearchUsersApiV1UsersSearchGetData, SearchUsersApiV1UsersSearchGetErrors, SearchUsersApiV1UsersSearchGetResponses, ShareProjectApiV1ProjectsProjectIdSharesPostData, ShareProjectApiV1ProjectsProjectIdSharesPostErrors, ShareProjectApiV1ProjectsProjectIdSharesPostResponses, UpdateApiTokenApiV1AuthTokensTokenIdPutData, UpdateApiTokenApiV1AuthTokensTokenIdPutErrors, UpdateApiTokenApiV1AuthTokensTokenIdPutResponses, UpdateFolderApiV1FoldersFolderIdPutData, UpdateFolderApiV1FoldersFolderIdPutErrors, UpdateFolderApiV1FoldersFolderIdPutResponses, UpdateProjectApiV1ProjectsProjectIdPutData, UpdateProjectApiV1ProjectsProjectIdPutErrors, UpdateProjectApiV1ProjectsProjectIdPutResponses, UpdateTeamApiV1TeamsTeamIdPutData, UpdateTeamApiV1TeamsTeamIdPutErrors, UpdateTeamApiV1TeamsTeamIdPutResponses, UpdateTeamMemberApiV1TeamsTeamIdMembersUserIdPutData, UpdateTeamMemberApiV1TeamsTeamIdMembersUserIdPutErrors, UpdateTeamMemberApiV1TeamsTeamIdMembersUserIdPutResponses, UpdateUserProfileApiV1UserProfilePutData, UpdateUserProfileApiV1UserProfilePutErrors, UpdateUserProfileApiV1UserProfilePutResponses, UploadChunkApiV1DatasourcesDatasourceNameUploadUploadIdChunkChunkNumberPostData, UploadChunkApiV1DatasourcesDatasourceNameUploadUploadIdChunkChunkNumberPostErrors, UploadChunkApiV1DatasourcesDatasourceNameUploadUploadIdChunkChunkNumberPostResponses, UploadFileToDatasourceApiV1DatasourcesDatasourceNameUploadPostData, UploadFileToDatasourceApiV1DatasourcesDatasourceNameUploadPostErrors, UploadFileToDatasourceApiV1DatasourcesDatasourceNameUploadPostResponses, UploadProfilePictureApiV1UserProfilePicturePostData, UploadProfilePictureApiV1UserProfilePicturePostErrors, UploadProfilePictureApiV1UserProfilePicturePostResponses } from './types.gen';
+import type { AddTeamMemberApiV1TeamsTeamIdMembersPostData, AddTeamMemberApiV1TeamsTeamIdMembersPostErrors, AddTeamMemberApiV1TeamsTeamIdMembersPostResponses, AuthLogoutApiAuthLogoutGetData, AuthLogoutApiAuthLogoutGetResponses, BasicLoginApiAuthBasicLoginPostData, BasicLoginApiAuthBasicLoginPostErrors, BasicLoginApiAuthBasicLoginPostResponses, BasicRegisterApiAuthBasicRegisterPostData, BasicRegisterApiAuthBasicRegisterPostErrors, BasicRegisterApiAuthBasicRegisterPostResponses, CompleteMultipartUploadApiV1DatasetStoresDatasetStoreNameUploadUploadIdCompletePostData, CompleteMultipartUploadApiV1DatasetStoresDatasetStoreNameUploadUploadIdCompletePostErrors, CompleteMultipartUploadApiV1DatasetStoresDatasetStoreNameUploadUploadIdCompletePostResponses, CreateApiTokenApiV1AuthTokensPostData, CreateApiTokenApiV1AuthTokensPostErrors, CreateApiTokenApiV1AuthTokensPostResponses, CreateFolderApiV1FoldersPostData, CreateFolderApiV1FoldersPostErrors, CreateFolderApiV1FoldersPostResponses, CreateFolderShareApiV1FoldersFolderIdSharesPostData, CreateFolderShareApiV1FoldersFolderIdSharesPostErrors, CreateFolderShareApiV1FoldersFolderIdSharesPostResponses, CreateProjectApiV1ProjectsPostData, CreateProjectApiV1ProjectsPostErrors, CreateProjectApiV1ProjectsPostResponses, CreateTeamApiV1TeamsPostData, CreateTeamApiV1TeamsPostErrors, CreateTeamApiV1TeamsPostResponses, CreateViewFromSqlApiV1DatasetStoresCreateViewPostData, CreateViewFromSqlApiV1DatasetStoresCreateViewPostErrors, CreateViewFromSqlApiV1DatasetStoresCreateViewPostResponses, DeleteApiTokenApiV1AuthTokensTokenIdDeleteData, DeleteApiTokenApiV1AuthTokensTokenIdDeleteErrors, DeleteApiTokenApiV1AuthTokensTokenIdDeleteResponses, DeleteFolderApiV1FoldersFolderIdDeleteData, DeleteFolderApiV1FoldersFolderIdDeleteErrors, DeleteFolderApiV1FoldersFolderIdDeleteResponses, DeleteFolderShareApiV1FoldersFolderIdSharesShareIdDeleteData, DeleteFolderShareApiV1FoldersFolderIdSharesShareIdDeleteErrors, DeleteFolderShareApiV1FoldersFolderIdSharesShareIdDeleteResponses, DeleteProfilePictureApiV1UserProfilePictureDeleteData, DeleteProfilePictureApiV1UserProfilePictureDeleteResponses, DeleteProjectApiV1ProjectsProjectIdDeleteData, DeleteProjectApiV1ProjectsProjectIdDeleteErrors, DeleteProjectApiV1ProjectsProjectIdDeleteResponses, DeleteQueryApiV1DatasetStoresDatasetStoreNameQueriesTableNameDeleteData, DeleteQueryApiV1DatasetStoresDatasetStoreNameQueriesTableNameDeleteErrors, DeleteQueryApiV1DatasetStoresDatasetStoreNameQueriesTableNameDeleteResponses, DeleteTeamApiV1TeamsTeamIdDeleteData, DeleteTeamApiV1TeamsTeamIdDeleteErrors, DeleteTeamApiV1TeamsTeamIdDeleteResponses, ExportProjectApiV1ProjectsProjectIdExportGetData, ExportProjectApiV1ProjectsProjectIdExportGetErrors, ExportProjectApiV1ProjectsProjectIdExportGetResponses, GetApiTokenApiV1AuthTokensTokenIdGetData, GetApiTokenApiV1AuthTokensTokenIdGetErrors, GetApiTokenApiV1AuthTokensTokenIdGetResponses, GetAuthConfigApiAuthConfigGetData, GetAuthConfigApiAuthConfigGetResponses, GetDatasetStoresByCapabilityApiV1DatasetStoresCapabilitiesCapabilityGetData, GetDatasetStoresByCapabilityApiV1DatasetStoresCapabilitiesCapabilityGetErrors, GetDatasetStoresByCapabilityApiV1DatasetStoresCapabilitiesCapabilityGetResponses, GetFolderApiV1FoldersFolderIdGetData, GetFolderApiV1FoldersFolderIdGetErrors, GetFolderApiV1FoldersFolderIdGetResponses, GetFolderEffectivePermissionsApiV1FoldersFolderIdEffectivePermissionsGetData, GetFolderEffectivePermissionsApiV1FoldersFolderIdEffectivePermissionsGetErrors, GetFolderEffectivePermissionsApiV1FoldersFolderIdEffectivePermissionsGetResponses, GetOtherUserProfileApiV1UserUserIdProfileGetData, GetOtherUserProfileApiV1UserUserIdProfileGetErrors, GetOtherUserProfileApiV1UserUserIdProfileGetResponses, GetOverviewApiV1OverviewGetData, GetOverviewApiV1OverviewGetResponses, GetProjectApiV1ProjectsProjectIdGetData, GetProjectApiV1ProjectsProjectIdGetErrors, GetProjectApiV1ProjectsProjectIdGetResponses, GetProjectSharesApiV1ProjectsProjectIdSharesGetData, GetProjectSharesApiV1ProjectsProjectIdSharesGetErrors, GetProjectSharesApiV1ProjectsProjectIdSharesGetResponses, GetServerInfoApiV1ServerInfoGetData, GetServerInfoApiV1ServerInfoGetResponses, GetTableDetailsApiV1DatasetStoresDatasetStoreNameTablesTableNameGetData, GetTableDetailsApiV1DatasetStoresDatasetStoreNameTablesTableNameGetErrors, GetTableDetailsApiV1DatasetStoresDatasetStoreNameTablesTableNameGetResponses, GetTeamApiV1TeamsTeamIdGetData, GetTeamApiV1TeamsTeamIdGetErrors, GetTeamApiV1TeamsTeamIdGetResponses, GetTeamSharedProjectsApiV1TeamsTeamIdSharedProjectsGetData, GetTeamSharedProjectsApiV1TeamsTeamIdSharedProjectsGetErrors, GetTeamSharedProjectsApiV1TeamsTeamIdSharedProjectsGetResponses, GetUserInfoApiV1UserInfoGetData, GetUserInfoApiV1UserInfoGetResponses, GetUserProfileApiV1UserProfileGetData, GetUserProfileApiV1UserProfileGetResponses, GetUserTeamsApiV1UserTeamsGetData, GetUserTeamsApiV1UserTeamsGetResponses, HealthCheckApiHealthGetData, HealthCheckApiHealthGetResponses, ImportProjectApiV1ProjectsImportPostData, ImportProjectApiV1ProjectsImportPostErrors, ImportProjectApiV1ProjectsImportPostResponses, InitiateMultipartUploadApiV1DatasetStoresDatasetStoreNameUploadInitiatePostData, InitiateMultipartUploadApiV1DatasetStoresDatasetStoreNameUploadInitiatePostErrors, InitiateMultipartUploadApiV1DatasetStoresDatasetStoreNameUploadInitiatePostResponses, ListApiTokensApiV1AuthTokensGetData, ListApiTokensApiV1AuthTokensGetResponses, ListDatasetStoresApiV1DatasetStoresGetData, ListDatasetStoresApiV1DatasetStoresGetResponses, ListDatasetStoreTablesApiV1DatasetStoresDatasetStoreNameTablesGetData, ListDatasetStoreTablesApiV1DatasetStoresDatasetStoreNameTablesGetErrors, ListDatasetStoreTablesApiV1DatasetStoresDatasetStoreNameTablesGetResponses, ListFoldersApiV1FoldersGetData, ListFoldersApiV1FoldersGetErrors, ListFoldersApiV1FoldersGetResponses, ListFolderSharesApiV1FoldersFolderIdSharesGetData, ListFolderSharesApiV1FoldersFolderIdSharesGetErrors, ListFolderSharesApiV1FoldersFolderIdSharesGetResponses, ListProjectsApiV1ProjectsGetData, ListProjectsApiV1ProjectsGetErrors, ListProjectsApiV1ProjectsGetResponses, ListTeamMembersApiV1TeamsTeamIdMembersGetData, ListTeamMembersApiV1TeamsTeamIdMembersGetErrors, ListTeamMembersApiV1TeamsTeamIdMembersGetResponses, ListTeamsApiV1TeamsGetData, ListTeamsApiV1TeamsGetResponses, MoveFolderApiV1FoldersFolderIdMovePostData, MoveFolderApiV1FoldersFolderIdMovePostErrors, MoveFolderApiV1FoldersFolderIdMovePostResponses, MoveProjectApiV1ProjectsProjectIdMovePostData, MoveProjectApiV1ProjectsProjectIdMovePostErrors, MoveProjectApiV1ProjectsProjectIdMovePostResponses, PreviewSqlQueryApiV1DatasetStoresDatasetStoreNamePreviewQueryPostData, PreviewSqlQueryApiV1DatasetStoresDatasetStoreNamePreviewQueryPostErrors, PreviewSqlQueryApiV1DatasetStoresDatasetStoreNamePreviewQueryPostResponses, PreviewTableDataApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewGetData, PreviewTableDataApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewGetErrors, PreviewTableDataApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewGetResponses, PreviewTableDataColumnarApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewColumnarGetData, PreviewTableDataColumnarApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewColumnarGetErrors, PreviewTableDataColumnarApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewColumnarGetResponses, PreviewTableDataStreamApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewStreamGetData, PreviewTableDataStreamApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewStreamGetErrors, PreviewTableDataStreamApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewStreamGetResponses, RemoveProjectShareApiV1ProjectsProjectIdSharesShareIdDeleteData, RemoveProjectShareApiV1ProjectsProjectIdSharesShareIdDeleteErrors, RemoveProjectShareApiV1ProjectsProjectIdSharesShareIdDeleteResponses, RemoveTeamMemberApiV1TeamsTeamIdMembersUserIdDeleteData, RemoveTeamMemberApiV1TeamsTeamIdMembersUserIdDeleteErrors, RemoveTeamMemberApiV1TeamsTeamIdMembersUserIdDeleteResponses, SaveQueryApiV1DatasetStoresDatasetStoreNameQueriesTableNamePutData, SaveQueryApiV1DatasetStoresDatasetStoreNameQueriesTableNamePutErrors, SaveQueryApiV1DatasetStoresDatasetStoreNameQueriesTableNamePutResponses, SearchDatasetStoreTablesApiV1DatasetStoresDatasetStoreNameTablesSearchGetData, SearchDatasetStoreTablesApiV1DatasetStoresDatasetStoreNameTablesSearchGetErrors, SearchDatasetStoreTablesApiV1DatasetStoresDatasetStoreNameTablesSearchGetResponses, SearchTeamsApiV1TeamsSearchGetData, SearchTeamsApiV1TeamsSearchGetErrors, SearchTeamsApiV1TeamsSearchGetResponses, SearchUsersApiV1UsersSearchGetData, SearchUsersApiV1UsersSearchGetErrors, SearchUsersApiV1UsersSearchGetResponses, ShareProjectApiV1ProjectsProjectIdSharesPostData, ShareProjectApiV1ProjectsProjectIdSharesPostErrors, ShareProjectApiV1ProjectsProjectIdSharesPostResponses, UpdateApiTokenApiV1AuthTokensTokenIdPutData, UpdateApiTokenApiV1AuthTokensTokenIdPutErrors, UpdateApiTokenApiV1AuthTokensTokenIdPutResponses, UpdateFolderApiV1FoldersFolderIdPutData, UpdateFolderApiV1FoldersFolderIdPutErrors, UpdateFolderApiV1FoldersFolderIdPutResponses, UpdateProjectApiV1ProjectsProjectIdPutData, UpdateProjectApiV1ProjectsProjectIdPutErrors, UpdateProjectApiV1ProjectsProjectIdPutResponses, UpdateTeamApiV1TeamsTeamIdPutData, UpdateTeamApiV1TeamsTeamIdPutErrors, UpdateTeamApiV1TeamsTeamIdPutResponses, UpdateTeamMemberApiV1TeamsTeamIdMembersUserIdPutData, UpdateTeamMemberApiV1TeamsTeamIdMembersUserIdPutErrors, UpdateTeamMemberApiV1TeamsTeamIdMembersUserIdPutResponses, UpdateUserProfileApiV1UserProfilePutData, UpdateUserProfileApiV1UserProfilePutErrors, UpdateUserProfileApiV1UserProfilePutResponses, UploadChunkApiV1DatasetStoresDatasetStoreNameUploadUploadIdChunkChunkNumberPostData, UploadChunkApiV1DatasetStoresDatasetStoreNameUploadUploadIdChunkChunkNumberPostErrors, UploadChunkApiV1DatasetStoresDatasetStoreNameUploadUploadIdChunkChunkNumberPostResponses, UploadFileToDatasetStoreApiV1DatasetStoresDatasetStoreNameUploadPostData, UploadFileToDatasetStoreApiV1DatasetStoresDatasetStoreNameUploadPostErrors, UploadFileToDatasetStoreApiV1DatasetStoresDatasetStoreNameUploadPostResponses, UploadProfilePictureApiV1UserProfilePicturePostData, UploadProfilePictureApiV1UserProfilePicturePostErrors, UploadProfilePictureApiV1UserProfilePicturePostResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -600,62 +600,62 @@ export const updateApiTokenApiV1AuthTokensTokenIdPut = <ThrowOnError extends boo
 });
 
 /**
- * List Datasources
+ * List Dataset Stores
  *
- * List all configured and enabled data sources
+ * List all configured and enabled dataset stores
  */
-export const listDatasourcesApiV1DatasourcesGet = <ThrowOnError extends boolean = false>(options?: Options<ListDatasourcesApiV1DatasourcesGetData, ThrowOnError>): RequestResult<ListDatasourcesApiV1DatasourcesGetResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListDatasourcesApiV1DatasourcesGetResponses, unknown, ThrowOnError>({
+export const listDatasetStoresApiV1DatasetStoresGet = <ThrowOnError extends boolean = false>(options?: Options<ListDatasetStoresApiV1DatasetStoresGetData, ThrowOnError>): RequestResult<ListDatasetStoresApiV1DatasetStoresGetResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListDatasetStoresApiV1DatasetStoresGetResponses, unknown, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'session_id',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
-    url: '/api/v1/datasources',
+    url: '/api/v1/dataset-stores',
     ...options
 });
 
 /**
- * Get Datasources By Capability
+ * Get Dataset Stores By Capability
  *
- * Get data sources that support a specific capability
+ * Get dataset stores that support a specific capability
  */
-export const getDatasourcesByCapabilityApiV1DatasourcesCapabilitiesCapabilityGet = <ThrowOnError extends boolean = false>(options: Options<GetDatasourcesByCapabilityApiV1DatasourcesCapabilitiesCapabilityGetData, ThrowOnError>): RequestResult<GetDatasourcesByCapabilityApiV1DatasourcesCapabilitiesCapabilityGetResponses, GetDatasourcesByCapabilityApiV1DatasourcesCapabilitiesCapabilityGetErrors, ThrowOnError> => (options.client ?? client).get<GetDatasourcesByCapabilityApiV1DatasourcesCapabilitiesCapabilityGetResponses, GetDatasourcesByCapabilityApiV1DatasourcesCapabilitiesCapabilityGetErrors, ThrowOnError>({
+export const getDatasetStoresByCapabilityApiV1DatasetStoresCapabilitiesCapabilityGet = <ThrowOnError extends boolean = false>(options: Options<GetDatasetStoresByCapabilityApiV1DatasetStoresCapabilitiesCapabilityGetData, ThrowOnError>): RequestResult<GetDatasetStoresByCapabilityApiV1DatasetStoresCapabilitiesCapabilityGetResponses, GetDatasetStoresByCapabilityApiV1DatasetStoresCapabilitiesCapabilityGetErrors, ThrowOnError> => (options.client ?? client).get<GetDatasetStoresByCapabilityApiV1DatasetStoresCapabilitiesCapabilityGetResponses, GetDatasetStoresByCapabilityApiV1DatasetStoresCapabilitiesCapabilityGetErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'session_id',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
-    url: '/api/v1/datasources/capabilities/{capability}',
+    url: '/api/v1/dataset-stores/capabilities/{capability}',
     ...options
 });
 
 /**
- * List Datasource Tables
+ * List Dataset Store Tables
  *
- * List tables in a specific data source
+ * List tables in a specific dataset store
  */
-export const listDatasourceTablesApiV1DatasourcesDatasourceNameTablesGet = <ThrowOnError extends boolean = false>(options: Options<ListDatasourceTablesApiV1DatasourcesDatasourceNameTablesGetData, ThrowOnError>): RequestResult<ListDatasourceTablesApiV1DatasourcesDatasourceNameTablesGetResponses, ListDatasourceTablesApiV1DatasourcesDatasourceNameTablesGetErrors, ThrowOnError> => (options.client ?? client).get<ListDatasourceTablesApiV1DatasourcesDatasourceNameTablesGetResponses, ListDatasourceTablesApiV1DatasourcesDatasourceNameTablesGetErrors, ThrowOnError>({
+export const listDatasetStoreTablesApiV1DatasetStoresDatasetStoreNameTablesGet = <ThrowOnError extends boolean = false>(options: Options<ListDatasetStoreTablesApiV1DatasetStoresDatasetStoreNameTablesGetData, ThrowOnError>): RequestResult<ListDatasetStoreTablesApiV1DatasetStoresDatasetStoreNameTablesGetResponses, ListDatasetStoreTablesApiV1DatasetStoresDatasetStoreNameTablesGetErrors, ThrowOnError> => (options.client ?? client).get<ListDatasetStoreTablesApiV1DatasetStoresDatasetStoreNameTablesGetResponses, ListDatasetStoreTablesApiV1DatasetStoresDatasetStoreNameTablesGetErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'session_id',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
-    url: '/api/v1/datasources/{datasource_name}/tables',
+    url: '/api/v1/dataset-stores/{dataset_store_name}/tables',
     ...options
 });
 
 /**
- * Search Datasource Tables
+ * Search Dataset Store Tables
  *
- * Search tables in a specific data source
+ * Search tables in a specific dataset store
  */
-export const searchDatasourceTablesApiV1DatasourcesDatasourceNameTablesSearchGet = <ThrowOnError extends boolean = false>(options: Options<SearchDatasourceTablesApiV1DatasourcesDatasourceNameTablesSearchGetData, ThrowOnError>): RequestResult<SearchDatasourceTablesApiV1DatasourcesDatasourceNameTablesSearchGetResponses, SearchDatasourceTablesApiV1DatasourcesDatasourceNameTablesSearchGetErrors, ThrowOnError> => (options.client ?? client).get<SearchDatasourceTablesApiV1DatasourcesDatasourceNameTablesSearchGetResponses, SearchDatasourceTablesApiV1DatasourcesDatasourceNameTablesSearchGetErrors, ThrowOnError>({
+export const searchDatasetStoreTablesApiV1DatasetStoresDatasetStoreNameTablesSearchGet = <ThrowOnError extends boolean = false>(options: Options<SearchDatasetStoreTablesApiV1DatasetStoresDatasetStoreNameTablesSearchGetData, ThrowOnError>): RequestResult<SearchDatasetStoreTablesApiV1DatasetStoresDatasetStoreNameTablesSearchGetResponses, SearchDatasetStoreTablesApiV1DatasetStoresDatasetStoreNameTablesSearchGetErrors, ThrowOnError> => (options.client ?? client).get<SearchDatasetStoreTablesApiV1DatasetStoresDatasetStoreNameTablesSearchGetResponses, SearchDatasetStoreTablesApiV1DatasetStoresDatasetStoreNameTablesSearchGetErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'session_id',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
-    url: '/api/v1/datasources/{datasource_name}/tables/search',
+    url: '/api/v1/dataset-stores/{dataset_store_name}/tables/search',
     ...options
 });
 
@@ -664,13 +664,13 @@ export const searchDatasourceTablesApiV1DatasourcesDatasourceNameTablesSearchGet
  *
  * Get detailed information about a specific table
  */
-export const getTableDetailsApiV1DatasourcesDatasourceNameTablesTableNameGet = <ThrowOnError extends boolean = false>(options: Options<GetTableDetailsApiV1DatasourcesDatasourceNameTablesTableNameGetData, ThrowOnError>): RequestResult<GetTableDetailsApiV1DatasourcesDatasourceNameTablesTableNameGetResponses, GetTableDetailsApiV1DatasourcesDatasourceNameTablesTableNameGetErrors, ThrowOnError> => (options.client ?? client).get<GetTableDetailsApiV1DatasourcesDatasourceNameTablesTableNameGetResponses, GetTableDetailsApiV1DatasourcesDatasourceNameTablesTableNameGetErrors, ThrowOnError>({
+export const getTableDetailsApiV1DatasetStoresDatasetStoreNameTablesTableNameGet = <ThrowOnError extends boolean = false>(options: Options<GetTableDetailsApiV1DatasetStoresDatasetStoreNameTablesTableNameGetData, ThrowOnError>): RequestResult<GetTableDetailsApiV1DatasetStoresDatasetStoreNameTablesTableNameGetResponses, GetTableDetailsApiV1DatasetStoresDatasetStoreNameTablesTableNameGetErrors, ThrowOnError> => (options.client ?? client).get<GetTableDetailsApiV1DatasetStoresDatasetStoreNameTablesTableNameGetResponses, GetTableDetailsApiV1DatasetStoresDatasetStoreNameTablesTableNameGetErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'session_id',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
-    url: '/api/v1/datasources/{datasource_name}/tables/{table_name}',
+    url: '/api/v1/dataset-stores/{dataset_store_name}/tables/{table_name}',
     ...options
 });
 
@@ -679,14 +679,46 @@ export const getTableDetailsApiV1DatasourcesDatasourceNameTablesTableNameGet = <
  *
  * Preview data from a specific table
  */
-export const previewTableDataApiV1DatasourcesDatasourceNameTablesTableNamePreviewGet = <ThrowOnError extends boolean = false>(options: Options<PreviewTableDataApiV1DatasourcesDatasourceNameTablesTableNamePreviewGetData, ThrowOnError>): RequestResult<PreviewTableDataApiV1DatasourcesDatasourceNameTablesTableNamePreviewGetResponses, PreviewTableDataApiV1DatasourcesDatasourceNameTablesTableNamePreviewGetErrors, ThrowOnError> => (options.client ?? client).get<PreviewTableDataApiV1DatasourcesDatasourceNameTablesTableNamePreviewGetResponses, PreviewTableDataApiV1DatasourcesDatasourceNameTablesTableNamePreviewGetErrors, ThrowOnError>({
+export const previewTableDataApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewGet = <ThrowOnError extends boolean = false>(options: Options<PreviewTableDataApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewGetData, ThrowOnError>): RequestResult<PreviewTableDataApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewGetResponses, PreviewTableDataApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewGetErrors, ThrowOnError> => (options.client ?? client).get<PreviewTableDataApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewGetResponses, PreviewTableDataApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewGetErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'session_id',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
-    url: '/api/v1/datasources/{datasource_name}/tables/{table_name}/preview',
+    url: '/api/v1/dataset-stores/{dataset_store_name}/tables/{table_name}/preview',
     ...options
+});
+
+/**
+ * Delete Query
+ */
+export const deleteQueryApiV1DatasetStoresDatasetStoreNameQueriesTableNameDelete = <ThrowOnError extends boolean = false>(options: Options<DeleteQueryApiV1DatasetStoresDatasetStoreNameQueriesTableNameDeleteData, ThrowOnError>): RequestResult<DeleteQueryApiV1DatasetStoresDatasetStoreNameQueriesTableNameDeleteResponses, DeleteQueryApiV1DatasetStoresDatasetStoreNameQueriesTableNameDeleteErrors, ThrowOnError> => (options.client ?? client).delete<DeleteQueryApiV1DatasetStoresDatasetStoreNameQueriesTableNameDeleteResponses, DeleteQueryApiV1DatasetStoresDatasetStoreNameQueriesTableNameDeleteErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'session_id',
+            type: 'apiKey'
+        }, { scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/dataset-stores/{dataset_store_name}/queries/{table_name}',
+    ...options
+});
+
+/**
+ * Save Query
+ *
+ * Create or replace a saved query; the store runs it as a read-only, row-limited SELECT
+ */
+export const saveQueryApiV1DatasetStoresDatasetStoreNameQueriesTableNamePut = <ThrowOnError extends boolean = false>(options: Options<SaveQueryApiV1DatasetStoresDatasetStoreNameQueriesTableNamePutData, ThrowOnError>): RequestResult<SaveQueryApiV1DatasetStoresDatasetStoreNameQueriesTableNamePutResponses, SaveQueryApiV1DatasetStoresDatasetStoreNameQueriesTableNamePutErrors, ThrowOnError> => (options.client ?? client).put<SaveQueryApiV1DatasetStoresDatasetStoreNameQueriesTableNamePutResponses, SaveQueryApiV1DatasetStoresDatasetStoreNameQueriesTableNamePutErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'session_id',
+            type: 'apiKey'
+        }, { scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/dataset-stores/{dataset_store_name}/queries/{table_name}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
 });
 
 /**
@@ -694,13 +726,13 @@ export const previewTableDataApiV1DatasourcesDatasourceNameTablesTableNamePrevie
  *
  * Preview data from a specific table in columnar format (more efficient for wide tables)
  */
-export const previewTableDataColumnarApiV1DatasourcesDatasourceNameTablesTableNamePreviewColumnarGet = <ThrowOnError extends boolean = false>(options: Options<PreviewTableDataColumnarApiV1DatasourcesDatasourceNameTablesTableNamePreviewColumnarGetData, ThrowOnError>): RequestResult<PreviewTableDataColumnarApiV1DatasourcesDatasourceNameTablesTableNamePreviewColumnarGetResponses, PreviewTableDataColumnarApiV1DatasourcesDatasourceNameTablesTableNamePreviewColumnarGetErrors, ThrowOnError> => (options.client ?? client).get<PreviewTableDataColumnarApiV1DatasourcesDatasourceNameTablesTableNamePreviewColumnarGetResponses, PreviewTableDataColumnarApiV1DatasourcesDatasourceNameTablesTableNamePreviewColumnarGetErrors, ThrowOnError>({
+export const previewTableDataColumnarApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewColumnarGet = <ThrowOnError extends boolean = false>(options: Options<PreviewTableDataColumnarApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewColumnarGetData, ThrowOnError>): RequestResult<PreviewTableDataColumnarApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewColumnarGetResponses, PreviewTableDataColumnarApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewColumnarGetErrors, ThrowOnError> => (options.client ?? client).get<PreviewTableDataColumnarApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewColumnarGetResponses, PreviewTableDataColumnarApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewColumnarGetErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'session_id',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
-    url: '/api/v1/datasources/{datasource_name}/tables/{table_name}/preview-columnar',
+    url: '/api/v1/dataset-stores/{dataset_store_name}/tables/{table_name}/preview-columnar',
     ...options
 });
 
@@ -709,29 +741,29 @@ export const previewTableDataColumnarApiV1DatasourcesDatasourceNameTablesTableNa
  *
  * Stream preview data from a specific table for faster loading UX
  */
-export const previewTableDataStreamApiV1DatasourcesDatasourceNameTablesTableNamePreviewStreamGet = <ThrowOnError extends boolean = false>(options: Options<PreviewTableDataStreamApiV1DatasourcesDatasourceNameTablesTableNamePreviewStreamGetData, ThrowOnError>): RequestResult<PreviewTableDataStreamApiV1DatasourcesDatasourceNameTablesTableNamePreviewStreamGetResponses, PreviewTableDataStreamApiV1DatasourcesDatasourceNameTablesTableNamePreviewStreamGetErrors, ThrowOnError> => (options.client ?? client).get<PreviewTableDataStreamApiV1DatasourcesDatasourceNameTablesTableNamePreviewStreamGetResponses, PreviewTableDataStreamApiV1DatasourcesDatasourceNameTablesTableNamePreviewStreamGetErrors, ThrowOnError>({
+export const previewTableDataStreamApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewStreamGet = <ThrowOnError extends boolean = false>(options: Options<PreviewTableDataStreamApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewStreamGetData, ThrowOnError>): RequestResult<PreviewTableDataStreamApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewStreamGetResponses, PreviewTableDataStreamApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewStreamGetErrors, ThrowOnError> => (options.client ?? client).get<PreviewTableDataStreamApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewStreamGetResponses, PreviewTableDataStreamApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewStreamGetErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'session_id',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
-    url: '/api/v1/datasources/{datasource_name}/tables/{table_name}/preview-stream',
+    url: '/api/v1/dataset-stores/{dataset_store_name}/tables/{table_name}/preview-stream',
     ...options
 });
 
 /**
- * Upload File To Datasource
+ * Upload File To Dataset Store
  *
- * Upload a file to a data source that supports uploads
+ * Upload a file to a dataset store that supports uploads
  */
-export const uploadFileToDatasourceApiV1DatasourcesDatasourceNameUploadPost = <ThrowOnError extends boolean = false>(options: Options<UploadFileToDatasourceApiV1DatasourcesDatasourceNameUploadPostData, ThrowOnError>): RequestResult<UploadFileToDatasourceApiV1DatasourcesDatasourceNameUploadPostResponses, UploadFileToDatasourceApiV1DatasourcesDatasourceNameUploadPostErrors, ThrowOnError> => (options.client ?? client).post<UploadFileToDatasourceApiV1DatasourcesDatasourceNameUploadPostResponses, UploadFileToDatasourceApiV1DatasourcesDatasourceNameUploadPostErrors, ThrowOnError>({
+export const uploadFileToDatasetStoreApiV1DatasetStoresDatasetStoreNameUploadPost = <ThrowOnError extends boolean = false>(options: Options<UploadFileToDatasetStoreApiV1DatasetStoresDatasetStoreNameUploadPostData, ThrowOnError>): RequestResult<UploadFileToDatasetStoreApiV1DatasetStoresDatasetStoreNameUploadPostResponses, UploadFileToDatasetStoreApiV1DatasetStoresDatasetStoreNameUploadPostErrors, ThrowOnError> => (options.client ?? client).post<UploadFileToDatasetStoreApiV1DatasetStoresDatasetStoreNameUploadPostResponses, UploadFileToDatasetStoreApiV1DatasetStoresDatasetStoreNameUploadPostErrors, ThrowOnError>({
     ...formDataBodySerializer,
     security: [{
             in: 'cookie',
             name: 'session_id',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
-    url: '/api/v1/datasources/{datasource_name}/upload',
+    url: '/api/v1/dataset-stores/{dataset_store_name}/upload',
     ...options,
     headers: {
         'Content-Type': null,
@@ -744,14 +776,14 @@ export const uploadFileToDatasourceApiV1DatasourcesDatasourceNameUploadPost = <T
  *
  * Create a materialized view from a SQL query - query from source, save to destination
  */
-export const createViewFromSqlApiV1DatasourcesCreateViewPost = <ThrowOnError extends boolean = false>(options: Options<CreateViewFromSqlApiV1DatasourcesCreateViewPostData, ThrowOnError>): RequestResult<CreateViewFromSqlApiV1DatasourcesCreateViewPostResponses, CreateViewFromSqlApiV1DatasourcesCreateViewPostErrors, ThrowOnError> => (options.client ?? client).post<CreateViewFromSqlApiV1DatasourcesCreateViewPostResponses, CreateViewFromSqlApiV1DatasourcesCreateViewPostErrors, ThrowOnError>({
+export const createViewFromSqlApiV1DatasetStoresCreateViewPost = <ThrowOnError extends boolean = false>(options: Options<CreateViewFromSqlApiV1DatasetStoresCreateViewPostData, ThrowOnError>): RequestResult<CreateViewFromSqlApiV1DatasetStoresCreateViewPostResponses, CreateViewFromSqlApiV1DatasetStoresCreateViewPostErrors, ThrowOnError> => (options.client ?? client).post<CreateViewFromSqlApiV1DatasetStoresCreateViewPostResponses, CreateViewFromSqlApiV1DatasetStoresCreateViewPostErrors, ThrowOnError>({
     ...urlSearchParamsBodySerializer,
     security: [{
             in: 'cookie',
             name: 'session_id',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
-    url: '/api/v1/datasources/create-view',
+    url: '/api/v1/dataset-stores/create-view',
     ...options,
     headers: {
         'Content-Type': 'application/x-www-form-urlencoded',
@@ -764,14 +796,14 @@ export const createViewFromSqlApiV1DatasourcesCreateViewPost = <ThrowOnError ext
  *
  * Preview the results of a SQL query before creating a view
  */
-export const previewSqlQueryApiV1DatasourcesDatasourceNamePreviewQueryPost = <ThrowOnError extends boolean = false>(options: Options<PreviewSqlQueryApiV1DatasourcesDatasourceNamePreviewQueryPostData, ThrowOnError>): RequestResult<PreviewSqlQueryApiV1DatasourcesDatasourceNamePreviewQueryPostResponses, PreviewSqlQueryApiV1DatasourcesDatasourceNamePreviewQueryPostErrors, ThrowOnError> => (options.client ?? client).post<PreviewSqlQueryApiV1DatasourcesDatasourceNamePreviewQueryPostResponses, PreviewSqlQueryApiV1DatasourcesDatasourceNamePreviewQueryPostErrors, ThrowOnError>({
+export const previewSqlQueryApiV1DatasetStoresDatasetStoreNamePreviewQueryPost = <ThrowOnError extends boolean = false>(options: Options<PreviewSqlQueryApiV1DatasetStoresDatasetStoreNamePreviewQueryPostData, ThrowOnError>): RequestResult<PreviewSqlQueryApiV1DatasetStoresDatasetStoreNamePreviewQueryPostResponses, PreviewSqlQueryApiV1DatasetStoresDatasetStoreNamePreviewQueryPostErrors, ThrowOnError> => (options.client ?? client).post<PreviewSqlQueryApiV1DatasetStoresDatasetStoreNamePreviewQueryPostResponses, PreviewSqlQueryApiV1DatasetStoresDatasetStoreNamePreviewQueryPostErrors, ThrowOnError>({
     ...urlSearchParamsBodySerializer,
     security: [{
             in: 'cookie',
             name: 'session_id',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
-    url: '/api/v1/datasources/{datasource_name}/preview-query',
+    url: '/api/v1/dataset-stores/{dataset_store_name}/preview-query',
     ...options,
     headers: {
         'Content-Type': 'application/x-www-form-urlencoded',
@@ -784,14 +816,14 @@ export const previewSqlQueryApiV1DatasourcesDatasourceNamePreviewQueryPost = <Th
  *
  * Initiate a multipart upload for large files
  */
-export const initiateMultipartUploadApiV1DatasourcesDatasourceNameUploadInitiatePost = <ThrowOnError extends boolean = false>(options: Options<InitiateMultipartUploadApiV1DatasourcesDatasourceNameUploadInitiatePostData, ThrowOnError>): RequestResult<InitiateMultipartUploadApiV1DatasourcesDatasourceNameUploadInitiatePostResponses, InitiateMultipartUploadApiV1DatasourcesDatasourceNameUploadInitiatePostErrors, ThrowOnError> => (options.client ?? client).post<InitiateMultipartUploadApiV1DatasourcesDatasourceNameUploadInitiatePostResponses, InitiateMultipartUploadApiV1DatasourcesDatasourceNameUploadInitiatePostErrors, ThrowOnError>({
+export const initiateMultipartUploadApiV1DatasetStoresDatasetStoreNameUploadInitiatePost = <ThrowOnError extends boolean = false>(options: Options<InitiateMultipartUploadApiV1DatasetStoresDatasetStoreNameUploadInitiatePostData, ThrowOnError>): RequestResult<InitiateMultipartUploadApiV1DatasetStoresDatasetStoreNameUploadInitiatePostResponses, InitiateMultipartUploadApiV1DatasetStoresDatasetStoreNameUploadInitiatePostErrors, ThrowOnError> => (options.client ?? client).post<InitiateMultipartUploadApiV1DatasetStoresDatasetStoreNameUploadInitiatePostResponses, InitiateMultipartUploadApiV1DatasetStoresDatasetStoreNameUploadInitiatePostErrors, ThrowOnError>({
     ...urlSearchParamsBodySerializer,
     security: [{
             in: 'cookie',
             name: 'session_id',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
-    url: '/api/v1/datasources/{datasource_name}/upload/initiate',
+    url: '/api/v1/dataset-stores/{dataset_store_name}/upload/initiate',
     ...options,
     headers: {
         'Content-Type': 'application/x-www-form-urlencoded',
@@ -804,14 +836,14 @@ export const initiateMultipartUploadApiV1DatasourcesDatasourceNameUploadInitiate
  *
  * Upload a single chunk of a multipart upload
  */
-export const uploadChunkApiV1DatasourcesDatasourceNameUploadUploadIdChunkChunkNumberPost = <ThrowOnError extends boolean = false>(options: Options<UploadChunkApiV1DatasourcesDatasourceNameUploadUploadIdChunkChunkNumberPostData, ThrowOnError>): RequestResult<UploadChunkApiV1DatasourcesDatasourceNameUploadUploadIdChunkChunkNumberPostResponses, UploadChunkApiV1DatasourcesDatasourceNameUploadUploadIdChunkChunkNumberPostErrors, ThrowOnError> => (options.client ?? client).post<UploadChunkApiV1DatasourcesDatasourceNameUploadUploadIdChunkChunkNumberPostResponses, UploadChunkApiV1DatasourcesDatasourceNameUploadUploadIdChunkChunkNumberPostErrors, ThrowOnError>({
+export const uploadChunkApiV1DatasetStoresDatasetStoreNameUploadUploadIdChunkChunkNumberPost = <ThrowOnError extends boolean = false>(options: Options<UploadChunkApiV1DatasetStoresDatasetStoreNameUploadUploadIdChunkChunkNumberPostData, ThrowOnError>): RequestResult<UploadChunkApiV1DatasetStoresDatasetStoreNameUploadUploadIdChunkChunkNumberPostResponses, UploadChunkApiV1DatasetStoresDatasetStoreNameUploadUploadIdChunkChunkNumberPostErrors, ThrowOnError> => (options.client ?? client).post<UploadChunkApiV1DatasetStoresDatasetStoreNameUploadUploadIdChunkChunkNumberPostResponses, UploadChunkApiV1DatasetStoresDatasetStoreNameUploadUploadIdChunkChunkNumberPostErrors, ThrowOnError>({
     ...formDataBodySerializer,
     security: [{
             in: 'cookie',
             name: 'session_id',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
-    url: '/api/v1/datasources/{datasource_name}/upload/{upload_id}/chunk/{chunk_number}',
+    url: '/api/v1/dataset-stores/{dataset_store_name}/upload/{upload_id}/chunk/{chunk_number}',
     ...options,
     headers: {
         'Content-Type': null,
@@ -824,14 +856,14 @@ export const uploadChunkApiV1DatasourcesDatasourceNameUploadUploadIdChunkChunkNu
  *
  * Complete a multipart upload by assembling chunks
  */
-export const completeMultipartUploadApiV1DatasourcesDatasourceNameUploadUploadIdCompletePost = <ThrowOnError extends boolean = false>(options: Options<CompleteMultipartUploadApiV1DatasourcesDatasourceNameUploadUploadIdCompletePostData, ThrowOnError>): RequestResult<CompleteMultipartUploadApiV1DatasourcesDatasourceNameUploadUploadIdCompletePostResponses, CompleteMultipartUploadApiV1DatasourcesDatasourceNameUploadUploadIdCompletePostErrors, ThrowOnError> => (options.client ?? client).post<CompleteMultipartUploadApiV1DatasourcesDatasourceNameUploadUploadIdCompletePostResponses, CompleteMultipartUploadApiV1DatasourcesDatasourceNameUploadUploadIdCompletePostErrors, ThrowOnError>({
+export const completeMultipartUploadApiV1DatasetStoresDatasetStoreNameUploadUploadIdCompletePost = <ThrowOnError extends boolean = false>(options: Options<CompleteMultipartUploadApiV1DatasetStoresDatasetStoreNameUploadUploadIdCompletePostData, ThrowOnError>): RequestResult<CompleteMultipartUploadApiV1DatasetStoresDatasetStoreNameUploadUploadIdCompletePostResponses, CompleteMultipartUploadApiV1DatasetStoresDatasetStoreNameUploadUploadIdCompletePostErrors, ThrowOnError> => (options.client ?? client).post<CompleteMultipartUploadApiV1DatasetStoresDatasetStoreNameUploadUploadIdCompletePostResponses, CompleteMultipartUploadApiV1DatasetStoresDatasetStoreNameUploadUploadIdCompletePostErrors, ThrowOnError>({
     ...urlSearchParamsBodySerializer,
     security: [{
             in: 'cookie',
             name: 'session_id',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
-    url: '/api/v1/datasources/{datasource_name}/upload/{upload_id}/complete',
+    url: '/api/v1/dataset-stores/{dataset_store_name}/upload/{upload_id}/complete',
     ...options,
     headers: {
         'Content-Type': 'application/x-www-form-urlencoded',
@@ -1079,7 +1111,7 @@ export const getAuthConfigApiAuthConfigGet = <ThrowOnError extends boolean = fal
 /**
  * Auth Logout
  *
- * Logout user by clearing their session from cache and all cookies
+ * Logout user by deleting their session and clearing all cookies
  */
 export const authLogoutApiAuthLogoutGet = <ThrowOnError extends boolean = false>(options?: Options<AuthLogoutApiAuthLogoutGetData, ThrowOnError>): RequestResult<AuthLogoutApiAuthLogoutGetResponses, unknown, ThrowOnError> => (options?.client ?? client).get<AuthLogoutApiAuthLogoutGetResponses, unknown, ThrowOnError>({
     security: [{

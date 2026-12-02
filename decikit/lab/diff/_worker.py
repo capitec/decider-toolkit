@@ -13,7 +13,7 @@ from pathlib import Path
 import polars as pl
 
 from decikit.lab.diff._hash import snapshot
-from decikit.steps._entry import import_flow
+from decikit.pipeline.steps._entry import import_flow
 
 
 def main(stdin=sys.stdin, stdout=sys.stdout) -> None:

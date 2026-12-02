@@ -20,15 +20,15 @@ import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
 import { Loader2, Play, Eye } from "lucide-react";
 import {
-  listDatasourcesApiV1DatasourcesGet,
-  listDatasourceTablesApiV1DatasourcesDatasourceNameTablesGet,
+  listDatasetStoresApiV1DatasetStoresGet,
+  listDatasetStoreTablesApiV1DatasetStoresDatasetStoreNameTablesGet,
 } from "@/api";
-import type { DataSourceInfo } from "@/api/types.gen";
+import type { DatasetStoreInfo } from "@/api/types.gen";
 
 interface CreateViewDialogProps {
   open: boolean;
   onClose: () => void;
-  onViewCreated?: (viewName: string, datasourceName: string) => void;
+  onViewCreated?: (viewName: string, datasetStoreName: string) => void;
 }
 
 interface PreviewData {
@@ -42,10 +42,10 @@ export const CreateViewDialog: React.FC<CreateViewDialogProps> = ({
   onClose,
   onViewCreated
 }) => {
-  const [sourceDatasources, setSourceDatasources] = useState<Record<string, DataSourceInfo>>({});
-  const [destDatasources, setDestDatasources] = useState<Record<string, DataSourceInfo>>({});
-  const [selectedSourceDatasource, setSelectedSourceDatasource] = useState<string>('');
-  const [selectedDestDatasource, setSelectedDestDatasource] = useState<string>('');
+  const [sourceDatasetStores, setSourceDatasetStores] = useState<Record<string, DatasetStoreInfo>>({});
+  const [destDatasetStores, setDestDatasetStores] = useState<Record<string, DatasetStoreInfo>>({});
+  const [selectedSourceDatasetStore, setSelectedSourceDatasetStore] = useState<string>('');
+  const [selectedDestDatasetStore, setSelectedDestDatasetStore] = useState<string>('');
   const [selectedTable, setSelectedTable] = useState<string>('');
   const [viewName, setViewName] = useState<string>('');
   const [sqlQuery, setSqlQuery] = useState<string>('');
@@ -58,10 +58,10 @@ export const CreateViewDialog: React.FC<CreateViewDialogProps> = ({
 
   useEffect(() => {
     if (open) {
-      fetchDatasources();
+      fetchDatasetStores();
       // Reset state when dialog opens
-      setSelectedSourceDatasource('');
-      setSelectedDestDatasource('');
+      setSelectedSourceDatasetStore('');
+      setSelectedDestDatasetStore('');
       setSelectedTable('');
       setViewName('');
       setSqlQuery('');
@@ -70,10 +70,10 @@ export const CreateViewDialog: React.FC<CreateViewDialogProps> = ({
   }, [open]);
 
   useEffect(() => {
-    if (selectedSourceDatasource) {
-      fetchTables(selectedSourceDatasource);
+    if (selectedSourceDatasetStore) {
+      fetchTables(selectedSourceDatasetStore);
     }
-  }, [selectedSourceDatasource]);
+  }, [selectedSourceDatasetStore]);
 
   useEffect(() => {
     if (selectedTable) {
@@ -82,14 +82,14 @@ export const CreateViewDialog: React.FC<CreateViewDialogProps> = ({
     }
   }, [selectedTable]);
 
-  const fetchDatasources = async () => {
+  const fetchDatasetStores = async () => {
     try {
-      const response = await listDatasourcesApiV1DatasourcesGet();
+      const response = await listDatasetStoresApiV1DatasetStoresGet();
       if (response.data) {
-        const sourceRecord: Record<string, DataSourceInfo> = {};
-        const destRecord: Record<string, DataSourceInfo> = {};
+        const sourceRecord: Record<string, DatasetStoreInfo> = {};
+        const destRecord: Record<string, DatasetStoreInfo> = {};
 
-        response.data.datasources.forEach(ds => {
+        response.data.dataset_stores.forEach(ds => {
           // Source: needs discovery capability
           if (ds.capabilities.includes('discovery')) {
             sourceRecord[ds.name] = ds;
@@ -100,24 +100,24 @@ export const CreateViewDialog: React.FC<CreateViewDialogProps> = ({
           }
         });
 
-        setSourceDatasources(sourceRecord);
-        setDestDatasources(destRecord);
+        setSourceDatasetStores(sourceRecord);
+        setDestDatasetStores(destRecord);
       }
     } catch (error) {
-      console.error('Failed to fetch datasources:', error);
+      console.error('Failed to fetch dataset stores:', error);
       toast({
         title: "Error",
-        description: "Failed to load datasources",
+        description: "Failed to load dataset stores",
         variant: "destructive"
       });
     }
   };
 
-  const fetchTables = async (datasourceName: string) => {
+  const fetchTables = async (datasetStoreName: string) => {
     try {
       setLoadingTables(true);
-      const response = await listDatasourceTablesApiV1DatasourcesDatasourceNameTablesGet({
-        path: { datasource_name: datasourceName },
+      const response = await listDatasetStoreTablesApiV1DatasetStoresDatasetStoreNameTablesGet({
+        path: { dataset_store_name: datasetStoreName },
         query: { page: 1, page_size: 1000 }
       });
 
@@ -138,10 +138,10 @@ export const CreateViewDialog: React.FC<CreateViewDialogProps> = ({
   };
 
   const handlePreview = async () => {
-    if (!selectedSourceDatasource || !selectedTable || !sqlQuery.trim()) {
+    if (!selectedSourceDatasetStore || !selectedTable || !sqlQuery.trim()) {
       toast({
         title: "Error",
-        description: "Please select source datasource, table, and provide SQL query",
+        description: "Please select source dataset store, table, and provide SQL query",
         variant: "destructive"
       });
       return;
@@ -157,7 +157,7 @@ export const CreateViewDialog: React.FC<CreateViewDialogProps> = ({
       formData.append('sql_query', sqlQuery);
 
       const response = await fetch(
-        `/api/v1/datasources/${selectedSourceDatasource}/preview-query?limit=20`,
+        `/api/v1/dataset-stores/${selectedSourceDatasetStore}/preview-query?limit=20`,
         {
           method: 'POST',
           body: formData,
@@ -190,10 +190,10 @@ export const CreateViewDialog: React.FC<CreateViewDialogProps> = ({
   };
 
   const handleCreateView = async () => {
-    if (!selectedSourceDatasource || !selectedDestDatasource || !selectedTable || !viewName.trim() || !sqlQuery.trim()) {
+    if (!selectedSourceDatasetStore || !selectedDestDatasetStore || !selectedTable || !viewName.trim() || !sqlQuery.trim()) {
       toast({
         title: "Error",
-        description: "Please fill in all fields including source and destination datasources",
+        description: "Please fill in all fields including source and destination dataset stores",
         variant: "destructive"
       });
       return;
@@ -214,14 +214,14 @@ export const CreateViewDialog: React.FC<CreateViewDialogProps> = ({
 
       // Create view - query from source, save to destination
       const formData = new FormData();
-      formData.append('source_datasource', selectedSourceDatasource);
-      formData.append('dest_datasource', selectedDestDatasource);
+      formData.append('source_dataset_store', selectedSourceDatasetStore);
+      formData.append('dest_dataset_store', selectedDestDatasetStore);
       formData.append('source_table', selectedTable);
       formData.append('view_name', viewName);
       formData.append('sql_query', sqlQuery);
 
       const createResponse = await fetch(
-        `/api/v1/datasources/create-view`,
+        `/api/v1/dataset-stores/create-view`,
         {
           method: 'POST',
           body: formData,
@@ -243,11 +243,11 @@ export const CreateViewDialog: React.FC<CreateViewDialogProps> = ({
       // Notify parent and close
       toast({
         title: "View Created Successfully",
-        description: `View "${createResult.table_name}" is now available in ${selectedDestDatasource}`,
+        description: `View "${createResult.table_name}" is now available in ${selectedDestDatasetStore}`,
       });
 
       if (onViewCreated) {
-        onViewCreated(createResult.table_name, selectedDestDatasource);
+        onViewCreated(createResult.table_name, selectedDestDatasetStore);
       }
 
       onClose();
@@ -274,17 +274,17 @@ export const CreateViewDialog: React.FC<CreateViewDialogProps> = ({
         </DialogHeader>
 
         <div className="space-y-4 py-4 flex-1 overflow-y-auto">
-          {/* Source datasource selector */}
+          {/* Source dataset store selector */}
           <div className="space-y-2">
-            <label className="text-sm font-medium">Source Datasource (Read From)</label>
-            <Select value={selectedSourceDatasource} onValueChange={setSelectedSourceDatasource}>
+            <label className="text-sm font-medium">Source Dataset Store (Read From)</label>
+            <Select value={selectedSourceDatasetStore} onValueChange={setSelectedSourceDatasetStore}>
               <SelectTrigger>
-                <SelectValue placeholder="Select source datasource" />
+                <SelectValue placeholder="Select source dataset store" />
               </SelectTrigger>
               <SelectContent>
-                {Object.entries(sourceDatasources).map(([name, ds]) => (
+                {Object.entries(sourceDatasetStores).map(([name, ds]) => (
                   <SelectItem key={name} value={name}>
-                    {ds.display_name} ({ds.provider})
+                    {ds.display_name} ({ds.type})
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -297,7 +297,7 @@ export const CreateViewDialog: React.FC<CreateViewDialogProps> = ({
             <Select
               value={selectedTable}
               onValueChange={setSelectedTable}
-              disabled={!selectedSourceDatasource || loadingTables}
+              disabled={!selectedSourceDatasetStore || loadingTables}
             >
               <SelectTrigger>
                 <SelectValue placeholder={loadingTables ? "Loading tables..." : "Select source table"} />
@@ -312,17 +312,17 @@ export const CreateViewDialog: React.FC<CreateViewDialogProps> = ({
             </Select>
           </div>
 
-          {/* Destination datasource selector */}
+          {/* Destination dataset store selector */}
           <div className="space-y-2">
-            <label className="text-sm font-medium">Destination Datasource (Save To)</label>
-            <Select value={selectedDestDatasource} onValueChange={setSelectedDestDatasource}>
+            <label className="text-sm font-medium">Destination Dataset Store (Save To)</label>
+            <Select value={selectedDestDatasetStore} onValueChange={setSelectedDestDatasetStore}>
               <SelectTrigger>
-                <SelectValue placeholder="Select destination datasource" />
+                <SelectValue placeholder="Select destination dataset store" />
               </SelectTrigger>
               <SelectContent>
-                {Object.entries(destDatasources).map(([name, ds]) => (
+                {Object.entries(destDatasetStores).map(([name, ds]) => (
                   <SelectItem key={name} value={name}>
-                    {ds.display_name} ({ds.provider})
+                    {ds.display_name} ({ds.type})
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -424,7 +424,7 @@ export const CreateViewDialog: React.FC<CreateViewDialogProps> = ({
           </Button>
           <Button
             onClick={handleCreateView}
-            disabled={loading || !selectedSourceDatasource || !selectedDestDatasource || !selectedTable || !viewName.trim() || !sqlQuery.trim()}
+            disabled={loading || !selectedSourceDatasetStore || !selectedDestDatasetStore || !selectedTable || !viewName.trim() || !sqlQuery.trim()}
           >
             {loading ? (
               <>

@@ -13,7 +13,7 @@ import {
   AlertCircle,
   X
 } from 'lucide-react';
-import { DataSourceInfo, UploadResponse } from '../../types/datasource-types';
+import { DatasetStoreInfo, UploadResponse } from '../../types/dataset-store-types';
 
 interface FileUpload {
   id: string;
@@ -25,13 +25,13 @@ interface FileUpload {
 }
 
 interface FileUploaderProps {
-  datasourceName: string;
-  datasourceInfo: DataSourceInfo;
+  datasetStoreName: string;
+  datasetStoreInfo: DatasetStoreInfo;
 }
 
 export const FileUploader: React.FC<FileUploaderProps> = ({
-  datasourceName,
-  datasourceInfo
+  datasetStoreName,
+  datasetStoreInfo
 }) => {
   const [uploads, setUploads] = useState<FileUpload[]>([]);
   const [dragActive, setDragActive] = useState(false);
@@ -58,7 +58,7 @@ export const FileUploader: React.FC<FileUploaderProps> = ({
 
       // Upload file with progress tracking
       const response = await fetch(
-        `/api/v1/datasources/${encodeURIComponent(datasourceName)}/upload`,
+        `/api/v1/dataset-stores/${encodeURIComponent(datasetStoreName)}/upload`,
         {
           method: 'POST',
           body: formData,
@@ -186,7 +186,7 @@ export const FileUploader: React.FC<FileUploaderProps> = ({
         <CardTitle className="flex items-center justify-between">
           <div className="flex items-center">
             <CloudUpload className="w-5 h-5 mr-2" />
-            Upload to {datasourceInfo.display_name}
+            Upload to {datasetStoreInfo.display_name}
             {pendingUploads > 0 && (
               <Badge className="ml-2" variant="outline">
                 {pendingUploads} uploading

@@ -1,0 +1,79 @@
+"""`Bins.from_cuts` and `Bins.from_categories` build valid bins, with each special value and missing in a bin of its own."""
+import pytest
+
+from decikit.types.bins import Bins
+from decikit.types.variables import MISSING_VALUE, SpecialValue
+
+
+def test_cuts_make_intervals_labelled_as_polars_cut_labels_them():
+    bins = Bins.from_cuts([600, 650.5])
+
+    assert bins.labels == ("(-inf, 600]", "(600, 650.5]", "(650.5, inf]", "missing")
+    assert [b.kind for b in bins.bins] == ["interval", "interval", "interval", "special"]
+    assert bins.bins[-1].special == MISSING_VALUE
+
+
+def test_left_closed_cuts_are_labelled_left_closed():
+    assert Bins.from_cuts([1], closed="left").labels == ("[-inf, 1)", "[1, inf)", "missing")
+
+
+def test_cuts_are_sorted_and_deduplicated_without_changing_the_callers_list():
+    cuts = [40, 25, 40]
+
+    bins = Bins.from_cuts(cuts)
+
+    assert cuts == [40, 25, 40]
+    assert bins.labels[:3] == ("(-inf, 25]", "(25, 40]", "(40, inf]")
+
+
+def test_no_cuts_is_one_interval_over_every_number():
+    assert Bins.from_cuts([]).labels == ("(-inf, inf]", "missing")
+
+
+def test_each_special_value_gets_its_own_bin_before_missing():
+    no_bureau = SpecialValue(name="no_bureau", code=-998)
+
+    bins = Bins.from_cuts([0], special_values=[-999, no_bureau])
+
+    assert bins.labels == ("(-inf, 0]", "(0, inf]", "-999", "no_bureau", "missing")
+    assert [b.special.code for b in bins.bins[2:]] == [-999, -998, None]
+
+
+def test_a_missing_special_value_given_is_not_added_twice():
+    bins = Bins.from_cuts([0], special_values=[SpecialValue(name="null", code=None)])
+
+    assert bins.labels == ("(-inf, 0]", "(0, inf]", "null")
+
+
+def test_labels_replace_the_interval_labels():
+    assert Bins.from_cuts([25], labels=["young", "old"]).labels == ("young", "old", "missing")
+    with pytest.raises(ValueError, match="1 cuts make 2 interval bins, but 3 labels"):
+        Bins.from_cuts([25], labels=["a", "b", "c"])
+
+
+def test_category_groups_make_one_bin_each():
+    bins = Bins.from_categories(["gold", ["silver", "bronze"]], feature="tier")
+
+    assert bins.labels == ("gold", "silver, bronze", "missing")
+    assert bins.bins[1].categories == ("silver", "bronze")
+    assert bins.feature == "tier"
+
+
+def test_a_level_in_two_groups_is_refused():
+    with pytest.raises(ValueError, match="more than one bin"):
+        Bins.from_categories(["gold", ["gold", "silver"]])
+
+
+def test_with_woe_sets_the_woe_of_every_bin_on_a_copy():
+    bins = Bins.from_cuts([0])
+
+    fitted = bins.with_woe([-0.5, 0.25, 0.0])
+
+    assert [b.woe for b in fitted.bins] == [-0.5, 0.25, 0.0]
+    assert all(b.woe is None for b in bins.bins)
+
+
+def test_built_bins_round_trip_through_json():
+    bins = Bins.from_cuts([25.5, 40], special_values=[-999], feature="age")
+
+    assert Bins.load(bins.to_json()) == bins

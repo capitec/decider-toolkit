@@ -14,8 +14,8 @@ export interface FlowRef {
 
 const EXCLUDE = "**/{node_modules,.venv,venv,.git,__pycache__,site-packages,dist,build,configs}/**";
 const DECIKIT_IMPORT = /^\s*(from|import)\s+decikit\b/m;
-// What `find_pipelines` offers: `def build`, a zero-arg `*_pipeline`/`*_flow` factory, or a module-level flow/dag/branch/loop.
-const PIPELINE = /^(?:def\s+(build|\w*_pipeline|\w*_flow|pipeline|flow)\s*\(|(\w+)\s*(?::[^=\n]+)?=\s*(?:flow|dag|branch|loop)\()/gm;
+// What `find_pipelines` offers: `def build`, a zero-arg `*_pipeline`/`*_flow` factory, or a module-level flow/dag/branch/loop/each/optimise.
+const PIPELINE = /^(?:def\s+(build|\w*_pipeline|\w*_flow|pipeline|flow)\s*\(|(\w+)\s*(?::[^=\n]+)?=\s*(?:flow|dag|branch|loop|each|optimise)\()/gm;
 
 export function isFlowPath(file: string): boolean {
   return /\.(ya?ml|json)$/i.test(file);

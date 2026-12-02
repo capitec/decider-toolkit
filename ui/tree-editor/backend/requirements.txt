@@ -15,6 +15,7 @@ greenlet  # SQLAlchemy async needs it; not pulled in on every platform
 asyncpg
 # boto3 sql auth
 boto3
+sqlglot  # query dataset stores
 
 # Migrations ( TODO move to new image )
 alembic

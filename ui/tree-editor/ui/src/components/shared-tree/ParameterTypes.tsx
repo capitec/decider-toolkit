@@ -2,7 +2,7 @@
  * Shared parameter/variable types used across tree editor and flat-rules
  */
 
-import { PolarsDataType, PolarsType } from '@/types/datasource-types';
+import { PolarsDataType, PolarsType } from '@/types/dataset-store-types';
 
 /**
  * Generic parameter definition used in parameter management

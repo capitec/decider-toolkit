@@ -16,6 +16,9 @@ env:
 jobs:
   # ── 1. Resolve version from git tags (hatch-vcs) ──────────────────────────
   version:
+    # Private repo (CodeArtifact configured) uses release-private.yml instead.
+    # Every other job depends on this one, so skipping it skips the whole release.
+    if: vars.CODEARTIFACT_DOMAIN == ''
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.get.outputs.version }}
@@ -297,11 +300,9 @@ jobs:
           git push origin "v${VERSION}" || true
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ needs.version.outputs.version }}
-          name:     Release ${{ needs.version.outputs.version }}
-          generate_release_notes: true
-          files: |
-            dist/*
-            /tmp/docs-bundle/docs-site.tar.gz
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          gh release create "v${VERSION}" dist/* /tmp/docs-bundle/docs-site.tar.gz \
+            --title "Release ${VERSION}" --generate-notes

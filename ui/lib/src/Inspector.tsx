@@ -80,12 +80,6 @@ function NodeBody({ ir, path, nodes, onSelect, onReveal, runtime, can, send, onC
       {call?.formula && <pre className="formula">returns {call.formula}</pre>}
       {call ? (
         <>
-          <Section title="Reads" hint="click a value to find every step that touches it">
-            <Chips names={call.inputs} onPick={(n) => onSelect({ kind: "value", name: n })} />
-          </Section>
-          <Section title="Writes">
-            <Chips names={call.outputs} onPick={(n) => onSelect({ kind: "value", name: n })} />
-          </Section>
           {Object.keys(call.params).length > 0 && (
             <Section title="Params">
               <div className="params-list">

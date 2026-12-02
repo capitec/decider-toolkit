@@ -119,8 +119,8 @@ function vscodeState(h: Host): AgentState {
       setBreakpointNodes(ir, new Set(nodes));
       return [...currentBreakpoints(ir)];
     },
-    async debugFlow(file, pipeline, dataset) {
-      await debugFlow(file, pipeline, dataset, undefined, false);
+    async debugFlow(file, pipeline) {
+      await debugFlow(file, pipeline, false);
       return nextStop();
     },
     async debugControl(action) {

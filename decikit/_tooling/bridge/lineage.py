@@ -1,7 +1,7 @@
 """Runtime lineage: which recorded versions a value was computed from, up to now."""
 from __future__ import annotations
 
-from decikit._engine.wiring.plan import Branch, Call, Loop, Sequence
+from decikit.pipeline._engine.wiring.plan import Branch, Call, Loop, Sequence
 
 
 def _producers(root) -> dict[int, tuple]:
@@ -51,6 +51,17 @@ def _sources(state, how, row):
                 return [branch.condition.writes[0], merge.arms[k] or merge.prior]
         return [branch.condition.writes[0], *(a for a in merge.arms if a), *([merge.prior] if merge.prior else [])]
     return [how[1].last, how[1].initial]
+
+
+def names(state, plan) -> list[str]:
+    """Every column the flow names or has written, sorted."""
+    return sorted({v.name for v in plan.versions} | set(state.chains))
+
+
+def written(state, plan, name):
+    """The input versions of `name`, then the ones written so far, in production order."""
+    inputs = [v for v in plan.versions if v.producer is None and v.name == name]
+    return inputs + [v for v in state.chains.get(name, ()) if v.id in state.values]
 
 
 def attribution(state, name, versions, row, steps):

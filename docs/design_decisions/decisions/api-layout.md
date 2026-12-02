@@ -64,10 +64,10 @@ The rules that shape the public surface (layers, private names, checks, diff, th
 
 ## Kernel functions come in two layers under one contract
 
-- Implicit semantics (`round`, `**`, string ops on spans, decimal operators) are `@overload`/`@intrinsic` in `_engine/compile/semantics/`, only on the toolkit's own numba types or concrete builtin signatures. Functions users call live in `decikit/ops/<domain>.py` as `@register_jitable`, one source for Python and kernels.
-- Why: an overload on a generic type (all ints, bare tuples) would hijack user code in the whole process. `SALT` hashes every file in `semantics/`, `ops/`, `span.py` and `decimal_type.py` by walking, so a new file cannot leave stale disk-cached machine code.
+- Implicit semantics (`round`, `**`, string ops on spans, decimal operators) are `@overload`/`@intrinsic` in each type's `decikit/types/<type>/_operators.py` (number semantics in `_engine/compile/semantics/`), only on the toolkit's own numba types or concrete builtin signatures. Functions users call live in `decikit/types/<type>/__init__.py` as `@register_jitable`, one source for Python and kernels.
+- Why: an overload on a generic type (all ints, bare tuples) would hijack user code in the whole process. `SALT` hashes every file in `semantics/` and `decikit/types/`, plus `_utils/numba_intrinsics.py`, by walking, so a new file cannot leave stale disk-cached machine code.
 - Same answer in every mode, pure, nogil-safe; third parties write `@helper` functions or their own `register_jitable` modules, never overloads. `fingerprint` follows `module.attr` calls, so editing a helper module invalidates dependent kernels.
-- Domain modules are named `text` and `decimal`, not `str`; `from decikit.ops import decimal` shadowing stdlib `decimal` is accepted since stdlib `Decimal` cannot run in a step.
+- Domain modules are named `text` and `decimal`, not `str`; `from decikit.types import decimal` shadowing stdlib `decimal` is accepted since stdlib `Decimal` cannot run in a step.
 - Not: a `Cents` int subclass with overloads; money is `Decimal` / `Currency`.
 - See: [Foundation](../../architecture/foundation.md), `tests/test_conventions.py`
 
@@ -79,7 +79,7 @@ The rules that shape the public surface (layers, private names, checks, diff, th
 
 ## Extension points are registry roots plus entry points
 
-- Seven roots (`ConfigurableStep`, `ConfigStore`, `DatasetProvider`, `Check`, `Metric`, `Plot`, `Block`) resolve a tag by registry, then by `importlib.metadata` entry points in group `decikit.<group>`, and only ever return registered subclasses so config cannot name arbitrary code.
+- Seven roots (`ConfigurableStep`, `ConfigStore`, `Dataset`, `Check`, `Metric`, `Plot`, `Block`) resolve a tag by registry, then by `importlib.metadata` entry points in group `decikit.<group>`, and only ever return registered subclasses so config cannot name arbitrary code.
 - Closed on purpose: IR node types. Engines are a registry root (`Engine`; see `engine.md`). `Callback` is a plain class because callbacks are not saved with an experiment definition.
 - Custom step types build IR with `ctx.call` / `ctx.expand` from `decikit.ir`; relax `ctx.call` before adding a constructor.
 - See: [Package layout](../../architecture/package-layout.md) (extension points), [extending guide](../../guides/extending.md)

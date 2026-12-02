@@ -1,7 +1,7 @@
 """An experiment as data, its result, and the `Experiment` builder notebooks use.
 
 `ExperimentDef` is the whole asset, saved as `experiment.json`
-(`model_dump_json` / `model_validate_json`): a flow entry point, the input,
+(`model_dump_json` / `model_validate_json`): a flow entry point,
 scenarios to run next to the unchanged baseline, metrics to collect and plots
 to draw from them. Execution lives in `decikit.lab.experiments._runner`.
 """
@@ -18,9 +18,8 @@ from pydantic import BaseModel, ConfigDict, SerializeAsAny, model_validator
 
 from decikit.lab._describe import describe
 from decikit.lab.checks import Report as CheckReport
-from decikit.lab.data import dataset, scan
 from decikit.lab.experiments._cost import CostEstimate
-from decikit.ir import iter_nodes, to_ir
+from decikit.pipeline.ir import iter_nodes, to_ir
 from decikit.exceptions import DecikitError
 from decikit.lab.experiments.callbacks import Callback
 from decikit.lab.experiments.metrics._base import Metric, MetricRef, Summary
@@ -30,7 +29,7 @@ from decikit.lab.experiments.report import Block, Report
 from decikit.lab.experiments._jobs import Job
 from decikit.lab.experiments._manifest import ResultRef, Revision, RunManifest
 from decikit.lab.experiments._entry import infer_entry
-from decikit.steps._entry import import_flow
+from decikit.pipeline.steps._entry import import_flow
 from decikit.lab.experiments._handle import RunHandle
 
 EXPERIMENT_VERSION = "2"
@@ -49,21 +48,6 @@ class FlowSpec(BaseModel):
 
     entry: str
     decikit: str = ""
-
-
-class InputSpec(BaseModel):
-    """The input data: a `.parquet`, `.csv`, `.json` or `.jsonl` `path`, or the `dataset` name of one of the project's datasets, not both."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    path: str = ""
-    dataset: str = ""
-
-    @model_validator(mode="after")
-    def _one_source(self):
-        if self.path and self.dataset:
-            raise ValueError("set input.path or input.dataset, not both")
-        return self
 
 
 class Scenario(BaseModel):
@@ -102,7 +86,6 @@ class ExperimentDef(BaseModel):
     description: str = ""
     flow: FlowSpec
     revision: str = "HEAD"
-    input: InputSpec = InputSpec()
     scenarios: list[Scenario] = []
     metrics: list[MetricRef] = []
     plots: list[PlotRef] = []
@@ -205,16 +188,6 @@ def read_definition(path: Path) -> ExperimentDef:
     return def_
 
 
-def input_frame(def_: ExperimentDef, file: Path | None = None) -> pl.LazyFrame:
-    """The lazy frame `def_.input` names; `file` is the definition's own path, which paths and the project are found from."""
-    spec = def_.input
-    if spec.dataset:
-        return dataset(spec.dataset, start=file).scan()
-    if not spec.path:
-        raise DecikitError("no input data: set input.path or input.dataset in the definition, or pass frame=")
-    return scan(str(file.parent / spec.path if file else spec.path))
-
-
 def validate(def_: ExperimentDef, step) -> list[str]:
     """Every problem in `def_` against `step`, returned rather than raised so a caller shows them all.
 
@@ -288,44 +261,41 @@ def _override_problems(def_: ExperimentDef, step) -> list[str]:
 
 
 class Experiment:
-    """A builder for one experiment in a notebook: scenarios, metrics, plots, callbacks, then `run`.
+    """A builder for one experiment in a notebook: scenarios, metrics, plots, callbacks, then `run(data)`.
+
+    The caller supplies the data (a polars DataFrame or LazyFrame) to `run`.
 
     `params` is the baseline's params document; without one, each revision
     runs on its own code's defaults.
 
     Example::
 
-        result = (Experiment("drift", pipeline, df)
+        result = (Experiment("drift", pipeline)
                   .scenario("limit_0.3", params={"demo": {"approved": {"limit": 0.3}}})
                   .metric(Divergence(column="approved"))
                   .plot(Changes(metric="divergence"))
-                  .run())
+                  .run(df))
         result.summaries["divergence"]["limit_0.3"].changed
     """
 
-    def __init__(self, name: str, step, frame: pl.DataFrame | pl.LazyFrame, *, params=None, revision: str = "HEAD",
-                 batch_size: int = 100_000):
+    def __init__(self, name: str, step, *, params=None, revision: str = "HEAD", batch_size: int = 100_000):
         self.step = step
-        self.frame = frame
         self.params = params
         self.callbacks: list[Callback] = []
         self.def_ = ExperimentDef(name=name, flow=FlowSpec(entry=""), revision=revision, batch_size=batch_size)
 
     @classmethod
-    def from_def(cls, def_: ExperimentDef, step=None, frame: pl.DataFrame | pl.LazyFrame | None = None, *,
-                 params=None) -> Experiment:
-        """An experiment from a whole `ExperimentDef`, including its protocol-only fields (`flow`, `input`, `determinism`).
+    def from_def(cls, def_: ExperimentDef, step=None, *, params=None) -> Experiment:
+        """An experiment from a whole `ExperimentDef`, including its protocol-only fields (`flow`, `determinism`).
 
-        Without `step` the flow is imported from `flow.entry`; without `frame`
-        the input is scanned from `input.path` or `input.dataset`.
+        Without `step` the flow is imported from `flow.entry`.
 
         Example::
 
-            exp = Experiment.from_def(ExperimentDef(name="x", flow={"entry": "credit:build"}, input={"path": "loans.parquet"}))
+            exp = Experiment.from_def(ExperimentDef(name="x", flow={"entry": "credit:build"}))
         """
         check_experiment_version(def_.version)
-        exp = cls(def_.name, step if step is not None else import_flow(def_.flow.entry),
-                  frame if frame is not None else input_frame(def_), params=params)
+        exp = cls(def_.name, step if step is not None else import_flow(def_.flow.entry), params=params)
         exp.def_ = def_
         return exp
 
@@ -367,38 +337,33 @@ class Experiment:
         return path
 
     @classmethod
-    def load(cls, path: str | Path, *, step=None, frame: pl.DataFrame | pl.LazyFrame | None = None,
-             params=None) -> Experiment:
+    def load(cls, path: str | Path, *, step=None, params=None) -> Experiment:
         """An experiment from an `experiment.json`, ready to change further or `run`.
 
-        Without `step` the flow is imported from `flow.entry`; without `frame`
-        the input is scanned from `input.path` (relative to the JSON file) or
-        `input.dataset` (of the project holding the JSON file).
+        Without `step` the flow is imported from `flow.entry`.
 
         Example::
 
-            result = Experiment.load("experiments/premium_sweep/experiment.json").run()
+            result = Experiment.load("experiments/premium_sweep/experiment.json").run(df)
         """
-        path = Path(path)
-        def_ = read_definition(path)
-        return cls.from_def(def_, step, frame if frame is not None else input_frame(def_, path), params=params)
+        return cls.from_def(read_definition(Path(path)), step, params=params)
 
-    def run(self, *, out_dir: str | None = None) -> ExperimentResult:
-        """Run the baseline and every scenario to the end; `out_dir` gets each scenario's output and `result.json`."""
+    def run(self, data: pl.DataFrame | pl.LazyFrame, *, out_dir: str | None = None) -> ExperimentResult:
+        """Run the baseline and every scenario to the end over `data`; `out_dir` gets each scenario's output and `result.json`."""
         from decikit.lab.experiments._runner import _run
 
-        return _run(self.def_, self.step, self.frame, self.params, callbacks=self.callbacks, out_dir=out_dir)
+        return _run(self.def_, self.step, data, self.params, callbacks=self.callbacks, out_dir=out_dir)
 
-    def start(self, *, out_dir: str | None = None) -> RunHandle:
+    def start(self, data: pl.DataFrame | pl.LazyFrame, *, out_dir: str | None = None) -> RunHandle:
         """Run in a background thread and return a handle with `.status`, `.progress`, `.cancel()` and `.result()`.
 
         Example::
 
-            handle = experiment.start()
+            handle = experiment.start(df)
             handle.cancel()          # stops at the next batch
             handle.result().status   # RunStatus.CANCELLED
         """
         from decikit.lab.experiments._runner import _run
 
-        return RunHandle(lambda job: _run(self.def_, self.step, self.frame, self.params, callbacks=self.callbacks,
+        return RunHandle(lambda job: _run(self.def_, self.step, data, self.params, callbacks=self.callbacks,
                                           job=job, out_dir=out_dir))

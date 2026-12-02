@@ -17,7 +17,7 @@ import { Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { CreateFeatureDialog } from './CreateFeatureDialog';
 import { useEditorStore } from '../editor/useEditorStore';
-import { PolarsPrimitiveType, PolarsSimpleComplexType } from '@/types/datasource-types';
+import { PolarsPrimitiveType, PolarsSimpleComplexType } from '@/types/dataset-store-types';
 
 interface FeatureSelectorProps {
   /** Current feature name (empty string if none selected) */

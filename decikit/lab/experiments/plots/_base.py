@@ -6,26 +6,22 @@ import uuid
 
 from pydantic import BaseModel, ConfigDict
 
-from decikit.exceptions import DecikitError
+from decikit._utils.optional_imports import wrap_import_errors
 from decikit.lab.experiments.metrics._base import Summary
-from decikit._registry import BaseRegistryModule, ref
+from decikit.pipeline.registry import BaseRegistryModule, ref
 
 
 def require_altair():
     """The `altair` module, or a `DecikitError` saying how to install it."""
-    try:
+    with wrap_import_errors():
         import altair
-    except ImportError:
-        raise DecikitError("experiment plots need altair: pip install 'decikit[experiments]'") from None
     return altair
 
 
 def ipython_display():
     """The `IPython.display` module, or a `DecikitError` saying how to install it."""
-    try:
+    with wrap_import_errors():
         import IPython.display
-    except ImportError:
-        raise DecikitError("showing results needs IPython: pip install 'decikit[experiments]'") from None
     return IPython.display
 
 

@@ -343,6 +343,10 @@ in step credit/affordable, row 0
 - `decimal_info`, `is_decimal`, `decimal_scale`, `decimal_boxer`, `to_raw` and `to_raw_input` cover `Decimal[p, s]`
   and `Currency`, which the engine stores as an int64 mantissa. `decimal_info` imports nothing: it looks for
   `decikit.ops.decimal` in `sys.modules`, because importing it would load numba.
+- `codec.py` holds `Codec(decode, encode)` and `codec_for(annotation)`: how a Python step reads a stored value
+  (a Decimal boxed from its int64) and how what it returns is stored (a Decimal as its int64, a struct as dicts,
+  a `Text` as its `str`). `Plan` builds one per input, param and output of each `Call` (`Call.codecs`), and the
+  interpreter and a compiled unit's Python fallback both convert through it.
 - `cast_values` turns one value, or one per row, into a typed array and mask, refusing a lossy cast
   (`casting="same_kind"`).
 

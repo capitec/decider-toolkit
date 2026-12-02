@@ -46,7 +46,7 @@ flowchart LR
 
 Other keys are stored and returned like any document; nothing reads them unless your code does.
 
-`ConfigStore` is a registry root (`group="config_stores"`), the same mechanism steps and dataset providers use (see [Foundation](foundation.md)). A store is a pydantic model with `extra="forbid"`, so its settings validate, and the server builds one from its `type` tag: `ConfigStore.resolve("file:json").model_validate({"type": "file:json", "basepath": "configs"})`. A package can ship another backend under the `decikit.config_stores` entry point group.
+`ConfigStore` is a registry root (`group="config_stores"`), the same mechanism steps and datasets use (see [Foundation](foundation.md)). A store is a pydantic model with `extra="forbid"`, so its settings validate, and the server builds one from its `type` tag: `ConfigStore.resolve("file:json").model_validate({"type": "file:json", "basepath": "configs"})`. A package can ship another backend under the `decikit.config_stores` entry point group.
 
 ## On disk
 
@@ -251,7 +251,7 @@ DECIKIT_API__HANDLER=loan_check.inference:Handler
 DECIKIT_CONFIG__BASEPATH=configs
 ```
 
-`configs/` doubles as the marker of a project root. `project_root(start)` in `decikit/lab/data/_providers/catalog.py` walks up from a file to the first directory that holds `configs/`, and the datasets folder (`datasets/`) and the checks file (`checks.yaml`) are found relative to it: `DecikitSettings.datasets_path` defaults to `${PROJECT_ROOT}/datasets` and `checks_path` to `${PROJECT_ROOT}/checks.yaml`. Datasets are not versioned with the config; see [Data](lab/data.md).
+`configs/` doubles as the marker of a project root. `project_root(start)` in `decikit/lab/data/_datasets/catalog.py` walks up from a file to the first directory that holds `configs/`, and the datasets folder (`datasets/`) and the checks file (`checks.yaml`) are found relative to it: `DecikitSettings.datasets_path` defaults to `${PROJECT_ROOT}/datasets` and `checks_path` to `${PROJECT_ROOT}/checks.yaml`. Datasets are not versioned with the config; see [Data](lab/data.md).
 
 ## Behaviour pinned by tests
 

@@ -162,7 +162,7 @@ These three are adapters over the lab:
 
 Adds a durable `id="<12 hex>"` to every scalar step declaration and every named flow that lacks one. Durable ids let diff, experiments and the editor follow a step through a rename; see [IR](engine/ir.md) for what the id is in the IR.
 
-The generator is in two layers. `add_ids(source, id_for)` is a pure function over one file's text: it parses with `ast`, finds the declarations (`@step`, `@step(...)`, `@frame_step`, `flow(..., name=...)` and the other constructors in `decikit.steps._composites`; an anonymous composite stays id-less) and inserts the keyword with the smallest edit, changing no other byte:
+The generator is in two layers. `add_ids(source, id_for)` is a pure function over one file's text: it parses with `ast`, finds the declarations (`@step`, `@step(...)`, `@frame_step`, `flow(..., name=...)` and the other composite constructors, one per flow-file `Node` kind; an anonymous composite stays id-less) and inserts the keyword with the smallest edit, changing no other byte:
 
 ```python
 text, changes = add_ids(source, id_for=lambda d: {"ratio": "0a1b2c3d4e5f", ...}[d.name])

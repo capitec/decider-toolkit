@@ -1,0 +1,76 @@
+"""How a Python step sees a stored value and how what it returns is stored: one `Codec` per annotation.
+
+A column holds a Decimal as its int64, a struct as a dict, a `Text` as a `str`. Every path that runs a
+step in Python (the interpreter, a compiled unit's fallback) converts through the same codec, so they cannot
+disagree. Both functions pass `None` through.
+"""
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any, NamedTuple
+
+import numpy as np
+
+from decikit.pipeline._engine.ir.decls import base_annotation
+from decikit.pipeline._engine.types import (annotation_cache, columnar_item, decimal_info, item_schema,
+                                            to_raw)
+from decikit.types.nested import struct_item
+from decikit.types.text import Text
+
+
+class Codec(NamedTuple):
+    """`decode` turns a stored value into what a step reads (`None` when it is read as stored); `encode`
+    turns what a step returns into what is stored."""
+
+    decode: Callable[[Any], Any] | None
+    encode: Callable[[Any], Any]
+
+
+def codec_for(annotation: Any) -> Codec:
+    """The `Codec` of a value declared `annotation`.
+
+    Example::
+
+        codec_for(Decimal[18, 2]).encode(Decimal(1, 2))   # 100
+    """
+    decode = None
+    encode: Callable[[Any], Any] = _unwrap
+    if (info := decimal_info(annotation)) is not None:
+        cls, scale, units, _ = info
+
+        def decode(raw: Any) -> Any:
+            return None if raw is None else cls.from_raw(raw, scale, units)
+
+        def encode(x: Any) -> Any:
+            return None if x is None else to_raw(_unwrap(x), scale)
+    elif (dicts := to_dicts(annotation)) is not None:
+        def encode(x: Any) -> Any:
+            return None if x is None else dicts(x)
+    return Codec(decode, encode)
+
+
+def _unwrap(x: Any) -> Any:
+    # A `Text` a step hands on is the `str` it spans.
+    return x.text if isinstance(x, Text) else x
+
+
+@annotation_cache
+def to_dicts(annotation: Any) -> Callable[[Any], Any] | None:
+    """How a Python step's `Struct[Item]` or `Columnar[Item]` value becomes the dicts every engine stores; else `None`.
+
+    A step may return a struct as a tuple of its fields and rows as a list of
+    them; a kernel's output reads back as dicts, so the Python paths store the same.
+    """
+    t = base_annotation(annotation)
+    item = struct_item(t) or columnar_item(t)
+    if item is None:
+        return None
+    names = [name for name, _ in item_schema(item)]
+
+    def record(x: Any) -> Any:
+        if isinstance(x, np.void):  # a compiled body handing on a struct it read
+            x = x.item()
+        # Anything but a tuple of exactly the fields stays as returned, for the output check to refuse.
+        return dict(zip(names, x)) if isinstance(x, (tuple, list)) and len(x) == len(names) else x
+
+    return record if columnar_item(t) is None else lambda xs: [record(x) for x in xs]

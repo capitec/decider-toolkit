@@ -50,7 +50,7 @@ Workaround: `Decimal` / `Currency` for money, and the `int64_overflow` check (DC
 **`decimal.round` is approximate in two corners.** It is one ulp off on rare halfway cases just past 2^53, and approximate beyond 22 digits (`ops/decimal.py`).
 Impact: only matters for very large or very precise values.
 
-**A literal `x ** 2` can differ from libm `pow` by one ulp** because LLVM folds it into `x * x` (`_engine/compile/semantics/numbers.py`).
+**A literal `x ** 2` can differ from libm `pow` by one ulp** because LLVM folds it into `x * x` (`types/decimal/_operators.py`).
 Workaround: write a variable exponent if bit-equality with CPython matters.
 
 **Decimal does not mix with floats freely.** `float / Decimal` and `Decimal ± float` are errors in Python and kernels; a float may multiply or divide a decimal.
@@ -139,10 +139,10 @@ Workaround: set `serve.workers` explicitly in restricted containers.
 **Arrow request bodies reach the kernels without a full validation pass.** `serving/_parse.py` reads Arrow IPC with polars, and the boundary shim reads string views with nanoarrow's unchecked accessor, so a malformed view that polars accepts could crash the worker. Whether polars rejects such views was not tested.
 Workaround: accept Arrow bodies only from trusted callers, or serve JSON.
 
-## Tree editor data sources
+## Tree editor dataset stores
 
 **A data source's own error carries the driver's message.** An unexpected error is logged and the browser gets
-"unexpected server error", but the data sources wrap driver failures (psycopg, S3, DuckDB) in `DataSourceError` with
+"unexpected server error", but the dataset stores wrap driver failures (psycopg, S3, DuckDB) in `DatasetStoreError` with
 the original text, which users need for bad SQL; a Postgres or S3 failure can so show a signed-in user its host.
 
 ## Tree editor live editing (`DSP_LIVE_COLLAB`)

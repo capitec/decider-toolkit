@@ -1,0 +1,152 @@
+import math
+
+import polars as pl
+
+from decikit._utils.function_dispatch import decikit_function
+from decikit.pipeline._engine.params import missing_as, param
+from decikit.types.data_frame import Expr, PandasSeries, PolarsSeries
+
+from ._columns import as_expr, on_pandas, on_polars
+
+
+# ----------------------------------------------------------------------------
+# Functions
+# ----------------------------------------------------------------------------
+
+
+@decikit_function
+def principal(
+    instalment: float | None,
+    annual_rate: float,
+    term: int,
+    monthly_fee: float = missing_as(0.0),
+    insurance_rate: float = missing_as(0.0),
+    broken_period_days: float = missing_as(0.0),
+    capitalised_fee: float = missing_as(0.0),
+    periods_per_year: float = param(12.0),
+    decimals: int = param(2),
+) -> float:
+    """
+    Calculate the largest principal that `instalment` repays over `term` months.
+
+    The inverse of `instalment`, with the same parameters. Use it for the most a
+    client can afford to borrow, or to cap an instalment at a debit-order limit
+    and lend what that limit repays.
+
+    Parameters
+    ----------
+    instalment : float | None | PandasSeries | PolarsExpr | PolarsSeries
+        Instalment per period, such as the affordable instalment or a debit-order
+        limit.
+    annual_rate : float
+        Annual interest rate, as a share (0.245 is 24.5%).
+    term : int
+        Term in months.
+    monthly_fee : float, default=0
+        Service fee per month.
+    insurance_rate : float, default=0
+        Credit life premium per month, as a share of principal.
+    broken_period_days : float, default=0
+        Days from the payout to the start of the first full period.
+    capitalised_fee : float, default=0
+        A fee added to the balance at payout, as in `instalment`.
+    periods_per_year : float, default=12
+        Instalments per year: 12 monthly, 26 fortnightly, 52 weekly.
+    decimals : int, default=2
+        Decimal places the principal is rounded to.
+
+    Returns
+    -------
+    float | PandasSeries | PolarsExpr | PolarsSeries
+        The return type matches the type of `instalment`, and keeps its name. The
+        principal includes any fee financed into the loan. A missing instalment
+        gives NaN, as a number and in a column alike.
+
+    Notes
+    -----
+    `instalment` rounds one period's insurance premium to cents and this function
+    doesn't, so `instalment(principal(x, ...), ...)` can differ from `x` by a
+    cent when there is insurance.
+
+    Examples
+    --------
+    >>> principal(879.69, annual_rate=0.12, term=12)  # instalment(10000.0, 0.12, 12) is 879.69, rounded down
+    9999.99
+    >>> principal(100.0, annual_rate=0.0, term=12)
+    1200.0
+    """
+    if instalment is None or math.isnan(instalment):
+        return math.nan
+    periodic = ((1 + (annual_rate / 12 + insurance_rate)) ** 12) ** (1 / periods_per_year) - 1
+    periods = round(term / 12 * periods_per_year, 1)
+    fee = monthly_fee * 12 / periods_per_year
+    adjustment = 1 + (annual_rate * broken_period_days / 365 + insurance_rate * 12 / periods_per_year)
+    if periodic == 0:
+        return round((instalment * periods - fee * (periods - 1) - capitalised_fee) / adjustment, decimals)
+    grown = (1 + periodic) ** (periods - 1)
+    pv = instalment * ((1 + periodic) ** periods - 1) - fee * (grown - 1)
+    return round((pv / (grown * periodic) - capitalised_fee) / adjustment, decimals)
+
+
+@principal.register
+def _principal_expr(
+    instalment: Expr,
+    annual_rate: Expr | float,
+    term: Expr | int,
+    monthly_fee: Expr | float = 0.0,
+    insurance_rate: Expr | float = 0.0,
+    broken_period_days: Expr | float = 0.0,
+    capitalised_fee: Expr | float = 0.0,
+    periods_per_year: float = 12.0,
+    decimals: int = 2,
+) -> Expr:
+    annual_rate, term, monthly_fee, insurance_rate, broken_period_days, capitalised_fee = map(
+        as_expr, (annual_rate, term, monthly_fee, insurance_rate, broken_period_days, capitalised_fee))
+    periodic = ((1 + (annual_rate / 12 + insurance_rate)) ** 12) ** (1 / periods_per_year) - 1
+    periods = (term / 12 * periods_per_year).round(1)
+    fee = monthly_fee * 12 / periods_per_year
+    adjustment = 1 + (annual_rate * broken_period_days / 365 + insurance_rate * 12 / periods_per_year)
+    grown = (1 + periodic) ** (periods - 1)
+    pv = instalment * ((1 + periodic) ** periods - 1) - fee * (grown - 1)
+    return (
+        pl.when(periodic == 0)
+        .then((instalment * periods - fee * (periods - 1) - capitalised_fee) / adjustment)
+        .otherwise((pv / (grown * periodic) - capitalised_fee) / adjustment)
+        .round(decimals)
+        .fill_null(math.nan)
+        .name.keep()
+    )
+
+
+@principal.register
+def _principal_polars(
+    instalment: PolarsSeries,
+    annual_rate: PolarsSeries | float,
+    term: PolarsSeries | int,
+    monthly_fee: PolarsSeries | float = 0.0,
+    insurance_rate: PolarsSeries | float = 0.0,
+    broken_period_days: PolarsSeries | float = 0.0,
+    capitalised_fee: PolarsSeries | float = 0.0,
+    periods_per_year: float = 12.0,
+    decimals: int = 2,
+) -> PolarsSeries:
+    return on_polars(_principal_expr, instalment.name, instalment=instalment, annual_rate=annual_rate, term=term,
+                     monthly_fee=monthly_fee, insurance_rate=insurance_rate, broken_period_days=broken_period_days,
+                     capitalised_fee=capitalised_fee, periods_per_year=periods_per_year, decimals=decimals)
+
+
+@principal.register
+def _principal_pandas(
+    instalment: PandasSeries,
+    annual_rate: PandasSeries | float,
+    term: PandasSeries | int,
+    monthly_fee: PandasSeries | float = 0.0,
+    insurance_rate: PandasSeries | float = 0.0,
+    broken_period_days: PandasSeries | float = 0.0,
+    capitalised_fee: PandasSeries | float = 0.0,
+    periods_per_year: float = 12.0,
+    decimals: int = 2,
+) -> PandasSeries:
+    return on_pandas(_principal_expr, instalment, instalment=instalment, annual_rate=annual_rate, term=term,
+                     monthly_fee=monthly_fee, insurance_rate=insurance_rate, broken_period_days=broken_period_days,
+                     capitalised_fee=capitalised_fee, periods_per_year=periods_per_year, decimals=decimals)

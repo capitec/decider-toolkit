@@ -4,12 +4,12 @@ import ast
 from importlib import import_module
 from typing import Any, Iterator, Literal
 
-from decikit._engine.wiring.plan import Branch, Loop, ScatterGather, Sequence
+from decikit.pipeline._engine.wiring.plan import Branch, Loop, ScatterGather, Sequence
 from decikit.lab.checks._base import Check, CheckContext
 from decikit.lab.checks._report import Finding, Severity, SkippedCheck
-from decikit.ir import BranchNode, CallNode, LoopNode
-from decikit.steps.tables import DecisionTableConfig
-from decikit.steps.trees import TreeConfig
+from decikit.pipeline.ir import BranchNode, CallNode, LoopNode
+from decikit.analytics.tables import DecisionTableConfig
+from decikit.analytics.trees import TreeConfig
 
 __all__ = ["DeadOutput", "OpaqueFrameStep", "ShadowedWrite", "TableGap", "TableOverlap", "UnboundedLoop",
            "UnreachableBranch", "UnusedInput"]

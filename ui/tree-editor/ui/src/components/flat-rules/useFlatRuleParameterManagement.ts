@@ -13,7 +13,7 @@ import {
 } from './useFlatRuleStore';
 import { Parameter } from '../shared-tree/ParameterManagementDialog';
 import { ParameterOption } from '../shared-tree/ParameterizedNumericInput';
-import { PolarsDataType } from '@/types/datasource-types';
+import { PolarsDataType } from '@/types/dataset-store-types';
 import { FlatRuleParameter } from '../shared-tree/ParameterButton';
 
 export function useFlatRuleParameterManagement() {

@@ -261,7 +261,7 @@ A running Python generator cannot be copied, so a fork is a fresh session replay
 
 ### Datasets, rows and experiments
 
-`datasets(file)` lists the project's datasets folder (from the nearest `configs/` ancestor) without reading data: each dataset's name, provider type, key and local path, and an `error` for a broken entry rather than failing the listing. `dataset_schema` returns column names and dtypes and a row count only for Parquet, where the format holds it; `dataset_head` returns the first `n` rows. The VS Code Datasets view is built from these three. See [Data](lab/data.md).
+`datasets(file)` lists the project's datasets folder (from the nearest `configs/` ancestor) without reading data: each dataset's name, dataset type, key and local path, and an `error` for a broken entry rather than failing the listing. `dataset_schema` returns column names and dtypes and a row count only for Parquet, where the format holds it; `dataset_head` returns the first `n` rows. The VS Code Datasets view is built from these three. See [Data](lab/data.md).
 
 ```json
 {"root": ".../examples/credit_flow/datasets",
@@ -363,7 +363,7 @@ That extension is not in this repository's tree; `ui/pnpm-workspace.yaml` and th
 
 ### `ui/tree-editor`: the web tree editor
 
-A separate web application for editing decision trees: a FastAPI backend (`backend/dsp_decikit`, with Postgres, migrations and auth), a React UI (`ui/`) and Playwright end-to-end tests that export a tree and run it with the decider toolkit. It does not use the bridge. The backend imports the library directly: `decikit.steps.trees.schema.load_document` and `detect_format` validate a document and tell a v3 node/edge tree from a `prioritized_flat_rule` set, and `TreeConfig(name="tree", tree=data).parameters()` builds it to catch what would fail at run time. Data sources return `decikit.PolarsSchema`. The image installs the decider toolkit from the wheel in `dist/`, so the editor and the engine that runs its exports are the same version. How the trees themselves work is in [Trees](configurable-steps/trees.md).
+A separate web application for editing decision trees: a FastAPI backend (`backend/dsp_decikit`, with Postgres, migrations and auth), a React UI (`ui/`) and Playwright end-to-end tests that export a tree and run it with the decider toolkit. It does not use the bridge. The backend imports the library directly: `decikit.steps.trees.schema.load_document` and `detect_format` validate a document and tell a v3 node/edge tree from a `prioritized_flat_rule` set, and `TreeConfig(name="tree", tree=data).parameters()` builds it to catch what would fail at run time. Dataset stores return `decikit.PolarsSchema`. The image installs the decider toolkit from the wheel in `dist/`, so the editor and the engine that runs its exports are the same version. How the trees themselves work is in [Trees](configurable-steps/trees.md).
 
 ## Guarantees and how they are tested
 

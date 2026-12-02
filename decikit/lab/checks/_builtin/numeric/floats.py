@@ -6,7 +6,7 @@ from typing import Iterator, Literal
 from decikit.lab.checks._base import Check, CheckContext
 from decikit.lab.checks._builtin.numeric._scope import DEC, FLOAT, INT, kind_of, scopes
 from decikit.lab.checks._report import Finding, Severity
-from decikit.ir import CallNode, iter_nodes
+from decikit.pipeline.ir import CallNode, iter_nodes
 
 __all__ = ["AccumulatorDtype", "FloatEquality", "NanPropagation", "PowExpOverflow", "UnsafeCast"]
 

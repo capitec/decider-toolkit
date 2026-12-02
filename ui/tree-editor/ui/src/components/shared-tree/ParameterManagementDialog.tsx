@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { EnhancedFieldEditor } from './EnhancedFieldEditor';
 import { UnifiedTypeSelector } from './UnifiedTypeSelector';
-import { PolarsDataType, COMMON_POLARS_TYPES } from '@/types/datasource-types';
+import { PolarsDataType, COMMON_POLARS_TYPES } from '@/types/dataset-store-types';
 
 export interface Parameter {
   id: string;

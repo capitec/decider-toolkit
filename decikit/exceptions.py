@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from contextlib import contextmanager
-
 
 __all__ = [
     "DecikitError", "DecikitMissingDependencyError", "EngineError", "ExprError", "FallbackWarning", "HiddenStateWarning",
@@ -171,12 +169,3 @@ class RegistryError(DecikitError, LookupError):
 
 class ExprError(DecikitError, ValueError):
     """An expression is outside the admitted grammar; the message names the offending construct."""
-
-
-@contextmanager
-def wrap_import_errors(optional_source: str):
-    # Only a missing module: an ImportError from inside an installed package is a real bug.
-    try:
-        yield
-    except ModuleNotFoundError as e:
-        raise DecikitMissingDependencyError(e.name, optional_source) from e

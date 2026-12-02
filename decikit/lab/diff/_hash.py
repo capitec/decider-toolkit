@@ -13,10 +13,10 @@ from typing import Any
 import numpy as np
 import polars as pl
 
-from decikit._engine.compile import fingerprint
+from decikit.pipeline._engine.compile import fingerprint
 from decikit.lab._refs import FlowDescription
 from decikit.lab._describe import describe
-from decikit.ir import CallNode, IRNode, iter_nodes, to_ir
+from decikit.pipeline.ir import CallNode, IRNode, iter_nodes, to_ir
 
 _PARTS = ("code", "consts", "inputs", "outputs", "params")
 _DTYPES = {"int": np.int64, "float": np.float64, "bool": np.bool_}

@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { FolderIcon, Database, Plus, Clock, TrendingUp, Network, FileCode } from 'lucide-react';
 import { getOverviewApiV1OverviewGet } from "@/api";
-import type { OverviewResponse, DataSourceInfo } from "@/api/types.gen";
+import type { OverviewResponse, DatasetStoreInfo } from "@/api/types.gen";
 
 export const OverviewPage: React.FC = () => {
   const navigate = useNavigate();
@@ -72,7 +72,7 @@ export const OverviewPage: React.FC = () => {
       <div>
         <h1 className="text-3xl font-bold text-gray-900">Overview</h1>
         <p className="text-gray-600 mt-2">
-          Welcome back! Here's what's happening with your projects and data sources.
+          Welcome back! Here's what's happening with your projects and dataset stores.
         </p>
       </div>
 
@@ -99,8 +99,8 @@ export const OverviewPage: React.FC = () => {
                 <Database className="h-6 w-6 text-green-600" />
               </div>
               <div className="ml-4">
-                <p className="text-sm font-medium text-gray-600">Data Sources</p>
-                <p className="text-2xl font-bold text-gray-900">{data.total_datasources}</p>
+                <p className="text-sm font-medium text-gray-600">Dataset Stores</p>
+                <p className="text-2xl font-bold text-gray-900">{data.total_dataset_stores}</p>
               </div>
             </div>
           </CardContent>
@@ -190,28 +190,28 @@ export const OverviewPage: React.FC = () => {
           </CardContent>
         </Card>
 
-        {/* Data Sources */}
+        {/* Dataset Stores */}
         <Card>
           <CardHeader className="flex flex-row items-center justify-between">
             <CardTitle className="flex items-center">
               <Database className="w-5 h-5 mr-2" />
-              Available Data Sources
+              Available Dataset Stores
             </CardTitle>
           </CardHeader>
           <CardContent>
-            {data.datasources.length === 0 ? (
+            {data.dataset_stores.length === 0 ? (
               <div className="text-center py-8">
                 <Database className="mx-auto h-12 w-12 text-gray-400 mb-4" />
-                <h3 className="text-lg font-medium text-gray-900 mb-2">No data sources configured</h3>
+                <h3 className="text-lg font-medium text-gray-900 mb-2">No dataset stores configured</h3>
                 <p className="text-gray-500">
-                  Contact your administrator to configure data sources.
+                  Contact your administrator to configure dataset stores.
                 </p>
               </div>
             ) : (
               <div className="space-y-4">
-                {data.datasources.slice(0, 3).map((datasource: DataSourceInfo) => (
+                {data.dataset_stores.slice(0, 3).map((datasetStore: DatasetStoreInfo) => (
                   <div
-                    key={datasource.name}
+                    key={datasetStore.name}
                     className="p-4 border rounded-lg hover:shadow-sm transition-shadow"
                   >
                     <div className="flex items-center justify-between">
@@ -220,21 +220,21 @@ export const OverviewPage: React.FC = () => {
                           <Database className="h-4 w-4 text-blue-600" />
                         </div>
                         <div>
-                          <h4 className="font-medium text-gray-900">{datasource.display_name}</h4>
-                          {datasource.description && (
-                            <p className="text-sm text-gray-600 mt-1">{datasource.description}</p>
+                          <h4 className="font-medium text-gray-900">{datasetStore.display_name}</h4>
+                          {datasetStore.description && (
+                            <p className="text-sm text-gray-600 mt-1">{datasetStore.description}</p>
                           )}
                           <Badge variant="outline" className="mt-1">
-                            {datasource.provider}
+                            {datasetStore.type}
                           </Badge>
                         </div>
                       </div>
                     </div>
                   </div>
                 ))}
-                {data.datasources.length > 3 && (
+                {data.dataset_stores.length > 3 && (
                   <div className="text-center text-sm text-gray-500">
-                    +{data.datasources.length - 3} more data sources
+                    +{data.dataset_stores.length - 3} more dataset stores
                   </div>
                 )}
               </div>

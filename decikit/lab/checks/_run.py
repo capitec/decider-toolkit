@@ -64,7 +64,7 @@ def _project_config() -> ChecksConfig | None:
 
 
 def _step_findings(ctx: CheckContext) -> list[Finding]:
-    from decikit.steps import ConfigurableStep
+    from decikit.pipeline.steps import ConfigurableStep
 
     by_path: dict[str, Any] = {}
     for n in ctx.nodes:

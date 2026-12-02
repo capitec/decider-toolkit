@@ -6,7 +6,7 @@
  * Both the tree editor and flat rules editor import from here.
  */
 
-import type { PolarsSchema, PolarsType } from './datasource-types';
+import type { PolarsSchema, PolarsType } from './dataset-store-types';
 import { isParamRef, type ParamRefValue } from '@/utils/param-refs';
 
 // Re-export for convenience so consumers don't need two imports

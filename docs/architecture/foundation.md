@@ -265,7 +265,7 @@ ParamsError [500]: params document: no step with params at 'p/okk'. Did you mean
 ## _registry: type tags for pluggable documents
 
 A config document names a class by a `type` tag: `{"type": "tree", ...}`. `decikit/_registry.py` turns tags into
-classes for eight roots (`ConfigurableStep`, `ConfigStore`, `DatasetProvider`, `Check`, `Engine`, `Metric`, `Plot`, `Block`)
+classes for eight roots (`ConfigurableStep`, `ConfigStore`, `Dataset`, `Check`, `Engine`, `Metric`, `Plot`, `Block`)
 without ever letting a document name arbitrary code.
 
 `BaseRegistryModule` is a pydantic `BaseModel` and an `ABC`. Its machinery runs at three moments:
@@ -444,7 +444,7 @@ so nothing reads the environment at import time, and `get_settings.cache_clear()
 | `datasets_path` | `${PROJECT_ROOT}/datasets` | `lab.data` dataset catalog |
 | `checks_path` | `${PROJECT_ROOT}/checks.yaml` | `lab.checks` project config |
 
-`${PROJECT_ROOT}` is replaced by the readers in `lab/data/_providers/catalog.py` and `lab/checks/_config.py` with the
+`${PROJECT_ROOT}` is replaced by the readers in `lab/data/_datasets/catalog.py` and `lab/checks/_config.py` with the
 nearest ancestor directory holding `configs/`.
 
 ```python

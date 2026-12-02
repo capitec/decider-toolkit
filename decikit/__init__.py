@@ -1,8 +1,7 @@
 """decikit: decision pipelines from plain Python functions, run over polars frames or single records.
 
 Start here: `decikit guide` prints the getting-started guide (`decikit/GUIDE.md`
-in the installed package). Don't read the repo's `docs/` folder: it describes
-an older version. The guide and the docstrings are current.
+in the installed package).
 
 Quickstart::
 
@@ -55,21 +54,21 @@ from __future__ import annotations
 from importlib.metadata import PackageNotFoundError, version as _version
 from typing import TYPE_CHECKING, Any
 
-from decikit._serde import PolarsSchema
-from decikit._engine.params import ParamTable, missing_as, param, param_table
+from decikit.types._serde.schema import PolarsSchema
+from decikit.pipeline._engine.params import ParamTable, missing_as, param, param_table
 from decikit.lab import describe
 from decikit.exceptions import DecikitError, FallbackWarning, HiddenStateWarning, ShadowedTableWarning, StrictCompileError
-from decikit.steps import (ConfigurableStep, CustomFunction, EachMode, ParamRef, Step, StepRef, Value, allow_fallback, branch, dag,
+from decikit.pipeline.steps import (ConfigurableStep, CustomFunction, EachMode, ParamRef, Step, StepRef, Value, allow_fallback, branch, dag,
                            each, flow, frame_step, helper, loop, optimise, step)
-from decikit.steps.flowfile import load_flow
+from decikit.pipeline.steps.flowfile import load_flow
 
 if TYPE_CHECKING:
-    from decikit._engine.polars.engine import PolarsEngine
-    from decikit._engine.run import Engine, Executable, FusedEngine, InterpretedEngine, NumbaEngine, SteppedEngine
-    from decikit._engine.run.engines import engine
-    from decikit.steps.scorecard import ScorecardConfig
-    from decikit.steps.tables import DecisionTableConfig
-    from decikit.steps.trees import TreeConfig
+    from decikit.pipeline._engine.polars.engine import PolarsEngine
+    from decikit.pipeline._engine.run import Engine, Executable, FusedEngine, InterpretedEngine, NumbaEngine, SteppedEngine
+    from decikit.pipeline._engine.run.engines import engine
+    from decikit.pipeline.steps.scorecard import ScorecardConfig
+    from decikit.analytics.tables.step import DecisionTableConfig
+    from decikit.analytics.trees.step import TreeConfig
 
 try:
     __version__ = _version("decikit")
@@ -92,17 +91,17 @@ __all__ = [
 
 # Names whose modules import numba load on first use, so `import decikit` stays light.
 _LAZY = {
-    "Engine": "decikit._engine.run",
-    "NumbaEngine": "decikit._engine.run",
-    "InterpretedEngine": "decikit._engine.run",
-    "SteppedEngine": "decikit._engine.run",
-    "FusedEngine": "decikit._engine.run",
-    "PolarsEngine": "decikit._engine.polars.engine",
-    "Executable": "decikit._engine.run",
-    "engine": "decikit._engine.run.engines",
-    "TreeConfig": "decikit.steps.trees",
-    "DecisionTableConfig": "decikit.steps.tables",
-    "ScorecardConfig": "decikit.steps.scorecard",
+    "Engine": "decikit.pipeline._engine.run",
+    "NumbaEngine": "decikit.pipeline._engine.run",
+    "InterpretedEngine": "decikit.pipeline._engine.run",
+    "SteppedEngine": "decikit.pipeline._engine.run",
+    "FusedEngine": "decikit.pipeline._engine.run",
+    "PolarsEngine": "decikit.pipeline._engine.polars.engine",
+    "Executable": "decikit.pipeline._engine.run",
+    "engine": "decikit.pipeline._engine.run.engines",
+    "TreeConfig": "decikit.analytics.trees.step",
+    "DecisionTableConfig": "decikit.analytics.tables.step",
+    "ScorecardConfig": "decikit.pipeline.steps.scorecard",
 }
 
 

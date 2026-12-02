@@ -5,7 +5,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict
 
 from decikit.lab.diff._structure import StructureDiff, structure
-from decikit.ir import step_map
+from decikit.pipeline.ir import step_map
 
 
 class SmtEvidence(BaseModel):

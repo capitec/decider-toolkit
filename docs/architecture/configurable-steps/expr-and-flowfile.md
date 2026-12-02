@@ -11,9 +11,8 @@ The user-side guide for flow files is [flow files](../../guides/flow-files.md); 
 | `decikit/steps/expr/__init__.py` | `parse`, `Expr` (`dependencies`, `evaluate`), the admitted grammar, `ExprError` |
 | `decikit/steps/expr/_postfix.py` | `to_postfix` (an `Expr` as opcode rows) and `evaluate`, the njit stack machine |
 | `decikit/steps/trees/_condition.py` | `expr_condition`: a boolean expression compiled into a one-output tree |
-| `decikit/steps/flowfile/_schema.py` | The pydantic models of a flow file: `RootDoc` and one model per node kind |
+| `decikit/steps/flowfile/_schema.py` | The pydantic models of a flow file: `RootDoc`, and the `Node` registry with one subclass per node kind, each with its own `build` |
 | `decikit/steps/flowfile/_load.py` | `load_flow`, `read_flow`, `components` |
-| `decikit/steps/_composites.py` | `COMPOSITES`, the constructor for each composite node kind, shared with `decikit ids` |
 
 `load_flow` is exported from `decikit` itself.
 
@@ -197,7 +196,7 @@ The root document is a `RootDoc`: `flow` (its name), `components` (an import pat
 | `each: name` | `column`, `steps`, `output`, `id`, `suppress_checks` | `each(column, body, output=...)` |
 | `optimise: name` | `count`, `evaluate`, `score`, `disqualify`, `max_candidates`, `id`, `suppress_checks` | `optimise(...)` |
 
-Every model has `extra="forbid"`, so a misspelt key is a `WiringError` naming the node's location (`flow.yaml: steps[2]`). A list of several nodes under `then`, `else`, `steps`, `count` or `evaluate` becomes an anonymous `flow` of them; a single node is used as is. `modifies` and `carries` are required, as they are in Python. A module-level `assert` in `_load.py` checks that every key of `COMPOSITES` has a node kind, so a new composite constructor cannot be added without one.
+Every model has `extra="forbid"`, so a misspelt key is a `WiringError` naming the node's location (`flow.yaml: steps[2]`). A list of several nodes under `then`, `else`, `steps`, `count` or `evaluate` becomes an anonymous `flow` of them; a single node is used as is. `modifies` and `carries` are required, as they are in Python. Each node kind is a `Node` subclass (a `BaseRegistryModule` root) whose `type` alias is its key, so `Node.registered()` is the list of kinds and a new kind is one class with a `build` method; `decikit ids` reads the same registry for its constructor names.
 
 A condition (`when`, `while`) is one of three things:
 
@@ -213,11 +212,11 @@ flowchart TD
     read --> root["RootDoc.model_validate"]
     root --> idx["components(module):<br/>public functions and Step objects<br/>by name, submodules included"]
     root --> docs["documents: names whose value<br/>has a 'type' (not 'params')"]
-    idx --> build["_build_node per node<br/>exactly one kind key"]
+    idx --> build["_Context.build_node per node<br/>exactly one kind key,<br/>Node.registered()[kind].build"]
     docs --> build
-    build -- "step" --> res["_resolve_name: component<br/>or ConfigurableStep.load(document);<br/>both is an error"]
+    build -- "step" --> res["resolve_name: component<br/>or ConfigurableStep.load(document);<br/>both is an error"]
     build -- "flow without steps" --> sub["flows/name.* read, checked,<br/>built with the chain for cycles"]
-    build -- "branch, loop, dag,<br/>each, optimise" --> comp["COMPOSITES[kind](...)"]
+    build -- "branch, loop, dag,<br/>each, optimise" --> comp["branch/loop/dag/each/optimise(...)"]
     res --> out["flow(*built, name=root.flow)"]
     sub --> out
     comp --> out

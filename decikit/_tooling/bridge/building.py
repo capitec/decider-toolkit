@@ -3,11 +3,11 @@ from __future__ import annotations
 
 import json
 
-from decikit import InterpretedEngine
-from decikit.config import JsonFileStore
-from decikit._engine.params import merge
-from decikit.serving import RequestHandler
-from decikit.serving._parse import coerce_record, has_date
+from decikit.pipeline._engine.run import InterpretedEngine
+from decikit.pipeline.config import JsonFileStore
+from decikit.pipeline._engine.params import merge
+from decikit._tooling.serving import RequestHandler
+from decikit._tooling.serving._parse import coerce_record, has_date
 
 from .loading import latest_config, project_root
 

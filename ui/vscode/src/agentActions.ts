@@ -37,7 +37,7 @@ export interface AgentState {
   /** Make the breakpoints match `nodes`; returns the nodes that now have one. */
   setBreakpoints(nodes: string[]): string[];
   /** Start a debug session; resolves with the node it first pauses at, if it pauses. */
-  debugFlow(file: string, pipeline?: string, dataset?: string): Promise<string | undefined>;
+  debugFlow(file: string, pipeline?: string): Promise<string | undefined>;
   /** Resolves with the node the debugger next pauses at, if it does. */
   debugControl(action: DebugControl): Promise<string | undefined>;
   debugEvaluate(expression: string): Promise<string>;
@@ -89,7 +89,7 @@ export function makeHandler(state: AgentState, root: string): (a: Action) => Pro
         return { breakpoints: now, not_set: wanted.filter((n) => !now.includes(n)) };
       }
       case "debug_flow":
-        return { started: true, paused: (await state.debugFlow(file(a, "file"), str(a, "pipeline", false), str(a, "dataset", false))) ?? null };
+        return { started: true, paused: (await state.debugFlow(file(a, "file"), str(a, "pipeline", false))) ?? null };
       case "debug_control": {
         const action = str(a, "action") as DebugControl;
         if (!DEBUG_CONTROLS.includes(action)) throw new Error(`debug_control: action must be one of ${DEBUG_CONTROLS.join(", ")}`);

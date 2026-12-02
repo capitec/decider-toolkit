@@ -259,7 +259,7 @@ A required scalar param is left out of `defaults()`, so the document it produces
 Two smaller points about params:
 
 - A `bool` or `None` default comes back from `param()` as a marker that tests like its value, so `if flag:` works on a direct call but `flag is False` does not. Write `if not flag:`.
-- `step(fn).bind(name=value)` returns a copy whose param defaults to `value`, handy when one function is used twice with different policies.
+- `step(fn).with_defaults(name=value)` returns a copy whose param defaults to `value`, handy when one function is used twice with different policies.
 
 A parameter whose value is a table of rows (a rate ladder, fee caps) is a `param_table`; see [Parameter tables](parameter-tables.md).
 

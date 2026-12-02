@@ -88,10 +88,10 @@ describe("debugging", () => {
     await expect(fake({ shown: () => undefined }).handle({ kind: "set_breakpoints", nodes: [] })).rejects.toThrow(/show_flow/);
   });
 
-  it("starts a flow on a dataset and reports where it paused", async () => {
+  it("starts a flow and reports where it paused", async () => {
     const { handle, calls } = fake();
-    expect(await handle({ kind: "debug_flow", file: "flow.yaml", dataset: "applicants" })).toEqual({ started: true, paused: "credit/a" });
-    expect(calls).toEqual([["debugFlow", "/w/flow.yaml", undefined, "applicants"]]);
+    expect(await handle({ kind: "debug_flow", file: "flow.yaml" })).toEqual({ started: true, paused: "credit/a" });
+    expect(calls).toEqual([["debugFlow", "/w/flow.yaml", undefined]]);
   });
 
   it("rejects an unknown control and passes a known one", async () => {

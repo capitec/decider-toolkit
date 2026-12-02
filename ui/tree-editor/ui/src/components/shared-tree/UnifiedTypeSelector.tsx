@@ -5,8 +5,8 @@ import { Button } from "@/components/ui/button";
 import { Search, Settings } from "lucide-react";
 import { COMMON_POLARS_TYPES } from '../flat-rules/output-types';
 import type { UITypeDef, UITypeDefs } from '../flat-rules/output-types';
-import type { PolarsType } from '@/types/datasource-types';
-import { getPolarsTypeName, isPolarsComplexType, isCustomType, getCustomTypeId } from '@/types/datasource-types';
+import type { PolarsType } from '@/types/dataset-store-types';
+import { getPolarsTypeName, isPolarsComplexType, isCustomType, getCustomTypeId } from '@/types/dataset-store-types';
 
 // Most commonly used types
 const MOST_COMMON_TYPES = [
