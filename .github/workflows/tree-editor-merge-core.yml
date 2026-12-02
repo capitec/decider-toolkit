@@ -6,7 +6,6 @@ on:
   pull_request:
     branches:
       - main
-      - qa
     paths:
       - ui/tree-editor/merge-core/**
       - ui/tree-editor/merge-core-bench/**
