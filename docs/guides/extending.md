@@ -1,13 +1,13 @@
 # Extending the decider toolkit
 
-The decider toolkit has a small number of extension points, and each is an ordinary Python class you subclass. A step type of your own loads from JSON like a tree or a table. A check runs in `decikit check` beside the built-in ones. A dataset provider reads records from your warehouse. A trace adapter sends decision evidence where your audit store wants it. A config store keeps versions in a database instead of a folder. An engine decides how a pipeline runs. Each of them can live in your project, or ship in an installed package that decider toolkit finds without anyone importing it.
+The decider toolkit has a small number of extension points, and each is an ordinary Python class you subclass. A step type of your own loads from JSON like a tree or a table. A check runs in `decikit check` beside the built-in ones. A dataset reads records from your warehouse. A trace adapter sends decision evidence where your audit store wants it. A config store keeps versions in a database instead of a folder. An engine decides how a pipeline runs. Each of them can live in your project, or ship in an installed package that decider toolkit finds without anyone importing it.
 
 ## How config finds your classes
 
-Configurable steps, checks, dataset providers, config stores, engines, experiment metrics, plots and report blocks are each a registry root. A subclass registers itself when its class is defined, under its import path (`"credit_steps.steps:CappedMarkup"`) and under the short alias it declares as `type: Literal["capped_markup"] = "capped_markup"`. A document names the class by either spelling in its `type` field.
+Configurable steps, checks, datasets, config stores, engines, experiment metrics, plots and report blocks are each a registry root. A subclass registers itself when its class is defined, under its import path (`"credit_steps.steps:CappedMarkup"`) and under the short alias it declares as `type: Literal["capped_markup"] = "capped_markup"`. A document names the class by either spelling in its `type` field.
 
 <div class="diagram" markdown>
-![The registry roots: ConfigurableStep, Check, DatasetProvider, ConfigStore and the experiment Metric, Plot and Block, each with its entry-point group (decikit.steps, decikit.checks, decikit.datasets, decikit.config_stores, decikit.engines, decikit.metrics, decikit.plots, decikit.blocks) and the documents that name types by them; trace adapters, callbacks, request handlers and field metadata are plain Python hooks instead](../assets/diagrams/guide-extending-roots.svg)
+![The registry roots: ConfigurableStep, Check, Dataset, ConfigStore and the experiment Metric, Plot and Block, each with its entry-point group (decikit.steps, decikit.checks, decikit.datasets, decikit.config_stores, decikit.engines, decikit.metrics, decikit.plots, decikit.blocks) and the documents that name types by them; trace adapters, callbacks, request handlers and field metadata are plain Python hooks instead](../assets/diagrams/guide-extending-roots.svg)
 
 *Every registry root resolves a `type` tag the same way.*
 </div>
@@ -270,9 +270,9 @@ print([(f.code, f.message) for f in checks.run(flow(disposable, name="d"), [sing
 
 [Checks](checks.md) covers running checks, suppressions and `checks.yaml`.
 
-## A dataset provider
+## A dataset
 
-A `DatasetProvider` subclass declares where a dataset lives and implements `scan()`, returning a polars `LazyFrame`. `schema()`, `head()`, `load()` (with key checks) and `fingerprint()` come from the base class. Name the provider in `datasets/config.json` by its `type`, or by `"package.module:Class"`, which is imported on demand.
+A `Dataset` subclass declares where a dataset lives and implements `scan()`, returning a polars `LazyFrame`. `schema()`, `head()`, `load()` (with key checks) and `fingerprint()` come from the base class. Name the dataset in `datasets/config.json` by its `type`, or by `"package.module:Class"`, which is imported on demand.
 
 ```python
 import sqlite3
@@ -280,10 +280,10 @@ import typing as t
 from pathlib import Path
 
 import polars as pl
-from decikit.lab.data import DatasetProvider, datasets
+from decikit.lab.data import Dataset, datasets
 
 
-class SqliteTable(DatasetProvider):
+class SqliteTable(Dataset):
     type: t.Literal["sqlite"] = "sqlite"
     database: str
     table: str
@@ -302,7 +302,7 @@ Path("datasets/config.json").write_text(
     ' "key": ["application_id"]}}')
 
 found = datasets()
-print({name: provider.type for name, provider in found.items()})
+print({name: dataset.type for name, dataset in found.items()})
 print(found["applications"].schema())
 loaded = found["applications"].load()
 print(loaded.dataset, loaded.suggested_key, loaded.frame.height)
@@ -314,7 +314,7 @@ print(loaded.dataset, loaded.suggested_key, loaded.frame.height)
 applications ('application_id',) 2
 ```
 
-`datasets()` reads `datasets/` beside the nearest folder holding `configs/` (or `DECIKIT_DATASETS_PATH`), so run it inside a project. Credentials are the provider's business: read them from the environment in `scan()`, never from `config.json`. Override `fingerprint()` when the source has a cheaper identity than hashing the frame (a table version, a snapshot id). [Data and datasets](data-and-datasets.md) covers the built-in `file` and `folder` providers.
+`datasets()` reads `datasets/` beside the nearest folder holding `configs/` (or `DECIKIT_DATASETS_PATH`), so run it inside a project. Credentials are the dataset's business: read them from the environment in `scan()`, never from `config.json`. Override `fingerprint()` when the source has a cheaper identity than hashing the frame (a table version, a snapshot id). [Data and datasets](data-and-datasets.md) covers the built-in `file` and `folder` datasets.
 
 ## A trace adapter
 

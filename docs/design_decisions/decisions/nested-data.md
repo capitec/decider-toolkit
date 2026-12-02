@@ -49,7 +49,7 @@ Read this before changing how lists of records, structs or strings inside record
 - `SpanArray` of `(address, length)` pairs types as `Array(SPAN, 1, "C")` with one `typeof_impl`; elements are `Text` in Python, so one value serves every mode.
 - Why: the Arrow child already holds the strings: 43-97 ns an item, nothing copied. polars gives `string_view` (short values inline); index by window start, not `child.offset + start`.
 - Comparison with a `str` `param()` needs `_has_span` in the probe and `_reads_span` in the bundle conversion; `build_rows` uses the unbound C `__getitem__` (Python's cost 1.1 us a row).
-- See: `compile/span.py`, [experiment](../experiments/item-str-fields-and-record-shape.md)
+- See: `types/text/_numba.py`, [experiment](../experiments/item-str-fields-and-record-shape.md)
 
 ## No record per item
 

@@ -25,18 +25,18 @@ import typing as t
 import polars as pl
 import z3
 
-from decikit.steps import ParamRef
-from decikit.steps.tables import DecisionTableConfig
-from decikit.steps.tables.schema import (
+from decikit.pipeline.steps import ParamRef
+from decikit.analytics.tables import DecisionTableConfig
+from decikit.analytics.tables.schema import (
     AndExpression, BetweenExpression, BoundMode, EqExpression, InExpression, OrExpression, bounds, groups, leaves,
 )
-from decikit.steps.trees import TreeConfig
-from decikit.steps.trees._encode import feature_kinds, kind_of
-from decikit.steps.trees.schema import (
+from decikit.analytics.trees import TreeConfig
+from decikit.analytics.trees._encode import feature_kinds, kind_of
+from decikit.analytics.trees.schema import (
     CasesIsIn, CasesRanges, CompositeNode, LeafNode, LogicOp, NullHandling, RangeEndLogic, StringMatchType,
     UnaryBetween, UnaryIsFalse, UnaryIsIn, UnaryIsTrue, UnaryNode, UnaryStringMatch,
 )
-from decikit.steps.tables._encode import dtypes, kind, typed, variables
+from decikit.analytics.tables._encode import dtypes, kind, typed, variables
 
 MODELLED = __doc__.split("\n\n", 1)[1].strip()
 TIMEOUT_MS = 10_000

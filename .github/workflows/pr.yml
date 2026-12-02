@@ -4,13 +4,34 @@ on:
   pull_request:
     branches:
       - main
+      - qa
+
+# Number of parallel test jobs. Change this one number to scale the test split.
+env:
+  TEST_SPLITS: 3
 
 permissions:
   contents: read
 
 jobs:
-  test:
+  plan:
+    name: Split tests
     runs-on: ubuntu-latest
+    outputs:
+      groups: ${{ steps.groups.outputs.groups }}
+    steps:
+      - id: groups
+        run: echo "groups=$(seq 1 $TEST_SPLITS | paste -sd, - | sed 's/.*/[&]/')" >> "$GITHUB_OUTPUT"
+
+  test:
+    # pytest-split balances the parts by test duration, so a part is a share of the suite, not an area.
+    name: Tests (part ${{ matrix.group }} of ${{ strategy.job-total }})
+    needs: plan
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(needs.plan.outputs.groups) }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -28,4 +49,4 @@ jobs:
         run: uv sync --group dev
 
       - name: Run tests
-        run: uv run pytest
+        run: uv run pytest -n auto --splits ${{ env.TEST_SPLITS }} --group ${{ matrix.group }}

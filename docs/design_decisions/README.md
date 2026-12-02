@@ -24,6 +24,8 @@ New rationale goes into the decision file for its area; a new measurement become
 | Debug session, editor bridge, VS Code, flow UI | [debugger-and-editors](decisions/debugger-and-editors.md) |
 | Tracing, step ids, datasets, experiments, MCP | [lab-and-mcp](decisions/lab-and-mcp.md) |
 | Tree editor saves, live editing, offline merge, `merge-core` | [tree-editor-collaboration](decisions/tree-editor-collaboration.md) |
+| Query dataset stores: saved queries, the row limit, the unload cache | [query-datasets](decisions/query-datasets.md) |
+| `decikit_function` dispatch, typing overloads, `bind` | [function-dispatch](decisions/function-dispatch.md) |
 
 ## Experiments
 

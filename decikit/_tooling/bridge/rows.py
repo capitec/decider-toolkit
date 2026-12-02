@@ -6,8 +6,8 @@ from typing import Any
 
 import polars as pl
 
-from decikit.lab.data import LoadedData, read
-from decikit.lab.data._keys import suggest_key
+from decikit.lab._load import LoadedData, read
+from decikit._utils.keys import suggest_key
 
 
 def load_rows(data: Any) -> LoadedData:

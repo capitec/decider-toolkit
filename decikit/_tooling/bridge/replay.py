@@ -1,7 +1,7 @@
 """Run a pipeline to the end and keep what each call wrote, for comparisons."""
 from __future__ import annotations
 
-from decikit import InterpretedEngine
+from decikit.pipeline._engine.run import InterpretedEngine
 from decikit._tooling.bridge.controls import Controls
 
 

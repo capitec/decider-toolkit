@@ -88,8 +88,8 @@ extra_javascript = [
 ]
 
 [project.theme]
-logo = "assets/decikit-icon.png"
-favicon = "assets/decikit-icon.png"
+logo = "assets/decikit-app-icon.svg"
+favicon = "assets/decikit-app-icon.svg"
 features = [
   "content.code.copy",
   "content.tooltips",

@@ -38,7 +38,7 @@
 
   <rect x="370" y="320" width="250" height="90" rx="10" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.5"/>
   <text x="385" y="348" font-size="15" font-weight="600" fill="#4c1d95">3. validate by type</text>
-  <text x="385" y="372" font-size="13" fill="#4c1d95">DatasetProvider.resolve(type)</text>
+  <text x="385" y="372" font-size="13" fill="#4c1d95">Dataset.resolve(type)</text>
   <text x="385" y="392" font-size="13" fill="#4c1d95">alias or "package.module:Class"</text>
 
   <path d="M320,120 L366,105" stroke="#4b5563" stroke-width="1.5" fill="none" marker-end="url(#arr)"/>
@@ -48,19 +48,19 @@
 
   <!-- providers -->
   <rect x="670" y="40" width="310" height="110" rx="10" fill="#fff1e0" stroke="#f57c00" stroke-width="1.5"/>
-  <text x="685" y="68" font-size="15" font-weight="600" fill="#7c2d00">clients: FileProvider</text>
+  <text x="685" y="68" font-size="15" font-weight="600" fill="#7c2d00">clients: FileDataset</text>
   <text x="685" y="92" font-size="13" fill="#7c2d00">scan_parquet(path)</text>
   <text x="685" y="114" font-size="13" fill="#7c2d00">key None: load() suggests client_id</text>
   <text x="685" y="134" font-size="13" fill="#7c2d00">(id, then *_id, then id_*)</text>
 
   <rect x="670" y="170" width="310" height="110" rx="10" fill="#fff1e0" stroke="#f57c00" stroke-width="1.5"/>
-  <text x="685" y="198" font-size="15" font-weight="600" fill="#7c2d00">loans: FolderProvider</text>
+  <text x="685" y="198" font-size="15" font-weight="600" fill="#7c2d00">loans: FolderDataset</text>
   <text x="685" y="222" font-size="13" fill="#7c2d00">scan_csv("loans/*.csv")</text>
   <text x="685" y="244" font-size="13" fill="#7c2d00">key ("client_id",): load() rejects</text>
   <text x="685" y="264" font-size="13" fill="#7c2d00">null or duplicate keys</text>
 
   <rect x="670" y="300" width="310" height="110" rx="10" fill="#fff1e0" stroke="#f57c00" stroke-width="1.5"/>
-  <text x="685" y="328" font-size="15" font-weight="600" fill="#7c2d00">bureau: FolderProvider</text>
+  <text x="685" y="328" font-size="15" font-weight="600" fill="#7c2d00">bureau: FolderDataset</text>
   <text x="685" y="352" font-size="13" fill="#7c2d00">scan_parquet("bureau/**/*.parquet",</text>
   <text x="685" y="372" font-size="13" fill="#7c2d00">hive_partitioning=True)</text>
   <text x="685" y="394" font-size="13" fill="#7c2d00">region=za/ becomes a region column</text>

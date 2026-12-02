@@ -8,9 +8,9 @@ import re
 import textwrap
 from pathlib import Path
 
-from decikit.ir import BranchNode, CallNode, LoopNode, decimal_info
-from decikit.ops.measures import DecimalSpec, metadata_of
-from decikit.steps import Step
+from decikit.pipeline.ir import BranchNode, CallNode, LoopNode, decimal_info
+from decikit.types.measures import DecimalSpec, metadata_of
+from decikit.pipeline.steps import Step
 
 
 def assignment_lines(file):

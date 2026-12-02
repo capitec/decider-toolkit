@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 
-from decikit import TreeConfig
+from decikit.analytics.trees import TreeConfig
 from decikit._tooling.mcp._docs import problems, read_doc
 
 FLAT = ("flat_rule", "prioritized_flat_rule")

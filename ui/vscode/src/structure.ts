@@ -1,7 +1,7 @@
 import * as vscode from "vscode";
 import { walk, type CallNodeJson, type IRNodeJson } from "@decikit/ui";
 import { userCode } from "./debugging";
-import { walkItems, type Item } from "./outline";
+import { closestItem, walkItems, type Item } from "./outline";
 
 export const TOOLBOX_MIME = "application/vnd.code.tree.decikit.toolbox";
 
@@ -76,6 +76,11 @@ export class StructureProvider implements vscode.TreeDataProvider<Item>, vscode.
     let found: Item | undefined;
     if (this.root) walkItems(this.root, (i) => void (i.path === path && i.kind !== "arm" && (found ??= i)));
     return found;
+  }
+
+  /** The closest item for an IR path: exact, else the deepest YAML-outline ancestor it falls under. */
+  locate(irPath: string): Item | undefined {
+    return this.root ? closestItem(this.root, irPath) : undefined;
   }
 
   /** The described step behind an item, if it is one. */

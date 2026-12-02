@@ -7,8 +7,8 @@ import tempfile
 import types
 from pathlib import Path
 
-from decikit.config import JsonFileStore
-from decikit.lab.data._providers import project_root  # noqa: F401  (re-exported for bridge.py)
+from decikit.pipeline.config import JsonFileStore
+from decikit._utils.project import project_root  # noqa: F401  (re-exported for bridge.py)
 
 
 def load_module(file):
@@ -47,14 +47,14 @@ def is_flow_file(file):
 
 
 def flow_name(file):
-    from decikit.steps.flowfile import read_flow
+    from decikit.pipeline.steps.flowfile import read_flow
 
     return read_flow(Path(file))["flow"]
 
 
 def flow_components(file):
     """The module a flow file's `components:` names, imported from beside the file; a blank module when it names none."""
-    from decikit.steps.flowfile import read_flow
+    from decikit.pipeline.steps.flowfile import read_flow
 
     path = Path(file).resolve()
     project = path.parent.parent if path.parent.name == "flows" else path.parent
@@ -78,7 +78,7 @@ def latest_config(root):
 
 def components(file):
     """The names a flow file's `step:` nodes can use: its components' functions and steps, then its config's documents."""
-    from decikit.steps.flowfile import components as component_index
+    from decikit.pipeline.steps.flowfile import components as component_index
 
     docs = [n for n, d in latest_config(project_root(file)).items() if n != "params" and isinstance(d, dict) and "type" in d]
     return sorted(component_index(flow_components(file))) + sorted(docs)

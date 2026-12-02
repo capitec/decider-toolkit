@@ -20,7 +20,7 @@
   <text x="564" y="128" font-size="15" fill="#14532d">checks.yaml, checks.run lists, decikit check</text>
 
   <rect x="10" y="152" width="270" height="44" rx="8" fill="#fff1e0" stroke="#f57c00" stroke-width="1.5"/>
-  <text x="24" y="180" font-size="15" fill="#7c2d00">DatasetProvider</text>
+  <text x="24" y="180" font-size="15" fill="#7c2d00">Dataset</text>
   <rect x="290" y="152" width="250" height="44" rx="8" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.5"/>
   <text x="304" y="180" font-size="15" fill="#4c1d95">decikit.datasets</text>
   <rect x="550" y="152" width="340" height="44" rx="8" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/>

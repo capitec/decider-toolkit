@@ -49,7 +49,7 @@ class DecikitConfigSettings(BaseModel):
     type: str = "file:json"
 
     def get(self):
-        from decikit.config import ConfigStore
+        from decikit.pipeline.config import ConfigStore
         return ConfigStore.resolve(self.type).model_validate(self.model_dump())
 
 
@@ -66,8 +66,7 @@ class DecikitSettings(BaseSettings):
     api: APISettings = Field(default_factory=APISettings)
     build: BuildSettings = Field(default_factory=BuildSettings)
     config: DecikitConfigSettings = Field(default_factory=DecikitConfigSettings)
-    datasets_path: str = "${PROJECT_ROOT}/datasets"  # folder of named datasets; `${PROJECT_ROOT}` is the nearest ancestor holding `configs/`
-    checks_path: str = "${PROJECT_ROOT}/checks.yaml"  # the project's checks file; resolved like `datasets_path`
+    checks_path: str = "${PROJECT_ROOT}/checks.yaml"  # the project's checks file; `${PROJECT_ROOT}` is the nearest ancestor holding `configs/`
 
 
 @functools.cache

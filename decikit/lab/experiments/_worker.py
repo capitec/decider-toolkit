@@ -16,7 +16,7 @@ from pathlib import Path
 import polars as pl
 
 from decikit.lab.experiments._experiments import Scenario
-from decikit.steps._entry import import_flow
+from decikit.pipeline.steps._entry import import_flow
 from decikit.lab.experiments._runner import _batches, _Local
 
 

@@ -110,7 +110,7 @@ n = to_ir(flow(cap_limit, name="loan")).children()[0]
 for i in n.inputs: print(i)
 for p in n.params: print(p.name, p.annotation, p.default, p.shared_key, p.field_info.metadata)
 print(n.outputs, n.origin)
-print(cap_limit(50000.0, None), cap_limit.bind(cap=15000.0)(50000.0, None))
+print(cap_limit(50000.0, None), cap_limit.with_defaults(cap=15000.0)(50000.0, None))
 ```
 
 ```text
@@ -275,7 +275,7 @@ SequenceNode 'outer' emits=('limit@*',) drops=('income',)  source=decikit.steps:
 ### Dags
 
 `DagStep` subclasses `SequentialStep` and changes only the order. It builds every member first, asks
-`wiring.interface` for each member's read and write sets, and refuses a name with two writers, suggesting `flow` when
+`interface()` for each member's read and write sets, and refuses a name with two writers, suggesting `flow` when
 one refines the other and a `relabel` when they are different values. It then runs Kahn's algorithm, always taking the
 earliest-written ready member, so members already in dependency order keep their order. Written out of order, the IR
 comes back sorted, while `walk()` still shows the authoring order:

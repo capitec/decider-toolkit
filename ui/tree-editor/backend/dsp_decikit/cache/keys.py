@@ -11,15 +11,15 @@ class CacheKeys:
     def csrf_token(token: str) -> str:
         return f"csrf:{token}"
 
-    # Datasource cache keys
+    # DatasetStore cache keys
     @staticmethod
-    def datasource_schema(datasource_name: str, table_name: str) -> str:
-        return f"datasource.schema:{datasource_name}:{table_name}"
+    def dataset_store_schema(dataset_store_name: str, table_name: str) -> str:
+        return f"dataset_store.schema:{dataset_store_name}:{table_name}"
 
     @staticmethod
-    def datasource_preview(datasource_name: str, table_name: str, limit: str) -> str:
-        return f"datasource.preview:{datasource_name}:{table_name}"
+    def dataset_store_preview(dataset_store_name: str, table_name: str, limit: str) -> str:
+        return f"dataset_store.preview:{dataset_store_name}:{table_name}"
 
     @staticmethod
-    def datasource_table_info(datasource_name: str, table_name: str) -> str:
-        return f"datasource.info:{datasource_name}:{table_name}"
+    def dataset_store_table_info(dataset_store_name: str, table_name: str) -> str:
+        return f"dataset_store.info:{dataset_store_name}:{table_name}"

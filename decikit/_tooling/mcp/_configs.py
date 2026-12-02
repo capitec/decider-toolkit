@@ -15,7 +15,7 @@ from pathlib import Path
 
 import polars as pl
 
-from decikit import ConfigurableStep
+from decikit.pipeline.steps import ConfigurableStep
 from decikit._tooling.mcp import _docs
 from decikit._tooling.mcp._patch import PatchError, apply_patch
 from decikit._tooling.mcp._tools import _EXCLUDED

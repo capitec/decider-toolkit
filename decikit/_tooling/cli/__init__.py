@@ -9,11 +9,11 @@ from dotenv import load_dotenv
 from decikit import _settings as settings_module
 from decikit._tooling.cli._check import check
 from decikit._tooling.cli._diff import diff
+from decikit._tooling.cli._run import run
 
 __all__ = ["cli"]
 
 TEMPLATES = Path(__file__).parent / "templates"
-GUIDE = Path(__file__).parents[2] / "GUIDE.md"
 CPU_TARGET_FILE = "decikit-cpu-target.json"
 
 
@@ -39,19 +39,12 @@ def _cpu_target_path(s: settings_module.DecikitSettings) -> Path:
 def cli() -> None:
     """decikit: build and serve decision pipelines.
 
-    New here? Run `decikit guide` for the getting-started guide, then
-    `decikit template NAME` for a starter project.
+    New here? Run `decikit template NAME` for a starter project.
 
     Settings come from DECIKIT_* environment variables, or a .env file in the
     current directory, e.g. DECIKIT_API__PIPELINE=mypkg.pipeline:build,
     DECIKIT_CONFIG__BASEPATH=configs.
     """
-
-
-@cli.command()
-def guide() -> None:
-    """Print the getting-started guide: concepts, examples, project layout, common mistakes."""
-    click.echo(GUIDE.read_text())
 
 
 @cli.command()
@@ -91,8 +84,8 @@ def build(version: str | None) -> None:
     compiling them. Records the CPU target the cache was built for; `serve`
     warns when it runs on a different one.
     """
-    from decikit._engine.compile import cpu_target
-    from decikit.serving._handler import construct_handler_from_settings
+    from decikit.pipeline._engine.compile import cpu_target
+    from decikit._tooling.serving._handler import construct_handler_from_settings
 
     s = _settings()
     try:
@@ -118,9 +111,9 @@ def serve(host, port, workers, engine, server) -> None:
     engine's own settings come from DECIKIT_API__ENGINE__*, e.g.
     DECIKIT_API__ENGINE__STRICT_COMPILE=true.
     """
-    from decikit import Engine
-    from decikit._engine.compile import cpu_target
-    from decikit.serving._handler import check_serving_engine
+    from decikit.pipeline._engine.run import Engine
+    from decikit.pipeline._engine.compile import cpu_target
+    from decikit._tooling.serving._handler import check_serving_engine
 
     s = _settings(serve__host=host, serve__port=port, serve__workers=workers, api__engine__type=engine,
                   serve__server=server)
@@ -147,7 +140,7 @@ def serve(host, port, workers, engine, server) -> None:
         import uvicorn
     except ImportError:
         raise click.ClickException("serving with starlette needs uvicorn: pip install 'decikit[serve-starlette]'")
-    uvicorn.run("decikit.serving._servers.starlette:create_app", factory=True,
+    uvicorn.run("decikit._tooling.serving._servers.starlette:create_app", factory=True,
                 host=s.serve.host, port=s.serve.port, workers=workers)
 
 
@@ -157,7 +150,7 @@ def _serve_sanic(host: str, port: int, workers: int) -> None:
         from sanic.worker.loader import AppLoader
     except ImportError:
         raise click.ClickException("serving with sanic needs sanic: pip install 'decikit[serve-sanic]'")
-    from decikit.serving._servers.sanic import create_app
+    from decikit._tooling.serving._servers.sanic import create_app
 
     # The loader calls the factory inside every worker process, so each one registers its own app.
     loader = AppLoader(factory=create_app)
@@ -187,11 +180,6 @@ def mcp(raw: bool) -> None:
     from decikit._tooling.mcp import run_stdio
 
     run_stdio(raw=raw)
-
-
-from decikit._tooling.cli._experiment import experiment  # noqa: E402
-
-cli.add_command(experiment)
 
 
 @cli.command()
@@ -230,3 +218,4 @@ def template(name: str, directory: Path | None) -> None:
 
 cli.add_command(check)
 cli.add_command(diff)
+cli.add_command(run)

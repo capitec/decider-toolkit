@@ -43,6 +43,6 @@
   <text x="750" y="306" text-anchor="middle" font-size="13" fill="#134e4a">hexdigest; None for a frame with no columns</text>
 
   <polyline points="540,290 500,290 500,142 466,142" fill="none" stroke="#4b5563" stroke-width="1.5" marker-end="url(#arr)"/>
-  <text x="540" y="350" font-size="13" fill="#1f2937">A provider may override fingerprint(frame)</text>
+  <text x="540" y="350" font-size="13" fill="#1f2937">A dataset may override fingerprint(frame)</text>
   <text x="540" y="370" font-size="13" fill="#1f2937">with a cheaper identity (a table version, an ETag).</text>
 </svg>

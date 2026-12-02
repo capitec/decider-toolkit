@@ -17,7 +17,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { PolarsType, PolarsPrimitiveType, PolarsSimpleComplexType } from '@/types/datasource-types';
+import { PolarsType, PolarsPrimitiveType, PolarsSimpleComplexType } from '@/types/dataset-store-types';
 
 interface CreateFeatureDialogProps {
   open: boolean;

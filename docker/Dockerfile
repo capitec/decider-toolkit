@@ -17,7 +17,7 @@
 #      FROM decider:latest
 #      COPY . /opt/ml/model/code
 #      ENV DECIKIT_API__PIPELINE=my_pkg.pipeline:build
-#      RUN bake
+#      RUN --mount=type=secret,id=pipconf,target=/run/secrets/pipconf,uid=1000,required=false bake
 #    `bake` is requirements.txt, then `decikit build`; plain `RUN decikit build` also works. The entrypoint,
 #    port and the variables below are already right; override any with ENV.
 #
@@ -35,8 +35,11 @@
 #      podman run --rm -p 8080:8080 -e DECIKIT_SERVE__WORKERS=2 my-app
 #      curl -s -d @sample_request.json -H 'content-type: application/json' localhost:8080/invocations
 #
+# Secrets (BuildKit; never stored in a layer or in `docker history`):
+#   pipconf       pip.conf for an internal index, for example
+#                 --secret id=pipconf,src=$HOME/.config/pip/pip.conf
+#
 # Build arguments:
-#   PIP_CONF      pip.conf text for an internal index, for example "$(cat $HOME/.config/pip/pip.conf)"
 #   VERSION       version recorded in the wheel (the build context has no .git), default 0.0.0
 #   PY            Python minor version of the base images, default 3.14
 #   PROJECT       examples/<name> to bake in (target project)
@@ -74,16 +77,15 @@ ARG CPU_TARGET=generic
 
 # Wheel, dependencies, and the Arrow shim (a C file compiled on first import) built where a compiler exists.
 FROM docker.io/library/python:${PY}-bookworm AS builder
-ARG PIP_CONF=
 ARG VERSION=0.0.0
 ENV SETUPTOOLS_SCM_PRETEND_VERSION=${VERSION}
 COPY pyproject.toml README.md /src/
 COPY decikit /src/decikit
-RUN python -m venv /opt/venv && \
-    printf '%s\n' "$PIP_CONF" > /tmp/pip.conf && \
-    PIP_CONFIG_FILE=/tmp/pip.conf /opt/venv/bin/pip install --no-cache-dir "/src[serve-sanic]" && \
-    rm /tmp/pip.conf && \
-    XDG_CACHE_HOME=/opt/ml/cache /opt/venv/bin/python -c "from decikit._engine.boundary._arrow import _build; _build.build()"
+RUN --mount=type=secret,id=pipconf,target=/run/secrets/pipconf,required=false \
+    python -m venv /opt/venv && \
+    if [ -f /run/secrets/pipconf ]; then export PIP_CONFIG_FILE=/run/secrets/pipconf; fi && \
+    /opt/venv/bin/pip install --no-cache-dir "/src[serve-sanic]" && \
+    XDG_CACHE_HOME=/opt/ml/cache /opt/venv/bin/python -c "from decikit.pipeline._engine.boundary._arrow import _build; _build.build()"
 
 FROM docker.io/library/python:${PY}-slim-bookworm AS runtime
 RUN useradd --create-home --uid 1000 app && \
@@ -120,7 +122,6 @@ ENV NUMBA_CPU_NAME=generic
 FROM cpu-${CPU_TARGET} AS project
 ARG PROJECT=
 ARG PIPELINE=
-ARG PIP_CONF=
 COPY --from=app --chown=app:app / /opt/ml/model/code/
 RUN --mount=type=bind,from=examples,target=/examples \
     if [ -n "$PROJECT" ]; then \
@@ -133,7 +134,7 @@ RUN --mount=type=bind,from=examples,target=/examples \
         printf '%s\n' /opt/ml/examples/*/ > "$(python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')/examples.pth"; \
     fi
 ENV DECIKIT_API__PIPELINE=${PIPELINE:-pipeline:build}
-RUN bake
+RUN --mount=type=secret,id=pipconf,target=/run/secrets/pipconf,uid=1000,required=false bake
 
 # Last stage, so a build without --target gives the runtime image (for CPU_TARGET).
 FROM cpu-${CPU_TARGET} AS default

@@ -19,7 +19,7 @@ overloads with `target="cpu"`, which outrank numba's generic builtins for the sa
 
 | Module | Registers |
 |---|---|
-| `semantics/numbers.py` | `round(x, ndigits)` on a float and an int; `x ** n` and `x **= n` on a float and an int |
+| `types/decimal/_operators.py` | `round(x, ndigits)` on a float and an int; `x ** n` and `x **= n` on a float and an int |
 | `semantics/decimals.py` | every operator, `abs`, `min`, `max`, `float`, `int`, `bool`, the `Decimal(...)` and `Currency(...)` constructors, `.raw`, and `decimal.round` on `DecimalType` |
 | `semantics/strings.py` | `==`, `!=`, `len`, `in`, `startswith`, `endswith` and `[]` on `SpanType` |
 

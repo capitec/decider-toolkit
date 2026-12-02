@@ -2,6 +2,9 @@ import pytest
 
 from decikit._settings import get_settings
 
+# Collects `tests.testing.TestCase` registrations as tests.
+pytest_plugins = ["tests.testing.plugin"]
+
 
 @pytest.fixture(autouse=True)
 def _fresh_settings():

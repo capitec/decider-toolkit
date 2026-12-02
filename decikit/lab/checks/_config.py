@@ -9,9 +9,10 @@ from pydantic import BaseModel, ConfigDict, ValidationError, TypeAdapter
 from decikit._settings import get_settings
 from decikit.lab.checks._base import STANDARD, Check
 from decikit.lab.checks._report import Severity
-from decikit.lab.data._providers import project_root
-from decikit.exceptions import DecikitError, wrap_import_errors
-from decikit._registry import ref
+from decikit._utils.project import project_root
+from decikit.exceptions import DecikitError
+from decikit._utils.optional_imports import wrap_import_errors
+from decikit.pipeline.registry import ref
 
 CheckRef = ref(Check)
 _CHECK = TypeAdapter(CheckRef)

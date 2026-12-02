@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import click
 
@@ -42,9 +41,9 @@ def diff(base: str, head: str, entry: str, data: str | None, key: str | None, fm
 
 
 def _frame(data: str):
-    from decikit.lab.data import dataset, read
+    from decikit.lab._load import read
 
-    return read(data) if Path(data).exists() else dataset(data).load().frame
+    return read(data)
 
 
 def _text(structure, outputs) -> str:

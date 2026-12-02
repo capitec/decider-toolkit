@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">DTK app icon</title>
+  <desc id="desc">A navy rounded-square app icon with a white decision checkmark, blue and red pipeline endpoints, and the DTK monogram.</desc>
+  <rect width="512" height="512" rx="104" fill="#09264D"/>
+  <!-- Pipeline -->
+  <circle cx="82" cy="226" r="28" fill="#0878E8"/>
+  <path d="M110 226H172" stroke="#0878E8" stroke-width="14" stroke-linecap="round"/>
+  <rect x="172" y="145" width="168" height="162" rx="30" fill="#FFFFFF"/>
+  <path d="M340 226H402" stroke="#FFFFFF" stroke-width="14" stroke-linecap="round"/>
+  <circle cx="430" cy="226" r="28" fill="#F02D3A"/>
+  <path d="M211 226l29 28 59-65" fill="none" stroke="#09264D" stroke-width="19" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Monogram -->
+  <text x="256" y="430" text-anchor="middle" font-family="Inter, Avenir Next, Montserrat, Arial, sans-serif" font-size="112" font-weight="700" letter-spacing="-5">
+    <tspan fill="#FFFFFF">d</tspan><tspan fill="#FFFFFF">t</tspan><tspan fill="#0878E8">k</tspan>
+  </text>
+</svg>

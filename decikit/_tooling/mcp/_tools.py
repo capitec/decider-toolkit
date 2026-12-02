@@ -17,10 +17,10 @@ from decikit.lab import checks
 from decikit.lab import describe, resolve_step, source_location, StepRef
 from decikit._tooling.bridge.building import build_step
 from decikit._tooling.bridge.describing import find_pipelines
-from decikit.lab.data import read
+from decikit.lab._load import read
 from decikit._tooling.bridge.loading import load_module
-from decikit import InterpretedEngine
-from decikit.trace import TraceSink
+from decikit.pipeline._engine.run import InterpretedEngine
+from decikit.lab.trace import TraceSink
 from decikit._tooling.bridge.replay import trace as run_trace
 from decikit.lab.experiments import ExperimentDef, ExperimentResult, run
 from decikit._tooling.mcp._policy import REDACTED, Policy
@@ -169,7 +169,7 @@ def run_flow(entry: str, data: str) -> dict:
 
 def run_experiment(definition: str, data: str) -> dict:
     """Run the experiment in `definition` (an experiment.json) over `data`; confirmation-gated."""
-    result = run(definition, frame=read(data))
+    result = run(definition, read(data))
     return result.model_dump(mode="json")
 
 

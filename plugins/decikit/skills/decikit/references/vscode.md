@@ -6,7 +6,6 @@ Use this when the user points at something in their editor ("this node", "the se
 
 - **Flows** view: every flow in the workspace (`flow.yaml` files and Python pipelines).
 - **Structure** view and the **graph** panel: the shown flow's nodes, addressed by path like `credit/affordable/eligible`. Breakpoint dots and the paused node are marked on both.
-- **Datasets** view: the datasets of the shown flow's project.
 - Text editors, including config documents (trees, tables, scorecards, params) as JSON or YAML.
 
 ## Find out what "this" is before acting
@@ -43,7 +42,7 @@ Debugging runs the flow's Python under debugpy; a node with a Python function ta
 
 1. `show_flow(file)` and check `described` is true.
 2. `set_breakpoints(nodes)` makes the breakpoints exactly these node paths (empty list clears them). Read `not_set`.
-3. `debug_flow(file, dataset=None)` starts the run on the named dataset (else the sample) and waits for the first pause: `paused` is the node path, or `null` when the run ended without stopping.
+3. `debug_flow(file, pipeline=None)` starts the run on the flow's sample and waits for the first pause: `paused` is the node path, or `null` when the run ended without stopping.
 4. Read the situation with `editor_selection()`: `debug.paused` and `debug.frame`.
 5. `debug_control(action)` with `continue`, `step_over`, `step_in`, `step_out` or `stop`; each waits for the next pause and returns it as `paused`.
 6. `debug_evaluate(expression)` runs a Python expression in the paused frame, for example `income * 2` or a column of the current row. It needs raw data enabled (below).
@@ -71,7 +70,7 @@ Without a window, fall back to the headless tools: `describe_flow`, `source_cont
 - Node paths are the flow's (`credit/limit`), not file paths; take them from `describe_flow` or `editor_selection`.
 - `set_breakpoints` replaces the breakpoints the user set by hand; read `debug.breakpoints` first if they may have their own.
 - `highlight` before `show_flow` fails with "no flow is shown".
-- Stepping is slow when the run is large: debug on a small `dataset`.
+- Stepping is slow when the run is large: debug on a small sample.
 
 ## Tools
 
@@ -80,7 +79,7 @@ Without a window, fall back to the headless tools: `describe_flow`, `source_cont
 - `reveal_source(path, line, workspace=".")`: open a file at a line
 - `show_flow(file, pipeline=None, workspace=".")`: show a flow in the Structure view and graph
 - `set_breakpoints(nodes, workspace=".")`: make the breakpoints exactly these flow nodes
-- `debug_flow(file, pipeline=None, dataset=None, workspace=".")`: run a flow under the debugger, wait for the first pause
+- `debug_flow(file, pipeline=None, workspace=".")`: run a flow under the debugger, wait for the first pause
 - `debug_control(action, workspace=".")`: continue, step_over, step_in, step_out or stop; wait for the next pause
 - `debug_evaluate(expression, workspace=".")`: evaluate a Python expression in the paused frame (needs raw data)
 - `describe_flow(entry, subgraph=None)`: node paths and structure of a flow, to pick nodes from

@@ -3,4 +3,5 @@ export * from "./model/compare";
 export * from "./model/sweep";
 export * from "./model/experiment";
 export * from "./model/events";
+export * from "./model/variables";
 export { App, type AppProps, type EditorMessage } from "./App";

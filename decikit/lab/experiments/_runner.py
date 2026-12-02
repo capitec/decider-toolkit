@@ -28,72 +28,68 @@ import polars as pl
 
 from decikit.lab._describe import describe
 from decikit.lab import checks
-from decikit.lab.data import LoadedData, scan
-from decikit import FusedEngine, SteppedEngine
-from decikit._engine.params import merge
-from decikit.ir import base_annotation
-from decikit._engine.run.state import State, dtype_of
-from decikit._engine.types import cast_values, raw_values
-from decikit._engine.wiring.plan import Branch, Loop, ScatterGather
-from decikit._engine.wiring.plan import Sequence as Sequence_
+from decikit.lab._load import LoadedData
+from decikit.pipeline._engine.run import FusedEngine, SteppedEngine
+from decikit.pipeline._engine.params import merge
+from decikit.pipeline.ir import base_annotation
+from decikit.pipeline._engine.run.state import State, dtype_of
+from decikit.pipeline._engine.types import cast_values, raw_values
+from decikit.pipeline._engine.wiring.plan import Branch, Loop, ScatterGather
+from decikit.pipeline._engine.wiring.plan import Sequence as Sequence_
 from decikit.exceptions import DecikitError
 from decikit.lab.experiments.callbacks import (Batch, Callback, JobProgress, NodeBatch, Run, WriteOutputs, overrides,
                                            selects)
 from decikit.lab.experiments._experiments import (BASELINE, ExperimentDef, ExperimentResult, RunStatus, Scenario,
-                                             ScenarioResult, ScenarioStatus, check_experiment_version, input_frame, read_definition,
+                                             ScenarioResult, ScenarioStatus, check_experiment_version, read_definition,
                                              validate)
 from decikit.lab.experiments.metrics._base import Metric
 from decikit.lab.experiments.plots._base import Figure
 from decikit.lab.diff._revisions import compatible, materialise, remove, resolve
 from decikit.lab.experiments._entry import infer_entry
-from decikit.steps._entry import import_flow
+from decikit.pipeline.steps._entry import import_flow
 from decikit.lab.experiments._cost import estimate_cost
 from decikit.lab.experiments._handle import RunHandle
 from decikit.lab.experiments._manifest import Environment, ResultRef, Revision, RunManifest
-from decikit.lab.data._load import InputFingerprint
+from decikit.lab._input import InputFingerprint
 from decikit.lab.experiments._jobs import JobHandle
 from decikit.lab.experiments._manifest import new_manifest_id
 
 Frame = pl.DataFrame | pl.LazyFrame
 
 
-def run(def_: ExperimentDef | str | Path, *, frame: Frame | None = None, out_dir: str | None = None,
+def run(def_: ExperimentDef | str | Path, frame: Frame, *, out_dir: str | None = None,
         callbacks: Sequence[Callback] = ()) -> ExperimentResult:
-    """Run an experiment headlessly: load the flow by `flow.entry` and, without `frame`, scan `input.path` or `input.dataset`.
+    """Run an experiment headlessly over `frame`: load the flow by `flow.entry` from an `ExperimentDef` or an `experiment.json` path.
 
-    Give the path of an `experiment.json` and `input.path` is relative to that file and
-    `input.dataset` is looked up in its project. Given an `ExperimentDef`, `input.path`
-    is relative to the working directory. `callbacks` see every scenario; `out_dir` gets
+    `callbacks` see every scenario; `out_dir` gets
     each scenario's output as parquet plus `result.json`. A failing scenario never stops
     the others; a failing baseline stops the run.
 
     Example::
 
-        result = run("experiments/drift/experiment.json", out_dir="results/drift")
+        result = run("experiments/drift/experiment.json", df, out_dir="results/drift")
         result.status   # RunStatus.COMPLETED, or NON_REPRODUCIBLE / PARTIAL / FAILED
     """
-    return _run(*_load(def_, frame), callbacks=callbacks, out_dir=out_dir)
+    return _run(*_load(def_), frame, callbacks=callbacks, out_dir=out_dir)
 
 
-def start(def_: ExperimentDef | str | Path, *, frame: Frame | None = None, out_dir: str | None = None,
+def start(def_: ExperimentDef | str | Path, frame: Frame, *, out_dir: str | None = None,
           callbacks: Sequence[Callback] = ()) -> RunHandle:
     """`run` in a background thread; the handle has `.status`, `.progress`, `.cancel()` and `.result()`.
 
     Example::
 
-        handle = start("experiments/drift/experiment.json")
+        handle = start("experiments/drift/experiment.json", df)
         handle.result().status
     """
-    return RunHandle(lambda job: _run(*_load(def_, frame), callbacks=callbacks, job=job, out_dir=out_dir))
+    return RunHandle(lambda job: _run(*_load(def_), frame, callbacks=callbacks, job=job, out_dir=out_dir))
 
 
-def _load(def_: ExperimentDef | str | Path, frame: Frame | None) -> tuple[ExperimentDef, Any, Frame]:
-    file = None
+def _load(def_: ExperimentDef | str | Path) -> tuple[ExperimentDef, Any]:
     if not isinstance(def_, ExperimentDef):
-        file = Path(def_)
-        def_ = read_definition(file)
+        def_ = read_definition(Path(def_))
     check_experiment_version(def_.version)
-    return def_, import_flow(def_.flow.entry), frame if frame is not None else input_frame(def_, file)
+    return def_, import_flow(def_.flow.entry)
 
 
 def _run(def_: ExperimentDef, step, frame: Frame, params=None, *, callbacks: Sequence[Callback] = (),
@@ -367,11 +363,10 @@ def _status(stop: str | None, errors: dict[str, str], nondeterministic: bool) ->
 
 def _manifest(def_: ExperimentDef, step, frame: Frame, total: int, resolved: str | None,
               results: tuple[ScenarioResult, ...]) -> RunManifest:
-    dataset = def_.input.dataset or Path(def_.input.path).name
     if isinstance(frame, pl.DataFrame):
-        data = LoadedData.from_frame(frame, dataset=dataset).summary
+        data = LoadedData.from_frame(frame).summary
     else:
-        data = InputFingerprint(dataset=dataset, row_count=total,
+        data = InputFingerprint(row_count=total,
                                 columns=tuple((c, str(t)) for c, t in frame.collect_schema().items()))
     return RunManifest(
         manifest_id=new_manifest_id(),

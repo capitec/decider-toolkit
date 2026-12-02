@@ -48,7 +48,7 @@ else about how sub-plans are made. In `__init__` it:
      that name as an input column, and wiring refuses an input column a later node writes; a row-local segment
      can be split anywhere, so the split is free.
 4. Binds each segment, last first, as `SequenceNode(root.origin, nodes, emits=..., inputs=every pipeline name)`:
-   - `emits` is the segment's visible writes (`interface(node)[1]`: a branch's `modifies`, a loop's `carries`,
+   - `emits` is the segment's visible writes (`node.interface()[1]`: a branch's `modifies`, a loop's `carries`,
      an `each`'s output, never a name internal to them) that a later segment reads or the final output takes.
      Before a frame step of unknown inputs, which may read any column, a segment emits all its visible writes.
    - `inputs` declares every name of the whole pipeline, which switches off the typo heuristic: a value an

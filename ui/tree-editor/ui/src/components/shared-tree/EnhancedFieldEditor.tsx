@@ -6,7 +6,7 @@ import { ChipInput } from "@/components/ui/chip-input";
 import { MultiSelect } from "@/components/ui/multi-select";
 import type { PolarsDataType } from '../flat-rules/output-types';
 import type { OutputConfiguration } from '../flat-rules/output-types';
-import { getPolarsTypeName } from '@/types/datasource-types';
+import { getPolarsTypeName } from '@/types/dataset-store-types';
 
 /**
  * Enhanced unified field editor component for all cell editing scenarios

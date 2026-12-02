@@ -12,7 +12,7 @@ from pydantic_settings import (
 from dsp_decikit.auth.settings import AuthenticationSettings
 from dsp_decikit.cache.settings import TCacheProviders, InMemoryProvider
 from dsp_decikit.db.settings import DatabaseSettings
-from dsp_decikit.data_sources.settings import DataSourcesSettings
+from dsp_decikit.dataset_stores.settings import DatasetStoresSettings
 
 logger = getLogger(__name__)
 
@@ -103,7 +103,7 @@ class AppSettings(BaseSettings):
     auth: AuthenticationSettings = Field(default_factory=AuthenticationSettings)
     cache: TCacheProviders = Field(default_factory=InMemoryProvider)
     db: DatabaseSettings = Field(default_factory=DatabaseSettings)
-    datasources: DataSourcesSettings = Field(default_factory=DataSourcesSettings)
+    datasources: DatasetStoresSettings = Field(default_factory=DatasetStoresSettings)
     ui_build_path: t.Optional[str] = None
     live_collab: bool = Field(
         False, description="Editors sync edits live over a websocket per project instead of saving whole documents"

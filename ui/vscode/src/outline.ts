@@ -26,7 +26,8 @@ export interface Item {
 /** Reads a file's text, or `undefined` when there is none. */
 export type Read = (file: string) => string | undefined;
 
-const KINDS = ["step", "flow", "branch", "loop"] as const;
+// `dag` and `each` hold `steps` like an inline flow; `optimise` builds its own inner nodes, so it is shown as one item.
+const KEYS = ["step", "flow", "branch", "loop", "dag", "each", "optimise"] as const;
 const FLOW_EXTS = ["yaml", "yml", "json"];
 
 /** Whether `text` is a decikit flow file: a top-level `flow:` name and `steps:` list. */
@@ -71,6 +72,34 @@ export function walkItems(item: Item, fn: (i: Item, parent: Item | undefined) =>
   for (const c of item.children) walkItems(c, fn, item);
 }
 
+/** An IR path with the shell segments a YAML outline omits removed: a loop's `body`, a branch's `armN`. */
+export function stripShell(irPath: string): string {
+  return irPath.split("/").filter((s) => s !== "body" && !/^arm\d+$/.test(s)).join("/");
+}
+
+/**
+ * The closest item for an IR path: exact when the tree is the IR's own outline, else the deepest
+ * ancestor. A YAML outline is shallower than the IR (components expand, loops add `body`, branches
+ * add `armN`), so those segments are ignored when matching.
+ */
+export function closestItem(root: Item, irPath: string): Item | undefined {
+  let exact: Item | undefined;
+  walkItems(root, (i) => void (i.kind !== "arm" && i.path === irPath && (exact ??= i)));
+  if (exact) return exact;
+  const want = stripShell(irPath).split("/");
+  let best: Item | undefined;
+  let depth = 0;
+  walkItems(root, (i) => {
+    if (i.kind === "arm") return;
+    const segs = i.path.split("/");
+    if (segs.length > depth && segs.length <= want.length && segs.every((s, k) => s === want[k])) {
+      best = i;
+      depth = segs.length;
+    }
+  });
+  return best;
+}
+
 interface Ctx {
   read: Read;
   seen: Set<string>;
@@ -111,18 +140,22 @@ function list(ctx: Ctx, p: Parsed, file: string, keyPath: (string | number)[], p
 
 function node(ctx: Ctx, p: Parsed, file: string, yamlPath: (string | number)[], n: Node, prefix: string): Item | undefined {
   if (!isMap(n)) return undefined;
-  const kind = KINDS.find((k) => n.has(k));
-  if (!kind) return undefined;
-  const name = String(n.get(kind === "step" && n.has("as") ? "as" : kind));
+  const key = KEYS.find((k) => n.has(k));
+  if (!key) return undefined;
+  const kind: Kind = key === "dag" || key === "each" || key === "optimise" ? "flow" : key;
+  const name = String(n.get(key === "step" && n.has("as") ? "as" : key));
   const at = `${prefix}/${name}`;
   const it = make(ctx, { path: at, kind, name, file, line: lineOf(p, n), yamlPath });
   const js = n.toJSON() as Record<string, unknown>;
   if (kind === "step") {
     if (js.as) it.detail = String(js.step);
+  } else if (key === "optimise") {
+    it.detail = "optimise";
   } else if (kind === "flow") {
     if (n.has("steps")) {
       it.children = list(ctx, p, file, [...yamlPath, "steps"], at);
       it.into = { file, yamlPath };
+      if (key !== "flow") it.detail = key === "each" ? `each ${js.column}` : key;
     } else {
       const sub = ctx.chain.includes(name) ? undefined : subflowFile(file, name, ctx.read);
       const subParsed = sub ? parse(sub, ctx.read) : undefined;

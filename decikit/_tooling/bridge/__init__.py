@@ -1,7 +1,7 @@
 """The decikit debug bridge: the Python side of the VS Code and JupyterLab debuggers.
 
 This package is the editor-facing transport and adapter over
-`decikit.debug.Session`. It owns the stdio JSON-lines protocol, the
+`decikit.lab.debug.Session`. It owns the stdio JSON-lines protocol, the
 debugpy attach flag and the process launch; it does not implement a second
-session. Session semantics live in `decikit.debug`.
+session. Session semantics live in `decikit.lab.debug`.
 """

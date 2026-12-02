@@ -7,8 +7,8 @@ from sqlalchemy import select, func, true
 from dsp_decikit.db.session import db_session
 from dsp_decikit.db.models.projects import Project, ProjectShare, AccessMode
 from dsp_decikit.db.models.users import Team
-from dsp_decikit.data_sources import DataSourceManager
-from dsp_decikit.data_sources.core import DataSourceInfo
+from dsp_decikit.dataset_stores import DatasetStoreManager
+from dsp_decikit.dataset_stores.core import DatasetStoreInfo
 from dsp_decikit.settings import settings
 from dsp_decikit.auth.authorization import (
     get_current_user_session,
@@ -35,28 +35,28 @@ class OverviewResponse(BaseModel):
 
     # Stats
     total_projects: int
-    total_datasources: int
+    total_dataset_stores: int
     recent_activity_count: int  # Projects updated in last 7 days
 
     # Recent projects (last 5, sorted by updated_at)
     recent_projects: t.List[ProjectResponse]
 
-    # Available datasources
-    datasources: t.List[DataSourceInfo]
+    # Available dataset_stores
+    dataset_stores: t.List[DatasetStoreInfo]
 
     # Activity timeline
     activity_summary: ActivitySummary
 
 
-def get_datasource_manager() -> DataSourceManager:
-    """Get data source manager instance"""
-    return DataSourceManager(settings.datasources)
+def get_dataset_store_manager() -> DatasetStoreManager:
+    """Get dataset store manager instance"""
+    return DatasetStoreManager(settings.datasources)
 
 
 @router.get("", response_model=OverviewResponse)
 async def get_overview(
     current_user: SessionInfo = Depends(get_current_user_session),
-    manager: DataSourceManager = Depends(get_datasource_manager),
+    manager: DatasetStoreManager = Depends(get_dataset_store_manager),
 ) -> OverviewResponse:
     """Get dashboard overview with statistics and recent activity"""
 
@@ -174,15 +174,15 @@ async def get_overview(
         # Sort by updated_at to get the most recent across owned and shared
         recent_project_responses.sort(key=lambda p: p.updated_at, reverse=True)
 
-    # Get datasource information
-    datasource_list = manager.list_datasources()
+    # Get dataset_store information
+    dataset_store_list = manager.list_dataset_stores()
 
     return OverviewResponse(
         total_projects=total_projects,
-        total_datasources=len(datasource_list.datasources),
+        total_dataset_stores=len(dataset_store_list.dataset_stores),
         recent_activity_count=week_count,  # Projects updated in last 7 days
         recent_projects=recent_project_responses,
-        datasources=datasource_list.datasources,
+        dataset_stores=dataset_store_list.dataset_stores,
         activity_summary=ActivitySummary(
             today=today_count,
             this_week=week_count,

@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" role="img" aria-labelledby="title desc">
+  <title id="title">decikit logo</title>
+  <desc id="desc">A blue-to-red decision pipeline passes through a navy rounded square containing a white checkmark, beside the decikit wordmark.</desc>
+  <defs>
+    <linearGradient id="blue" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#0878E8"/>
+      <stop offset="1" stop-color="#0064D9"/>
+    </linearGradient>
+  </defs>
+  <!-- Pipeline symbol -->
+  <circle cx="105" cy="150" r="34" fill="#0878E8"/>
+  <path d="M139 150H245" fill="none" stroke="#09264D" stroke-width="14" stroke-linecap="round"/>
+  <rect x="245" y="75" width="150" height="150" rx="30" fill="#09264D"/>
+  <path d="M395 150H501" fill="none" stroke="#09264D" stroke-width="14" stroke-linecap="round"/>
+  <circle cx="535" cy="150" r="34" fill="#F02D3A"/>
+  <path d="M286 151l29 28 56-61" fill="none" stroke="#FFFFFF" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Wordmark -->
+  <text x="600" y="190" font-family="Inter, Avenir Next, Montserrat, Arial, sans-serif" font-size="150" font-weight="700" letter-spacing="-7">
+    <tspan fill="#09264D">deci</tspan><tspan fill="#0878E8">kit</tspan>
+  </text>
+</svg>

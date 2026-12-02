@@ -85,26 +85,63 @@
         "icon": "$(add)"
       },
       {
-        "command": "decikit.refreshDatasets",
-        "title": "decider toolkit: Refresh datasets",
-        "icon": "$(refresh)"
+        "command": "decikit.revealStepByPath",
+        "title": "Go to step"
       },
       {
-        "command": "decikit.previewDataset",
-        "title": "Preview rows"
+        "command": "decikit.values.showUnset",
+        "title": "Show not-set values",
+        "icon": "$(eye-closed)"
       },
       {
-        "command": "decikit.debugWithDataset",
-        "title": "Debug a flow on this dataset",
-        "icon": "$(debug-alt)"
+        "command": "decikit.values.hideUnset",
+        "title": "Hide not-set values",
+        "icon": "$(eye)"
       },
       {
-        "command": "decikit.copyDatasetName",
-        "title": "Copy name"
+        "command": "decikit.variables.goToCode",
+        "title": "Go to code",
+        "icon": "$(go-to-file)"
       },
       {
-        "command": "decikit.revealDataset",
-        "title": "Reveal in Explorer"
+        "command": "decikit.variables.goToTree",
+        "title": "Go to tree",
+        "icon": "$(list-tree)"
+      },
+      {
+        "command": "decikit.params.edit",
+        "title": "Edit param for the next debug run",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "decikit.params.goToStep",
+        "title": "Go to step",
+        "icon": "$(go-to-file)"
+      },
+      {
+        "command": "decikit.params.reset",
+        "title": "Reset edited params",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "decikit.variables.filter",
+        "title": "Filter variables by name",
+        "icon": "$(search)"
+      },
+      {
+        "command": "decikit.values.filter",
+        "title": "Filter values by name",
+        "icon": "$(search)"
+      },
+      {
+        "command": "decikit.params.addRow",
+        "title": "Add a row",
+        "icon": "$(add)"
+      },
+      {
+        "command": "decikit.params.removeRow",
+        "title": "Remove this row",
+        "icon": "$(trash)"
       }
     ],
     "viewsContainers": {
@@ -123,12 +160,20 @@
           "name": "Flows"
         },
         {
-          "id": "decikit.datasets",
-          "name": "Datasets"
-        },
-        {
           "id": "decikit.structure",
           "name": "Structure"
+        },
+        {
+          "id": "decikit.variables",
+          "name": "Variables"
+        },
+        {
+          "id": "decikit.values",
+          "name": "Values (debug)"
+        },
+        {
+          "id": "decikit.params",
+          "name": "Params"
         },
         {
           "id": "decikit.toolbox",
@@ -145,10 +190,6 @@
       {
         "view": "decikit.structure",
         "contents": "Pick a flow under Flows, or click Visualise flow above a pipeline."
-      },
-      {
-        "view": "decikit.datasets",
-        "contents": "No datasets found.\n\nDatasets live in a `datasets/` folder beside `configs/`: `x.parquet`, `x.csv` or `x.jsonl` files, `x/` folders of part files, and `datasets/config.json` entries for client providers such as Redshift.\n\n[Refresh](command:decikit.refreshDatasets)"
       }
     ],
     "menus": {
@@ -174,9 +215,29 @@
           "group": "navigation@3"
         },
         {
-          "command": "decikit.refreshDatasets",
-          "when": "view == decikit.datasets",
+          "command": "decikit.values.showUnset",
+          "when": "view == decikit.values && decikit.values.live && !decikit.values.showUnset",
           "group": "navigation"
+        },
+        {
+          "command": "decikit.values.hideUnset",
+          "when": "view == decikit.values && decikit.values.live && decikit.values.showUnset",
+          "group": "navigation"
+        },
+        {
+          "command": "decikit.params.reset",
+          "when": "view == decikit.params",
+          "group": "navigation"
+        },
+        {
+          "command": "decikit.variables.filter",
+          "when": "view == decikit.variables",
+          "group": "navigation@0"
+        },
+        {
+          "command": "decikit.values.filter",
+          "when": "view == decikit.values",
+          "group": "navigation@0"
         }
       ],
       "view/item/context": [
@@ -236,24 +297,34 @@
           "group": "inline"
         },
         {
-          "command": "decikit.debugWithDataset",
-          "when": "view == decikit.datasets && viewItem =~ /^dataset\\b/",
-          "group": "inline"
-        },
-        {
-          "command": "decikit.previewDataset",
-          "when": "view == decikit.datasets && viewItem =~ /^dataset\\b/",
+          "command": "decikit.variables.goToCode",
+          "when": "view =~ /^decikit\\.(variables|values)$/ && viewItem == varstep",
           "group": "1_open@1"
         },
         {
-          "command": "decikit.revealDataset",
-          "when": "view == decikit.datasets && viewItem =~ /dataset-local/",
+          "command": "decikit.variables.goToTree",
+          "when": "view =~ /^decikit\\.(variables|values)$/ && viewItem == varstep",
           "group": "1_open@2"
         },
         {
-          "command": "decikit.copyDatasetName",
-          "when": "view == decikit.datasets && viewItem =~ /^dataset/",
-          "group": "2_copy"
+          "command": "decikit.params.edit",
+          "when": "view == decikit.params && viewItem == param",
+          "group": "inline@1"
+        },
+        {
+          "command": "decikit.params.goToStep",
+          "when": "view == decikit.params && viewItem == param",
+          "group": "inline@2"
+        },
+        {
+          "command": "decikit.params.addRow",
+          "when": "view == decikit.params && viewItem == table",
+          "group": "inline"
+        },
+        {
+          "command": "decikit.params.removeRow",
+          "when": "view == decikit.params && viewItem == row",
+          "group": "inline"
         }
       ],
       "commandPalette": [
@@ -286,19 +357,47 @@
           "when": "false"
         },
         {
-          "command": "decikit.previewDataset",
+          "command": "decikit.revealStepByPath",
           "when": "false"
         },
         {
-          "command": "decikit.debugWithDataset",
+          "command": "decikit.values.showUnset",
           "when": "false"
         },
         {
-          "command": "decikit.copyDatasetName",
+          "command": "decikit.values.hideUnset",
           "when": "false"
         },
         {
-          "command": "decikit.revealDataset",
+          "command": "decikit.values.filter",
+          "when": "false"
+        },
+        {
+          "command": "decikit.variables.filter",
+          "when": "false"
+        },
+        {
+          "command": "decikit.variables.goToCode",
+          "when": "false"
+        },
+        {
+          "command": "decikit.variables.goToTree",
+          "when": "false"
+        },
+        {
+          "command": "decikit.params.edit",
+          "when": "false"
+        },
+        {
+          "command": "decikit.params.goToStep",
+          "when": "false"
+        },
+        {
+          "command": "decikit.params.addRow",
+          "when": "false"
+        },
+        {
+          "command": "decikit.params.removeRow",
           "when": "false"
         }
       ]
@@ -313,6 +412,18 @@
           },
           "default": [],
           "description": "Command that runs Python for the decider toolkit, e.g. [\"uv\", \"run\", \"python\"]. Empty: the ms-python interpreter, then python3. Debugging also uses it."
+        },
+        "decikit.debug.record": {
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "description": "Which record (0-based row) to debug and observe. The debug run slices the data to this one record."
+        },
+        "decikit.variables.historyDepth": {
+          "type": "integer",
+          "default": 20,
+          "minimum": 0,
+          "description": "How many past writes of a value the Variables view keeps in its history."
         }
       }
     }
@@ -322,7 +433,7 @@
     "watch": "vite build --watch",
     "test": "vitest run",
     "package": "pnpm build && cp ../../LICENSE . && vsce package --no-dependencies",
-    "test:vscode": "pnpm build && \"${VSCODE_EXE:-code}\" --user-data-dir .vscode-test/user --disable-workspace-trust --extensionDevelopmentPath=\"$PWD\" --extensionTestsPath=\"$PWD/test/vscode/smoke.js\" \"$PWD/examples\""
+    "test:vscode": "pnpm build && \"${VSCODE_EXE:-code}\" --user-data-dir /tmp/decikit-vscode-test --disable-workspace-trust --extensionDevelopmentPath=\"$PWD\" --extensionTestsPath=\"$PWD/test/vscode/smoke.js\" \"$PWD/examples\""
   },
   "dependencies": {
     "yaml": "^2.9.1"

@@ -1,19 +1,19 @@
 # Data
 
 `decikit.lab.data` gets data into the lab and the editors. It reads one file into a polars frame, finds a
-project's named datasets and the provider behind each one, checks record keys, and wraps a loaded frame with
+project's named datasets and the dataset behind each one, checks record keys, and wraps a loaded frame with
 the schema, row count and content fingerprint that a run records. The user-level walkthrough is in the
 [data and datasets guide](../../guides/data-and-datasets.md); this page covers how it works.
 
 | File | What it holds |
 |---|---|
-| `decikit/lab/data/__init__.py` | The public names: `read`, `scan`, `datasets`, `dataset`, `DatasetProvider`, `FileProvider`, `FolderProvider`, `LoadedData`, `InputFingerprint` and the error classes |
+| `decikit/lab/data/__init__.py` | The public names: `read`, `scan`, `datasets`, `dataset`, `Dataset`, `FileDataset`, `FolderDataset`, `LoadedData`, `InputFingerprint` and the error classes |
 | `decikit/lab/data/_formats.py` | `format_of` (suffix to format) and `scan` (format to polars reader): the one table every reader uses |
 | `decikit/lab/data/_load.py` | `read`, `LoadedData`, `InputFingerprint`, `LoadError` and the frame fingerprint |
 | `decikit/lab/data/_keys.py` | `suggest_key`, `check_key` and the `RecordKeyError` family |
-| `decikit/lab/data/_providers/base.py` | `DatasetProvider`, the registry root for one dataset, and `DatasetError` |
-| `decikit/lab/data/_providers/files.py` | The two built-in providers, `FileProvider` (`type: file`) and `FolderProvider` (`type: folder`) |
-| `decikit/lab/data/_providers/catalog.py` | `project_root`, `datasets_folder`, `dataset_documents`, `datasets`, `dataset`: finding and validating the catalogue |
+| `decikit/lab/data/_datasets/base.py` | `Dataset`, the registry root for one dataset, and `DatasetError` |
+| `decikit/lab/data/_datasets/files.py` | The two built-in datasets, `FileDataset` (`type: file`) and `FolderDataset` (`type: folder`) |
+| `decikit/lab/data/_datasets/catalog.py` | `project_root`, `datasets_folder`, `dataset_documents`, `datasets`, `dataset`: finding and validating the catalogue |
 
 `data` imports nothing else from the lab, so `checks`, `diff` and `experiments` can all build on it (see
 [the lab overview](index.md)).
@@ -78,7 +78,7 @@ LoadError: could not load 'missing.parquet': No such file or directory (os error
 LoadError: could not load '': no data format given; pass format='json'|'csv'|'parquet' or use a .json/.csv/.parquet path
 ```
 
-`read` doesn't fingerprint, suggest a key or name a dataset. Those come with `LoadedData`, which a provider's
+`read` doesn't fingerprint, suggest a key or name a dataset. Those come with `LoadedData`, which a dataset's
 `load()` builds.
 
 ## Named datasets
@@ -99,7 +99,7 @@ flowchart TD
   H -- yes --> X["DatasetError: both named"]:::error
   H -- no --> I["config.json entries replace<br/>inferred ones; relative path<br/>joined to the folder"]:::data
   I --> J["dataset_documents()<br/>unvalidated name to document"]:::data
-  J --> K["DatasetProvider.resolve(type)<br/>.model_validate(doc)"]:::tooling
+  J --> K["Dataset.resolve(type)<br/>.model_validate(doc)"]:::tooling
   classDef data fill:#dcfce7,stroke:#16a34a,color:#14532d,stroke-width:1.5px;
   classDef neutral fill:#f3f4f6,stroke:#6b7280,color:#1f2937,stroke-width:1.5px;
   classDef error fill:#fee2e2,stroke:#dc2626,color:#7f1d1d,stroke-width:1.5px;
@@ -125,7 +125,7 @@ in a `.env` turns into an empty string (`/datasets`). Use an absolute or cwd-rel
 
 ### What counts as a dataset
 
-`dataset_documents(start, path)` lists the folder and returns `{name: provider document}` without validating
+`dataset_documents(start, path)` lists the folder and returns `{name: dataset document}` without validating
 anything. Given this folder:
 
 ```text
@@ -171,8 +171,8 @@ Listing never opens a data file.
 
 ### Validating: `datasets()` and `dataset(name)`
 
-`_validated(name, doc)` resolves the document's `type` through the `DatasetProvider` registry, validates the
-document into that class, and stores the name on a private attribute (`provider.name`). The two public entry
+`_validated(name, doc)` resolves the document's `type` through the `Dataset` registry, validates the
+document into that class, and stores the name on a private attribute (`dataset.name`). The two public entry
 points differ in how they treat a bad entry:
 
 - `datasets(start, path)` validates every entry and raises one `DatasetError` that names all the bad ones, so a
@@ -182,22 +182,22 @@ points differ in how they treat a bad entry:
 
 ```text
 DatasetError: invalid datasets:
-bad: 1 validation error for FileProvider
+bad: 1 validation error for FileDataset
 path
   Field required [type=missing, input_value={'type': 'file'}, input_type=dict]
     ...
-worse: 'nope' is not a registered DatasetProvider type. Import the module that defines it first, or name it by import path, '<module>:<Class>'.
+worse: 'nope' is not a registered Dataset type. Import the module that defines it first, or name it by import path, '<module>:<Class>'.
 
 DatasetError: unknown dataset 'loans'; known: applications, bureau, clients
 ```
 
-## Providers
+## Datasets
 
-A provider is one dataset: where it lives and how to read it. The catalogue is only `name -> provider`.
+A dataset is one dataset: where it lives and how to read it. The catalogue is only `name -> dataset`.
 
 ```mermaid
 classDiagram
-  class DatasetProvider {
+  class Dataset {
     <<registry root, group "datasets">>
     key: tuple[str, ...] | None
     name: str
@@ -207,13 +207,13 @@ classDiagram
     fingerprint(frame) str | None
     load() LoadedData
   }
-  class FileProvider {
+  class FileDataset {
     type = "file"
     path: str
     format: str | None
     scan()
   }
-  class FolderProvider {
+  class FolderDataset {
     type = "folder"
     path: str
     format: str | None
@@ -223,18 +223,18 @@ classDiagram
     type = "pkg.module:Class"
     scan()
   }
-  DatasetProvider <|-- FileProvider
-  DatasetProvider <|-- FolderProvider
-  DatasetProvider <|-- ClientProvider
-  style DatasetProvider fill:#dcfce7,stroke:#16a34a,color:#14532d
-  style FileProvider fill:#dcfce7,stroke:#16a34a,color:#14532d
-  style FolderProvider fill:#dcfce7,stroke:#16a34a,color:#14532d
+  Dataset <|-- FileDataset
+  Dataset <|-- FolderDataset
+  Dataset <|-- ClientProvider
+  style Dataset fill:#dcfce7,stroke:#16a34a,color:#14532d
+  style FileDataset fill:#dcfce7,stroke:#16a34a,color:#14532d
+  style FolderDataset fill:#dcfce7,stroke:#16a34a,color:#14532d
   style ClientProvider fill:#fff1e0,stroke:#f57c00,color:#7c2d00
 ```
 
-`DatasetProvider` is a `BaseRegistryModule` root (the same registry machinery behind checks, configurable steps, config stores and experiment metrics; see
+`Dataset` is a `BaseRegistryModule` root (the same registry machinery behind checks, configurable steps, config stores and experiment metrics; see
 [Foundation](../foundation.md)) with `extra="forbid"`. Subclasses are named by a `type` alias or by import path.
-The two built-ins are registered lazily: `file` and `folder` map to `decikit.lab.data._providers.files`, which is
+The two built-ins are registered lazily: `file` and `folder` map to `decikit.lab.data._datasets.files`, which is
 imported only when one of them is resolved. A client class such as a Redshift or Athena table is named in
 `config.json` by `"package.module:Class"` and imported on demand; it reads its own credentials. The decider toolkit does no
 `${VAR}` substitution for it.
@@ -253,9 +253,9 @@ A subclass that overrides `fingerprint` changes what a run manifest binds:
 ```python
 import typing as t
 import polars as pl
-from decikit.lab.data import DatasetProvider
+from decikit.lab.data import Dataset
 
-class Bureau(DatasetProvider):
+class Bureau(Dataset):
     type: t.Literal["bureau"] = "bureau"
     snapshot: str
 
@@ -272,18 +272,18 @@ print(Bureau(snapshot="2026-09", key=("client_id",)).load().summary.model_dump()
 {'dataset': '', 'fingerprint': 'bureau-snapshot-2026-09', 'columns': (('client_id', 'String'), ('score', 'Int64')), 'row_count': 2}
 ```
 
-`dataset` is empty because the provider was built directly; only the catalogue sets the name.
+`dataset` is empty because the dataset was built directly; only the catalogue sets the name.
 
-### `FileProvider`
+### `FileDataset`
 
-`FileProvider(path, format=None, key=None)` is one file, a glob or an `s3://` URL. `scan()` takes `format` or
+`FileDataset(path, format=None, key=None)` is one file, a glob or an `s3://` URL. `scan()` takes `format` or
 infers it from the suffix and hands off to `_formats.scan`. A path with no known suffix and no `format` raises
 ``DatasetError: cannot infer the format of '...'; set `format` to json, csv or parquet``. Remote paths work through
 polars' own scanners with default credentials, which is why there is no separate `s3` type.
 
-### `FolderProvider`
+### `FolderDataset`
 
-`FolderProvider(path, format=None, key=None)` is a dataset split into part files. A folder has exactly one format.
+`FolderDataset(path, format=None, key=None)` is a dataset split into part files. A folder has exactly one format.
 The format is inferred once per instance (cached on `_found`):
 
 1. A remote path (`://`) can't be listed, so it needs `format`, else
@@ -317,6 +317,19 @@ The `bureau` folder above loads with its partition column:
 └───────────┴───────┴────────┘
 ```
 
+## Storage
+
+`decikit/lab/data/_storage.py` holds `Storage`, a registry root (`group="storages"`) for the credentials and connection
+settings a dataset's files need. `FileDataset` and `FolderDataset` take an optional `storage`, and pass
+`storage.options()` to polars as `storage_options`, so a dataset document is a standalone unit: it can be sent to a
+worker and read there. `S3Storage` covers S3 and S3-compatible endpoints, with `default` (the AWS credential chain),
+`static` and `assume_role` auth. `assume_role` is resolved on the machine that reads the data and renewed shortly
+before it expires. A static key can be given as `{"env": "NAME"}`, read from that machine's environment, so the
+document never holds the value; a plain string is written out whenever the document is serialized.
+
+The tree editor's `S3Store` builds an `S3Storage` from its own settings, uses it for its boto3 client and polars scans,
+and hands the same settings to `await get_dataset(table)`.
+
 ## Record keys
 
 A key is the set of columns that identifies one record. It matters wherever a record has to be found again: a
@@ -334,14 +347,14 @@ ending in `_id`, else the first starting with `id_`, else `None`. It never check
 | `DuplicateRecordKeyError` | two rows share a key | `the key columns ['application_id'] do not uniquely identify every record` |
 
 All three subclass `RecordKeyError`, which is both a `DecikitError` and a `ValueError` and maps to HTTP 400. An
-empty key passes. A provider's `key` replaces the suggestion and is checked on every `load()`:
+empty key passes. A dataset's `key` replaces the suggestion and is checked on every `load()`:
 
 ```text
 DuplicateRecordKeyError: the key columns ['application_id'] do not uniquely identify every record
 ```
 
 The check runs in `load()` only. `scan()`, `schema()` and `head()` don't check keys, and an experiment reads its
-input with `dataset(name).scan()`, so a duplicate key in an experiment's input is not caught by the provider.
+input with `dataset(name).scan()`, so a duplicate key in an experiment's input is not caught by the dataset.
 
 ## `LoadedData` and `InputFingerprint`
 
@@ -373,7 +386,7 @@ Who builds them:
 
 | Caller | How |
 |---|---|
-| `DatasetProvider.load()` | `from_frame` with the provider's name, key and `fingerprint()` |
+| `Dataset.load()` | `from_frame` with the dataset's name, key and `fingerprint()` |
 | `decikit/_tooling/bridge/rows.py` (`load_rows`) | A path goes through `read`, named after the file, with `suggest_key`; inline rows are wrapped with no name and no key |
 | Experiment manifests | An eager frame gets `from_frame(...).summary`; a lazy input gets an `InputFingerprint` with the schema and row count but no content fingerprint |
 | The bridge `Status` reply | Carries the `InputFingerprint` of the data a debug session started on |
@@ -383,7 +396,7 @@ Who builds them:
 | Class | Bases | Raised by |
 |---|---|---|
 | `LoadError` | `DecikitError` (HTTP 400) | `read`, for every failure |
-| `DatasetError` | `DecikitError`, `ValueError` (HTTP 400) | the catalogue and the built-in providers |
+| `DatasetError` | `DecikitError`, `ValueError` (HTTP 400) | the catalogue and the built-in datasets |
 | `RecordKeyError` and its three subclasses | `DecikitError`, `ValueError` (HTTP 400) | `check_key`, through `load()` |
 | `ValueError` | | `scan(path)` with no known format |
 
@@ -403,14 +416,14 @@ Who builds them:
 
 The decisions:
 
-- A provider is one dataset. The catalogue is a dictionary built from the folder.
-- Clients bring their own sources as `DatasetProvider` subclasses named by import path. An earlier design used a
+- A dataset is one dataset. The catalogue is a dictionary built from the folder.
+- Clients bring their own sources as `Dataset` subclasses named by import path. An earlier design used a
   side-effect-imported extensions folder; the registry already does lookup by import path, lazy aliases and
-  `json_schema()` for editor forms, so the providers reuse it.
+  `json_schema()` for editor forms, so the datasets reuse it.
 - The built-ins are `file` and `folder` only. `s3://` works through polars, so no `s3` type exists.
 - A folder has one format, and mixed formats are an error.
-- Providers are read-only. A `save(frame, mode)` was considered and left out: the editor panel would never offer
-  it, and write modes would add surface to every provider.
+- Datasets are read-only. A `save(frame, mode)` was considered and left out: the editor panel would never offer
+  it, and write modes would add surface to every dataset.
 - An explicit `config.json` entry beats an inferred one, and Python is the only source of truth: the VS Code
   extension asks the bridge and keeps no datasets setting of its own.
 

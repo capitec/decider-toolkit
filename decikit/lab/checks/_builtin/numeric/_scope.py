@@ -7,7 +7,7 @@ from functools import reduce
 from typing import Any, Iterator
 
 from decikit.lab.checks._base import CheckContext
-from decikit.ir import CallNode, decimal_info
+from decikit.pipeline.ir import CallNode, decimal_info
 
 INT, FLOAT, DEC = "int", "float", "decimal"
 _FLOAT_FUNCS = {"sqrt", "exp", "log", "log2", "log10", "log1p", "sin", "cos", "tan", "pow", "fabs"}

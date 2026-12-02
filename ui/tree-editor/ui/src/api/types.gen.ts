@@ -102,9 +102,9 @@ export type BodyBasicRegisterApiAuthBasicRegisterPost = {
 };
 
 /**
- * Body_complete_multipart_upload_api_v1_datasources__datasource_name__upload__upload_id__complete_post
+ * Body_complete_multipart_upload_api_v1_dataset_stores__dataset_store_name__upload__upload_id__complete_post
  */
-export type BodyCompleteMultipartUploadApiV1DatasourcesDatasourceNameUploadUploadIdCompletePost = {
+export type BodyCompleteMultipartUploadApiV1DatasetStoresDatasetStoreNameUploadUploadIdCompletePost = {
     /**
      * Filename
      */
@@ -116,21 +116,21 @@ export type BodyCompleteMultipartUploadApiV1DatasourcesDatasourceNameUploadUploa
 };
 
 /**
- * Body_create_view_from_sql_api_v1_datasources_create_view_post
+ * Body_create_view_from_sql_api_v1_dataset_stores_create_view_post
  */
-export type BodyCreateViewFromSqlApiV1DatasourcesCreateViewPost = {
+export type BodyCreateViewFromSqlApiV1DatasetStoresCreateViewPost = {
     /**
-     * Source Datasource
+     * Source Dataset Store
      *
-     * Source datasource to query from
+     * Source dataset store to query from
      */
-    source_datasource: string;
+    source_dataset_store: string;
     /**
-     * Dest Datasource
+     * Dest Dataset Store
      *
-     * Destination datasource to save to
+     * Destination dataset store to save to
      */
-    dest_datasource: string;
+    dest_dataset_store: string;
     /**
      * Source Table
      */
@@ -164,9 +164,9 @@ export type BodyImportProjectApiV1ProjectsImportPost = {
 };
 
 /**
- * Body_initiate_multipart_upload_api_v1_datasources__datasource_name__upload_initiate_post
+ * Body_initiate_multipart_upload_api_v1_dataset_stores__dataset_store_name__upload_initiate_post
  */
-export type BodyInitiateMultipartUploadApiV1DatasourcesDatasourceNameUploadInitiatePost = {
+export type BodyInitiateMultipartUploadApiV1DatasetStoresDatasetStoreNameUploadInitiatePost = {
     /**
      * Filename
      */
@@ -178,9 +178,9 @@ export type BodyInitiateMultipartUploadApiV1DatasourcesDatasourceNameUploadIniti
 };
 
 /**
- * Body_preview_sql_query_api_v1_datasources__datasource_name__preview_query_post
+ * Body_preview_sql_query_api_v1_dataset_stores__dataset_store_name__preview_query_post
  */
-export type BodyPreviewSqlQueryApiV1DatasourcesDatasourceNamePreviewQueryPost = {
+export type BodyPreviewSqlQueryApiV1DatasetStoresDatasetStoreNamePreviewQueryPost = {
     /**
      * Source Table
      */
@@ -192,9 +192,9 @@ export type BodyPreviewSqlQueryApiV1DatasourcesDatasourceNamePreviewQueryPost = 
 };
 
 /**
- * Body_upload_chunk_api_v1_datasources__datasource_name__upload__upload_id__chunk__chunk_number__post
+ * Body_upload_chunk_api_v1_dataset_stores__dataset_store_name__upload__upload_id__chunk__chunk_number__post
  */
-export type BodyUploadChunkApiV1DatasourcesDatasourceNameUploadUploadIdChunkChunkNumberPost = {
+export type BodyUploadChunkApiV1DatasetStoresDatasetStoreNameUploadUploadIdChunkChunkNumberPost = {
     /**
      * Chunk
      */
@@ -202,9 +202,9 @@ export type BodyUploadChunkApiV1DatasourcesDatasourceNameUploadUploadIdChunkChun
 };
 
 /**
- * Body_upload_file_to_datasource_api_v1_datasources__datasource_name__upload_post
+ * Body_upload_file_to_dataset_store_api_v1_dataset_stores__dataset_store_name__upload_post
  */
-export type BodyUploadFileToDatasourceApiV1DatasourcesDatasourceNameUploadPost = {
+export type BodyUploadFileToDatasetStoreApiV1DatasetStoresDatasetStoreNameUploadPost = {
     /**
      * File
      */
@@ -262,26 +262,26 @@ export type CompleteUploadResponse = {
 };
 
 /**
- * DataSourceCapabilities
+ * DatasetStoreCapabilities
  *
- * Capabilities that a data source can support
+ * Capabilities that a dataset store can support
  */
-export type DataSourceCapabilities = 'upload' | 'discovery' | 'search' | 'preview';
+export type DatasetStoreCapabilities = 'upload' | 'discovery' | 'search' | 'preview' | 'query';
 
 /**
- * DataSourceInfo
+ * DatasetStoreInfo
  *
- * Information about a configured data source
+ * Information about a configured dataset store
  */
-export type DataSourceInfo = {
+export type DatasetStoreInfo = {
     /**
      * Name
      */
     name: string;
     /**
-     * Provider
+     * Type
      */
-    provider: string;
+    type: string;
     /**
      * Display Name
      */
@@ -297,31 +297,35 @@ export type DataSourceInfo = {
     /**
      * Capabilities
      */
-    capabilities: Array<DataSourceCapabilities>;
+    capabilities: Array<DatasetStoreCapabilities>;
+    /**
+     * Can Edit
+     */
+    can_edit?: boolean;
 };
 
 /**
- * DataSourceList
+ * DatasetStoreList
  *
- * List of configured data sources
+ * List of configured dataset stores
  */
-export type DataSourceList = {
+export type DatasetStoreList = {
     /**
-     * Datasources
+     * Dataset Stores
      */
-    datasources: Array<DataSourceInfo>;
+    dataset_stores: Array<DatasetStoreInfo>;
 };
 
 /**
- * DataSourceSearchResponse
+ * DatasetStoreSearchResponse
  *
- * Response containing search results for tables from a data source
+ * Response containing search results for tables from a dataset store
  */
-export type DataSourceSearchResponse = {
+export type DatasetStoreSearchResponse = {
     /**
-     * Datasource
+     * Dataset Store
      */
-    datasource: string;
+    dataset_store: string;
     /**
      * Query
      */
@@ -334,15 +338,15 @@ export type DataSourceSearchResponse = {
 };
 
 /**
- * DataSourceTablesResponse
+ * DatasetStoreTablesResponse
  *
- * Response containing tables from a data source
+ * Response containing tables from a dataset store
  */
-export type DataSourceTablesResponse = {
+export type DatasetStoreTablesResponse = {
     /**
-     * Datasource
+     * Dataset Store
      */
-    datasource: string;
+    dataset_store: string;
     /**
      * Tables
      */
@@ -709,9 +713,9 @@ export type OverviewResponse = {
      */
     total_projects: number;
     /**
-     * Total Datasources
+     * Total Dataset Stores
      */
-    total_datasources: number;
+    total_dataset_stores: number;
     /**
      * Recent Activity Count
      */
@@ -721,9 +725,9 @@ export type OverviewResponse = {
      */
     recent_projects: Array<ProjectResponse>;
     /**
-     * Datasources
+     * Dataset Stores
      */
-    datasources: Array<DataSourceInfo>;
+    dataset_stores: Array<DatasetStoreInfo>;
     activity_summary: ActivitySummary;
 };
 
@@ -1116,6 +1120,20 @@ export type ProjectUpdate = {
 };
 
 /**
+ * SavedQuery
+ */
+export type SavedQuery = {
+    /**
+     * Sql
+     */
+    sql: string;
+    /**
+     * Row Limit
+     */
+    row_limit?: number;
+};
+
+/**
  * ServerInfoResponse
  *
  * Server information including installed package versions.
@@ -1201,9 +1219,9 @@ export type TUnorderedStructType = {
  */
 export type TableDetailResponse = {
     /**
-     * Datasource
+     * Dataset Store
      */
-    datasource: string;
+    dataset_store: string;
     /**
      * Table
      */
@@ -1215,7 +1233,7 @@ export type TableDetailResponse = {
 /**
  * TableInfo
  *
- * Information about a table in the datasource
+ * Information about a table in the dataset_store
  */
 export type TableInfo = {
     /**
@@ -1293,9 +1311,9 @@ export type TablePreviewDataColumnar = {
  */
 export type TablePreviewResponse = {
     /**
-     * Datasource
+     * Dataset Store
      */
-    datasource: string;
+    dataset_store: string;
     /**
      * Table
      */
@@ -1314,9 +1332,9 @@ export type TablePreviewResponse = {
  */
 export type TablePreviewResponseColumnar = {
     /**
-     * Datasource
+     * Dataset Store
      */
-    datasource: string;
+    dataset_store: string;
     /**
      * Table
      */
@@ -2342,7 +2360,10 @@ export type TreeMetadata = {
  *
  * `dtypes` names each output column and its type, e.g. `[("band", "String")]`.
  * A column a row leaves out is null there; no `default` (or `{}`) is a row of nulls.
- * `{"type": "Custom", "type_id": "bands"}` names a categorical in `type_defs`, a string column.
+ * `{"type": "Custom", "type_id": "bands"}` names a type in `type_defs`: a categorical is a
+ * string column, a struct one `column.field` column per field (a row's value is the record,
+ * `{"$key": key}` or the key). `{"type": "List", "inner": ...}` is a list column, of values or
+ * of struct records.
  *
  * Example::
  *
@@ -3700,23 +3721,23 @@ export type UpdateApiTokenApiV1AuthTokensTokenIdPutResponses = {
 
 export type UpdateApiTokenApiV1AuthTokensTokenIdPutResponse = UpdateApiTokenApiV1AuthTokensTokenIdPutResponses[keyof UpdateApiTokenApiV1AuthTokensTokenIdPutResponses];
 
-export type ListDatasourcesApiV1DatasourcesGetData = {
+export type ListDatasetStoresApiV1DatasetStoresGetData = {
     body?: never;
     path?: never;
     query?: never;
-    url: '/api/v1/datasources';
+    url: '/api/v1/dataset-stores';
 };
 
-export type ListDatasourcesApiV1DatasourcesGetResponses = {
+export type ListDatasetStoresApiV1DatasetStoresGetResponses = {
     /**
      * Successful Response
      */
-    200: DataSourceList;
+    200: DatasetStoreList;
 };
 
-export type ListDatasourcesApiV1DatasourcesGetResponse = ListDatasourcesApiV1DatasourcesGetResponses[keyof ListDatasourcesApiV1DatasourcesGetResponses];
+export type ListDatasetStoresApiV1DatasetStoresGetResponse = ListDatasetStoresApiV1DatasetStoresGetResponses[keyof ListDatasetStoresApiV1DatasetStoresGetResponses];
 
-export type GetDatasourcesByCapabilityApiV1DatasourcesCapabilitiesCapabilityGetData = {
+export type GetDatasetStoresByCapabilityApiV1DatasetStoresCapabilitiesCapabilityGetData = {
     body?: never;
     path: {
         /**
@@ -3725,34 +3746,34 @@ export type GetDatasourcesByCapabilityApiV1DatasourcesCapabilitiesCapabilityGetD
         capability: string;
     };
     query?: never;
-    url: '/api/v1/datasources/capabilities/{capability}';
+    url: '/api/v1/dataset-stores/capabilities/{capability}';
 };
 
-export type GetDatasourcesByCapabilityApiV1DatasourcesCapabilitiesCapabilityGetErrors = {
+export type GetDatasetStoresByCapabilityApiV1DatasetStoresCapabilitiesCapabilityGetErrors = {
     /**
      * Validation Error
      */
     422: HttpValidationError;
 };
 
-export type GetDatasourcesByCapabilityApiV1DatasourcesCapabilitiesCapabilityGetError = GetDatasourcesByCapabilityApiV1DatasourcesCapabilitiesCapabilityGetErrors[keyof GetDatasourcesByCapabilityApiV1DatasourcesCapabilitiesCapabilityGetErrors];
+export type GetDatasetStoresByCapabilityApiV1DatasetStoresCapabilitiesCapabilityGetError = GetDatasetStoresByCapabilityApiV1DatasetStoresCapabilitiesCapabilityGetErrors[keyof GetDatasetStoresByCapabilityApiV1DatasetStoresCapabilitiesCapabilityGetErrors];
 
-export type GetDatasourcesByCapabilityApiV1DatasourcesCapabilitiesCapabilityGetResponses = {
+export type GetDatasetStoresByCapabilityApiV1DatasetStoresCapabilitiesCapabilityGetResponses = {
     /**
      * Successful Response
      */
-    200: DataSourceList;
+    200: DatasetStoreList;
 };
 
-export type GetDatasourcesByCapabilityApiV1DatasourcesCapabilitiesCapabilityGetResponse = GetDatasourcesByCapabilityApiV1DatasourcesCapabilitiesCapabilityGetResponses[keyof GetDatasourcesByCapabilityApiV1DatasourcesCapabilitiesCapabilityGetResponses];
+export type GetDatasetStoresByCapabilityApiV1DatasetStoresCapabilitiesCapabilityGetResponse = GetDatasetStoresByCapabilityApiV1DatasetStoresCapabilitiesCapabilityGetResponses[keyof GetDatasetStoresByCapabilityApiV1DatasetStoresCapabilitiesCapabilityGetResponses];
 
-export type ListDatasourceTablesApiV1DatasourcesDatasourceNameTablesGetData = {
+export type ListDatasetStoreTablesApiV1DatasetStoresDatasetStoreNameTablesGetData = {
     body?: never;
     path: {
         /**
-         * Datasource Name
+         * Dataset Store Name
          */
-        datasource_name: string;
+        dataset_store_name: string;
     };
     query?: {
         /**
@@ -3768,34 +3789,34 @@ export type ListDatasourceTablesApiV1DatasourcesDatasourceNameTablesGetData = {
          */
         page_size?: number;
     };
-    url: '/api/v1/datasources/{datasource_name}/tables';
+    url: '/api/v1/dataset-stores/{dataset_store_name}/tables';
 };
 
-export type ListDatasourceTablesApiV1DatasourcesDatasourceNameTablesGetErrors = {
+export type ListDatasetStoreTablesApiV1DatasetStoresDatasetStoreNameTablesGetErrors = {
     /**
      * Validation Error
      */
     422: HttpValidationError;
 };
 
-export type ListDatasourceTablesApiV1DatasourcesDatasourceNameTablesGetError = ListDatasourceTablesApiV1DatasourcesDatasourceNameTablesGetErrors[keyof ListDatasourceTablesApiV1DatasourcesDatasourceNameTablesGetErrors];
+export type ListDatasetStoreTablesApiV1DatasetStoresDatasetStoreNameTablesGetError = ListDatasetStoreTablesApiV1DatasetStoresDatasetStoreNameTablesGetErrors[keyof ListDatasetStoreTablesApiV1DatasetStoresDatasetStoreNameTablesGetErrors];
 
-export type ListDatasourceTablesApiV1DatasourcesDatasourceNameTablesGetResponses = {
+export type ListDatasetStoreTablesApiV1DatasetStoresDatasetStoreNameTablesGetResponses = {
     /**
      * Successful Response
      */
-    200: DataSourceTablesResponse;
+    200: DatasetStoreTablesResponse;
 };
 
-export type ListDatasourceTablesApiV1DatasourcesDatasourceNameTablesGetResponse = ListDatasourceTablesApiV1DatasourcesDatasourceNameTablesGetResponses[keyof ListDatasourceTablesApiV1DatasourcesDatasourceNameTablesGetResponses];
+export type ListDatasetStoreTablesApiV1DatasetStoresDatasetStoreNameTablesGetResponse = ListDatasetStoreTablesApiV1DatasetStoresDatasetStoreNameTablesGetResponses[keyof ListDatasetStoreTablesApiV1DatasetStoresDatasetStoreNameTablesGetResponses];
 
-export type SearchDatasourceTablesApiV1DatasourcesDatasourceNameTablesSearchGetData = {
+export type SearchDatasetStoreTablesApiV1DatasetStoresDatasetStoreNameTablesSearchGetData = {
     body?: never;
     path: {
         /**
-         * Datasource Name
+         * Dataset Store Name
          */
-        datasource_name: string;
+        dataset_store_name: string;
     };
     query: {
         /**
@@ -3817,68 +3838,68 @@ export type SearchDatasourceTablesApiV1DatasourcesDatasourceNameTablesSearchGetD
          */
         page_size?: number;
     };
-    url: '/api/v1/datasources/{datasource_name}/tables/search';
+    url: '/api/v1/dataset-stores/{dataset_store_name}/tables/search';
 };
 
-export type SearchDatasourceTablesApiV1DatasourcesDatasourceNameTablesSearchGetErrors = {
+export type SearchDatasetStoreTablesApiV1DatasetStoresDatasetStoreNameTablesSearchGetErrors = {
     /**
      * Validation Error
      */
     422: HttpValidationError;
 };
 
-export type SearchDatasourceTablesApiV1DatasourcesDatasourceNameTablesSearchGetError = SearchDatasourceTablesApiV1DatasourcesDatasourceNameTablesSearchGetErrors[keyof SearchDatasourceTablesApiV1DatasourcesDatasourceNameTablesSearchGetErrors];
+export type SearchDatasetStoreTablesApiV1DatasetStoresDatasetStoreNameTablesSearchGetError = SearchDatasetStoreTablesApiV1DatasetStoresDatasetStoreNameTablesSearchGetErrors[keyof SearchDatasetStoreTablesApiV1DatasetStoresDatasetStoreNameTablesSearchGetErrors];
 
-export type SearchDatasourceTablesApiV1DatasourcesDatasourceNameTablesSearchGetResponses = {
+export type SearchDatasetStoreTablesApiV1DatasetStoresDatasetStoreNameTablesSearchGetResponses = {
     /**
      * Successful Response
      */
-    200: DataSourceSearchResponse;
+    200: DatasetStoreSearchResponse;
 };
 
-export type SearchDatasourceTablesApiV1DatasourcesDatasourceNameTablesSearchGetResponse = SearchDatasourceTablesApiV1DatasourcesDatasourceNameTablesSearchGetResponses[keyof SearchDatasourceTablesApiV1DatasourcesDatasourceNameTablesSearchGetResponses];
+export type SearchDatasetStoreTablesApiV1DatasetStoresDatasetStoreNameTablesSearchGetResponse = SearchDatasetStoreTablesApiV1DatasetStoresDatasetStoreNameTablesSearchGetResponses[keyof SearchDatasetStoreTablesApiV1DatasetStoresDatasetStoreNameTablesSearchGetResponses];
 
-export type GetTableDetailsApiV1DatasourcesDatasourceNameTablesTableNameGetData = {
+export type GetTableDetailsApiV1DatasetStoresDatasetStoreNameTablesTableNameGetData = {
     body?: never;
     path: {
         /**
-         * Datasource Name
+         * Dataset Store Name
          */
-        datasource_name: string;
+        dataset_store_name: string;
         /**
          * Table Name
          */
         table_name: string;
     };
     query?: never;
-    url: '/api/v1/datasources/{datasource_name}/tables/{table_name}';
+    url: '/api/v1/dataset-stores/{dataset_store_name}/tables/{table_name}';
 };
 
-export type GetTableDetailsApiV1DatasourcesDatasourceNameTablesTableNameGetErrors = {
+export type GetTableDetailsApiV1DatasetStoresDatasetStoreNameTablesTableNameGetErrors = {
     /**
      * Validation Error
      */
     422: HttpValidationError;
 };
 
-export type GetTableDetailsApiV1DatasourcesDatasourceNameTablesTableNameGetError = GetTableDetailsApiV1DatasourcesDatasourceNameTablesTableNameGetErrors[keyof GetTableDetailsApiV1DatasourcesDatasourceNameTablesTableNameGetErrors];
+export type GetTableDetailsApiV1DatasetStoresDatasetStoreNameTablesTableNameGetError = GetTableDetailsApiV1DatasetStoresDatasetStoreNameTablesTableNameGetErrors[keyof GetTableDetailsApiV1DatasetStoresDatasetStoreNameTablesTableNameGetErrors];
 
-export type GetTableDetailsApiV1DatasourcesDatasourceNameTablesTableNameGetResponses = {
+export type GetTableDetailsApiV1DatasetStoresDatasetStoreNameTablesTableNameGetResponses = {
     /**
      * Successful Response
      */
     200: TableDetailResponse;
 };
 
-export type GetTableDetailsApiV1DatasourcesDatasourceNameTablesTableNameGetResponse = GetTableDetailsApiV1DatasourcesDatasourceNameTablesTableNameGetResponses[keyof GetTableDetailsApiV1DatasourcesDatasourceNameTablesTableNameGetResponses];
+export type GetTableDetailsApiV1DatasetStoresDatasetStoreNameTablesTableNameGetResponse = GetTableDetailsApiV1DatasetStoresDatasetStoreNameTablesTableNameGetResponses[keyof GetTableDetailsApiV1DatasetStoresDatasetStoreNameTablesTableNameGetResponses];
 
-export type PreviewTableDataApiV1DatasourcesDatasourceNameTablesTableNamePreviewGetData = {
+export type PreviewTableDataApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewGetData = {
     body?: never;
     path: {
         /**
-         * Datasource Name
+         * Dataset Store Name
          */
-        datasource_name: string;
+        dataset_store_name: string;
         /**
          * Table Name
          */
@@ -3891,6 +3912,12 @@ export type PreviewTableDataApiV1DatasourcesDatasourceNameTablesTableNamePreview
          * Number of rows to preview
          */
         limit?: number;
+        /**
+         * Refresh
+         *
+         * Re-run a saved query instead of reusing its cached result
+         */
+        refresh?: boolean;
         /**
          * Compress
          *
@@ -3898,34 +3925,102 @@ export type PreviewTableDataApiV1DatasourcesDatasourceNameTablesTableNamePreview
          */
         compress?: boolean;
     };
-    url: '/api/v1/datasources/{datasource_name}/tables/{table_name}/preview';
+    url: '/api/v1/dataset-stores/{dataset_store_name}/tables/{table_name}/preview';
 };
 
-export type PreviewTableDataApiV1DatasourcesDatasourceNameTablesTableNamePreviewGetErrors = {
+export type PreviewTableDataApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewGetErrors = {
     /**
      * Validation Error
      */
     422: HttpValidationError;
 };
 
-export type PreviewTableDataApiV1DatasourcesDatasourceNameTablesTableNamePreviewGetError = PreviewTableDataApiV1DatasourcesDatasourceNameTablesTableNamePreviewGetErrors[keyof PreviewTableDataApiV1DatasourcesDatasourceNameTablesTableNamePreviewGetErrors];
+export type PreviewTableDataApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewGetError = PreviewTableDataApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewGetErrors[keyof PreviewTableDataApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewGetErrors];
 
-export type PreviewTableDataApiV1DatasourcesDatasourceNameTablesTableNamePreviewGetResponses = {
+export type PreviewTableDataApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewGetResponses = {
     /**
      * Successful Response
      */
     200: TablePreviewResponse;
 };
 
-export type PreviewTableDataApiV1DatasourcesDatasourceNameTablesTableNamePreviewGetResponse = PreviewTableDataApiV1DatasourcesDatasourceNameTablesTableNamePreviewGetResponses[keyof PreviewTableDataApiV1DatasourcesDatasourceNameTablesTableNamePreviewGetResponses];
+export type PreviewTableDataApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewGetResponse = PreviewTableDataApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewGetResponses[keyof PreviewTableDataApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewGetResponses];
 
-export type PreviewTableDataColumnarApiV1DatasourcesDatasourceNameTablesTableNamePreviewColumnarGetData = {
+export type DeleteQueryApiV1DatasetStoresDatasetStoreNameQueriesTableNameDeleteData = {
     body?: never;
     path: {
         /**
-         * Datasource Name
+         * Dataset Store Name
          */
-        datasource_name: string;
+        dataset_store_name: string;
+        /**
+         * Table Name
+         */
+        table_name: string;
+    };
+    query?: never;
+    url: '/api/v1/dataset-stores/{dataset_store_name}/queries/{table_name}';
+};
+
+export type DeleteQueryApiV1DatasetStoresDatasetStoreNameQueriesTableNameDeleteErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type DeleteQueryApiV1DatasetStoresDatasetStoreNameQueriesTableNameDeleteError = DeleteQueryApiV1DatasetStoresDatasetStoreNameQueriesTableNameDeleteErrors[keyof DeleteQueryApiV1DatasetStoresDatasetStoreNameQueriesTableNameDeleteErrors];
+
+export type DeleteQueryApiV1DatasetStoresDatasetStoreNameQueriesTableNameDeleteResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type DeleteQueryApiV1DatasetStoresDatasetStoreNameQueriesTableNameDeleteResponse = DeleteQueryApiV1DatasetStoresDatasetStoreNameQueriesTableNameDeleteResponses[keyof DeleteQueryApiV1DatasetStoresDatasetStoreNameQueriesTableNameDeleteResponses];
+
+export type SaveQueryApiV1DatasetStoresDatasetStoreNameQueriesTableNamePutData = {
+    body: SavedQuery;
+    path: {
+        /**
+         * Dataset Store Name
+         */
+        dataset_store_name: string;
+        /**
+         * Table Name
+         */
+        table_name: string;
+    };
+    query?: never;
+    url: '/api/v1/dataset-stores/{dataset_store_name}/queries/{table_name}';
+};
+
+export type SaveQueryApiV1DatasetStoresDatasetStoreNameQueriesTableNamePutErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type SaveQueryApiV1DatasetStoresDatasetStoreNameQueriesTableNamePutError = SaveQueryApiV1DatasetStoresDatasetStoreNameQueriesTableNamePutErrors[keyof SaveQueryApiV1DatasetStoresDatasetStoreNameQueriesTableNamePutErrors];
+
+export type SaveQueryApiV1DatasetStoresDatasetStoreNameQueriesTableNamePutResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type SaveQueryApiV1DatasetStoresDatasetStoreNameQueriesTableNamePutResponse = SaveQueryApiV1DatasetStoresDatasetStoreNameQueriesTableNamePutResponses[keyof SaveQueryApiV1DatasetStoresDatasetStoreNameQueriesTableNamePutResponses];
+
+export type PreviewTableDataColumnarApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewColumnarGetData = {
+    body?: never;
+    path: {
+        /**
+         * Dataset Store Name
+         */
+        dataset_store_name: string;
         /**
          * Table Name
          */
@@ -3939,34 +4034,34 @@ export type PreviewTableDataColumnarApiV1DatasourcesDatasourceNameTablesTableNam
          */
         limit?: number;
     };
-    url: '/api/v1/datasources/{datasource_name}/tables/{table_name}/preview-columnar';
+    url: '/api/v1/dataset-stores/{dataset_store_name}/tables/{table_name}/preview-columnar';
 };
 
-export type PreviewTableDataColumnarApiV1DatasourcesDatasourceNameTablesTableNamePreviewColumnarGetErrors = {
+export type PreviewTableDataColumnarApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewColumnarGetErrors = {
     /**
      * Validation Error
      */
     422: HttpValidationError;
 };
 
-export type PreviewTableDataColumnarApiV1DatasourcesDatasourceNameTablesTableNamePreviewColumnarGetError = PreviewTableDataColumnarApiV1DatasourcesDatasourceNameTablesTableNamePreviewColumnarGetErrors[keyof PreviewTableDataColumnarApiV1DatasourcesDatasourceNameTablesTableNamePreviewColumnarGetErrors];
+export type PreviewTableDataColumnarApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewColumnarGetError = PreviewTableDataColumnarApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewColumnarGetErrors[keyof PreviewTableDataColumnarApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewColumnarGetErrors];
 
-export type PreviewTableDataColumnarApiV1DatasourcesDatasourceNameTablesTableNamePreviewColumnarGetResponses = {
+export type PreviewTableDataColumnarApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewColumnarGetResponses = {
     /**
      * Successful Response
      */
     200: TablePreviewResponseColumnar;
 };
 
-export type PreviewTableDataColumnarApiV1DatasourcesDatasourceNameTablesTableNamePreviewColumnarGetResponse = PreviewTableDataColumnarApiV1DatasourcesDatasourceNameTablesTableNamePreviewColumnarGetResponses[keyof PreviewTableDataColumnarApiV1DatasourcesDatasourceNameTablesTableNamePreviewColumnarGetResponses];
+export type PreviewTableDataColumnarApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewColumnarGetResponse = PreviewTableDataColumnarApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewColumnarGetResponses[keyof PreviewTableDataColumnarApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewColumnarGetResponses];
 
-export type PreviewTableDataStreamApiV1DatasourcesDatasourceNameTablesTableNamePreviewStreamGetData = {
+export type PreviewTableDataStreamApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewStreamGetData = {
     body?: never;
     path: {
         /**
-         * Datasource Name
+         * Dataset Store Name
          */
-        datasource_name: string;
+        dataset_store_name: string;
         /**
          * Table Name
          */
@@ -3980,87 +4075,87 @@ export type PreviewTableDataStreamApiV1DatasourcesDatasourceNameTablesTableNameP
          */
         limit?: number;
     };
-    url: '/api/v1/datasources/{datasource_name}/tables/{table_name}/preview-stream';
+    url: '/api/v1/dataset-stores/{dataset_store_name}/tables/{table_name}/preview-stream';
 };
 
-export type PreviewTableDataStreamApiV1DatasourcesDatasourceNameTablesTableNamePreviewStreamGetErrors = {
+export type PreviewTableDataStreamApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewStreamGetErrors = {
     /**
      * Validation Error
      */
     422: HttpValidationError;
 };
 
-export type PreviewTableDataStreamApiV1DatasourcesDatasourceNameTablesTableNamePreviewStreamGetError = PreviewTableDataStreamApiV1DatasourcesDatasourceNameTablesTableNamePreviewStreamGetErrors[keyof PreviewTableDataStreamApiV1DatasourcesDatasourceNameTablesTableNamePreviewStreamGetErrors];
+export type PreviewTableDataStreamApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewStreamGetError = PreviewTableDataStreamApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewStreamGetErrors[keyof PreviewTableDataStreamApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewStreamGetErrors];
 
-export type PreviewTableDataStreamApiV1DatasourcesDatasourceNameTablesTableNamePreviewStreamGetResponses = {
+export type PreviewTableDataStreamApiV1DatasetStoresDatasetStoreNameTablesTableNamePreviewStreamGetResponses = {
     /**
      * Successful Response
      */
     200: unknown;
 };
 
-export type UploadFileToDatasourceApiV1DatasourcesDatasourceNameUploadPostData = {
-    body: BodyUploadFileToDatasourceApiV1DatasourcesDatasourceNameUploadPost;
+export type UploadFileToDatasetStoreApiV1DatasetStoresDatasetStoreNameUploadPostData = {
+    body: BodyUploadFileToDatasetStoreApiV1DatasetStoresDatasetStoreNameUploadPost;
     path: {
         /**
-         * Datasource Name
+         * Dataset Store Name
          */
-        datasource_name: string;
+        dataset_store_name: string;
     };
     query?: never;
-    url: '/api/v1/datasources/{datasource_name}/upload';
+    url: '/api/v1/dataset-stores/{dataset_store_name}/upload';
 };
 
-export type UploadFileToDatasourceApiV1DatasourcesDatasourceNameUploadPostErrors = {
+export type UploadFileToDatasetStoreApiV1DatasetStoresDatasetStoreNameUploadPostErrors = {
     /**
      * Validation Error
      */
     422: HttpValidationError;
 };
 
-export type UploadFileToDatasourceApiV1DatasourcesDatasourceNameUploadPostError = UploadFileToDatasourceApiV1DatasourcesDatasourceNameUploadPostErrors[keyof UploadFileToDatasourceApiV1DatasourcesDatasourceNameUploadPostErrors];
+export type UploadFileToDatasetStoreApiV1DatasetStoresDatasetStoreNameUploadPostError = UploadFileToDatasetStoreApiV1DatasetStoresDatasetStoreNameUploadPostErrors[keyof UploadFileToDatasetStoreApiV1DatasetStoresDatasetStoreNameUploadPostErrors];
 
-export type UploadFileToDatasourceApiV1DatasourcesDatasourceNameUploadPostResponses = {
+export type UploadFileToDatasetStoreApiV1DatasetStoresDatasetStoreNameUploadPostResponses = {
     /**
      * Successful Response
      */
     200: UploadResponse;
 };
 
-export type UploadFileToDatasourceApiV1DatasourcesDatasourceNameUploadPostResponse = UploadFileToDatasourceApiV1DatasourcesDatasourceNameUploadPostResponses[keyof UploadFileToDatasourceApiV1DatasourcesDatasourceNameUploadPostResponses];
+export type UploadFileToDatasetStoreApiV1DatasetStoresDatasetStoreNameUploadPostResponse = UploadFileToDatasetStoreApiV1DatasetStoresDatasetStoreNameUploadPostResponses[keyof UploadFileToDatasetStoreApiV1DatasetStoresDatasetStoreNameUploadPostResponses];
 
-export type CreateViewFromSqlApiV1DatasourcesCreateViewPostData = {
-    body: BodyCreateViewFromSqlApiV1DatasourcesCreateViewPost;
+export type CreateViewFromSqlApiV1DatasetStoresCreateViewPostData = {
+    body: BodyCreateViewFromSqlApiV1DatasetStoresCreateViewPost;
     path?: never;
     query?: never;
-    url: '/api/v1/datasources/create-view';
+    url: '/api/v1/dataset-stores/create-view';
 };
 
-export type CreateViewFromSqlApiV1DatasourcesCreateViewPostErrors = {
+export type CreateViewFromSqlApiV1DatasetStoresCreateViewPostErrors = {
     /**
      * Validation Error
      */
     422: HttpValidationError;
 };
 
-export type CreateViewFromSqlApiV1DatasourcesCreateViewPostError = CreateViewFromSqlApiV1DatasourcesCreateViewPostErrors[keyof CreateViewFromSqlApiV1DatasourcesCreateViewPostErrors];
+export type CreateViewFromSqlApiV1DatasetStoresCreateViewPostError = CreateViewFromSqlApiV1DatasetStoresCreateViewPostErrors[keyof CreateViewFromSqlApiV1DatasetStoresCreateViewPostErrors];
 
-export type CreateViewFromSqlApiV1DatasourcesCreateViewPostResponses = {
+export type CreateViewFromSqlApiV1DatasetStoresCreateViewPostResponses = {
     /**
      * Successful Response
      */
     200: UploadResponse;
 };
 
-export type CreateViewFromSqlApiV1DatasourcesCreateViewPostResponse = CreateViewFromSqlApiV1DatasourcesCreateViewPostResponses[keyof CreateViewFromSqlApiV1DatasourcesCreateViewPostResponses];
+export type CreateViewFromSqlApiV1DatasetStoresCreateViewPostResponse = CreateViewFromSqlApiV1DatasetStoresCreateViewPostResponses[keyof CreateViewFromSqlApiV1DatasetStoresCreateViewPostResponses];
 
-export type PreviewSqlQueryApiV1DatasourcesDatasourceNamePreviewQueryPostData = {
-    body: BodyPreviewSqlQueryApiV1DatasourcesDatasourceNamePreviewQueryPost;
+export type PreviewSqlQueryApiV1DatasetStoresDatasetStoreNamePreviewQueryPostData = {
+    body: BodyPreviewSqlQueryApiV1DatasetStoresDatasetStoreNamePreviewQueryPost;
     path: {
         /**
-         * Datasource Name
+         * Dataset Store Name
          */
-        datasource_name: string;
+        dataset_store_name: string;
     };
     query?: {
         /**
@@ -4070,64 +4165,64 @@ export type PreviewSqlQueryApiV1DatasourcesDatasourceNamePreviewQueryPostData = 
          */
         limit?: number;
     };
-    url: '/api/v1/datasources/{datasource_name}/preview-query';
+    url: '/api/v1/dataset-stores/{dataset_store_name}/preview-query';
 };
 
-export type PreviewSqlQueryApiV1DatasourcesDatasourceNamePreviewQueryPostErrors = {
+export type PreviewSqlQueryApiV1DatasetStoresDatasetStoreNamePreviewQueryPostErrors = {
     /**
      * Validation Error
      */
     422: HttpValidationError;
 };
 
-export type PreviewSqlQueryApiV1DatasourcesDatasourceNamePreviewQueryPostError = PreviewSqlQueryApiV1DatasourcesDatasourceNamePreviewQueryPostErrors[keyof PreviewSqlQueryApiV1DatasourcesDatasourceNamePreviewQueryPostErrors];
+export type PreviewSqlQueryApiV1DatasetStoresDatasetStoreNamePreviewQueryPostError = PreviewSqlQueryApiV1DatasetStoresDatasetStoreNamePreviewQueryPostErrors[keyof PreviewSqlQueryApiV1DatasetStoresDatasetStoreNamePreviewQueryPostErrors];
 
-export type PreviewSqlQueryApiV1DatasourcesDatasourceNamePreviewQueryPostResponses = {
+export type PreviewSqlQueryApiV1DatasetStoresDatasetStoreNamePreviewQueryPostResponses = {
     /**
      * Successful Response
      */
     200: TablePreviewResponseColumnar;
 };
 
-export type PreviewSqlQueryApiV1DatasourcesDatasourceNamePreviewQueryPostResponse = PreviewSqlQueryApiV1DatasourcesDatasourceNamePreviewQueryPostResponses[keyof PreviewSqlQueryApiV1DatasourcesDatasourceNamePreviewQueryPostResponses];
+export type PreviewSqlQueryApiV1DatasetStoresDatasetStoreNamePreviewQueryPostResponse = PreviewSqlQueryApiV1DatasetStoresDatasetStoreNamePreviewQueryPostResponses[keyof PreviewSqlQueryApiV1DatasetStoresDatasetStoreNamePreviewQueryPostResponses];
 
-export type InitiateMultipartUploadApiV1DatasourcesDatasourceNameUploadInitiatePostData = {
-    body: BodyInitiateMultipartUploadApiV1DatasourcesDatasourceNameUploadInitiatePost;
+export type InitiateMultipartUploadApiV1DatasetStoresDatasetStoreNameUploadInitiatePostData = {
+    body: BodyInitiateMultipartUploadApiV1DatasetStoresDatasetStoreNameUploadInitiatePost;
     path: {
         /**
-         * Datasource Name
+         * Dataset Store Name
          */
-        datasource_name: string;
+        dataset_store_name: string;
     };
     query?: never;
-    url: '/api/v1/datasources/{datasource_name}/upload/initiate';
+    url: '/api/v1/dataset-stores/{dataset_store_name}/upload/initiate';
 };
 
-export type InitiateMultipartUploadApiV1DatasourcesDatasourceNameUploadInitiatePostErrors = {
+export type InitiateMultipartUploadApiV1DatasetStoresDatasetStoreNameUploadInitiatePostErrors = {
     /**
      * Validation Error
      */
     422: HttpValidationError;
 };
 
-export type InitiateMultipartUploadApiV1DatasourcesDatasourceNameUploadInitiatePostError = InitiateMultipartUploadApiV1DatasourcesDatasourceNameUploadInitiatePostErrors[keyof InitiateMultipartUploadApiV1DatasourcesDatasourceNameUploadInitiatePostErrors];
+export type InitiateMultipartUploadApiV1DatasetStoresDatasetStoreNameUploadInitiatePostError = InitiateMultipartUploadApiV1DatasetStoresDatasetStoreNameUploadInitiatePostErrors[keyof InitiateMultipartUploadApiV1DatasetStoresDatasetStoreNameUploadInitiatePostErrors];
 
-export type InitiateMultipartUploadApiV1DatasourcesDatasourceNameUploadInitiatePostResponses = {
+export type InitiateMultipartUploadApiV1DatasetStoresDatasetStoreNameUploadInitiatePostResponses = {
     /**
      * Successful Response
      */
     200: InitiateUploadResponse;
 };
 
-export type InitiateMultipartUploadApiV1DatasourcesDatasourceNameUploadInitiatePostResponse = InitiateMultipartUploadApiV1DatasourcesDatasourceNameUploadInitiatePostResponses[keyof InitiateMultipartUploadApiV1DatasourcesDatasourceNameUploadInitiatePostResponses];
+export type InitiateMultipartUploadApiV1DatasetStoresDatasetStoreNameUploadInitiatePostResponse = InitiateMultipartUploadApiV1DatasetStoresDatasetStoreNameUploadInitiatePostResponses[keyof InitiateMultipartUploadApiV1DatasetStoresDatasetStoreNameUploadInitiatePostResponses];
 
-export type UploadChunkApiV1DatasourcesDatasourceNameUploadUploadIdChunkChunkNumberPostData = {
-    body: BodyUploadChunkApiV1DatasourcesDatasourceNameUploadUploadIdChunkChunkNumberPost;
+export type UploadChunkApiV1DatasetStoresDatasetStoreNameUploadUploadIdChunkChunkNumberPostData = {
+    body: BodyUploadChunkApiV1DatasetStoresDatasetStoreNameUploadUploadIdChunkChunkNumberPost;
     path: {
         /**
-         * Datasource Name
+         * Dataset Store Name
          */
-        datasource_name: string;
+        dataset_store_name: string;
         /**
          * Upload Id
          */
@@ -4138,60 +4233,60 @@ export type UploadChunkApiV1DatasourcesDatasourceNameUploadUploadIdChunkChunkNum
         chunk_number: number;
     };
     query?: never;
-    url: '/api/v1/datasources/{datasource_name}/upload/{upload_id}/chunk/{chunk_number}';
+    url: '/api/v1/dataset-stores/{dataset_store_name}/upload/{upload_id}/chunk/{chunk_number}';
 };
 
-export type UploadChunkApiV1DatasourcesDatasourceNameUploadUploadIdChunkChunkNumberPostErrors = {
+export type UploadChunkApiV1DatasetStoresDatasetStoreNameUploadUploadIdChunkChunkNumberPostErrors = {
     /**
      * Validation Error
      */
     422: HttpValidationError;
 };
 
-export type UploadChunkApiV1DatasourcesDatasourceNameUploadUploadIdChunkChunkNumberPostError = UploadChunkApiV1DatasourcesDatasourceNameUploadUploadIdChunkChunkNumberPostErrors[keyof UploadChunkApiV1DatasourcesDatasourceNameUploadUploadIdChunkChunkNumberPostErrors];
+export type UploadChunkApiV1DatasetStoresDatasetStoreNameUploadUploadIdChunkChunkNumberPostError = UploadChunkApiV1DatasetStoresDatasetStoreNameUploadUploadIdChunkChunkNumberPostErrors[keyof UploadChunkApiV1DatasetStoresDatasetStoreNameUploadUploadIdChunkChunkNumberPostErrors];
 
-export type UploadChunkApiV1DatasourcesDatasourceNameUploadUploadIdChunkChunkNumberPostResponses = {
+export type UploadChunkApiV1DatasetStoresDatasetStoreNameUploadUploadIdChunkChunkNumberPostResponses = {
     /**
      * Successful Response
      */
     200: ChunkUploadResponse;
 };
 
-export type UploadChunkApiV1DatasourcesDatasourceNameUploadUploadIdChunkChunkNumberPostResponse = UploadChunkApiV1DatasourcesDatasourceNameUploadUploadIdChunkChunkNumberPostResponses[keyof UploadChunkApiV1DatasourcesDatasourceNameUploadUploadIdChunkChunkNumberPostResponses];
+export type UploadChunkApiV1DatasetStoresDatasetStoreNameUploadUploadIdChunkChunkNumberPostResponse = UploadChunkApiV1DatasetStoresDatasetStoreNameUploadUploadIdChunkChunkNumberPostResponses[keyof UploadChunkApiV1DatasetStoresDatasetStoreNameUploadUploadIdChunkChunkNumberPostResponses];
 
-export type CompleteMultipartUploadApiV1DatasourcesDatasourceNameUploadUploadIdCompletePostData = {
-    body: BodyCompleteMultipartUploadApiV1DatasourcesDatasourceNameUploadUploadIdCompletePost;
+export type CompleteMultipartUploadApiV1DatasetStoresDatasetStoreNameUploadUploadIdCompletePostData = {
+    body: BodyCompleteMultipartUploadApiV1DatasetStoresDatasetStoreNameUploadUploadIdCompletePost;
     path: {
         /**
-         * Datasource Name
+         * Dataset Store Name
          */
-        datasource_name: string;
+        dataset_store_name: string;
         /**
          * Upload Id
          */
         upload_id: string;
     };
     query?: never;
-    url: '/api/v1/datasources/{datasource_name}/upload/{upload_id}/complete';
+    url: '/api/v1/dataset-stores/{dataset_store_name}/upload/{upload_id}/complete';
 };
 
-export type CompleteMultipartUploadApiV1DatasourcesDatasourceNameUploadUploadIdCompletePostErrors = {
+export type CompleteMultipartUploadApiV1DatasetStoresDatasetStoreNameUploadUploadIdCompletePostErrors = {
     /**
      * Validation Error
      */
     422: HttpValidationError;
 };
 
-export type CompleteMultipartUploadApiV1DatasourcesDatasourceNameUploadUploadIdCompletePostError = CompleteMultipartUploadApiV1DatasourcesDatasourceNameUploadUploadIdCompletePostErrors[keyof CompleteMultipartUploadApiV1DatasourcesDatasourceNameUploadUploadIdCompletePostErrors];
+export type CompleteMultipartUploadApiV1DatasetStoresDatasetStoreNameUploadUploadIdCompletePostError = CompleteMultipartUploadApiV1DatasetStoresDatasetStoreNameUploadUploadIdCompletePostErrors[keyof CompleteMultipartUploadApiV1DatasetStoresDatasetStoreNameUploadUploadIdCompletePostErrors];
 
-export type CompleteMultipartUploadApiV1DatasourcesDatasourceNameUploadUploadIdCompletePostResponses = {
+export type CompleteMultipartUploadApiV1DatasetStoresDatasetStoreNameUploadUploadIdCompletePostResponses = {
     /**
      * Successful Response
      */
     200: CompleteUploadResponse;
 };
 
-export type CompleteMultipartUploadApiV1DatasourcesDatasourceNameUploadUploadIdCompletePostResponse = CompleteMultipartUploadApiV1DatasourcesDatasourceNameUploadUploadIdCompletePostResponses[keyof CompleteMultipartUploadApiV1DatasourcesDatasourceNameUploadUploadIdCompletePostResponses];
+export type CompleteMultipartUploadApiV1DatasetStoresDatasetStoreNameUploadUploadIdCompletePostResponse = CompleteMultipartUploadApiV1DatasetStoresDatasetStoreNameUploadUploadIdCompletePostResponses[keyof CompleteMultipartUploadApiV1DatasetStoresDatasetStoreNameUploadUploadIdCompletePostResponses];
 
 export type GetOverviewApiV1OverviewGetData = {
     body?: never;

@@ -12,7 +12,6 @@ The code lives in `decikit/_engine/wiring/`:
 |---|---|
 | `resolve.py` | `resolve`, the `_Resolver` walk and its `_Scope`, every wiring error |
 | `plan.py` | `NodeVersion`, `Call`, `Sequence`, `Branch` and `Merge`, `Loop` and `Carry`, `ScatterGather`, `FiniteStateMachine`, `Plan` |
-| `interface.py` | `interface(node)`: the names a node reads from outside and the names it writes |
 
 ## The rule
 
@@ -350,12 +349,12 @@ close match for a known name.
 
 ## interface
 
-`interface(node)` returns the names a node reads from outside and the names it writes. A branch writes only its
+`node.interface()` returns the names a node reads from outside and the names it writes. A branch writes only its
 `modifies`, a loop only its `carries` (and reads them too), and a frame step of unknown lineage reads and writes
 nothing known:
 
 ```text
->>> interface(to_ir(credit))
+>>> to_ir(credit).interface()
 ({'instalment', 'net_income', 'employment_type', 'expenses'},
  {'affordable', 'disposable_income', 'limit'})
 ```

@@ -71,7 +71,7 @@ class FloatMoney(Check):
                             and any(isinstance(s, ast.Constant) and s.value in (100, 100.0) for s in (inner.left, inner.right))):
                         text = ast.unparse(e)
                         yield ctx.finding(node, f"{path}: {text} truncates toward zero, so a cent is lost on .xx9",
-                                          "round with decikit.ops.decimal.round before the cast", line=src.line(e),
+                                          "round with decikit.types.decimal.round before the cast", line=src.line(e),
                                           expression=text, kind="truncation")
                 elif decimal_out and isinstance(e, ast.Return) and e.value is not None and scope.type_of(e.value) == FLOAT:
                     text = ast.unparse(e.value)
@@ -100,7 +100,7 @@ class BareRound(Check):
                 if name:
                     text = ast.unparse(e)
                     yield ctx.finding(node, f"{node.origin.path}: {text} rounds differently in Python and compiled modes on .xx5",
-                                      "use decikit.ops.decimal.round(x, n, Rounding.HALF_UP)", line=src.line(e),
+                                      "use decikit.types.decimal.round(x, n, Rounding.HALF_UP)", line=src.line(e),
                                       severity=Severity.ERROR if money and self.severity is Severity.WARNING else None,
                                       expression=text, money_output=money)
 

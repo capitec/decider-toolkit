@@ -1,0 +1,63 @@
+version: "0.2"
+language: en-US
+ignorePaths:
+  - "**/configuration/"
+  - "**requirements.txt"
+  - "**zensical.toml"
+ignoreWords:
+  - decikit
+  - featurisation
+  - materialised
+  - gini
+  - zensical
+  - minimise
+  - optimisation
+  - optimise
+  - normalises
+  - aquarel
+  - visualisations
+  - categorise
+  - cardsection
+  - connectorcard
+  - "**dotenv"
+  - pydantic
+  - levelname
+  - boto3
+  - graphviz
+  - matplotlib
+  - multidict
+  - pymsteams
+  - pytest
+  - mkdocs
+  - itables
+  - debugpy
+  - ipykernel
+  - mkdocstrings
+  - tqdm
+  - setuptools
+  - isort
+  - pythonpath
+  - testpaths
+  - addopts
+  - lazyframe
+  - ovld
+  - multidispatch
+  - Capitec
+  - SDLC
+  - cust
+  - clbs
+  - crcol
+  - daaieng
+  - yearm
+  - rcnrc
+  - amortised
+  - dateadd
+  - getdate
+  - summarise
+  - behavioural
+  - parameterised
+  - customise
+  - materialise
+words:
+  - Investopedia
+  - Relationsionship

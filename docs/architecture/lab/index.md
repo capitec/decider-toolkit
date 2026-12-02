@@ -10,7 +10,7 @@ name the parts of a flow, and `describe`, the function that builds them.
 | `decikit/lab/__init__.py` | The public surface: `describe`, `resolve_step`, `source_location`, the refs, `CONTRACT_VERSION` | this page |
 | `decikit/lab/_refs.py` | `FlowRef`, `StepRef`, `EdgeRef`, `ValueSlotRef`, `RecordRef`, `FlowDescription`, `CONTRACT_VERSION`, `check_version` | this page |
 | `decikit/lab/_describe.py` | `describe`, `resolve_step`, `source_location` | this page |
-| `decikit/lab/data/` | `read`, `scan`, named datasets and their providers, record keys, `LoadedData` | [Data](data.md) |
+| `decikit/lab/data/` | `read`, `scan`, named datasets and their datasets, record keys, `LoadedData` | [Data](data.md) |
 | `decikit/lab/checks/` | The `Check` registry, `CheckContext`, the runner, `Report`, and 34 built-in checks | [Checks](checks.md) |
 | `decikit/lab/testing/` | `assert_equivalent`, `corpus`, `no_recompile` | [Testing helpers](testing.md) |
 | `decikit/lab/diff/` | Structural, output, revision and proof comparison of two versions | [Diff](diff.md) |
@@ -384,7 +384,7 @@ in depth.
 
 ## Where to go next
 
-- [Data](data.md): datasets, providers, record keys and the fingerprint a run records.
+- [Data](data.md): datasets, datasets, record keys and the fingerprint a run records.
 - [Checks](checks.md): the check registry, the runner and every built-in family.
 - [Testing helpers](testing.md): `assert_equivalent`, `corpus` and `no_recompile`.
 - [Diff](diff.md) and [Experiments](experiments.md): comparing versions and running scenarios.

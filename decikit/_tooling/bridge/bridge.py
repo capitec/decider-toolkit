@@ -25,15 +25,14 @@ from pathlib import Path
 
 import polars as pl
 
-from decikit.lab.data import dataset as named_dataset
 from decikit._tooling.bridge.describing import (assignment_lines, field_metadata, find_pipelines, formula, key_column,
                                          node_json, values_file)
-from decikit import InterpretedEngine
-from decikit._engine.debug import EVENT
+from decikit.pipeline._engine.run import InterpretedEngine
+from decikit.pipeline._engine.debug import EVENT
 from decikit._tooling.bridge.controls import Controls
-from decikit._engine.debug.edit import swap
-from decikit._tooling.bridge.lineage import attribution, latest, lineage
-from decikit.ir import step_map, to_ir
+from decikit.pipeline._engine.debug.edit import swap
+from decikit._tooling.bridge.lineage import attribution, latest, lineage, names as column_names, written as written_versions
+from decikit.pipeline.ir import step_map, to_ir
 from decikit._tooling.bridge.forks import checkpoint_key, sweep
 from decikit.lab import CONTRACT_VERSION
 from decikit.lab.experiments import JobHandle
@@ -41,14 +40,13 @@ from decikit._tooling.bridge.protocol import capabilities
 from decikit._tooling.bridge.protocol import (DescribeResult, Draft, Hello, Lineage, PROTOCOL_VERSION, StateResult,
                                               Status)
 from decikit._tooling.bridge.replay import trace
-from decikit._engine.params import merge
-from decikit.steps import Step
+from decikit.pipeline._engine.params import merge
+from decikit.pipeline.steps import Step
 
 from .loading import components, flow_components, flow_name, is_flow_file, load_module
 from .rows import load_rows
 from .runs import apply_overrides, debug_condition, tree_path
 from .building import base_params, build_step
-from .datasets import dataset_head, dataset_schema, datasets
 from .draft import draft_changes
 from .timeline import Timeline
 
@@ -116,17 +114,14 @@ class Bridge:
             values=getattr(self.mod, "PARAMS", None) or self._build_params or {}, valuesFile=file and values_file(file)).wire()
         return self.described
 
-    def trace(self, file=None, pipeline=None, data=None, params=None, overrides=None, row=None, forces=(), dataset=None):
-        """Describe and run `file` to the end on `data` or the named `dataset` (default: its SAMPLE), with `overrides` and `forces` applied."""
+    def trace(self, file=None, pipeline=None, data=None, params=None, overrides=None, row=None, forces=()):
+        """Describe and run `file` to the end on `data` (default: its SAMPLE), with `overrides` and `forces` applied."""
         self.describe(file, pipeline)
-        frame = apply_overrides(self._rows(data, dataset, file), overrides, row)
+        frame = apply_overrides(self._rows(data), overrides, row)
         return self._run(self.step, frame, base_params(self.mod, params, self._build_params), forces)
 
-    def _rows(self, data, dataset=None, start=None):
-        if dataset is not None and data is not None:
-            raise ValueError("pass either data or dataset, not both")
-        loaded = (named_dataset(dataset, start).load() if dataset is not None
-                  else load_rows(data if data is not None else getattr(self.mod, "SAMPLE", None) or self._build_sample))
+    def _rows(self, data):
+        loaded = load_rows(data if data is not None else getattr(self.mod, "SAMPLE", None) or self._build_sample)
         self.dataset = loaded.summary
         return loaded.frame
 
@@ -140,12 +135,12 @@ class Bridge:
         for c in n.get("children", ()):
             self._index(c, n["path"])
 
-    def start(self, file=None, pipeline=None, data=None, params=None, breakpoints=(), forces=(), watches=(), overrides=None, row=None, dataset=None):
+    def start(self, file=None, pipeline=None, data=None, params=None, breakpoints=(), forces=(), watches=(), overrides=None, row=None):
         self.describe(file, pipeline)
         self.doc = base_params(self.mod, params, self._build_params)
         self.original = self.step
         self.edits = []  # (path, step or None), so each edit can be compared on its own
-        self.session = InterpretedEngine().bind(self.step).session(apply_overrides(self._rows(data, dataset, file), overrides, row), self.doc)
+        self.session = InterpretedEngine().bind(self.step).session(apply_overrides(self._rows(data), overrides, row), self.doc)
         self.controls = Controls(self.described["ir"])
         self.controls.set(forces, watches)
         self.controls.session = self.session
@@ -261,7 +256,7 @@ class Bridge:
         finally:
             s.clear_break(target)
 
-    def sweep(self, scenarios, from_here=True, file=None, pipeline=None, data=None, params=None, forces=(), dataset=None):
+    def sweep(self, scenarios, from_here=True, file=None, pipeline=None, data=None, params=None, forces=()):
         """Run every scenario from the paused point (or from the start) next to the unchanged run.
 
         Each scenario is `{"label", "params", "overrides", "row", "forces"}`. From the start,
@@ -275,7 +270,7 @@ class Bridge:
             result = sweep(self.step, s.frame, s.params, self.history, at, scenarios, self.described["ir"], self.controls.forces)
         else:
             self.describe(file, pipeline)
-            frame = self._rows(data, dataset, file)
+            frame = self._rows(data)
             at = None
             params = base_params(self.mod, params, self._build_params)
             ir = self.described["ir"]
@@ -341,13 +336,10 @@ class Bridge:
         return Draft(**draft_changes(self.history, self.controls.forces, self.edits)).wire()
 
     def _names(self):
-        plan = self.session.executable.plan
-        return sorted({v.name for v in plan.versions} | set(self.session.state.chains))
+        return column_names(self.session.state, self.session.executable.plan)
 
     def _written(self, name):
-        st = self.session.state
-        inputs = [v for v in self.session.executable.plan.versions if v.producer is None and v.name == name]
-        return inputs + [v for v in st.chains.get(name, ()) if v.id in st.values]
+        return written_versions(self.session.state, self.session.executable.plan, name)
 
     def state(self, row=None):
         cols = []
@@ -387,8 +379,6 @@ class Bridge:
         if cmd in ("describe", "start", "state", "column", "step_out", "trace", "sweep", "compare_edits", "set_controls", "changes", "go_to", "rerun", "draft"):
             result = getattr(self, cmd)(**args)
             return self.status() if cmd == "step_out" else result
-        if cmd in ("datasets", "dataset_schema", "dataset_head"):
-            return {"datasets": datasets, "dataset_schema": dataset_schema, "dataset_head": dataset_head}[cmd](**args)
         if cmd == "components":
             return components(**args)
         if cmd in ("experiment", "experiment_schema", "experiment_validate"):

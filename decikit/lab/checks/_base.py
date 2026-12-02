@@ -7,13 +7,13 @@ from typing import Any, Callable, ClassVar, Iterable, Literal
 
 from pydantic import ConfigDict
 
-from decikit._engine.wiring import resolve
+from decikit.pipeline._engine.wiring import resolve
 from decikit.lab.checks._ast import Source, parse, source_file
 from decikit.lab.checks._report import Finding, Severity, SkippedCheck, Suppression
 from decikit.lab._refs import StepRef
 from decikit.lab._describe import describe
-from decikit.ir import CallNode, IRNode, iter_nodes, step_map, to_ir
-from decikit._registry import BaseRegistryModule
+from decikit.pipeline.ir import CallNode, IRNode, iter_nodes, step_map, to_ir
+from decikit.pipeline.registry import BaseRegistryModule
 
 # What `decikit.lab.checks.standard` runs: the static checks, which need no data and no execution.
 _NUMERIC = ("int64_overflow", "float_money", "bare_round", "division_by_variable", "int_true_division",
@@ -129,7 +129,7 @@ class CheckContext:
         `None` when the run crashes, with the exception in `crash`; the run-error check reports it,
         so checks that need outputs stay quiet.
         """
-        from decikit import InterpretedEngine
+        from decikit.pipeline._engine.run import InterpretedEngine
 
         producers = {o.name: n for n in self.nodes if isinstance(n, CallNode) for o in n.outputs or ()}
         try:
@@ -161,9 +161,9 @@ class CheckContext:
         return found
 
     def calls(self) -> list[CallNode]:
-        """Call nodes of authored code; generated kernels from `decikit.steps` are skipped."""
+        """Call nodes of authored code; generated kernels from `decikit.pipeline.steps` are skipped."""
         return [n for n in self.nodes if isinstance(n, CallNode)
-                and not (getattr(n.fn, "__module__", None) or "").startswith("decikit.steps")]
+                and not (getattr(n.fn, "__module__", None) or "").startswith(("decikit.pipeline.steps", "decikit.analytics"))]
 
     def source(self, node: CallNode) -> Source | None:
         """The parsed source of `node`'s function, or `None` when it isn't available."""

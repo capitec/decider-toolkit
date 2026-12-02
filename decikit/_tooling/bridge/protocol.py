@@ -16,7 +16,7 @@ from pydantic.json_schema import SkipJsonSchema
 
 from decikit._tooling.bridge.schema import interfaces
 from decikit.lab import CONTRACT_VERSION
-from decikit.lab.data import InputFingerprint
+from decikit.lab._input import InputFingerprint
 
 PROTOCOL_VERSION = "1"
 
@@ -64,7 +64,7 @@ class Capabilities(BaseModel):
 
 def capabilities() -> Capabilities:
     """The capabilities of the installed decikit."""
-    from decikit import Engine, NumbaEngine  # imports numba
+    from decikit.pipeline._engine.run import Engine, NumbaEngine  # imports numba
 
     return Capabilities(
         modes=tuple(sorted(tag for tag, cls in Engine.registered().items() if issubclass(cls, NumbaEngine))),

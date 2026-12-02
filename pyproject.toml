@@ -1,9 +1,14 @@
 [project]
 name = "decikit"
+authors = [
+    { name = "Sholto Amrstrong", email = "sholto@pydecider.com" },
+    { name = "Christiaan van As", email = "christiaan@pydecider.com" }
+]
+
 dynamic = ["version"]
 description = "Build, serve and inspect decision pipelines"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 dependencies = [
     "polars",
     "pydantic>=2",
@@ -11,6 +16,7 @@ dependencies = [
     "click",
     "numba>=0.67.0",
     "packaging",
+    "pandas>=3.1.1",
 ]
 
 [project.optional-dependencies]
@@ -20,7 +26,10 @@ notebook        = ["ipython"]
 experiments     = ["altair", "ipython", "markdown-it-py"]
 yaml            = ["pyyaml"]
 mcp             = ["fastmcp>=4.0.10"]
+s3              = ["boto3"]
 prove           = ["z3-solver"]
+pandas          = ["pandas"]
+binning         = ["ortools>=9.12"]
 dev = [
     "pytest",
     "pytest-asyncio",
@@ -34,6 +43,8 @@ all = [
     "pyyaml",
     "fastmcp>=4.0.10",
     "z3-solver",
+    "pandas",
+    "ortools>=9.12",
     "pytest",
     "pytest-asyncio",
 ]
@@ -60,6 +71,9 @@ source = "vcs"
 [tool.hatch.version.raw-options]
 # tag format: v{version}  e.g. v0.1.0
 tag_regex = "^v(?P<version>[0-9]+\\.[0-9]+\\.[0-9]+.*)$"
+# Only v* tags are versions. The qa-<version> tags release-private.yml records are the nearest tag on
+# qa, and git describe would hand one to tag_regex, which fails the build instead of skipping it.
+git_describe_command = ["git", "describe", "--dirty", "--tags", "--long", "--match", "v[0-9]*"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["decikit"]
@@ -73,11 +87,16 @@ system-certs = true   # required: corporate proxy uses a private CA
 dev = [
     "pytest",
     "pytest-asyncio",
+    "pytest-xdist",
+    "pytest-split",
     "starlette>=1.2.1",
     "ipython>=8.39.0",
     "altair",
     "fastmcp>=4.0.10",
     "z3-solver",
+    "vulture>=2.16",
+    "pyarrow>=26.0.1",
+    "ortools>=9.12",
 ]
 docs = [
     "zensical>=0.0.68; python_version >= '3.11'",
@@ -90,3 +109,8 @@ docs = [
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
+
+# ── ty ────────────────────────────────────────────────────────────────────────
+
+[tool.ty.environment]
+python = "./.venv"

@@ -5,6 +5,7 @@ import typing as t
 from decikit.lab.experiments.metrics._compare import Divergences
 from decikit.lab.experiments.metrics._outputs import Counts
 from decikit.lab.experiments.plots._base import Plot, require_altair
+from decikit.visualisations import PlotBuilder
 
 
 class Bars(Plot):
@@ -28,11 +29,10 @@ class Bars(Plot):
         rows = [{"scenario": name, "value": value, "records": n}
                 for name, s in summaries.items() for value, n in s.counts.items()]
         column = next(iter(summaries.values())).column if summaries else ""
-        chart = alt.Chart(alt.Data(values=rows)).mark_bar().encode(
+        extra = {"xOffset": "scenario:N"} if self.layout == "side_by_side" else {}
+        chart = PlotBuilder(rows).add_bar_plot(
             x=alt.X("value:N", title=column), y="records:Q", color="scenario:N",
-            tooltip=["scenario:N", "value:N", "records:Q"])
-        if self.layout == "side_by_side":
-            chart = chart.encode(xOffset="scenario:N")
+            tooltip=["scenario:N", "value:N", "records:Q"], **extra).chart()
         if self.layout == "rows":
             return chart.properties(**{"height": 90, **self.size()}).facet(
                 row=alt.Row("scenario:N", sort=list(summaries), title=None), title=column)
@@ -55,9 +55,9 @@ class Changes(Plot):
         rows = [{"scenario": name, "changed": s.changed, "compared": s.compared, "first": s.first,
                  "share": s.changed / s.compared if s.compared else 0.0} for name, s in summaries.items()]
         column = next(iter(summaries.values())).column if summaries else ""
-        return alt.Chart(alt.Data(values=rows), title=f"{column} changed vs baseline").mark_bar().encode(
+        return PlotBuilder(rows).add_bar_plot(
             y=alt.Y("scenario:N", sort=None, title=None),
             x=alt.X("changed:Q", title="records changed"),
             tooltip=["scenario:N", "changed:Q", "compared:Q", alt.Tooltip("share:Q", format=".1%"),
                      alt.Tooltip("first:Q", title="first changed record")],
-        ).properties(**{"width": 360, **self.size()})
+        ).add_title(f"{column} changed vs baseline").chart().properties(**{"width": 360, **self.size()})

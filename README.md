@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/assets/decikit-logo.svg" alt="decikit" width="420"></p>
+
 # Decider toolkit
 
 [![Python Version](https://img.shields.io/badge/python-%3E%3D3.10-blue.svg)](https://www.python.org/downloads/)

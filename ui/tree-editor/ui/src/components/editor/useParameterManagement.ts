@@ -8,7 +8,7 @@ import { useEditorStore } from './useEditorStore';
 import { extractParameterReferences } from './VariableActions';
 import { Parameter } from '../shared-tree/ParameterManagementDialog';
 import { ParameterOption } from '../shared-tree/ParameterizedNumericInput';
-import { PolarsDataType } from '@/types/datasource-types';
+import { PolarsDataType } from '@/types/dataset-store-types';
 
 export function useParameterManagement() {
   const parameters = useEditorStore((state) => state.parameters);

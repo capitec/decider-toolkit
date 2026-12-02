@@ -9,7 +9,7 @@ import polars as pl
 
 from decikit.lab.checks._base import Check, CheckContext
 from decikit.lab.checks._report import Finding, Severity
-from decikit.ir import CallNode, NullPolicy
+from decikit.pipeline.ir import CallNode, NullPolicy
 
 __all__ = ["ConstantOutput", "Int64Range", "MissingRequired", "NanOutput"]
 

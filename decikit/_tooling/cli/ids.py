@@ -21,11 +21,12 @@ from pathlib import Path
 from typing import Callable, Iterable
 
 from decikit.exceptions import WiringError
-from decikit.ir import check_id, check_name
-from decikit.steps._composites import COMPOSITES, SCALARS
+from decikit.pipeline.ir import check_id, check_name
+from decikit.pipeline.steps.flowfile._schema import Node
 
-_SCALAR = set(SCALARS)
-_CONSTRUCTORS = _SCALAR | set(COMPOSITES)
+_SCALAR = {"step", "frame_step"}
+# Every flow-file node kind is also the name of its Python constructor (`step` is a scalar either way).
+_CONSTRUCTORS = _SCALAR | set(Node.registered())
 _DECORATORS = _SCALAR
 _EXCLUDED = {".git", "__pycache__", ".venv", "venv", "node_modules",
              ".mypy_cache", ".pytest_cache", ".ruff_cache", "site-packages", "dist", "build"}
