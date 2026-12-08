@@ -134,7 +134,7 @@ def _describe(data: pl.LazyFrame, name: str, values: Sequence[float]) -> pl.Lazy
     """One row of statistics for column `name`, over the rows that are not missing or special."""
     column = pl.col(name).cast(pl.Float64)
     missing = column.is_null() | column.is_nan()
-    is_special = column.is_in(list(values)) if values else pl.lit(False)
+    is_special = column.is_in(pl.Series(list(values), dtype=pl.Float64).implode()) if values else pl.lit(False)
     kept = column.filter(~missing & ~is_special)
     top = kept.mode().min()
     count = kept.len()
