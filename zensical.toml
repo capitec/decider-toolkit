@@ -103,6 +103,7 @@ nav = [
     ] },
   { "Developers" = [
       "pages/contributing.md",
+      "pages/git-workflow.md",
       { "Architecture" = [
           "pages/architecture/index.md",
           "pages/architecture/package-layout.md",

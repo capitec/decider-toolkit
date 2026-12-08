@@ -49,8 +49,11 @@ Engagement starts with an Issue where conversations and debates can occur around
 
 <h3 id="branches">🌱 Branches</h3>
 
-- `feature/*` — feature development; PR target is `main`.
-- `main` — stable branch; tagged releases are cut from here.
+- `feature/*` — feature development; branch from `dev`, PR target is `dev`.
+- `dev` — the next release; every merge publishes a pre-release to PyPI.
+- `main` — stable branch; updated only from `dev`, and tagged releases are cut from here.
+
+See the [Git Workflow](git-workflow.md) for approvals, pre-releases and tagging a release.
 
 <h3 id="dependencies">🔒 Dependencies</h3>
 
@@ -111,7 +114,7 @@ How `decikit/` is laid out inside, and which packages may import which, is in
 
 ## 5. Pull Requests
 
-- ✅ **Do** ensure your branch is up to date with `main`.
+- ✅ **Do** ensure your branch is up to date with `dev`.
 - ✅ **Do** ensure there are no merge conflicts.
 - ✅ **Do** make sure all tests pass.
 - ✅ **Do** provide a clear description of the changes and their purpose.
