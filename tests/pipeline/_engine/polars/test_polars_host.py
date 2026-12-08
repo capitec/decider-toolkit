@@ -60,7 +60,8 @@ def test_frame_step_runs_once_on_the_whole_frame_while_segments_run_per_batch(mo
     out = streamed(exe.run(DF.lazy()))
     assert calls[0] > 1 and calls[1] == 1 and calls[2] > 1
     calls[:] = [0, 0, 0]
-    assert_frame_equal(exe.run(DF.lazy()).collect(), out)
+    # polars 2 made the streaming engine the default for collect(), so ask for the in-memory one by name.
+    assert_frame_equal(exe.run(DF.lazy()).collect(engine="in-memory"), out)
     assert calls == [1, 1, 1]
 
 
