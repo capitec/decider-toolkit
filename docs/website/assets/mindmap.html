@@ -1,0 +1,225 @@
+<div style="text-align:center">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 180"
+    style="width:100%;max-width:560px;display:inline-block;margin:2.5rem auto 1.5rem;color:var(--md-default-fg-color)">
+    <style>
+        .leaf-line {
+            stroke-opacity: 0.55;
+            stroke-width: 1.2;
+        }
+
+        .leaf-node circle {
+            fill-opacity: 0.55;
+        }
+
+        .leaf-node rect {
+            stroke-opacity: 0.8;
+            stroke-width: 1.2;
+        }
+
+        .leaf-node g {
+            stroke-opacity: 0.9;
+        }
+
+        .leaf-node text {
+            fill-opacity: 0.98;
+            font-weight: 700;
+        }
+    </style>
+    <!-- CREDIT CRATE -->
+    <g id="cc" opacity="0">
+        <animate attributeName="opacity" from="0" to="1" begin="0.1s" dur="0.3s" fill="freeze"
+            calcMode="spline" keySplines="0.4 0 0.2 1" keyTimes="0;1"/>
+        <animateTransform attributeName="transform" type="translate"
+            from="0,-300" to="0,0"
+            begin="0.1s" dur="0.3s" fill="freeze"
+            calcMode="spline" keySplines="0.4 0 0.2 1" keyTimes="0;1"/>
+        <rect id="cc-rect" x="190" y="110" width="140" height="30" rx="8"
+            fill="none" stroke="currentColor" stroke-opacity="0.7" stroke-width="1.5"/>
+        <text x="260" y="130" text-anchor="middle"
+            font-family="SFMono-Regular,Consolas,Liberation Mono,Menlo,monospace"
+            font-size="11" font-weight="600" fill="currentColor" fill-opacity="0.9"
+            letter-spacing="2">CREDIT CRATE</text>
+    </g>
+        <!-- Claude --> 
+        <g id="cc" opacity="0" transform="translate(-400,0)">
+        <animate
+            attributeName="opacity"
+            from="0"
+            to="1"
+            begin="0.35s"
+            dur="0.45s"
+            fill="freeze"
+            calcMode="spline"
+            keySplines="0.4 0 0.2 1"
+            keyTimes="0;1"/>
+
+        <animateTransform
+            attributeName="transform"
+            type="translate"
+            from="400 400"
+            to="0 0"
+            begin="0.36s"
+            dur="0.45s"
+            fill="freeze"
+            calcMode="spline"
+            keySplines="0.4 0 0.2 1"
+            keyTimes="0;1"/>
+
+        <rect
+            id="cc-rect"
+            x="270"
+            y="137"
+            width="107"
+            height="20"
+            rx="8"
+            fill=var(--md-default-bg-color)
+            fill-opacity="0.9"
+            stroke="#DE7356"
+            stroke-opacity="0.7"
+            stroke-width="1.5"/>
+
+        <text
+            x="325"
+            y="150"
+            text-anchor="middle"
+            font-family="SFMono-Regular,Consolas,Liberation Mono,Menlo,monospace"
+            font-size="9"
+            font-weight="200"
+            fill="#DE7356"
+            fill-opacity="0.9"
+            letter-spacing="2">CLAUDE <tspan font-weight="1200">SKILLS</tspan></text>
+    </g>
+
+    <!-- DATA -->
+    <path id="line-data" class="leaf-line" d="M 218 110 Q 218 110 218 110"
+        fill="none" stroke="currentColor" stroke-opacity="0.35" stroke-width="1">
+        <animate attributeName="d"
+            from="M 218 110 Q 218 110 218 110"
+            to="M 218 110 Q 142 90 65 54"
+            begin="0.35" dur="0.45s" fill="freeze"
+            calcMode="spline" keySplines="0 0 0.2 1" keyTimes="0;1"/>
+    </path>
+    <g id="node-data" class="leaf-node" opacity="0" transform="translate(195,89)">
+        <animate attributeName="opacity" from="0" to="1"
+            begin="0.35" dur="0.45s" fill="freeze"
+            calcMode="spline" keySplines="0 0 0.2 1" keyTimes="0;1"/>
+        <animateTransform attributeName="transform" type="translate"
+            from="195,89" to="0,0"
+            begin="0.35" dur="0.45s" fill="freeze"
+            calcMode="spline" keySplines="0 0 0.2 1" keyTimes="0;1"/>
+        <circle cx="65" cy="54" r="1.5" fill="currentColor" fill-opacity="0.35"/>
+        <rect x="12" y="18" width="105" height="36" rx="3" fill="transparent"
+            stroke="currentColor" stroke-opacity="0.55" stroke-width="1"/>
+        <g transform="translate(59,23) scale(0.5)" fill="none"
+            stroke="currentColor" stroke-opacity="0.75"
+            stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <ellipse cx="12" cy="5" rx="9" ry="3"/>
+            <path d="M3 5v14a9 3 0 0 0 18 0V5"/>
+            <path d="M3 12a9 3 0 0 0 18 0"/>
+        </g>
+        <text x="65" y="45" text-anchor="middle"
+            font-family="SFMono-Regular,Consolas,Liberation Mono,Menlo,monospace"
+            font-size="10" fill="currentColor" fill-opacity="0.85"
+            letter-spacing="1.5">DATA</text>
+    </g>
+
+    <!-- ANALYTICS -->
+    <path id="line-analytics" class="leaf-line" d="M 246 110 Q 246 110 246 110"
+        fill="none" stroke="currentColor" stroke-opacity="0.35" stroke-width="1">
+        <animate attributeName="d"
+            from="M 246 110 Q 246 110 246 110"
+            to="M 246 110 Q 221 90 195 54"
+            begin="0.35" dur="0.45s" fill="freeze"
+            calcMode="spline" keySplines="0 0 0.2 1" keyTimes="0;1"/>
+    </path>
+    <g id="node-analytics" class="leaf-node" opacity="0" transform="translate(65,89)">
+        <animate attributeName="opacity" from="0" to="1"
+            begin="0.35" dur="0.45s" fill="freeze"
+            calcMode="spline" keySplines="0 0 0.2 1" keyTimes="0;1"/>
+        <animateTransform attributeName="transform" type="translate"
+            from="65,89" to="0,0"
+            begin="0.35" dur="0.45s" fill="freeze"
+            calcMode="spline" keySplines="0 0 0.2 1" keyTimes="0;1"/>
+        <circle cx="195" cy="54" r="1.5" fill="currentColor" fill-opacity="0.35"/>
+        <rect x="140" y="18" width="105" height="36" rx="3" fill="transparent"
+            stroke="currentColor" stroke-opacity="0.55" stroke-width="1"/>
+        <g transform="translate(189,23) scale(0.5)" fill="none"
+            stroke="currentColor" stroke-opacity="0.75"
+            stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="18" height="18" rx="2"/>
+            <path d="M7 12h2l2 5 2-10h4"/>
+        </g>
+        <text x="195" y="45" text-anchor="middle"
+            font-family="SFMono-Regular,Consolas,Liberation Mono,Menlo,monospace"
+            font-size="10" fill="currentColor" fill-opacity="0.85"
+            letter-spacing="1.5">ANALYTICS</text>
+    </g>
+
+    <!-- ADAPTORS -->
+    <path id="line-adaptors" class="leaf-line" d="M 274 110 Q 274 110 274 110"
+        fill="none" stroke="currentColor" stroke-opacity="0.35" stroke-width="1">
+        <animate attributeName="d"
+            from="M 274 110 Q 274 110 274 110"
+            to="M 274 110 Q 300 90 325 54"
+            begin="0.35" dur="0.45s" fill="freeze"
+            calcMode="spline" keySplines="0 0 0.2 1" keyTimes="0;1"/>
+    </path>
+    <g id="node-adaptors" class="leaf-node" opacity="0" transform="translate(-65,89)">
+        <animate attributeName="opacity" from="0" to="1"
+            begin="0.35" dur="0.45s" fill="freeze"
+            calcMode="spline" keySplines="0 0 0.2 1" keyTimes="0;1"/>
+        <animateTransform attributeName="transform" type="translate"
+            from="-65,89" to="0,0"
+            begin="0.35" dur="0.45s" fill="freeze"
+            calcMode="spline" keySplines="0 0 0.2 1" keyTimes="0;1"/>
+        <circle cx="325" cy="54" r="1.5" fill="currentColor" fill-opacity="0.35"/>
+        <rect x="270" y="18" width="110" height="36" rx="3" fill="transparent"
+            stroke="currentColor" stroke-opacity="0.55" stroke-width="1"/>
+        <g transform="translate(319,23) scale(0.5)" fill="none"
+            stroke="currentColor" stroke-opacity="0.75"
+            stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22v-5"/>
+            <path d="M9 8V2"/>
+            <path d="M15 8V2"/>
+            <path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>
+        </g>
+        <text x="325" y="45" text-anchor="middle"
+            font-family="SFMono-Regular,Consolas,Liberation Mono,Menlo,monospace"
+            font-size="10" fill="currentColor" fill-opacity="0.85"
+            letter-spacing="1.5">ADAPTORS</text>
+    </g>
+
+    <!-- VISUALISATION -->
+    <path id="line-vis" class="leaf-line" d="M 302 110 Q 302 110 302 110"
+        fill="none" stroke="currentColor" stroke-opacity="0.35" stroke-width="1">
+        <animate attributeName="d"
+            from="M 302 110 Q 302 110 302 110"
+            to="M 302 110 Q 379 90 455 54"
+            begin="0.35" dur="0.45s" fill="freeze"
+            calcMode="spline" keySplines="0 0 0.2 1" keyTimes="0;1"/>
+    </path>
+    <g id="node-vis" class="leaf-node" opacity="0" transform="translate(-195,89)">
+        <animate attributeName="opacity" from="0" to="1"
+            begin="0.35" dur="0.45s" fill="freeze"
+            calcMode="spline" keySplines="0 0 0.2 1" keyTimes="0;1"/>
+        <animateTransform attributeName="transform" type="translate"
+            from="-195,89" to="0,0"
+            begin="0.35" dur="0.45s" fill="freeze"
+            calcMode="spline" keySplines="0 0 0.2 1" keyTimes="0;1"/>
+        <circle cx="455" cy="54" r="1" fill="currentColor" fill-opacity="0.35"/>
+        <rect x="400" y="18" width="110" height="36" rx="3" fill="transparent"
+            stroke="currentColor" stroke-opacity="0.55" stroke-width="1"/>
+        <g transform="translate(449,23) scale(0.5)" fill="none"
+            stroke="currentColor" stroke-opacity="0.75"
+            stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 3v16h18"/>
+            <path d="m19 9-5 5-4-4-3 3"/>
+        </g>
+        <text x="455" y="45" text-anchor="middle"
+            font-family="SFMono-Regular,Consolas,Liberation Mono,Menlo,monospace"
+            font-size="10" fill="currentColor" fill-opacity="0.85"
+            letter-spacing="1.5">VISUALISATION</text>
+    </g>
+
+</svg>
+</div>

@@ -49,9 +49,11 @@ class Capabilities(BaseModel):
     `DecikitMissingDependencyError` on use). `source_mapping` says whether an
     import-path source can be resolved to a file and line.
 
-    Example::
-
-        capabilities().modes  # ("fused", "interpreted", "stepped")
+    Examples
+    --------
+    ```python
+    capabilities().modes  # ("fused", "interpreted", "stepped")
+    ```
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")

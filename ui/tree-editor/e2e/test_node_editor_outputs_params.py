@@ -4,7 +4,7 @@ import re
 
 import polars as pl
 import pytest
-from decikit import TreeConfig
+from decikit.pipeline import TreeConfig
 from playwright.sync_api import Locator, Page, expect
 
 from flat_rules_ui import add_parameter

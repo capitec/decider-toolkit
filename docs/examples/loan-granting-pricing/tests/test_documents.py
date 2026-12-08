@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from decikit import ConfigurableStep, DecisionTableConfig
+from decikit.pipeline import ConfigurableStep, DecisionTableConfig
 from decikit.lab import diff
 
 from loan_granting import reasons

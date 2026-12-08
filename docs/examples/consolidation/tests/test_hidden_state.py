@@ -1,7 +1,8 @@
 """The steps read no Python objects of their own: what they need is a param, a table, a document or a plain tuple."""
 import warnings
 
-from decikit import HiddenStateWarning, InterpretedEngine
+from decikit import HiddenStateWarning
+from decikit.pipeline import InterpretedEngine
 
 from consolidation.pipeline import build
 

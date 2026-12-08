@@ -8,7 +8,7 @@ import random
 import sys
 import time
 
-from decikit import TreeConfig, flow
+from decikit.pipeline import TreeConfig, flow
 from decikit._engine import FusedEngine
 
 

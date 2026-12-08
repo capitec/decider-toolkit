@@ -11,7 +11,7 @@ from assessment import modes
 from assessment.pipeline import evidence_unit
 from credit_core import fees
 from credit_core.rate_card import generate_flex_loan_card
-from decikit import DecisionTableConfig, flow, param
+from decikit.pipeline import DecisionTableConfig, flow, param
 from loan_granting.rate_tables import rate_card_rows
 
 from consolidation import (

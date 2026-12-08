@@ -3,7 +3,7 @@ import random
 from datetime import date
 
 import pytest
-from decikit import Engine
+from decikit.pipeline import Engine
 
 from business_nested import rollup, vocab
 from business_nested.records import entity, event

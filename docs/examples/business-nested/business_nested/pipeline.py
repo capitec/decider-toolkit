@@ -5,7 +5,7 @@
 """
 from __future__ import annotations
 
-from decikit import dag
+from decikit.pipeline import dag
 
 from business_nested import blend, entity, financial, grade, outcome, pricing, sole_proprietor, structure
 

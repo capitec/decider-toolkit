@@ -35,13 +35,15 @@ class Edits:
         Raises (and changes nothing) if the edited pipeline doesn't wire,
         e.g. a later step reads a name only the old step produced.
 
-        Example::
-
-            s = pipeline.session(df)
-            s.resume()
-            s.replace("term/cap_by_income", step(cap_by_income_v2))
-            s.resume()
-            s.output()["term_cap"]      # computed by cap_by_income_v2
+        Examples
+        --------
+        ```python
+        s = pipeline.session(df)
+        s.resume()
+        s.replace("term/cap_by_income", step(cap_by_income_v2))
+        s.resume()
+        s.output()["term_cap"]      # computed by cap_by_income_v2
+        ```
         """
         from decikit.pipeline.steps._base import as_step
 
@@ -55,10 +57,12 @@ class Edits:
         readers with the layer before it; deleting the only producer of a
         name something later reads raises a `WiringError` and changes nothing.
 
-        Example::
-
-            s.delete("term/cap_by_income")
-            s.resume()
+        Examples
+        --------
+        ```python
+        s.delete("term/cap_by_income")
+        s.resume()
+        ```
         """
         return self._edit("delete", path, None)
 
@@ -75,14 +79,16 @@ class Edits:
         `pipeline` doesn't wire. `watch` calls it after each notebook cell;
         for files on disk, feed it from a `ModuleWatcher`.
 
-        Example::
-
-            s = flow(disposable_income, ratio, affordable).session(df)
-            s.resume()
-            s.reload(flow(disposable_income, step(ratio_v2, name="ratio", output="ratio"), affordable))
-            # Edited("replace", "ratio"), then Paused before ratio (reason "edit")
-            s.resume()
-            s.output()["affordable"]
+        Examples
+        --------
+        ```python
+        s = flow(disposable_income, ratio, affordable).session(df)
+        s.resume()
+        s.reload(flow(disposable_income, step(ratio_v2, name="ratio", output="ratio"), affordable))
+        # Edited("replace", "ratio"), then Paused before ratio (reason "edit")
+        s.resume()
+        s.output()["affordable"]
+        ```
         """
         from decikit.pipeline._engine import step_map
         from decikit.pipeline.steps._base import as_step
@@ -112,22 +118,24 @@ class Edits:
         session keeps the pipeline it had and carries on. Returns the IPython
         callback.
 
-        Example::
+        Examples
+        --------
+        ```python
+        # notebook cell 1
+        def ratio(disposable_income: float, instalment: float) -> float:
+            return disposable_income / instalment
 
-            # notebook cell 1
-            def ratio(disposable_income: float, instalment: float) -> float:
-                return disposable_income / instalment
+        # cell 2
+        s = flow(disposable_income, ratio).session(df)
+        s.resume()
+        s.watch(lambda: flow(disposable_income, ratio))
 
-            # cell 2
-            s = flow(disposable_income, ratio).session(df)
-            s.resume()
-            s.watch(lambda: flow(disposable_income, ratio))
+        # re-run cell 1 with an edited ratio: the session re-runs from ratio
+        s.resume()
 
-            # re-run cell 1 with an edited ratio: the session re-runs from ratio
-            s.resume()
-
-            # or follow files on disk instead of cells
-            s.watch("credit.pipeline:pipeline")
+        # or follow files on disk instead of cells
+        s.watch("credit.pipeline:pipeline")
+        ```
         """
         from IPython import get_ipython
 
@@ -233,9 +241,11 @@ def swap(root: Step, path: str, new: Step | None) -> Step:
     Steps are frozen, so every parent along `path` is rebuilt; everything
     else is the same object, so its IR comes from the cache.
 
-    Example::
-
-        swap(pipeline, "term/cap_by_income", step(cap_v2))
+    Examples
+    --------
+    ```python
+    swap(pipeline, "term/cap_by_income", step(cap_v2))
+    ```
     """
     if root.name == path:
         if new is None:

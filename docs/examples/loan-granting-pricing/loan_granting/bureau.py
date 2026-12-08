@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from decikit import allow_fallback, missing_as
+from decikit.pipeline import allow_fallback, missing_as
 from decikit.types import Text
 
 from credit_core.vocab import ConsentVerdict

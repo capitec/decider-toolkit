@@ -24,20 +24,22 @@ class Metric(BaseRegistryModule, Callback, root=True, group="metrics"):
     matching steps. Without either it is global and reads the flow's output.
     `summary` is the `Summary` type `summarise` returns.
 
-    Example::
+    Examples
+    --------
+    ```python
+    class RowCount(Metric):
+        type: t.Literal["row_count"] = "row_count"
+        summary: t.ClassVar = Total
 
-        class RowCount(Metric):
-            type: t.Literal["row_count"] = "row_count"
-            summary: t.ClassVar = Total
+        def reset(self):
+            self._n = 0
 
-            def reset(self):
-                self._n = 0
+        def on_batch_end(self, batch):
+            self._n += batch.output.height
 
-            def on_batch_end(self, batch):
-                self._n += batch.output.height
-
-            def summarise(self):
-                return Total(n=self._n)
+        def summarise(self):
+            return Total(n=self._n)
+    ```
     """
 
     summary: t.ClassVar[type[Summary]] = Summary

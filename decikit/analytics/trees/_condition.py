@@ -90,10 +90,12 @@ def expr_condition(source: str, *, name: str, feature_types: t.Optional[t.Dict[s
     computed feature. A null input makes the expression false. `feature_types`
     is passed through to `TreeConfig` (e.g. `{"months": "int"}`).
 
-    Example::
-
-        good = expr_condition('score >= 600 and crc_model == "CrC3.0"', name="good")
-        good.run(df)["good"]
+    Examples
+    --------
+    ```python
+    good = expr_condition('score >= 600 and crc_model == "CrC3.0"', name="good")
+    good.run(df)["good"]
+    ```
     """
     from decikit.analytics.trees import TreeConfig  # local: TreeConfig imports this module back
 

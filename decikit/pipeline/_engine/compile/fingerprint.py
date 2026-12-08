@@ -63,15 +63,17 @@ def fingerprint(fn: Callable, *, strict: bool = False) -> str:
     compiled code, while editing a constant, a closure value or a global it
     reads does not.
 
-    Example::
+    Examples
+    --------
+    ```python
+    def f(x: float) -> float:
+        return x * 2.0
 
-        def f(x: float) -> float:
-            return x * 2.0
+    def g(x: float) -> float:
+        return x * 2.0
 
-        def g(x: float) -> float:
-            return x * 2.0
-
-        fingerprint(f) == fingerprint(g)  # True
+    fingerprint(f) == fingerprint(g)  # True
+    ```
     """
     w = _Walk(strict)
     _function(w, fn, root=True)
@@ -88,14 +90,16 @@ def hidden_state(fn: Callable) -> list[tuple[str, str, str, str]]:
     Modules, functions, classes, enum members, numbers, strings, dates,
     tuples and frozensets of those, arrays and frames are data, not hidden state.
 
-    Example::
+    Examples
+    --------
+    ```python
+    registry = Register()
 
-        registry = Register()
+    def step(x: float) -> float:
+        return registry.cap(x)
 
-        def step(x: float) -> float:
-            return registry.cap(x)
-
-        hidden_state(step)  # [('registry', 'object', 'Register', 'module global in step.py:3')]
+    hidden_state(step)  # [('registry', 'object', 'Register', 'module global in step.py:3')]
+    ```
     """
     w = _Walk(found=[])
     _function(w, fn, root=True)
@@ -108,9 +112,11 @@ def cpu_target() -> tuple[str, str, str]:
     numba's disk cache misses silently on another CPU; record this at build
     time and compare it on the serving host.
 
-    Example::
-
-        triple, cpu, features = cpu_target()
+    Examples
+    --------
+    ```python
+    triple, cpu, features = cpu_target()
+    ```
     """
     from numba.core.registry import cpu_target as target
 

@@ -15,9 +15,11 @@ class Bars(Plot):
     each value, `"stacked"` on top of each other, or `"rows"` one chart per
     scenario.
 
-    Example::
-
-        Bars(metric="value_counts", layout="stacked")
+    Examples
+    --------
+    ```python
+    Bars(metric="value_counts", layout="stacked")
+    ```
     """
 
     type: t.Literal["bars"] = "bars"
@@ -42,9 +44,11 @@ class Bars(Plot):
 class Changes(Plot):
     """Records each scenario changed against the baseline, from a `Divergence` metric, one bar per scenario.
 
-    Example::
-
-        Changes(metric="divergence")
+    Examples
+    --------
+    ```python
+    Changes(metric="divergence")
+    ```
     """
 
     type: t.Literal["changes"] = "changes"

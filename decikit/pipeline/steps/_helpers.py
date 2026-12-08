@@ -10,11 +10,13 @@ _ALLOW_FALLBACK = "__decikit_allow_fallback__"
 def helper(*, signatures: Iterable[tuple[tuple[type, ...], type]]) -> Callable:
     """Mark a function for compiled use with its supported input and output types.
 
-    Example::
-
-        @helper(signatures=[((float,), float), ((int,), int)])
-        def discounted(price: float | int) -> float | int:
-            return round(price * 0.9, 2)
+    Examples
+    --------
+    ```python
+    @helper(signatures=[((float,), float), ((int,), int)])
+    def discounted(price: float | int) -> float | int:
+        return round(price * 0.9, 2)
+    ```
     """
     declared = tuple((tuple(inputs), output) for inputs, output in signatures)
     if not declared:
@@ -41,11 +43,13 @@ def allow_fallback(fn: Any) -> Any:
     Prefer a step that compiles; use this only for an intentional Python
     boundary.
 
-    Example::
-
-        @allow_fallback
-        def order_total(items: list[dict]) -> float:
-            return sum(item["price"] for item in items)
+    Examples
+    --------
+    ```python
+    @allow_fallback
+    def order_total(items: list[dict]) -> float:
+        return sum(item["price"] for item in items)
+    ```
     """
     from decikit.pipeline.steps._base import Step
     from decikit.pipeline.steps._function import FunctionStep

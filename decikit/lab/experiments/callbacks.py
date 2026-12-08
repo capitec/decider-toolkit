@@ -81,11 +81,13 @@ class Callback:
     for nodes runs the flow one kernel per node instead of fused, which is
     still compiled.
 
-    Example::
-
-        class Rows(Callback):
-            def on_batch_end(self, batch):
-                print(batch.scenario, batch.offset + batch.output.height)
+    Examples
+    --------
+    ```python
+    class Rows(Callback):
+        def on_batch_end(self, batch):
+            print(batch.scenario, batch.offset + batch.output.height)
+    ```
     """
 
     def on_run_start(self, run: Run) -> None:

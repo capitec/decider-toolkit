@@ -46,9 +46,11 @@ class RootDoc(BaseModel):
 class Node(BaseRegistryModule, root=True):
     """A flow-file node. Each subclass registers under its `type` alias, the key a node of its kind is written with.
 
-    Example::
-
-        Node.registered()["loop"] is LoopNode   # {loop: x, while: ..., ...} loads as a LoopNode
+    Examples
+    --------
+    ```python
+    Node.registered()["loop"] is LoopNode   # {loop: x, while: ..., ...} loads as a LoopNode
+    ```
     """
 
     model_config = ConfigDict(extra="forbid")

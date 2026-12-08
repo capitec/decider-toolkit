@@ -31,9 +31,11 @@ class _Document(BaseModel):
     def save(self, path: str | Path) -> None:
         """Write the file `load` reads: YAML for `.yaml`/`.yml`, else JSON.
 
-        Example::
-
-            bins.save("bins/income.json")
+        Examples
+        --------
+        ```python
+        bins.save("bins/income.json")
+        ```
         """
         path = Path(path)
         path.write_text(self.to_yaml() if path.suffix in (".yaml", ".yml") else self.to_json())
@@ -42,9 +44,11 @@ class _Document(BaseModel):
     def load(cls: type[T], source: str | Path | Mapping[str, Any]) -> T:
         """From a file path (`.json`, `.yaml`, `.yml`), JSON text or a parsed dict.
 
-        Example::
-
-            Bins.load("bins/income.json") == bins   # True after bins.save(...)
+        Examples
+        --------
+        ```python
+        Bins.load("bins/income.json") == bins   # True after bins.save(...)
+        ```
         """
         if isinstance(source, Mapping):
             return cls.model_validate(source)
@@ -64,11 +68,13 @@ class Bin(_Document):
     An interval has `lower_bound` and `upper_bound`, either `None` for open. Which
     end belongs to the bin is the `closed` of its `Bins`.
 
-    Example::
-
-        Bin(upper_bound=25)                         # up to 25
-        Bin(categories=("gold", "platinum"))
-        Bin(special=MISSING_VALUE, label="missing")
+    Examples
+    --------
+    ```python
+    Bin(upper_bound=25)                         # up to 25
+    Bin(categories=("gold", "platinum"))
+    Bin(special=MISSING_VALUE, label="missing")
+    ```
     """
 
     label: str | None = None
@@ -98,9 +104,11 @@ class Bin(_Document):
 class ScoredBin(Bin):
     """A `Bin` with its WOE and points; every field is set.
 
-    Example::
-
-        ScoredBin(upper_bound=25, woe=-0.4, points=12)
+    Examples
+    --------
+    ```python
+    ScoredBin(upper_bound=25, woe=-0.4, points=12)
+    ```
     """
 
     woe: float
@@ -114,11 +122,13 @@ class Bins(_Document):
     every number falls in exactly one; a category or special code is in one bin
     only. `closed="right"` gives (1, 5], `"left"` gives [1, 5).
 
-    Example::
-
-        bins = Bins(feature="age", bins=[Bin(upper_bound=25), Bin(lower_bound=25),
-                                         Bin(special=MISSING_VALUE)])
-        bins.save("age.json"); Bins.load("age.json") == bins   # True
+    Examples
+    --------
+    ```python
+    bins = Bins(feature="age", bins=[Bin(upper_bound=25), Bin(lower_bound=25),
+                                     Bin(special=MISSING_VALUE)])
+    bins.save("age.json"); Bins.load("age.json") == bins   # True
+    ```
     """
 
     feature: str | None = None
@@ -163,10 +173,12 @@ class Bins(_Document):
         bin with real values. The `missing` bin holds nulls. The cuts are sorted and
         de-duplicated; the list passed in is not changed.
 
-        Example::
-
-            Bins.from_cuts([25, 40], special_values=[-999])
-            # (-inf, 25], (25, 40], (40, inf], -999, missing
+        Examples
+        --------
+        ```python
+        Bins.from_cuts([25, 40], special_values=[-999])
+        # (-inf, 25], (25, 40], (40, inf], -999, missing
+        ```
         """
         edges = sorted(set(float(c) for c in cuts))
         if labels is not None and len(labels) != len(edges) + 1:
@@ -186,10 +198,12 @@ class Bins(_Document):
 
         A group is one level or a list of levels; its label is the levels joined by `, `.
 
-        Example::
-
-            Bins.from_categories(["gold", ["silver", "bronze"]])
-            # gold, (silver, bronze), missing
+        Examples
+        --------
+        ```python
+        Bins.from_categories(["gold", ["silver", "bronze"]])
+        # gold, (silver, bronze), missing
+        ```
         """
         groups = [(g,) if isinstance(g, (str, int, float)) else tuple(g) for g in groups]
         if labels is not None and len(labels) != len(groups):
@@ -206,9 +220,11 @@ class Bins(_Document):
     def with_woe(self, woe: Sequence[float]) -> Bins:
         """A copy with each bin's WOE set, in bin order.
 
-        Example::
-
-            fitted = bins.with_woe([-0.4, 0.1, 0.6, 0.0])
+        Examples
+        --------
+        ```python
+        fitted = bins.with_woe([-0.4, 0.1, 0.6, 0.0])
+        ```
         """
         if len(woe) != len(self.bins):
             raise ValueError(f"{len(self.bins)} bins but {len(woe)} WOE values")
@@ -250,10 +266,12 @@ def _special_bins(special_values: Sequence[SpecialCode] | None) -> list[Bin]:
 class ScoredBins(Bins):
     """The scored bins of one feature, the scaling they were scored with, and the points for a value in no bin.
 
-    Example::
-
-        ScoredBins(feature="age", pdo=20, base_score=600, base_odds=50, default_points=0,
-                   bins=[ScoredBin(upper_bound=25, woe=-0.4, points=5), ScoredBin(lower_bound=25, woe=0.3, points=10)])
+    Examples
+    --------
+    ```python
+    ScoredBins(feature="age", pdo=20, base_score=600, base_odds=50, default_points=0,
+               bins=[ScoredBin(upper_bound=25, woe=-0.4, points=5), ScoredBin(lower_bound=25, woe=0.3, points=10)])
+    ```
     """
 
     bins: tuple[ScoredBin, ...] = Field(min_length=1)

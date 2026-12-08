@@ -6,7 +6,7 @@ from fnmatch import fnmatchcase
 import polars as pl
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
-from decikit import PolarsSchema
+from decikit.pipeline import PolarsSchema
 from decikit._registry import BaseRegistryModule
 from decikit.lab.data import Dataset
 

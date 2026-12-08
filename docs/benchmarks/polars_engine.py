@@ -30,7 +30,7 @@ from pathlib import Path
 import numpy as np
 import polars as pl
 
-from decikit import flow, frame_step, param
+from decikit.pipeline import flow, frame_step, param
 
 sys.path.insert(0, str(Path(__file__).parent))
 import tree_walk  # noqa: E402  (its generator and document; its main block does not run)

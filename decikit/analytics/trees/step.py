@@ -73,25 +73,27 @@ class TreeConfig(ConfigurableStep):
     `nodes` maps each node id to its node: the locators a session breaks on,
     e.g. `session.break_at("risk_tree#high")`.
 
-    Example::
-
-        risk = TreeConfig.load({
-            "type": "tree", "name": "risk_tree",
-            "tree": {
-                "nodes": [
-                    {"id": "root", "data": {"type": "unary", "condition": {
-                        "op": ">", "feature": "ratio", "threshold": {"param": "hi_thresh", "default": 0.7}}}},
-                    {"id": "high", "data": {"type": "leaf", "result_idx": 0}},
-                ],
-                "edges": [{"source": "root", "target": "high", "data": {"sourceIndex": 0}}],
-                "output": {"data": [{"risk_band": 1}], "default": {"risk_band": 0},
-                           "dtypes": [["risk_band", "Int64"]]},
-            },
-        })
-        risk.run(df)                                          # writes risk_band
-        risk.run(df, params={"risk_tree": {"hi_thresh": 2.0}})
-        # With "path_output": "risk_leaf" in the document, run() also writes risk_leaf: "high" or null;
-        # with "trace_output": "risk_path", risk_path: "root>high", or "root" when ratio <= 0.7.
+    Examples
+    --------
+    ```python
+    risk = TreeConfig.load({
+        "type": "tree", "name": "risk_tree",
+        "tree": {
+            "nodes": [
+                {"id": "root", "data": {"type": "unary", "condition": {
+                    "op": ">", "feature": "ratio", "threshold": {"param": "hi_thresh", "default": 0.7}}}},
+                {"id": "high", "data": {"type": "leaf", "result_idx": 0}},
+            ],
+            "edges": [{"source": "root", "target": "high", "data": {"sourceIndex": 0}}],
+            "output": {"data": [{"risk_band": 1}], "default": {"risk_band": 0},
+                       "dtypes": [["risk_band", "Int64"]]},
+        },
+    })
+    risk.run(df)                                          # writes risk_band
+    risk.run(df, params={"risk_tree": {"hi_thresh": 2.0}})
+    # With "path_output": "risk_leaf" in the document, run() also writes risk_leaf: "high" or null;
+    # with "trace_output": "risk_path", risk_path: "root>high", or "root" when ratio <= 0.7.
+    ```
 
     The same tree as flat rules: `"tree": {"type": "flat_rule", "rule": {"rule": {"type": "unary",
     "condition": {...}, "then": {"type": "leaf", "result_idx": 0}}}, "output": {...}}`.

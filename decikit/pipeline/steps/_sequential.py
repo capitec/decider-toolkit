@@ -36,18 +36,22 @@ class SequentialStep(DataclassStep):
         (`term/cap_by_income`); `name@*` every version. Values written inside
         a branch arm or by its condition are emitted by path.
 
-        Example::
-
-            pipeline.emit("disposable_income", "term_cap@*", "term_cap@term/by_sector/cap_private")
+        Examples
+        --------
+        ```python
+        pipeline.emit("disposable_income", "term_cap@*", "term_cap@term/by_sector/cap_private")
+        ```
         """
         return replace(self, emits=tuple(dict.fromkeys(self.emits + names)))
 
     def drop(self, *names: str) -> SequentialStep:
         """A copy that leaves these columns out of its output.
 
-        Example::
-
-            pipeline.drop("min_net_salary")
+        Examples
+        --------
+        ```python
+        pipeline.drop("min_net_salary")
+        ```
         """
         return replace(self, drops=tuple(dict.fromkeys(self.drops + names)))
 
@@ -83,17 +87,22 @@ def flow(*steps: Any, name: str | None = None, inputs: Sequence[str] | None = No
     intermediates are dropped. `.emit(...)` keeps them (one version or every
     version of a name) and `.drop(...)` removes columns.
 
-    Args:
-        inputs: request fields a step reads that resemble a name another step
-            produces, e.g. `inputs=["handling_fee_pct"]` next to an output
-            `quote_handling_fee_pct`. Declaring them stops the typo heuristic
-            from warning or erroring on them.
-        suppress_checks: check aliases or codes to silence for every step inside.
+    Parameters
+    ----------
+    inputs : Sequence[str] | None
+        request fields a step reads that resemble a name another step
+        produces, e.g. `inputs=["handling_fee_pct"]` next to an output
+        `quote_handling_fee_pct`. Declaring them stops the typo heuristic
+        from warning or erroring on them.
+    suppress_checks : Sequence[str]
+        check aliases or codes to silence for every step inside.
 
-    Example::
-
-        term = flow(term_cap, cap_by_income, cap_by_sector, name="term")
-        term.emit("term_cap@*").drop("requested_term").run(df)
+    Examples
+    --------
+    ```python
+    term = flow(term_cap, cap_by_income, cap_by_sector, name="term")
+    term.emit("term_cap@*").drop("requested_term").run(df)
+    ```
     """
     if not steps:
         raise WiringError("flow() needs at least one step")

@@ -1,7 +1,7 @@
 """Flat-rule documents and decikit runs shared by the flat-rule editor tests."""
 
 import polars as pl
-from decikit import TreeConfig
+from decikit.pipeline import TreeConfig
 
 from flat_rules_ui import open_flat_rules
 from seed import create_project

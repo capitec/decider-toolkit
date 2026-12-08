@@ -75,9 +75,11 @@ def get_settings() -> DecikitSettings:
 
     `get_settings.cache_clear()` makes the next call read the environment again.
 
-    Example::
-
-        get_settings().serve.port  # 8080
+    Examples
+    --------
+    ```python
+    get_settings().serve.port  # 8080
+    ```
     """
     return DecikitSettings()
 

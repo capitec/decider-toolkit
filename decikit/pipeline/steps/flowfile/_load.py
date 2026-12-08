@@ -113,10 +113,12 @@ def load_flow(path: str | Path | Mapping[str, Any], *, components: str | ModuleT
     `path` may also be the parsed flow itself, a mapping, in which case `project_dir`
     is where `flows/` and relative components resolve from.
 
-    Example::
-
-        # flow.yaml: {flow: credit, steps: [{step: approved}]}
-        load_flow("flow.yaml", components="credit_risk.steps")
+    Examples
+    --------
+    ```python
+    # flow.yaml: {flow: credit, steps: [{step: approved}]}
+    load_flow("flow.yaml", components="credit_risk.steps")
+    ```
     """
     if isinstance(path, Mapping):
         raw, path = path, Path(project_dir) / "<inline flow>"
@@ -153,9 +155,11 @@ def _validate(model: type, raw: Any, loc: str) -> Any:
 def read_flow(path: Path) -> Any:
     """Read a flow file (YAML or JSON) into its raw dict, without building steps.
 
-    Example::
-
-        read_flow(Path("flows/credit.yaml"))["flow"]  # "credit"
+    Examples
+    --------
+    ```python
+    read_flow(Path("flows/credit.yaml"))["flow"]  # "credit"
+    ```
     """
     text = path.read_text()
     if path.suffix == ".json":
@@ -168,10 +172,12 @@ def read_flow(path: Path) -> Any:
 def components(module: ModuleType | None) -> dict[str, Any]:
     """The steps and step functions a components module (and its submodules) defines, by name.
 
-    Example::
-
-        import my_project.components
-        components(my_project.components)["full_limit"]
+    Examples
+    --------
+    ```python
+    import my_project.components
+    components(my_project.components)["full_limit"]
+    ```
     """
     if module is None:
         return {}

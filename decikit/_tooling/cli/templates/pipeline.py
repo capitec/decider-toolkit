@@ -5,7 +5,7 @@ Plain arguments (`income`, `debt`, `applied_on`) arrive with each request.
 """
 from datetime import date
 
-from decikit import flow, missing_as, param
+from decikit.pipeline import flow, missing_as, param
 
 
 def debt_ratio(income: float, debt: float = missing_as(0.0)) -> float:

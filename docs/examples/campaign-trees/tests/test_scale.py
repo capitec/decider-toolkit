@@ -2,7 +2,7 @@
 import random
 
 import polars as pl
-from decikit import TreeConfig, flow
+from decikit.pipeline import TreeConfig, flow
 
 from campaign_trees.trees import problems
 

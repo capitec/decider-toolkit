@@ -3,7 +3,7 @@ import random
 from datetime import date
 
 import pytest
-from decikit import InterpretedEngine, flow
+from decikit.pipeline import InterpretedEngine, flow
 
 from business_nested import structure, vocab
 from business_nested.records import entity, event

@@ -1,7 +1,7 @@
 """Every tree document in the repo (real_trees.py) goes through the editor and comes back as it went in."""
 
 import pytest
-from decikit import TreeConfig
+from decikit.pipeline import TreeConfig
 from decikit.steps.trees._encode import feature_kinds, kind_of
 from playwright.sync_api import Page
 

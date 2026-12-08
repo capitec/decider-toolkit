@@ -14,7 +14,7 @@ from datetime import date
 import polars as pl
 import pytest
 
-from decikit import FusedEngine
+from decikit.pipeline import FusedEngine
 from decikit.lab.testing import assert_equivalent
 
 from credit_risk.pipeline import build

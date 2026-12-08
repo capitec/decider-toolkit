@@ -1,5 +1,5 @@
 """Credit origination: features, trees, one arm per product, then the decision."""
-from decikit import branch, flow
+from decikit.pipeline import branch, flow
 
 from bank.decision import decision, product_arm
 from bank.features import behaviour, debt, derived, household, income, stability

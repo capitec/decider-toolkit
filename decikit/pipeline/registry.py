@@ -42,15 +42,18 @@ class BaseRegistryModule(BaseModel, ABC):
     declares `type: Literal["alias"]`. Either spelling loads it; dumps write
     the alias when there is one, else the import path.
 
-    Example:
-        class Step(BaseRegistryModule, root=True):
-            name: str
+    Examples
+    --------
+    ```python
+    class Step(BaseRegistryModule, root=True):
+        name: str
 
-        class Tree(Step):
-            type: t.Literal["tree"] = "tree"
+    class Tree(Step):
+        type: t.Literal["tree"] = "tree"
 
-        Step.resolve("tree") is Step.resolve(import_path(Tree)) is Tree
-        Tree(name="t").model_dump()  # {"type": "tree", "name": "t"}
+    Step.resolve("tree") is Step.resolve(import_path(Tree)) is Tree
+    Tree(name="t").model_dump()  # {"type": "tree", "name": "t"}
+    ```
     """
 
     type: str
@@ -124,8 +127,11 @@ class BaseRegistryModule(BaseModel, ABC):
         For built-in types, so a document loads without the user importing
         the module that defines its class.
 
-        Example:
-            ConfigurableStep.lazy({"tree": "decikit.analytics.trees"})
+        Examples
+        --------
+        ```python
+        ConfigurableStep.lazy({"tree": "decikit.analytics.trees"})
+        ```
         """
         root = cls._root()
         with root._lock:
@@ -140,8 +146,10 @@ class BaseRegistryModule(BaseModel, ABC):
         class that registered under this root is ever returned, so a config
         can't name arbitrary code (`"os:system"` is rejected).
 
-        Raises:
-            RegistryError: (a `LookupError`) unknown tag, with a did-you-mean when one is close.
+        Raises
+        ------
+        RegistryError
+            (a `LookupError`) unknown tag, with a did-you-mean when one is close.
         """
         root = cls._root()
         registry = root._registry
@@ -169,8 +177,11 @@ class BaseRegistryModule(BaseModel, ABC):
 
         One entry per class, under its alias, else its import path.
 
-        Example:
-            Engine.registered()  # {"fused": FusedEngine, "interpreted": InterpretedEngine, "stepped": SteppedEngine}
+        Examples
+        --------
+        ```python
+        Engine.registered()  # {"fused": FusedEngine, "interpreted": InterpretedEngine, "stepped": SteppedEngine}
+        ```
         """
         root = cls._root()
         with root._lock:
@@ -198,12 +209,15 @@ def ref(root: type[R]) -> t.Any:
     Dicts load into the class their `type` names; instances pass through.
     Dumps keep the subclass's own fields.
 
-    Example:
-        StepRef = ref(Step)
+    Examples
+    --------
+    ```python
+    StepRef = ref(Step)
 
-        class Sequence(Step):
-            type: t.Literal["sequence"] = "sequence"
-            steps: list[StepRef]
+    class Sequence(Step):
+        type: t.Literal["sequence"] = "sequence"
+        steps: list[StepRef]
+    ```
     """
 
     def dispatch(value: t.Any, handler: t.Callable[[t.Any], t.Any]) -> t.Any:

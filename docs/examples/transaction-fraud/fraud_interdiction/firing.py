@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import polars as pl
-from decikit import frame_step
+from decikit.pipeline import frame_step
 
 from fraud_interdiction import vocab
 

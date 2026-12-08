@@ -62,16 +62,18 @@ class Session(Edits):
 
     Not thread-safe: use one per thread.
 
-    Example::
-
-        s = pipeline.session(df)
-        s.break_at("affordability_ratio")
-        s.resume()                                # paused before affordability_ratio
-        s.value("disposable_income")              # a polars Series
-        s.set("disposable_income", 1200.0)        # recorded as override@affordability_ratio
-        s.resume()                                # runs to the end
-        s.output()["affordability_ratio"]         # computed from 1200.0
-        s.state.versions("disposable_income@*")   # the override is in the trail
+    Examples
+    --------
+    ```python
+    s = pipeline.session(df)
+    s.break_at("affordability_ratio")
+    s.resume()                                # paused before affordability_ratio
+    s.value("disposable_income")              # a polars Series
+    s.set("disposable_income", 1200.0)        # recorded as override@affordability_ratio
+    s.resume()                                # runs to the end
+    s.output()["affordability_ratio"]         # computed from 1200.0
+    s.state.versions("disposable_income@*")   # the override is in the trail
+    ```
     """
 
     def __init__(self, executable: Executable, frame: pl.DataFrame, params: Mapping[str, Any] | None = None):
@@ -99,29 +101,35 @@ class Session(Edits):
     def break_at(self, target: Breakpoint) -> None:
         """Add a breakpoint: a path, a prefix, `path#locator`, or a predicate on each `Checkpoint`.
 
-        Example::
-
-            s.break_at("term/cap_by_income")
-            s.break_at("risk_tree#n17")
-            s.break_at(lambda cp: cp.when == "after" and cp.origin.path.startswith("term/"))
+        Examples
+        --------
+        ```python
+        s.break_at("term/cap_by_income")
+        s.break_at("risk_tree#n17")
+        s.break_at(lambda cp: cp.when == "after" and cp.origin.path.startswith("term/"))
+        ```
         """
         self.breakpoints.append(target)
 
     def clear_break(self, target: Breakpoint) -> None:
         """Remove a breakpoint added with the same target.
 
-        Example::
-
-            s.clear_break("term/cap_by_income")
+        Examples
+        --------
+        ```python
+        s.clear_break("term/cap_by_income")
+        ```
         """
         self.breakpoints.remove(target)
 
     def step(self) -> Checkpoint | None:
         """Advance one node: from just before a call, branch or loop, run it and stop just after it.
 
-        Example::
-
-            cp = s.step()   # Checkpoint(origin=..., when="after"), or None at the end
+        Examples
+        --------
+        ```python
+        cp = s.step()   # Checkpoint(origin=..., when="after"), or None at the end
+        ```
         """
         at = self.current
         if at is not None and at.when == "before" and at.origin.path not in self._sequences:
@@ -131,30 +139,36 @@ class Session(Edits):
     def step_into(self) -> Checkpoint | None:
         """Advance to the very next checkpoint: into a sequence, each taken arm in turn, or the next iteration.
 
-        Example::
-
-            s.step_into().arm   # the arm a branch is running, when inside one
+        Examples
+        --------
+        ```python
+        s.step_into().arm   # the arm a branch is running, when inside one
+        ```
         """
         return self._go("step", lambda cp: True)
 
     def resume(self) -> Checkpoint | None:
         """Run to the next breakpoint, or to the end.
 
-        Example::
-
-            s.break_at("term")
-            s.resume()        # paused before "term"
-            s.resume()        # None: the run finished
+        Examples
+        --------
+        ```python
+        s.break_at("term")
+        s.resume()        # paused before "term"
+        s.resume()        # None: the run finished
+        ```
         """
         return self._go("breakpoint", lambda cp: False)
 
     def pause(self) -> None:
         """Stop at the next checkpoint; safe to call while another thread is inside `resume`.
 
-        Example::
-
-            threading.Thread(target=s.resume).start()
-            s.pause()
+        Examples
+        --------
+        ```python
+        threading.Thread(target=s.resume).start()
+        s.pause()
+        ```
         """
         self._pause = True
 
@@ -166,10 +180,12 @@ class Session(Edits):
         `ValueError`. Nodes that run later read the override, and it is
         recorded as a version produced by `override@<current path>`.
 
-        Example::
-
-            session.set("disposable_income", 1200.0)
-            session.state.versions("disposable_income@*")[-1].producer   # "override@affordability_ratio"
+        Examples
+        --------
+        ```python
+        session.set("disposable_income", 1200.0)
+        session.state.versions("disposable_income@*")[-1].producer   # "override@affordability_ratio"
+        ```
         """
         targets = self._targets(name)
         dtype = dtype_of(base_annotation(targets[-1].annotation))
@@ -191,11 +207,13 @@ class Session(Edits):
         Values upstream of `path`, overrides included, are kept as they are
         now; everything from `path` on runs again when the session moves.
 
-        Example::
-
-            session.set("disposable_income", 1200.0)
-            session.rewind("affordability_ratio")
-            session.resume()
+        Examples
+        --------
+        ```python
+        session.set("disposable_income", 1200.0)
+        session.rewind("affordability_ratio")
+        session.resume()
+        ```
         """
         plan = self.executable.plan
         old = self.state
@@ -218,19 +236,23 @@ class Session(Edits):
     def apply(self, command: Command) -> Any:
         """Run a command object (e.g. one decoded from JSON); returns what the matching method returns.
 
-        Example::
-
-            session.apply(SetValue("disposable_income", 1200.0))
+        Examples
+        --------
+        ```python
+        session.apply(SetValue("disposable_income", 1200.0))
+        ```
         """
         return getattr(self, command.kind)(*(getattr(command, f.name) for f in fields(command) if f.name != "kind"))
 
     def value(self, spec: str) -> pl.Series:
         """The full current value of `name`, or of `name@path` (the version that node produced).
 
-        Example::
-
-            session.value("term_cap")
-            session.value("term_cap@term/cap_by_income")
+        Examples
+        --------
+        ```python
+        session.value("term_cap")
+        session.value("term_cap@term/cap_by_income")
+        ```
         """
         if "@" in spec:
             for v in self.state.versions(spec):
@@ -245,11 +267,13 @@ class Session(Edits):
         `"branch"` or `"loop"`. Ask again after an edit or reload adds or
         deletes steps.
 
-        Example::
-
-            s.structure()
-            # [{"path": "", "kind": "sequence", "source": "decikit.pipeline.steps:SequentialStep"},
-            #  {"path": "ratio", "kind": "scalar", "source": "credit.rules:ratio"}, ...]
+        Examples
+        --------
+        ```python
+        s.structure()
+        # [{"path": "", "kind": "sequence", "source": "decikit.pipeline.steps:SequentialStep"},
+        #  {"path": "ratio", "kind": "scalar", "source": "credit.rules:ratio"}, ...]
+        ```
         """
         return [{"path": n.origin.path, "kind": n.kind if isinstance(n, CallNode) else
                  type(n).__name__.removesuffix("Node").lower(), "source": n.origin.source}
@@ -258,10 +282,12 @@ class Session(Edits):
     def output(self) -> pl.DataFrame:
         """The frame `Executable.run` returns, overrides applied; only once the run has finished.
 
-        Example::
-
-            s.resume()
-            s.output()["term_cap"]
+        Examples
+        --------
+        ```python
+        s.resume()
+        s.output()["term_cap"]
+        ```
         """
         if not self.finished:
             raise RuntimeError("the run hasn't finished; resume() it first")

@@ -1,5 +1,5 @@
 """Credit card: revolving limit, rate by grade. Pricing: the base rate by term, a loading by risk grade, fees by amount, capped by regulation."""
-from decikit import dag, flow, param, step
+from decikit.pipeline import dag, flow, param, step
 from decikit.analytics.tables import DecisionTableConfig
 
 cc_base_rates = DecisionTableConfig(

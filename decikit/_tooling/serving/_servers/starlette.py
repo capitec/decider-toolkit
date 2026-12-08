@@ -49,9 +49,11 @@ def create_app(handler: t.Optional[RequestHandler] = None) -> "Starlette":
     Without a `handler`, startup builds one from settings and activates the
     store's latest version.
 
-    Example::
-
-        uvicorn.run("decikit._tooling.serving._servers.starlette:create_app", factory=True)
+    Examples
+    --------
+    ```python
+    uvicorn.run("decikit._tooling.serving._servers.starlette:create_app", factory=True)
+    ```
     """
     app = Starlette(
         routes=[

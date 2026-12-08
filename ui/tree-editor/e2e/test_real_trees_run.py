@@ -1,7 +1,7 @@
 """Every tree's export runs in decikit exactly as its source does: same params, same columns, same values."""
 
 import pytest
-from decikit import TreeConfig
+from decikit.pipeline import TreeConfig
 from playwright.sync_api import Page
 
 from canonical import as_lines

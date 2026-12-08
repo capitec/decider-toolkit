@@ -23,9 +23,11 @@ class Revision(BaseModel):
     immutable git SHA the run actually executed, `None` when the tree was dirty
     or the revision could not be resolved.
 
-    Example::
-
-        Revision(authored="main", resolved="6a9a9e")
+    Examples
+    --------
+    ```python
+    Revision(authored="main", resolved="6a9a9e")
+    ```
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -42,9 +44,11 @@ class SourceState(BaseModel):
     the scope `fingerprint_scope` names, so a live graph can detect that its
     source moved on while a manifest keeps the fingerprint it was captured with.
 
-    Example::
-
-        SourceState(clean=True, fingerprint="ab12", fingerprint_scope="closure")
+    Examples
+    --------
+    ```python
+    SourceState(clean=True, fingerprint="ab12", fingerprint_scope="closure")
+    ```
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -61,9 +65,11 @@ class Environment(BaseModel):
     `python` is the interpreter version, `decikit` the engine version, and
     `dependencies` the resolved third-party versions (e.g. `"polars==1.0.0"`).
 
-    Example::
-
-        Environment(python="3.11.4", decikit="0.1.0", dependencies=("polars==1.0.0",))
+    Examples
+    --------
+    ```python
+    Environment(python="3.11.4", decikit="0.1.0", dependencies=("polars==1.0.0",))
+    ```
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -89,10 +95,12 @@ class Selection(BaseModel):
     `records` reuses `RecordRef`, so record identity is the contract's durable
     key rather than a session row ordinal.
 
-    Example::
-
-        Selection(filter="sector_code == 1", sample=Sample(fraction=0.1, seed=7),
-                  records=(RecordRef(dataset="loans.parquet", key={"client_id": "C-1"}),))
+    Examples
+    --------
+    ```python
+    Selection(filter="sector_code == 1", sample=Sample(fraction=0.1, seed=7),
+              records=(RecordRef(dataset="loans.parquet", key={"client_id": "C-1"}),))
+    ```
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -108,9 +116,11 @@ class Override(BaseModel):
     `target` is a value slot spec like `ValueSlotRef.spec` (`"name@path"` or a
     bare input name), `value` the declared replacement.
 
-    Example::
-
-        Override(target="term_cap@term/cap_by_income", value=36.0)
+    Examples
+    --------
+    ```python
+    Override(target="term_cap@term/cap_by_income", value=36.0)
+    ```
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -125,9 +135,11 @@ class ResultRef(BaseModel):
     `location` is where the client stored the result (a path or URI),
     `fingerprint` the content hash that binds it, `row_count` its size when known.
 
-    Example::
-
-        ResultRef(name="trace", location="file:///runs/m1/trace.jsonl", fingerprint="ab12")
+    Examples
+    --------
+    ```python
+    ResultRef(name="trace", location="file:///runs/m1/trace.jsonl", fingerprint="ab12")
+    ```
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -147,16 +159,18 @@ class RunManifest(BaseModel):
     makes the live graph stale but never rewrites this manifest. `reproducible`
     is true only for a clean committed revision.
 
-    Example::
-
-        manifest = RunManifest(
-            manifest_id="m1",
-            kind="experiment_run",
-            flow=FlowRef(name="term", source="credit.pipeline:build"),
-            revision=Revision(authored="main", resolved="6a9a9e"),
-            input=InputFingerprint(dataset="loans.parquet", fingerprint="ab12", row_count=1000),
-        )
-        manifest.reproducible  # True
+    Examples
+    --------
+    ```python
+    manifest = RunManifest(
+        manifest_id="m1",
+        kind="experiment_run",
+        flow=FlowRef(name="term", source="credit.pipeline:build"),
+        revision=Revision(authored="main", resolved="6a9a9e"),
+        input=InputFingerprint(dataset="loans.parquet", fingerprint="ab12", row_count=1000),
+    )
+    manifest.reproducible  # True
+    ```
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -190,9 +204,11 @@ def check_manifest_version(version: str | None) -> None:
     forward on read; a newer one means a reader that doesn't know the format, so
     it must refuse rather than guess.
 
-    Example::
-
-        check_manifest_version(manifest.manifest_version)
+    Examples
+    --------
+    ```python
+    check_manifest_version(manifest.manifest_version)
+    ```
     """
     if version is None:
         return
@@ -214,10 +230,12 @@ def manifest_schema() -> dict[str, Any]:
     contract `FlowRef` and `RecordRef` included); `manifest_version` marks the
     schema version.
 
-    Example::
-
-        schema = manifest_schema()
-        schema["manifest_version"]  # "1"
+    Examples
+    --------
+    ```python
+    schema = manifest_schema()
+    schema["manifest_version"]  # "1"
+    ```
     """
     schema = RunManifest.model_json_schema()
     schema["manifest_version"] = MANIFEST_VERSION

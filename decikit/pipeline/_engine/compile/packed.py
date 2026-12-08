@@ -22,10 +22,12 @@ class Packed(Kernel):
     no row reaches can't fail on one. If numba can't build it, `run` raises
     rather than running its calls one by one.
 
-    Example::
-
-        packed = compile_packed(plan)["by_sector"]
-        packed.run(values, {}, bundles, n)
+    Examples
+    --------
+    ```python
+    packed = compile_packed(plan)["by_sector"]
+    packed.run(values, {}, bundles, n)
+    ```
     """
 
     __slots__ = ("inner", "passthrough", "guarded")
@@ -48,10 +50,12 @@ def compile_packed(plan: Plan, lazy: bool = False, python: Collection[int] = ())
     run (anything but its own condition) must also have no params, since
     launching the kernel validates every call in it.
 
-    Example::
-
-        packed = compile_packed(resolve(pipeline))
-        sorted(packed)   # ["by_sector"]
+    Examples
+    --------
+    ```python
+    packed = compile_packed(resolve(pipeline))
+    sorted(packed)   # ["by_sector"]
+    ```
     """
     outputs = {v.id for v in plan.outputs.values()}
     found = {}

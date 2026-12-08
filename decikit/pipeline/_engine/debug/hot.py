@@ -65,15 +65,17 @@ class ModuleWatcher:
     In a notebook, `session.watch("credit.pipeline:pipeline")` polls one
     after every cell. In a script, poll it yourself.
 
-    Example::
-
-        watcher = ModuleWatcher("credit.pipeline:pipeline")
-        s = watcher.get().session(df)
+    Examples
+    --------
+    ```python
+    watcher = ModuleWatcher("credit.pipeline:pipeline")
+    s = watcher.get().session(df)
+    s.resume()
+    # ... edit credit/features.py and save ...
+    if (new := watcher.poll()) is not None:
+        s.reload(new)       # re-runs from the first changed step
         s.resume()
-        # ... edit credit/features.py and save ...
-        if (new := watcher.poll()) is not None:
-            s.reload(new)       # re-runs from the first changed step
-            s.resume()
+    ```
     """
 
     def __init__(self, target: str, root: str | None = None):

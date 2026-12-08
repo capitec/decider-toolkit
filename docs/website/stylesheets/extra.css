@@ -1,0 +1,349 @@
+/* draw.io diagrams sit on a white card so their dark text stays readable in dark mode */
+.drawio {
+  background: #fff;
+  border: 1px solid var(--md-default-fg-color--lightest);
+  border-radius: 0.5rem;
+  margin: 1rem 0;
+  overflow: auto;
+  padding: 0.5rem;
+}
+
+.grid.cards a {
+  text-decoration: none;
+}
+
+.center-content {
+  text-align: center;
+}
+
+/* The logo is a black and a white SVG; the theme toggle picks one. The h1 stays for the page title but is hidden. */
+.hero {
+  display: flex;
+  justify-content: center;
+}
+
+.hero p {
+  margin: 0;
+  max-width: 100%;
+  width: 340px;
+}
+
+.hero-logo {
+  height: auto;
+  width: 100%;
+}
+
+.logo-dark,
+[data-md-color-scheme="slate"] .logo-light {
+  display: none;
+}
+
+[data-md-color-scheme="slate"] .logo-dark {
+  display: block;
+}
+
+[data-md-color-scheme="slate"] .md-header .md-logo img {
+  filter: invert(1);
+}
+
+.sr-only {
+  clip: rect(0 0 0 0);
+  height: 1px;
+  overflow: hidden;
+  position: absolute;
+  white-space: nowrap;
+  width: 1px;
+}
+
+/* Hand-written SVG diagrams sit on a white card, like the draw.io ones, so one set of colours works in both themes */
+.diagram {
+  background: #fff;
+  border: 1px solid var(--md-default-fg-color--lightest);
+  border-radius: 0.5rem;
+  margin: 1.25rem 0;
+  overflow-x: auto;
+  padding: 0.75rem;
+  text-align: center;
+}
+
+.diagram img {
+  height: auto;
+  max-width: 100%;
+}
+
+.diagram p {
+  margin: 0;
+}
+
+.diagram em {
+  color: #57606a;
+  display: block;
+  font-size: 0.75rem;
+  margin-top: 0.4rem;
+}
+
+.mermaid {
+  margin: 1.25rem 0;
+  text-align: center;
+}
+
+/* Landing-page mind map: animates in, uses currentColor so it follows the theme. */
+.mindmap {
+  margin: 2rem auto 1rem;
+  max-width: 520px;
+}
+
+.mindmap svg {
+  color: var(--md-default-fg-color);
+  height: auto;
+  width: 100%;
+}
+
+.mm-draw {
+  animation: mm-draw 1.1s cubic-bezier(0.4, 0, 0.2, 1) 0.5s both;
+  stroke-dasharray: 1;
+}
+
+.mm-head {
+  animation: mm-fade 0.3s ease-out 1.5s both;
+}
+
+@keyframes mm-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes mm-fade {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+.mm-in {
+  animation: mm-in 0.5s cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+
+@keyframes mm-in {
+  from {
+    opacity: 0;
+    transform: translateX(-12px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mm-in,
+  .mm-draw,
+  .mm-head {
+    animation: none;
+  }
+}
+
+/* The Overview section in the left nav stays open: its pages are always listed and the chevron is hidden. */
+.md-nav__item--nested:has(> .md-nav :is(a[href$="model-development/"], a[href$="pipeline/"])) > .md-nav {
+  display: block !important;
+  max-height: none !important;
+  opacity: 1 !important;
+  overflow: visible !important;
+  visibility: visible !important;
+}
+
+.md-nav__item--nested:has(> .md-nav :is(a[href$="model-development/"], a[href$="pipeline/"])) > .md-nav__container > label {
+  display: none;
+}
+
+/* Overview page: two minimal cards stacked, with a bent arrow that leaves the left of the first and enters the left of the second.
+   The pastel blue and red match the landing page. */
+.duo {
+  column-gap: 0;
+  max-width: 28rem;
+  display: grid;
+  grid-template-columns: 2rem minmax(0, 1fr);
+  margin: 1.5rem 0;
+  row-gap: 0.9rem;
+}
+
+.duo-dev {
+  --duo-color: #6fa8f0;
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.duo-prod {
+  --duo-color: #f08a92;
+  grid-column: 2;
+  grid-row: 2;
+}
+
+.duo-card {
+  border: 1px solid var(--md-default-fg-color--lighter);
+  border-left: 3px solid var(--duo-color);
+  border-radius: 0.5rem;
+  cursor: pointer;
+  padding: 0.1rem 0.85rem 0.15rem;
+  position: relative;
+  transition: box-shadow 0.2s, transform 0.2s;
+}
+
+.duo-card:hover {
+  border-color: color-mix(in srgb, var(--duo-color) 60%, transparent);
+  border-left-color: var(--duo-color);
+}
+
+/* The explore arrow sits in the top-right corner; its ::after stretches over the whole card so the card is the click target. */
+.duo-card p:last-child {
+  margin: 0;
+  position: absolute;
+  right: 0.7rem;
+  top: 0.35rem;
+}
+
+.duo-card p {
+  font-size: 0.75rem;
+  margin-block: 0.25em;
+}
+
+.duo-card a {
+  color: var(--md-default-fg-color--light);
+  font-size: 0.9rem;
+  text-decoration: none;
+  transition: color 0.2s, transform 0.2s;
+}
+
+.duo-card:hover p:last-child a {
+  transform: translate(1px, -1px);
+}
+
+.duo-card a::after {
+  content: "";
+  inset: 0;
+  position: absolute;
+}
+
+.duo-card:hover a {
+  color: var(--duo-color);
+}
+
+/* The import inside a card is minimal: no box or copy button, just a coloured rule. */
+.duo-card .highlight,
+.duo-card pre,
+.duo-card code {
+  background: transparent;
+  font-size: 0.65rem;
+  margin: 0;
+  padding: 0;
+}
+
+.duo-card .highlight {
+  margin: 0.2rem 0 0;
+}
+
+.duo-card .md-code__nav,
+.duo-card button {
+  display: none;
+}
+
+/* Two halves of one bracket: A runs from the middle of the first card down to the gap, B from the gap to the middle of the second card. */
+.duo-bend {
+  box-sizing: border-box;
+  grid-column: 1;
+  height: calc(50% + 0.75rem);
+  position: relative;
+  width: 100%;
+}
+
+.duo-bend-a {
+  align-self: end;
+  border-left: 1.5px solid #6fa8f0;
+  border-radius: 1.5rem 0 0 0;
+  border-top: 1.5px solid #6fa8f0;
+  grid-row: 1;
+  margin-bottom: -0.75rem;
+  animation: mm-fade 0.6s ease-out 0.3s both;
+}
+
+.duo-bend-b {
+  align-self: start;
+  border-bottom: 1.5px solid #f08a92;
+  border-left: 1.5px solid #f08a92;
+  border-radius: 0 0 0 1.5rem;
+  grid-row: 2;
+  margin-top: -0.75rem;
+  animation: mm-fade 0.6s ease-out 0.3s both;
+}
+
+/* Arrowhead at the end of B, pointing into the second card. */
+.duo-bend-b::after {
+  animation: mm-fade 0.4s ease-out 0.7s both;
+  border-bottom: 5px solid transparent;
+  border-left: 8px solid #f08a92;
+  border-top: 5px solid transparent;
+  bottom: -5.75px;
+  content: "";
+  position: absolute;
+  right: -3px;
+}
+
+@media (max-width: 640px) {
+  .duo {
+    grid-template-columns: 1fr;
+  }
+
+  .duo-dev,
+  .duo-prod {
+    grid-column: 1;
+  }
+
+  .duo-bend {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .duo-bend,
+  .duo-bend-b::after {
+    animation: none;
+  }
+}
+
+/* The "uv" install tab (the third tab on the Installation page) is purple, like the uv brand. */
+.tabbed-set > .tabbed-labels > label:nth-child(3),
+.tabbed-set > input:nth-child(3):checked ~ .tabbed-labels > label:nth-child(3) {
+  color: #8f5fe8 !important;
+}
+
+.tabbed-set:has(> input:nth-child(3):checked) > .tabbed-labels::before {
+  background: #8f5fe8;
+}
+
+/* Card titles take the colour of the card's top edge. */
+.duo-card > p:first-child strong {
+  color: var(--duo-color);
+  font-size: 0.7rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* Section titles in the left nav (Model Development, Production Pipeline, ...) stay on one line. */
+.md-nav__item--nested > .md-nav__container > .md-nav__link:first-child {
+  font-size: 0.68rem;
+  white-space: nowrap;
+}
+
+.md-nav__item--nested > .md-nav__container > .md-nav__link:first-child .md-ellipsis {
+  overflow: visible;
+  text-overflow: clip;
+}

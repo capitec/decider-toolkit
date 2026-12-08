@@ -6,7 +6,7 @@ suspension check on the overlaid recommendation, the escalation path, the arrang
 """
 from __future__ import annotations
 
-from decikit import DecisionTableConfig, dag
+from decikit.pipeline import DecisionTableConfig, dag
 
 from credit_core.adjustments import AdjustmentStack
 

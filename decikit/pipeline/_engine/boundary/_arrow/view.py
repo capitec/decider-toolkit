@@ -48,10 +48,12 @@ class FrameView:
     `columns()` reads them. STR spans point into polars' memory and dangle after
     `release()`. Not thread-safe: use one view per thread.
 
-    Example::
-
-        with FrameView(FramePlan([("income", FeatureKind.F64)], df.columns)).bind(df) as fv:
-            (income,), (valid,) = fv.columns()
+    Examples
+    --------
+    ```python
+    with FrameView(FramePlan([("income", FeatureKind.F64)], df.columns)).bind(df) as fv:
+        (income,), (valid,) = fv.columns()
+    ```
     """
 
     def __init__(self, plan: FramePlan) -> None:

@@ -69,10 +69,12 @@ def reference(expression: t.Any, names: t.Sequence[str], outputs: t.Sequence[str
     `rows` holds the inline rows' `Rows`, or `table` names the param they come
     from. Returns one value per output: the first matching row's, else the default.
 
-    Example::
-
-        match = reference(expr, ["score"], ["band"], ["other"], None, rows)
-        match((42.0,), (), (), print)    # prints "0", "1" and returns ("mid",)
+    Examples
+    --------
+    ```python
+    match = reference(expr, ["score"], ["band"], ["other"], None, rows)
+    match((42.0,), (), (), print)    # prints "0", "1" and returns ("mid",)
+    ```
     """
     keys = _keys(expression)
 

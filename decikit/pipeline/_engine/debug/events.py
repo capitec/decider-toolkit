@@ -14,10 +14,12 @@ PREVIEW_ROWS = 5
 class RunSummary:
     """What an event says about a column: never the full values, which may be personal data.
 
-    Example::
-
-        summarize(pl.Series([1.0, None, 3.0]))
-        # RunSummary(dtype="Float64", rows=3, nulls=1, preview=(1.0, None, 3.0))
+    Examples
+    --------
+    ```python
+    summarize(pl.Series([1.0, None, 3.0]))
+    # RunSummary(dtype="Float64", rows=3, nulls=1, preview=(1.0, None, 3.0))
+    ```
     """
 
     dtype: str

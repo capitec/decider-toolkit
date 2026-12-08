@@ -34,9 +34,11 @@ def psi_table(
     contribution is returned along with its component parts. Summing the ``psi``
     column gives the overall PSI (see ``psi``).
 
-    The per-bin term is::
+    The per-bin term is:
 
-        (baseline_share - current_share) * ln(baseline_share / current_share)
+    ```text
+    (baseline_share - current_share) * ln(baseline_share / current_share)
+    ```
 
     As a rule of thumb the overall PSI reads as: below 0.10 the population is stable,
     0.10 to 0.25 a moderate shift, above 0.25 a major shift worth investigating.

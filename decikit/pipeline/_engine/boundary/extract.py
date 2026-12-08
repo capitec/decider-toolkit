@@ -20,12 +20,17 @@ from decikit.pipeline._engine.types import decimal_scale
 class ExtractedColumn(NamedTuple):
     """One input column, read-only and C-contiguous, in the dtype the kernel is typed against.
 
-    Args:
-        values: float64 / int64 / bool / int32 codes, or an `(n, 2)` int64 table
-            of `(address, byte length)` spans for a `bytes` input (length -1 for a null).
-        validity: the per-row mask, set only for an OPTIONAL input (all True when it has no nulls).
-        categories: the exported dictionary a `str` input's codes index, when it has one.
-        has_nulls: whether the frame's column had a null.
+    Parameters
+    ----------
+    values : np.ndarray
+        float64 / int64 / bool / int32 codes, or an `(n, 2)` int64 table
+        of `(address, byte length)` spans for a `bytes` input (length -1 for a null).
+    validity : np.ndarray | None
+        the per-row mask, set only for an OPTIONAL input (all True when it has no nulls).
+    categories : tuple[str | None, ...] | None
+        the exported dictionary a `str` input's codes index, when it has one.
+    has_nulls : bool
+        whether the frame's column had a null.
     """
 
     name: str
@@ -104,13 +109,17 @@ def extract_frame(frame: pl.DataFrame, inputs: Sequence[Input], *, path: str = "
     raises `ArrowKindError` (`NeedsKernelSplit` for nested columns) by name.
     Exporting rechunks `frame` in place when no cast was needed.
 
-    Args:
-        path: the step path, for error messages.
+    Parameters
+    ----------
+    path : str
+        the step path, for error messages.
 
-    Example::
-
-        ex = extract_frame(df, [Input("income", float), Input("bonus", float | None, NullPolicy.OPTIONAL)])
-        ex.columns["income"].values   # float64, read-only
+    Examples
+    --------
+    ```python
+    ex = extract_frame(df, [Input("income", float), Input("bonus", float | None, NullPolicy.OPTIONAL)])
+    ex.columns["income"].values   # float64, read-only
+    ```
     """
     check_required(frame, inputs, path)
     names = frame.columns

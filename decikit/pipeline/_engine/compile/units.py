@@ -35,11 +35,13 @@ class Kernel:
     `on_split`, when set, is called with those fallbacks first and may raise
     to refuse the split.
 
-    Example::
-
-        units = compile_plan(plan)
-        unit = units[plan.calls[0].id]
-        unit.run(values, {}, bundles, n)
+    Examples
+    --------
+    ```python
+    units = compile_plan(plan)
+    unit = units[plan.calls[0].id]
+    unit.run(values, {}, bundles, n)
+    ```
     """
 
     __slots__ = ("calls", "fn", "reads", "optional", "ragged", "sinks", "writes", "declared", "on_split",
@@ -258,13 +260,15 @@ def compile_plan(plan: Plan, *, fuse: bool = True, python: Mapping[int, str] = {
     only the calls inside them. A unit runs when a walk over `plan.root`
     reaches its first call, `unit.calls[0]`.
 
-    Example::
-
-        units = compile_plan(resolve(pipeline))
-        for call in plan.calls:
-            unit = units.get(call.id)
-            if unit is not None and unit.calls[0] is call:
-                unit.run(values, valid, bundles, n)
+    Examples
+    --------
+    ```python
+    units = compile_plan(resolve(pipeline))
+    for call in plan.calls:
+        unit = units.get(call.id)
+        if unit is not None and unit.calls[0] is call:
+            unit.run(values, valid, bundles, n)
+    ```
     """
     keep = _kept(plan) if fuse else None
     units: dict[int, Unit] = {}

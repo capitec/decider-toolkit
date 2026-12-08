@@ -6,7 +6,7 @@ import polars as pl
 from sqlalchemy import select, delete
 from sqlalchemy.dialects.postgresql import insert
 
-from decikit import PolarsSchema
+from decikit.pipeline import PolarsSchema
 from decikit._registry import ref
 from decikit.lab.data import Dataset
 

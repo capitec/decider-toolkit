@@ -26,21 +26,23 @@ class CustomFunction(ConfigurableStep):
     For a table of rows use `param_table`; for anything `impl` can't express,
     write `to_ir` yourself on a `ConfigurableStep`.
 
-    Example::
+    Examples
+    --------
+    ```python
+    from typing import Literal
+    from decikit.pipeline import CustomFunction, Value
 
-        from typing import Literal
-        from decikit import CustomFunction, Value
+    class Cap(CustomFunction):
+        type: Literal["cap"] = "cap"
+        x: str
+        limit: Value[float] = 100.0
 
-        class Cap(CustomFunction):
-            type: Literal["cap"] = "cap"
-            x: str
-            limit: Value[float] = 100.0
+        @staticmethod
+        def impl(x: float, limit: float) -> float:
+            return min(x, limit)
 
-            @staticmethod
-            def impl(x: float, limit: float) -> float:
-                return min(x, limit)
-
-        Cap(name="capped", x="amount", limit=50.0).run(df)       # writes column "capped"
+    Cap(name="capped", x="amount", limit=50.0).run(df)       # writes column "capped"
+    ```
     """
 
     outputs: list[str] | None = None

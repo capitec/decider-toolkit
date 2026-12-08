@@ -19,11 +19,13 @@ _SPEC = [("data", float64[:, :]), ("length", int64)]
 class Sink:
     """A growable `(rows, n_fields)` float64 buffer; `push` amortized-doubles it.
 
-    Example::
-
-        sink = Sink(capacity=4, n_fields=2)
-        sink.push((1.5, 2))
-        sink.data[: sink.length]
+    Examples
+    --------
+    ```python
+    sink = Sink(capacity=4, n_fields=2)
+    sink.push((1.5, 2))
+    sink.data[: sink.length]
+    ```
     """
 
     def __init__(self, capacity, n_fields):

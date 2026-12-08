@@ -121,7 +121,7 @@ describe("a real experiment run end to end", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "decikit-ui-experiment-"));
     fs.writeFileSync(
       path.join(dir, "credit.py"),
-      "from decikit import flow, param\n" +
+      "from decikit.pipeline import flow, param\n" +
         "def ratio(income, debt):\n" +
         "    return debt / income if income > 0 else 1.0\n" +
         "def approved(ratio, limit=param(0.4)):\n" +

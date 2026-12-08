@@ -17,9 +17,11 @@ class Sankey(Plot):
     the input is the first stack, each branch arm sits in the stack of its
     depth, and the outcome values are the last stack.
 
-    Example::
-
-        Sankey(metric="branch_flows", scenario="limit_0.3")
+    Examples
+    --------
+    ```python
+    Sankey(metric="branch_flows", scenario="limit_0.3")
+    ```
     """
 
     type: t.Literal["sankey"] = "sankey"

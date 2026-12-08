@@ -72,10 +72,12 @@ def dag(*steps: Any, name: str | None = None, inputs: Sequence[str] | None = Non
     otherwise flag, as `flow(inputs=...)` does; `suppress_checks` silences check
     aliases or codes for every step inside.
 
-    Example::
-
-        affordability = dag(affordable, ratio, disposable_income, name="affordability")
-        affordability.emit("ratio", "disposable_income").run(df)
+    Examples
+    --------
+    ```python
+    affordability = dag(affordable, ratio, disposable_income, name="affordability")
+    affordability.emit("ratio", "disposable_income").run(df)
+    ```
     """
     if not steps:
         raise WiringError("dag() needs at least one step")

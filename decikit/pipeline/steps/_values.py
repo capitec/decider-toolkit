@@ -30,10 +30,12 @@ class ParamRef(BaseModel):
     `{"param": "hi_thresh", "default": 0.7}` is a local param of the step;
     `{"param": "base_rate", "shared": true}` reads `shared.base_rate`.
 
-    Example::
-
-        ThresholdRule(name="hi", column="score", threshold=ParamRef(param="hi_thresh", default=0.7))
-        # params document: {"hi": {"hi_thresh": 0.8}}
+    Examples
+    --------
+    ```python
+    ThresholdRule(name="hi", column="score", threshold=ParamRef(param="hi_thresh", default=0.7))
+    # params document: {"hi": {"hi_thresh": 0.8}}
+    ```
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -55,11 +57,13 @@ class TableRef(BaseModel):
     `{"type": "table", "schema": {column: dtype}, "required": True}`;
     `defaults()` shows it as `[]` (no rows) to say where the rows go.
 
-    Example::
-
-        DecisionTableConfig(name="pricing", rows=TableRef(table="prices"), ...)
-        # inside flow(..., name="loans"), the params document is
-        # {"loans": {"pricing": {"prices": [{"product": "loan", "rate": 0.1}, {"product": "card", "rate": 0.2}]}}}
+    Examples
+    --------
+    ```python
+    DecisionTableConfig(name="pricing", rows=TableRef(table="prices"), ...)
+    # inside flow(..., name="loans"), the params document is
+    # {"loans": {"pricing": {"prices": [{"product": "loan", "rate": 0.1}, {"product": "card", "rate": 0.2}]}}}
+    ```
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")

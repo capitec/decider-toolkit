@@ -30,10 +30,12 @@ def json_schema() -> dict[str, Any]:
     input and output with this same schema, so MCP and any other consumer
     share one contract.
 
-    Example::
-
-        schema = json_schema()
-        schema["contract_version"]  # "1"
+    Examples
+    --------
+    ```python
+    schema = json_schema()
+    schema["contract_version"]  # "1"
+    ```
     """
     schema = _full_schema()
     schema["$schema"] = _JSON_SCHEMA_URI
@@ -49,10 +51,12 @@ def typescript() -> str:
     The output is deterministic (fields in declaration order) so it can be
     committed and diffed.
 
-    Example::
-
-        ts = typescript()
-        "export interface StepRef" in ts
+    Examples
+    --------
+    ```python
+    ts = typescript()
+    "export interface StepRef" in ts
+    ```
     """
     schema = _full_schema()
     defs = schema.get("$defs", {})

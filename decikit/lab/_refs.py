@@ -22,9 +22,11 @@ class FlowRef(BaseModel):
     resolves. `source` is the import path of the step that produced the root,
     `revision` the resolved source revision (a git SHA) when one is known.
 
-    Example::
-
-        FlowRef(name="term", source="credit.pipeline:build")
+    Examples
+    --------
+    ```python
+    FlowRef(name="term", source="credit.pipeline:build")
+    ```
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -38,7 +40,7 @@ class FlowRef(BaseModel):
 class StepRef(BaseModel):
     """One node of a flow.
 
-    Not `decikit.StepRef`, the field type for a nested step.
+    Not `decikit.pipeline.StepRef`, the field type for a nested step.
 
     The durable global reference is `(flow_id, step_id)`: both come from
     committed source, so a trace or finding links to a step that survives
@@ -48,9 +50,11 @@ class StepRef(BaseModel):
     node. `inputs`/`outputs` are the value names the node reads/writes
     (`kind` is the call kind for a call node).
 
-    Example::
-
-        StepRef(path="term/cap_by_income", source="credit.rules:cap_by_income", node_type="call", kind="scalar")
+    Examples
+    --------
+    ```python
+    StepRef(path="term/cap_by_income", source="credit.rules:cap_by_income", node_type="call", kind="scalar")
+    ```
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -75,10 +79,12 @@ class EdgeRef(BaseModel):
     `from_path`. Edges name nodes by path; the nodes themselves are the
     `FlowDescription.nodes` entries.
 
-    Example::
-
-        EdgeRef(from_path="affordability", to_path="affordability/ratio", kind="control")
-        EdgeRef(from_path="affordability/ratio", to_path="affordability/affordable", kind="data", values=("ratio",))
+    Examples
+    --------
+    ```python
+    EdgeRef(from_path="affordability", to_path="affordability/ratio", kind="control")
+    EdgeRef(from_path="affordability/ratio", to_path="affordability/affordable", kind="data", values=("ratio",))
+    ```
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -98,9 +104,11 @@ class ValueSlotRef(BaseModel):
     pipeline input column. `spec` spells the slot as `State.versions` reads it:
     `"name"` or `"name@path"`.
 
-    Example::
-
-        ValueSlotRef(name="term_cap", path="term/cap_by_income").spec  # "term_cap@term/cap_by_income"
+    Examples
+    --------
+    ```python
+    ValueSlotRef(name="term_cap", path="term/cap_by_income").spec  # "term_cap@term/cap_by_income"
+    ```
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -123,9 +131,11 @@ class RecordRef(BaseModel):
     one session and is display-only: it is never part of identity and must not
     be persisted, because row order is not stable across loads.
 
-    Example::
-
-        RecordRef(dataset="loans.parquet", key={"client_id": "C-1182"})
+    Examples
+    --------
+    ```python
+    RecordRef(dataset="loans.parquet", key={"client_id": "C-1182"})
+    ```
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -147,11 +157,13 @@ class FlowDescription(BaseModel):
     `Session.events`, not here. `contract_version` is the contract the document
     was written against.
 
-    Example::
-
-        from decikit.lab._describe import describe
-        desc = describe(pipeline)
-        desc.nodes[0].path
+    Examples
+    --------
+    ```python
+    from decikit.lab._describe import describe
+    desc = describe(pipeline)
+    desc.nodes[0].path
+    ```
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -170,9 +182,11 @@ def check_version(version: str | None) -> None:
     migrated forward on read; a newer one means a reader that doesn't know the
     format, so it must refuse rather than guess.
 
-    Example::
-
-        check_version(desc.contract_version)
+    Examples
+    --------
+    ```python
+    check_version(desc.contract_version)
+    ```
     """
     if version is None:
         return

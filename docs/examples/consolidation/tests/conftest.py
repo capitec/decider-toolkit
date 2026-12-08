@@ -4,7 +4,7 @@ from datetime import date
 from pathlib import Path
 
 import pytest
-from decikit import DecisionTableConfig
+from decikit.pipeline import DecisionTableConfig
 
 from consolidation.pipeline import build
 

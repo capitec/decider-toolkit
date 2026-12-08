@@ -14,7 +14,7 @@ import numpy as np
 import polars as pl
 from numba import njit
 
-from decikit import Engine, flow
+from decikit.pipeline import Engine, flow
 from decikit.ops import Columnar
 from decikit._engine.compile.rows import build_rows
 

@@ -117,9 +117,11 @@ class Input:
     `name` is the column it reads, which a relabel may change; `arg` is the
     function argument it feeds, which never changes (default: `name`).
 
-    Example::
-
-        Input("monthly_net_salary", float, arg="net_income")
+    Examples
+    --------
+    ```python
+    Input("monthly_net_salary", float, arg="net_income")
+    ```
     """
 
     name: str
@@ -158,25 +160,36 @@ class Output:
 class ParamDecl:
     """One tunable param of a node.
 
-    Args:
-        default: the plain default value; ignored when `required`.
-        field_info: the pydantic `FieldInfo` carrying bounds and descriptions.
-            `None` means no constraints.
-        shared_key: the key under the document's top-level `"shared"` entry, or
-            `None` for a param local to its node.
-        on_invalid: what an invalid value does: `"error"` fails, `"warn"` and
-            `"default"` fall back to the default (with and without a warning).
-        schema: for a table-valued param, its `(column, dtype)` pairs
-            (`(("product", "str"), ("rate", "float"))`); `None` otherwise.
-        arg: the function argument a scalar call passes it as (default:
-            `name`), for a config param whose document key differs from it.
-        seeded_from: for a table, the config document its default rows were read from.
-        allow_override: a params document may set this table although `seeded_from` names a document.
+    Parameters
+    ----------
+    default : Any
+        the plain default value; ignored when `required`.
+    field_info : Any
+        the pydantic `FieldInfo` carrying bounds and descriptions.
+        `None` means no constraints.
+    shared_key : str | None
+        the key under the document's top-level `"shared"` entry, or
+        `None` for a param local to its node.
+    on_invalid : OnInvalid
+        what an invalid value does: `"error"` fails, `"warn"` and
+        `"default"` fall back to the default (with and without a warning).
+    schema : tuple[tuple[str, str], ...] | None
+        for a table-valued param, its `(column, dtype)` pairs
+        (`(("product", "str"), ("rate", "float"))`); `None` otherwise.
+    arg : str | None
+        the function argument a scalar call passes it as (default:
+        `name`), for a config param whose document key differs from it.
+    seeded_from : str | None
+        for a table, the config document its default rows were read from.
+    allow_override : bool
+        a params document may set this table although `seeded_from` names a document.
 
-    Example::
-
-        ParamDecl("base_rate", float, 5.0, shared_key="base_rate", on_invalid="warn")
-        ParamDecl("hi_thresh", float, 0.7, arg="threshold")   # {"hi_thresh": ...} feeds `threshold`
+    Examples
+    --------
+    ```python
+    ParamDecl("base_rate", float, 5.0, shared_key="base_rate", on_invalid="warn")
+    ParamDecl("hi_thresh", float, 0.7, arg="threshold")   # {"hi_thresh": ...} feeds `threshold`
+    ```
     """
 
     name: str

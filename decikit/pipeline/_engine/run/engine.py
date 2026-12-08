@@ -44,11 +44,13 @@ class Executable:
     an IR) and `engine` the engine document that bound it. Safe to call from
     many threads at once.
 
-    Example::
-
-        exe = pipeline.compile("fused")
-        exe.run(df)                       # a polars DataFrame
-        exe.run({"net_income": 4100.0, ...})   # a dict
+    Examples
+    --------
+    ```python
+    exe = pipeline.compile("fused")
+    exe.run(df)                       # a polars DataFrame
+    exe.run({"net_income": 4100.0, ...})   # a dict
+    ```
     """
 
     def __init__(self, plan: Plan, runner: Runner, lazy: bool, step: Any = None, engine: Engine | None = None):
@@ -96,11 +98,13 @@ class Executable:
                 n: int | None = None) -> tuple[State, RunParams]:
         """The state and params a runner starts from; eager validation happens here.
 
-        Example::
-
-            state, params = exe.prepare(df)
-            for checkpoint in exe.runner.iterate(exe.plan, state, params):
-                ...
+        Examples
+        --------
+        ```python
+        state, params = exe.prepare(df)
+        for checkpoint in exe.runner.iterate(exe.plan, state, params):
+            ...
+        ```
         """
         self._check_shadowing(df.columns)
         # A column that is all null, or all empty lists, infers a `Null` dtype, which the Arrow import rejects.
@@ -166,10 +170,12 @@ class Executable:
         (`copy.deepcopy(doc)`, then edit the copy). `trace` is an optional
         `TraceSink`: when it is not given, nothing is captured (no-op).
 
-        Example::
-
-            out = exe.run(df, params={"shared": {"min_ratio": 0.4}})
-            exe.run({"net_income": 4100.0, "expenses": 1500.0})["disposable_income"]  # 2600.0
+        Examples
+        --------
+        ```python
+        out = exe.run(df, params={"shared": {"min_ratio": 0.4}})
+        exe.run({"net_income": 4100.0, "expenses": 1500.0})["disposable_income"]  # 2600.0
+        ```
         """
         # A dict first: it is the serving hot path, the `Mapping` check is slow, and a dict is never a frame.
         if isinstance(data, dict):
@@ -230,9 +236,11 @@ class Executable:
         and each is listed then, as `"split at launch: <numba's error>"`. Fused
         mode warns about each with a `FallbackWarning`, stepped mode does not.
 
-        Example::
-
-            exe.fallbacks()   # {"order/order_total": "reads 'items' as list[dict], which no kernel takes"}
+        Examples
+        --------
+        ```python
+        exe.fallbacks()   # {"order/order_total": "reads 'items' as list[dict], which no kernel takes"}
+        ```
         """
         if not isinstance(self.runner, CompiledRunner):
             return {}
@@ -245,20 +253,24 @@ class Executable:
 
         `RequestHandler.stage()` calls this for the version it stages.
 
-        Example::
-
-            exe.warn_shadowed_tables({"pricing": {"priced": {"ladder": [{"floor": 0, "rate": 0.3}]}}})
+        Examples
+        --------
+        ```python
+        exe.warn_shadowed_tables({"pricing": {"priced": {"ladder": [{"floor": 0, "rate": 0.3}]}}})
+        ```
         """
         warn_shadowed_tables(self.nodes.values(), params)
 
     def session(self, df: pl.DataFrame, params: Mapping[str, Any] | None = None) -> Session:
         """A debug `Session` over `df`, paused before anything runs.
 
-        Example::
-
-            s = exe.session(df)
-            s.break_at("term")
-            s.resume()
+        Examples
+        --------
+        ```python
+        s = exe.session(df)
+        s.break_at("term")
+        s.resume()
+        ```
         """
         from decikit.pipeline._engine.debug import Session
 

@@ -74,7 +74,7 @@ instance/
 
 # Sphinx documentation
 docs/_build/
-docs/tutorials/
+docs/website/pages/tutorials/
 docs/_autosummary/
 
 # PyBuilder
@@ -193,3 +193,6 @@ benchmarks/*.csv
 
 # decikit build output
 examples/*/decikit-cpu-target.json
+
+# Backup of the docs from before the docs/website move; kept locally only.
+docs/old/

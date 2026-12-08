@@ -1,7 +1,7 @@
 from datetime import date
 
 import pytest
-from decikit import InterpretedEngine, flow
+from decikit.pipeline import InterpretedEngine, flow
 
 from fraud_interdiction.vocab import Action
 

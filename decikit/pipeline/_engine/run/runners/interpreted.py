@@ -76,10 +76,12 @@ class InterpretedRunner:
     `visit` is called with each locator a row node's `reference` reports (a
     tree's internal nodes); set it to watch them.
 
-    Example::
-
-        for checkpoint in InterpretedRunner().iterate(plan, state, params):
-            ...
+    Examples
+    --------
+    ```python
+    for checkpoint in InterpretedRunner().iterate(plan, state, params):
+        ...
+    ```
     """
 
     # Nodes to pass over as already run, each with the versions it passes on; their values are in the

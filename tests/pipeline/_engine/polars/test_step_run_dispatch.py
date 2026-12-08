@@ -2,7 +2,7 @@
 import polars as pl
 import pytest
 
-import decikit
+import decikit.pipeline
 from decikit.pipeline._engine.run import FusedEngine
 from decikit.pipeline.steps import flow
 from decikit.pipeline._engine.params import param
@@ -39,7 +39,7 @@ def test_step_run_takes_a_dict_a_dataframe_and_a_lazyframe_on_every_engine(engin
 
 
 def test_a_lazyframe_runs_on_the_polars_engine_whatever_the_default():
-    with decikit.engine("interpreted"):
+    with decikit.pipeline.engine("interpreted"):
         out = PIPE.run(DF.lazy())
         assert isinstance(PIPE.run(DF), pl.DataFrame)
     assert isinstance(out, pl.LazyFrame) and out.collect().equals(WANT)
@@ -53,7 +53,7 @@ def test_a_lazyframe_keeps_the_settings_of_a_polars_default():
     pipe, lf = flow(shout, name="s"), pl.LazyFrame({"code": ["a"]})
     with pytest.warns(FallbackWarning):
         assert pipe.run(lf).collect()["shout"].to_list() == ["A"]
-    with decikit.engine(decikit.PolarsEngine(segments=FusedEngine(strict_compile=True))):
+    with decikit.pipeline.engine(decikit.pipeline.PolarsEngine(segments=FusedEngine(strict_compile=True))):
         with pytest.raises(EngineError, match="shout"):
             pipe.run(lf).collect()
 

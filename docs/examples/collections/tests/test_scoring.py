@@ -1,7 +1,7 @@
 import copy
 
 import pytest
-from decikit import ConfigurableStep, DecisionTableConfig, InterpretedEngine
+from decikit.pipeline import ConfigurableStep, DecisionTableConfig, InterpretedEngine
 
 from collections_treatment import scoring
 from collections_treatment.overlays import in_dag

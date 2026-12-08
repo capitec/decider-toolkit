@@ -30,9 +30,11 @@ class Figure(BaseModel):
 
     Shows itself in a notebook as the last value of a cell, or with `show()`.
 
-    Example::
-
-        result.plots["divergence"].show()
+    Examples
+    --------
+    ```python
+    result.plots["divergence"].show()
+    ```
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -121,19 +123,21 @@ class Plot(BaseRegistryModule, root=True, group="plots"):
     altair chart, or a full Vega spec for what
     Vega-Lite can't express; the result keeps it as a `Figure`.
 
-    Example::
+    Examples
+    --------
+    ```python
+    import typing as t
+    from decikit.lab.experiments.plots import Plot, require_altair
 
-        import typing as t
-        from decikit.lab.experiments.plots import Plot, require_altair
+    class Totals(Plot):
+        type: t.Literal["totals"] = "totals"
+        requires: t.ClassVar = Total
 
-        class Totals(Plot):
-            type: t.Literal["totals"] = "totals"
-            requires: t.ClassVar = Total
-
-            def render(self, summaries):
-                alt = require_altair()
-                rows = [{"scenario": name, "n": s.n} for name, s in summaries.items()]
-                return alt.Chart(alt.Data(values=rows)).mark_bar().encode(x="scenario:N", y="n:Q")
+        def render(self, summaries):
+            alt = require_altair()
+            rows = [{"scenario": name, "n": s.n} for name, s in summaries.items()]
+            return alt.Chart(alt.Data(values=rows)).mark_bar().encode(x="scenario:N", y="n:Q")
+    ```
     """
 
     requires: t.ClassVar[type[Summary]] = Summary

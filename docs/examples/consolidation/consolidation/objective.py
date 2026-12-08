@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from decikit import ParamTable, allow_fallback, param, param_table, step
+from decikit.pipeline import ParamTable, allow_fallback, param, param_table, step
 
 from consolidation import overlays, vocab
 from consolidation.records import ChosenScenario, ObjectiveValues, ScoredScenario, ShadowBest, Versus

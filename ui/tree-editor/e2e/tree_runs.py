@@ -4,7 +4,7 @@ it compares against, and null."""
 import random
 
 import polars as pl
-from decikit import TreeConfig
+from decikit.pipeline import TreeConfig
 from decikit.steps.trees._encode import feature_kinds
 from polars.testing import assert_frame_equal
 from pydantic import BaseModel

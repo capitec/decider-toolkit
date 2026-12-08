@@ -65,9 +65,11 @@ def read_nested(series: pl.Series, schema, dtypes, optional) -> Nested | None:
     `schema` names the `Item` fields to read, `dtypes` the numpy dtype each one
     enters the kernel as, and `optional[k]` whether field `k` may be null.
 
-    Example::
-
-        read_nested(df["items"], (("price", float),), [np.dtype(np.float64)], [False])
+    Examples
+    --------
+    ```python
+    read_nested(df["items"], (("price", float),), [np.dtype(np.float64)], [False])
+    ```
     """
     index = _struct_fields(series)
     if index is None or any(name not in index for name, _ in schema):

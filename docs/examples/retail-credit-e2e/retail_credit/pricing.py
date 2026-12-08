@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import TypedDict
 
-from decikit import flow, param, step
+from decikit.pipeline import flow, param, step
 from decikit.types import Struct
 
 from credit_core import credit_life, fees, instalment, rounding

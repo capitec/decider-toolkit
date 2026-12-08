@@ -6,7 +6,7 @@ every account at once.
 """
 from __future__ import annotations
 
-from decikit import dag, flow
+from decikit.pipeline import dag, flow
 
 from limit_mgmt import affordability, caps, decrease, exclusions, matrix as mx, outcome, population, scoring
 from limit_mgmt.documents import shipped

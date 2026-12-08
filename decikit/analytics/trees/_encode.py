@@ -478,9 +478,11 @@ def encode(tree: Tree, feature_types: t.Mapping[str, str], value: t.Callable[...
     boolean features required inputs. `path` is `TreeConfig.path_output`,
     `trace` `TreeConfig.trace_output`.
 
-    Example::
-
-        program = encode(config.tree.to_tree(), {"income_cents": "int"}, ctx.value)
+    Examples
+    --------
+    ```python
+    program = encode(config.tree.to_tree(), {"income_cents": "int"}, ctx.value)
+    ```
     """
     kinds = feature_kinds(tree, {k: kind_of(v, f"feature_types[{k!r}]") for k, v in feature_types.items()})
     order = _post_order(tree)

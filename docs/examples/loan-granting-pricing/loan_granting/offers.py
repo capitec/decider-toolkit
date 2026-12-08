@@ -10,7 +10,7 @@ import math
 from dataclasses import asdict
 from typing import TypedDict
 
-from decikit import DecisionTableConfig, ParamTable, allow_fallback, missing_as, param, param_table, step
+from decikit.pipeline import DecisionTableConfig, ParamTable, allow_fallback, missing_as, param, param_table, step
 
 from credit_core.credit_life import CREDIT_LIFE_VERSION
 from credit_core.vocab import SEGMENT_NEW_TO_BANK

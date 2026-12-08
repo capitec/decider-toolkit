@@ -4,12 +4,14 @@
 and columns change over a frame, `revisions` does either between two git
 revisions, and `prove` says whether two pipelines are provably identical.
 
-Example::
-
-    from decikit.lab import diff
-    diff.structure(old, new).changed_steps
-    diff.outputs(old, new, frame, key="application_id").rows_changed
-    diff.prove(old, new).identical      # True, or None when it can't tell
+Examples
+--------
+```python
+from decikit.lab import diff
+diff.structure(old, new).changed_steps
+diff.outputs(old, new, frame, key="application_id").rows_changed
+diff.prove(old, new).identical      # True, or None when it can't tell
+```
 """
 from decikit.lab.diff._outputs import ColumnDiff, OutputDiff, outputs
 from decikit.lab.diff._prove import Proof, SmtEvidence, prove

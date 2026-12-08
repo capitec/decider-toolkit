@@ -87,14 +87,16 @@ class V3TreeDocument(BaseTreeDocument):
     A branch with no edge selects the default output row. The root is the
     node nothing points at (the first listed subtree's, when there are several).
 
-    Example (age < 30 is "young", anything else the default "adult")::
+    Example (age < 30 is "young", anything else the default "adult"):
 
-        V3TreeDocument(
-            nodes=[{"id": "root", "data": {"type": "unary", "condition": {"op": "<", "feature": "age", "threshold": 30}}},
-                   {"id": "young", "data": {"type": "leaf", "result_idx": 0}}],
-            edges=[{"source": "root", "target": "young", "data": {"sourceIndex": 0}}],
-            output={"data": [{"group": "young"}], "default": {"group": "adult"}, "dtypes": [("group", "String")]},
-        ).to_tree()
+    ```python
+    V3TreeDocument(
+        nodes=[{"id": "root", "data": {"type": "unary", "condition": {"op": "<", "feature": "age", "threshold": 30}}},
+               {"id": "young", "data": {"type": "leaf", "result_idx": 0}}],
+        edges=[{"source": "root", "target": "young", "data": {"sourceIndex": 0}}],
+        output={"data": [{"group": "young"}], "default": {"group": "adult"}, "dtypes": [("group", "String")]},
+    ).to_tree()
+    ```
     """
 
     model_config = ConfigDict(populate_by_name=True)
@@ -154,9 +156,11 @@ class V3TreeDocument(BaseTreeDocument):
 
         A node with several parents is repeated under each, so the nesting can be larger than the graph.
 
-        Example::
-
-            V3TreeDocument(nodes=[{"id": "a", "data": {"type": "leaf"}}]).to_flat_rules()
+        Examples
+        --------
+        ```python
+        V3TreeDocument(nodes=[{"id": "a", "data": {"type": "leaf"}}]).to_flat_rules()
+        ```
         """
         data = {n.id: n.data for n in self.nodes}
         tree_nodes = self._tree.nodes

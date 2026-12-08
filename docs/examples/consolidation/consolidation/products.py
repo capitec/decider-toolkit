@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from decikit import allow_fallback, step
+from decikit.pipeline import allow_fallback, step
 
 from consolidation.records import EverydayCardPolicy, FlexLoanPolicy, PricingContext, ProductPolicies
 

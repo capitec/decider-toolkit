@@ -27,16 +27,18 @@ class Columnar(Generic[T]):
     costs about 20 us a record `run()` call to build the arrays, so a short list
     with a one-line body is faster left as a plain `list[dict]` step.
 
-    Example::
+    Examples
+    --------
+    ```python
+    class Item(TypedDict):
+        price: float
 
-        class Item(TypedDict):
-            price: float
-
-        def total(items: Columnar[Item]) -> float:
-            t = 0.0
-            for j in range(len(items.price)):
-                t += items.price[j]
-            return t
+    def total(items: Columnar[Item]) -> float:
+        t = 0.0
+        for j in range(len(items.price)):
+            t += items.price[j]
+        return t
+    ```
     """
 
 

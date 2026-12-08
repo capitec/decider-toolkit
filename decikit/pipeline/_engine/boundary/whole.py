@@ -17,10 +17,12 @@ def refuse(subject: str, value: object) -> NotIntegralError:
 def int64_array(values: list, subject: Callable[[int], str]) -> np.ndarray:
     """`values` as int64, refusing a float that is not a whole number; `subject(i)` names value `i` in the message.
 
-    Example::
-
-        int64_array([7, 8.0], lambda i: "input 'n'")      # array([7, 8])
-        int64_array([7.5], lambda i: "input 'n'")         # NotIntegralError
+    Examples
+    --------
+    ```python
+    int64_array([7, 8.0], lambda i: "input 'n'")      # array([7, 8])
+    int64_array([7.5], lambda i: "input 'n'")         # NotIntegralError
+    ```
     """
     try:
         out = np.array(values, np.int64)
@@ -40,9 +42,11 @@ def int64_array(values: list, subject: Callable[[int], str]) -> np.ndarray:
 def check_series(series: pl.Series) -> None:
     """Refuse a float column's NaN, infinity or fractional value, before it is cast to an integer.
 
-    Example::
-
-        check_series(pl.Series("n", [7.0, 7.5]))   # NotIntegralError: input 'n' (row 1) ...
+    Examples
+    --------
+    ```python
+    check_series(pl.Series("n", [7.0, 7.5]))   # NotIntegralError: input 'n' (row 1) ...
+    ```
     """
     bad = series.is_not_null() & ~(series.is_finite() & (series == series.floor()))
     if bad.any():

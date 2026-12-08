@@ -72,17 +72,22 @@ def each(column: str, item: Any, *, name: str | None = None,
     are added as new fields of each item. The list is read under `column` and,
     by default, written back to it in place.
 
-    Args:
-        output: the column to write the enriched list to (default: `column`,
-            overwriting it). Set this to keep the original list untouched
-            alongside the enriched one.
-        suppress_checks: check aliases or codes to silence for every step inside.
+    Parameters
+    ----------
+    output : str | None
+        the column to write the enriched list to (default: `column`,
+        overwriting it). Set this to keep the original list untouched
+        alongside the enriched one.
+    suppress_checks : Sequence[str]
+        check aliases or codes to silence for every step inside.
 
-    Example::
+    Examples
+    --------
+    ```python
+    def heavy(weight: float = missing_as(0.0), heavy_kg: float = param(20.0)) -> bool:
+        return weight > heavy_kg
 
-        def heavy(weight: float = missing_as(0.0), heavy_kg: float = param(20.0)) -> bool:
-            return weight > heavy_kg
-
-        pipeline = flow(each("items", flow(heavy, name="item"), name="items"), name="order")
+    pipeline = flow(each("items", flow(heavy, name="item"), name="items"), name="order")
+    ```
     """
     return EachStep(column, as_step(item), execution_mode, output, name=column if name is None else name, id=id, suppress_checks=tuple(suppress_checks))

@@ -16,15 +16,17 @@ _EMPTY = inspect.Parameter.empty
 def named_tuple_of(fn: Callable) -> type | None:
     """The `NamedTuple` class `fn` is annotated to return, if it has several fields.
 
-    Example::
+    Examples
+    --------
+    ```python
+    class Split(NamedTuple):
+        low: float
+        high: float
 
-        class Split(NamedTuple):
-            low: float
-            high: float
+    def split(x: float) -> Split: ...
 
-        def split(x: float) -> Split: ...
-
-        named_tuple_of(split)._fields  # ("low", "high")
+    named_tuple_of(split)._fields  # ("low", "high")
+    ```
     """
     try:
         ret = inspect.signature(fn, eval_str=True).return_annotation
@@ -60,9 +62,11 @@ def harvest(
     - `outputs` defaults to `(fn.__name__,)`. Several outputs need a
       `tuple[...]` or `NamedTuple` return annotation of the same length.
 
-    Example::
-
-        inputs, params, outs = harvest(cap_by_income)
+    Examples
+    --------
+    ```python
+    inputs, params, outs = harvest(cap_by_income)
+    ```
     """
     try:
         sig = inspect.signature(fn, eval_str=True)
@@ -110,12 +114,14 @@ def call_with_defaults(fn: Callable, /, *args: Any, **kwargs: Any) -> Any:
     Defaults of most types are already the value itself; `bool`, `None` and
     other types can't be, and `param(required=True)` has no value at all.
 
-    Example::
+    Examples
+    --------
+    ```python
+    def gate(x: float, on: bool = param(True)) -> float:
+        return x if on else 0.0
 
-        def gate(x: float, on: bool = param(True)) -> float:
-            return x if on else 0.0
-
-        call_with_defaults(gate, 2.0)  # 2.0
+    call_with_defaults(gate, 2.0)  # 2.0
+    ```
     """
     sig = inspect.signature(fn)
     bound = sig.bind(*args, **kwargs)

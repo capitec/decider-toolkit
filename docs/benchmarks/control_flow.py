@@ -7,7 +7,7 @@ import time
 import numpy as np
 import polars as pl
 
-import decikit
+import decikit.pipeline
 from decikit._engine import Engine
 
 N_BRANCH = 1_000_000
@@ -40,11 +40,11 @@ loop_frame = pl.DataFrame({"balance": rng.uniform(1000, 50000, N_LOOP), "payment
 
 
 def ours(mode="fused"):
-    limits = decikit.branch(is_high, decikit.step(high_limit, output="limit"), decikit.step(low_limit, output="limit"),
+    limits = decikit.pipeline.branch(is_high, decikit.pipeline.step(high_limit, output="limit"), decikit.pipeline.step(low_limit, output="limit"),
                             modifies=["limit"], name="limits")
-    repay = decikit.loop(owing, decikit.step(pay, output="balance"), carries=["balance"], max_iterations=360,
+    repay = decikit.pipeline.loop(owing, decikit.pipeline.step(pay, output="balance"), carries=["balance"], max_iterations=360,
                          name="repay")
-    return Engine.resolve(mode)().bind(decikit.flow(limits)).run, Engine.resolve(mode)().bind(decikit.flow(repay)).run
+    return Engine.resolve(mode)().bind(decikit.pipeline.flow(limits)).run, Engine.resolve(mode)().bind(decikit.pipeline.flow(repay)).run
 
 
 def rows_per_s(run, frame, reps=7):

@@ -23,18 +23,24 @@ from decikit.pipeline._engine.types import annotation_cache, columnar_item, deci
 class State:
     """Every value of one run: a numpy array per `NodeVersion.id`, a validity mask for nullable ones.
 
-    Args:
-        values: `NodeVersion.id` -> array of `n` values, or a `Coded` `Literal`
-            output, decoded when read.
-        valid: `NodeVersion.id` -> bool mask of `n` rows; absent means every row is valid.
-        frame: the frame unread columns pass through from: the input frame,
-            replaced by what an unknown-lineage frame step returns.
+    Parameters
+    ----------
+    values : dict[int, np.ndarray | Coded]
+        `NodeVersion.id` -> array of `n` values, or a `Coded` `Literal`
+        output, decoded when read.
+    valid : dict[int, np.ndarray]
+        `NodeVersion.id` -> bool mask of `n` rows; absent means every row is valid.
+    frame : pl.DataFrame
+        the frame unread columns pass through from: the input frame,
+        replaced by what an unknown-lineage frame step returns.
 
-    Example::
-
-        state = executable.prepare(df)[0]
-        state.column("term_cap@term/cap_by_income")   # a polars Series
-        state.versions("term_cap@*")                  # every version, in production order
+    Examples
+    --------
+    ```python
+    state = executable.prepare(df)[0]
+    state.column("term_cap@term/cap_by_income")   # a polars Series
+    state.versions("term_cap@*")                  # every version, in production order
+    ```
     """
 
     def __init__(self, plan: Plan, frame: pl.DataFrame, n: int | None = None):
@@ -138,9 +144,11 @@ class State:
 
         Lets a compiled step read an object column's Arrow buffers in place.
 
-        Example::
-
-            state.source(state.versions("channel")[0])   # the frame's "channel" Series
+        Examples
+        --------
+        ```python
+        state.source(state.versions("channel")[0])   # the frame's "channel" Series
+        ```
         """
         values, series = self._sources.get(version.id, (None, None))
         return series if values is not None and self.values.get(version.id) is values else None
@@ -162,9 +170,11 @@ class State:
     def record(self, name: str, producer: str, values: np.ndarray, valid: np.ndarray | None = None) -> NodeVersion:
         """Store `values` as a new version of `name`, appended to its chain; for overrides.
 
-        Example::
-
-            state.record("disposable_income", "override@term/cap_by_income", np.full(state.n, 1200.0))
+        Examples
+        --------
+        ```python
+        state.record("disposable_income", "override@term/cap_by_income", np.full(state.n, 1200.0))
+        ```
         """
         self._extra += 1
         v = NodeVersion(len(self.plan.versions) + self._extra - 1, name, producer)
@@ -178,9 +188,11 @@ class State:
         For re-running part of a run: a fresh state replays up to a node, then
         restores what the earlier run had upstream of it.
 
-        Example::
-
-            fresh.restore(state, {v.id for v in plan.versions if v.producer is None})
+        Examples
+        --------
+        ```python
+        fresh.restore(state, {v.id for v in plan.versions if v.producer is None})
+        ```
         """
         for vid, values in old.values.items():
             if vid in keep or vid >= len(self.plan.versions):
@@ -195,9 +207,11 @@ class State:
     def versions(self, spec: str) -> list[NodeVersion]:
         """The versions `spec` names: `name` (the latest), `name@path` (by producer) or `name@*` (all).
 
-        Example::
-
-            [v.producer for v in state.versions("term_cap@*")]
+        Examples
+        --------
+        ```python
+        [v.producer for v in state.versions("term_cap@*")]
+        ```
         """
         name, at, producer = spec.partition("@")
         chain = self.chains.get(name, [])

@@ -155,33 +155,40 @@ def optimise(count: Any, evaluate: Any, *, score: str = "score", disqualify: Any
     `best_score` (`-1e300` when there is no winner), and the counts `evaluated`
     / `disqualified`.
 
-    Args:
-        score: the `evaluate` output to maximise (default `"score"`).
-        max_candidates: the most candidates any row may test, the loop's bound.
-            `count` per row may be less; a larger `count` than `max_candidates`
-            simply stops there.
-        record: an `Item` TypedDict naming the winner's record. With it,
-            `evaluate` must also write a `record` output of `Struct[Item]`, and
-            `optimise` emits that record for the winning candidate (`None` when
-            no candidate survived).
-        suppress_checks: check aliases or codes to silence for every step inside.
+    Parameters
+    ----------
+    score : str
+        the `evaluate` output to maximise (default `"score"`).
+    max_candidates : int
+        the most candidates any row may test, the loop's bound.
+        `count` per row may be less; a larger `count` than `max_candidates`
+        simply stops there.
+    record : Any
+        an `Item` TypedDict naming the winner's record. With it,
+        `evaluate` must also write a `record` output of `Struct[Item]`, and
+        `optimise` emits that record for the winning candidate (`None` when
+        no candidate survived).
+    suppress_checks : Sequence[str]
+        check aliases or codes to silence for every step inside.
 
-    Example::
+    Examples
+    --------
+    ```python
+    @step(output="count")
+    def bundles(items: Columnar[Item]) -> int:
+        return (1 << len(items.price)) - 1
 
-        @step(output="count")
-        def bundles(items: Columnar[Item]) -> int:
-            return (1 << len(items.price)) - 1
+    @step(output="score")
+    def margin(index: int, items: Columnar[Item]) -> float:
+        total = 0.0
+        for j in range(len(items.price)):
+            if (index >> j) & 1:
+                total += items.price[j]
+        return total
 
-        @step(output="score")
-        def margin(index: int, items: Columnar[Item]) -> float:
-            total = 0.0
-            for j in range(len(items.price)):
-                if (index >> j) & 1:
-                    total += items.price[j]
-            return total
-
-        best = optimise(bundles, flow(margin, name="evaluate"), max_candidates=1 << 12, name="best")
-        out = flow(best, name="order").run(orders)   # best_index, best_score, evaluated, disqualified
+    best = optimise(bundles, flow(margin, name="evaluate"), max_candidates=1 << 12, name="best")
+    out = flow(best, name="order").run(orders)   # best_index, best_score, evaluated, disqualified
+    ```
     """
     if type(max_candidates) is not int or max_candidates < 1:
         raise WiringError(f"optimise {name!r}: max_candidates must be a positive int, got {max_candidates!r}")

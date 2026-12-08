@@ -29,9 +29,11 @@ class Divergence(Metric):
     everything else exactly; null equals only null. On steps, it compares
     what the matching nodes wrote, on the records both runs sent through them.
 
-    Example::
-
-        Divergence(column="tier", samples=10)
+    Examples
+    --------
+    ```python
+    Divergence(column="tier", samples=10)
+    ```
     """
 
     type: t.Literal["divergence"] = "divergence"

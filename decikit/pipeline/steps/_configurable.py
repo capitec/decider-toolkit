@@ -25,27 +25,29 @@ class ConfigurableStep(Step, BaseRegistryModule, root=True, group="steps"):
     To build a config from other steps instead, return
     `ctx.expand(self, helper_step)`.
 
-    Example::
+    Examples
+    --------
+    ```python
+    from typing import Literal
+    from decikit.pipeline import ConfigurableStep, Value
 
-        from typing import Literal
-        from decikit import ConfigurableStep, Value
+    def scale(x: float, factor: float) -> float:
+        return x * factor
 
-        def scale(x: float, factor: float) -> float:
-            return x * factor
+    class Scaled(ConfigurableStep):
+        type: Literal["scaled"] = "scaled"
+        column: str
+        factor: Value[float] = 1.0
 
-        class Scaled(ConfigurableStep):
-            type: Literal["scaled"] = "scaled"
-            column: str
-            factor: Value[float] = 1.0
+        def to_ir(self, ctx):
+            return ctx.call(self, scale, inputs={"x": self.column}, values={"factor": self.factor})
 
-            def to_ir(self, ctx):
-                return ctx.call(self, scale, inputs={"x": self.column}, values={"factor": self.factor})
-
-        cfg = ConfigurableStep.load({"type": "scaled", "name": "doubled", "column": "income",
-                                     "factor": {"param": "factor", "default": 2.0}})
-        cfg.run(df)                                                # writes column "doubled"
-        cfg.run(df, params={"doubled": {"factor": 3.0}})           # retuned, nothing rebuilt
-        ConfigurableStep.load(cfg.model_dump_json()) == cfg        # True
+    cfg = ConfigurableStep.load({"type": "scaled", "name": "doubled", "column": "income",
+                                 "factor": {"param": "factor", "default": 2.0}})
+    cfg.run(df)                                                # writes column "doubled"
+    cfg.run(df, params={"doubled": {"factor": 3.0}})           # retuned, nothing rebuilt
+    ConfigurableStep.load(cfg.model_dump_json()) == cfg        # True
+    ```
     """
 
     # `null` for an infinite bound would change what it means and fail to reload.
@@ -66,11 +68,13 @@ class ConfigurableStep(Step, BaseRegistryModule, root=True, group="steps"):
 
         `ctx` is the `CheckContext`: build findings with `ctx.finding(ctx.node, message, code=..., check=...)`.
 
-        Example::
-
-            def check(self, ctx):
-                if self.low > self.high:
-                    yield ctx.finding(ctx.node, "low is above high", code="ACME010", check="empty_range")
+        Examples
+        --------
+        ```python
+        def check(self, ctx):
+            if self.low > self.high:
+                yield ctx.finding(ctx.node, "low is above high", code="ACME010", check="empty_range")
+        ```
         """
         return ()
 
@@ -80,11 +84,13 @@ class ConfigurableStep(Step, BaseRegistryModule, root=True, group="steps"):
 
         On a subclass the tag may be left out, and must name that subclass (or one of its own) if given.
 
-        Example::
-
-            rules = ConfigurableStep.load("rules/risk.json")
-            rule = ConfigurableStep.load({"type": "threshold_rule", "name": "hi", ...})
-            same = ConfigurableStep.load(rule.model_dump_json())
+        Examples
+        --------
+        ```python
+        rules = ConfigurableStep.load("rules/risk.json")
+        rule = ConfigurableStep.load({"type": "threshold_rule", "name": "hi", ...})
+        same = ConfigurableStep.load(rule.model_dump_json())
+        ```
         """
         if isinstance(source, Mapping):
             doc = source
@@ -104,13 +110,15 @@ StepRef = ref(ConfigurableStep)
 
 Not `decikit.lab.StepRef`, which names a node in a `FlowDescription`.
 
-Example::
+Examples
+--------
+```python
+class RuleSet(ConfigurableStep):
+    rules: list[StepRef]
 
-    class RuleSet(ConfigurableStep):
-        rules: list[StepRef]
-
-        def to_ir(self, ctx):
-            return ctx.expand(self, flow(*self.rules))
+    def to_ir(self, ctx):
+        return ctx.expand(self, flow(*self.rules))
+```
 """
 
 # Built-in types load by tag without their (numba-heavy) modules imported up front.

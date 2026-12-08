@@ -5,7 +5,8 @@ from datetime import date
 from pathlib import Path
 
 import pytest
-from decikit import ConfigurableStep, HiddenStateWarning, InterpretedEngine
+from decikit import HiddenStateWarning
+from decikit.pipeline import ConfigurableStep, InterpretedEngine
 from decikit.lab import diff
 
 from business_nested import events, vocab

@@ -20,7 +20,7 @@ import numpy as np
 import polars as pl
 from pydantic_core import from_json, to_json
 
-from decikit import flow, param
+from decikit.pipeline import flow, param
 from decikit.config import JsonFileStore
 from decikit._engine.run.engine import _NO_FRAME
 from decikit._engine.run.state import State, load_record as _load

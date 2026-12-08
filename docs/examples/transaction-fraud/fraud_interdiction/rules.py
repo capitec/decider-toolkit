@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any, Literal
 
-from decikit import ConfigurableStep, TreeConfig, flow
+from decikit.pipeline import ConfigurableStep, TreeConfig, flow
 from pydantic import BaseModel, ConfigDict, model_validator
 
 from fraud_interdiction import vocab

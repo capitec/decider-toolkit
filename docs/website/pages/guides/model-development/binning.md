@@ -1,0 +1,100 @@
+---
+icon: lucide/chart-column
+---
+
+# Binning and weight of evidence
+
+Binning cuts a numeric feature into ranges. Weight of evidence (WOE) replaces each range with a number that says how much safer or riskier it is than average. You reach for it before fitting a scorecard, or whenever you need a stable, explainable version of a raw feature.
+
+## Example
+
+```python
+import numpy as np
+import polars as pl
+from decikit.analytics import QuantileBinning, apply_bins, bin_table, fit_bins
+
+rng = np.random.default_rng(7)
+n = 5000
+util = rng.beta(2, 3, n).round(2)
+bad = (rng.random(n) < 1 / (1 + np.exp(3 - 3.5 * util))).astype(int)
+df = pl.DataFrame({"utilisation": util, "bad": bad}).with_columns(
+    pl.when(pl.int_range(n) % 20 == 0).then(None)         # missing
+    .when(pl.int_range(n) % 33 == 1).then(-1.0)           # special value
+    .otherwise(pl.col("utilisation")).alias("utilisation")
+)
+
+bins = fit_bins(df["utilisation"], df["bad"], QuantileBinning(4), special_values=[-1.0])
+print(bin_table(df["utilisation"], df["bad"], bins).select("bin", "count", "bad_rate", "woe", "iv"))
+print(apply_bins(df["utilisation"], bins).head(4).to_list())
+```
+
+```text
+shape: (6, 5)
+┌──────────────┬───────┬──────────┬───────────┬──────────┐
+│ bin          ┆ count ┆ bad_rate ┆ woe       ┆ iv       │
+│ ---          ┆ ---   ┆ ---      ┆ ---       ┆ ---      │
+│ enum         ┆ i64   ┆ f64      ┆ f64       ┆ f64      │
+╞══════════════╪═══════╪══════════╪═══════════╪══════════╡
+│ (-inf, 0.24] ┆ 1159  ┆ 0.081104 ┆ 0.970392  ┆ 0.158831 │
+│ (0.24, 0.39] ┆ 1182  ┆ 0.119289 ┆ 0.54391   ┆ 0.058838 │
+│ (0.39, 0.55] ┆ 1186  ┆ 0.193086 ┆ -0.023785 ┆ 0.000128 │
+│ (0.55, inf]  ┆ 1079  ┆ 0.367006 ┆ -0.907657 ┆ 0.226154 │
+│ -1           ┆ 144   ┆ 0.194444 ┆ -0.04422  ┆ 0.00004  │
+│ missing      ┆ 250   ┆ 0.24     ┆ -0.305199 ┆ 0.005005 │
+└──────────────┴───────┴──────────┴───────────┴──────────┘
+[-0.3051986347048023, -0.044220278503612036, 0.9703921528042123, -0.023784772680561013]
+```
+
+## How it works
+
+1. `fit_bins(feature, target, method)` learns the cuts and, because a target is given, the WOE of each bin. It takes a single Series.
+2. `QuantileBinning(4)` makes four bins with about the same number of rows each.
+3. Missing values always get their own `missing` bin. Each entry in `special_values` also gets its own bin, so a sentinel like `-1` is never mixed into a real range.
+4. `bin_table` shows count, bad rate, WOE and IV per bin. Positive WOE means fewer bads than average.
+5. `apply_bins` swaps each value for its bin's WOE. Use `to="bin"` for the label or `to="index"` for the position.
+
+## Choose your own cuts
+
+Use `ManualBinning` when policy or domain knowledge sets the boundaries.
+
+```python
+from decikit.analytics import ManualBinning
+
+manual = fit_bins(df["utilisation"], df["bad"], ManualBinning([0.3, 0.6]))
+print([b.label for b in manual.bins])
+```
+
+```text
+['(-inf, 0.3]', '(0.3, 0.6]', '(0.6, inf]', 'missing']
+```
+
+`OptimalBinning` searches for monotonic bins that maximise IV. It needs the extra: `pip install "decikit[binning]"`.
+
+## Save and load
+
+`Bins` round-trips through JSON or YAML, so the exact cuts used in training can ship with the model.
+
+```python
+from decikit.types.bins import Bins
+
+bins.save("utilisation_bins.json")
+print(Bins.load("utilisation_bins.json") == bins)
+```
+
+```text
+True
+```
+
+## Common mistakes
+
+!!! warning "Fitting on the wrong rows"
+    Fit bins on the training sample only. Apply the same `Bins` to hold-out and live data.
+
+!!! warning "No target, no WOE"
+    Without a target, `fit_bins` returns the cuts only, and `apply_bins(..., to="woe")` has nothing to return.
+
+## Next
+
+- [Feature selection](feature-selection.md) ranks features by the IV that binning produces.
+- [Scorecards](scorecards.md) turn bins and coefficients into points.
+- [Scorecard architecture](../../architecture/configurable-steps/scorecards.md) covers the document format.

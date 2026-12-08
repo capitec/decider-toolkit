@@ -46,9 +46,11 @@ def prove(old: Any, new: Any) -> Proof:
 
     Trees and decision tables that changed are compared with z3 when `decikit[prove]` is installed.
 
-    Example::
-
-        diff.prove(old, new)   # Proof(tier="ir_hash", identical=True) for a pure refactor
+    Examples
+    --------
+    ```python
+    diff.prove(old, new)   # Proof(tier="ir_hash", identical=True) for a pure refactor
+    ```
     """
     s = structure(old, new)
     return Proof(tier="ir_hash", identical=True) if s.identical else _smt(old, new, s)

@@ -21,14 +21,16 @@ class Block(BaseRegistryModule, root=True, group="blocks"):
     `metrics` and `plots` are the names it reads, which `validate` checks
     exist before the run.
 
-    Example::
+    Examples
+    --------
+    ```python
+    class Note(Block):
+        type: t.Literal["note"] = "note"
+        text: str
 
-        class Note(Block):
-            type: t.Literal["note"] = "note"
-            text: str
-
-            def html(self, result):
-                return f"<aside>{escape(self.text)}</aside>"
+        def html(self, result):
+            return f"<aside>{escape(self.text)}</aside>"
+    ```
     """
 
     def html(self, result: ExperimentResult) -> str:
@@ -48,9 +50,11 @@ BlockRef = ref(Block)
 class Text(Block):
     """Markdown prose. Raw HTML in it is shown as text, not run.
 
-    Example::
-
-        Text(markdown="## Why\\nThe premium change only touches unsecured loans.")
+    Examples
+    --------
+    ```python
+    Text(markdown="## Why\\nThe premium change only touches unsecured loans.")
+    ```
     """
 
     type: t.Literal["text"] = "text"
@@ -84,9 +88,11 @@ class Overview(Block):
 class Table(Block):
     """One metric's summaries as a table, a row per scenario.
 
-    Example::
-
-        Table(metric="divergence")
+    Examples
+    --------
+    ```python
+    Table(metric="divergence")
+    ```
     """
 
     type: t.Literal["table"] = "table"
@@ -103,9 +109,11 @@ class Table(Block):
 class Chart(Block):
     """One plot, by its name in `result.plots`.
 
-    Example::
-
-        Chart(plot="unsecured_rate")
+    Examples
+    --------
+    ```python
+    Chart(plot="unsecured_rate")
+    ```
     """
 
     type: t.Literal["chart"] = "chart"
@@ -123,9 +131,11 @@ class MetricSection(Block):
 
     A metric no plot draws gets the built-in plot for its summary type.
 
-    Example::
-
-        MetricSection(metric="payment")
+    Examples
+    --------
+    ```python
+    MetricSection(metric="payment")
+    ```
     """
 
     type: t.Literal["metric_section"] = "metric_section"
@@ -150,9 +160,11 @@ class MetricSection(Block):
 class Row(Block):
     """Blocks side by side, wrapping onto the next line when the page is narrow.
 
-    Example::
-
-        Row(blocks=[Chart(plot="rate_before"), Chart(plot="rate_after")])
+    Examples
+    --------
+    ```python
+    Row(blocks=[Chart(plot="rate_before"), Chart(plot="rate_after")])
+    ```
     """
 
     type: t.Literal["row"] = "row"
@@ -171,9 +183,11 @@ class Row(Block):
 class Section(Block):
     """A titled group of blocks.
 
-    Example::
-
-        Section(title="Pricing", blocks=[Text(markdown="..."), Chart(plot="unsecured_rate")])
+    Examples
+    --------
+    ```python
+    Section(title="Pricing", blocks=[Text(markdown="..."), Chart(plot="unsecured_rate")])
+    ```
     """
 
     type: t.Literal["section"] = "section"
@@ -193,12 +207,14 @@ class Section(Block):
 class Report(BaseModel):
     """The report layout: a `title` and the blocks top to bottom.
 
-    Example::
-
-        Report(title="Premium sweep", blocks=[
-            Overview(),
-            Section(title="Rates", blocks=[Row(blocks=[Chart(plot="unsecured_rate"), Table(metric="divergence")])]),
-        ])
+    Examples
+    --------
+    ```python
+    Report(title="Premium sweep", blocks=[
+        Overview(),
+        Section(title="Rates", blocks=[Row(blocks=[Chart(plot="unsecured_rate"), Table(metric="divergence")])]),
+    ])
+    ```
     """
 
     model_config = ConfigDict(extra="forbid")

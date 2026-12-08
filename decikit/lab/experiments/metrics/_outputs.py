@@ -44,9 +44,11 @@ class _ColumnMetric(Metric):
 class ValueCounts(_ColumnMetric):
     """How many records landed on each value of `column`.
 
-    Example::
-
-        ValueCounts(column="approved")
+    Examples
+    --------
+    ```python
+    ValueCounts(column="approved")
+    ```
     """
 
     type: t.Literal["value_counts"] = "value_counts"
@@ -66,9 +68,11 @@ class ValueCounts(_ColumnMetric):
 class Describe(_ColumnMetric):
     """Count, nulls, mean, min and max of a numeric `column`, accumulated batch by batch.
 
-    Example::
-
-        Describe(column="tier")
+    Examples
+    --------
+    ```python
+    Describe(column="tier")
+    ```
     """
 
     type: t.Literal["describe"] = "describe"
@@ -119,9 +123,11 @@ class Histogram(_ColumnMetric):
     the same bins. Give a `range` when a scenario moves values past the
     baseline's, or they only count as `above`/`below`.
 
-    Example::
-
-        Histogram(column="rate", nodes="loans/pricing/*", bins=30, range=(0.0, 0.4))
+    Examples
+    --------
+    ```python
+    Histogram(column="rate", nodes="loans/pricing/*", bins=30, range=(0.0, 0.4))
+    ```
     """
 
     type: t.Literal["histogram"] = "histogram"

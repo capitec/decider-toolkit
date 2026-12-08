@@ -1,0 +1,97 @@
+---
+icon: lucide/server
+---
+
+# Projects and serving
+
+A pipeline in a notebook becomes a service in three commands. `decikit template` writes a project, `decikit build` checks a config version and warms its kernels, and `decikit serve` answers `POST /invocations` over HTTP. The code lives in the project's Python package. Params and tree, table and scorecard documents live in versioned config folders, so a policy change ships as a new config version, not a code release.
+
+## Example
+
+```bash
+$ decikit template credit_risk
+created credit_risk/README.md
+created credit_risk/__init__.py
+created credit_risk/configs/0.0.0/params.json
+created credit_risk/conftest.py
+created credit_risk/.env
+created credit_risk/inference.py
+created credit_risk/pipeline.py
+created credit_risk/sample_request.json
+created credit_risk/tests/test_pipeline.py
+
+$ cd credit_risk && decikit build
+decikit: pipeline credit_risk.pipeline:build from /…/credit_risk/pipeline.py
+decikit: handler credit_risk.inference:Handler from /…/credit_risk/inference.py
+built config version 0.0.0 (pipeline credit_risk.pipeline:build, engine fused)
+
+$ decikit serve --workers 1 --port 8080
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://0.0.0.0:8080 (Press CTRL+C to quit)
+```
+
+In a second terminal:
+
+```bash
+$ curl -s -d @sample_request.json -H 'content-type: application/json' localhost:8080/invocations
+{"income":1000.0,"debt":250.0,"applied_on":"2026-01-15","approved":true}
+```
+
+## How it works
+
+1. `pipeline.py` holds your steps and a `build()` function that returns the pipeline. The template's version scores `debt_ratio`, `month_end` and `approved`.
+2. `.env` points the toolkit at it: `DECIKIT_API__PIPELINE=credit_risk.pipeline:build`, `DECIKIT_API__HANDLER=credit_risk.inference:Handler` and `DECIKIT_CONFIG__BASEPATH=configs`. Settings are `DECIKIT_*` environment variables, with `__` between nested names.
+3. `configs/0.0.0/params.json` is the first config version: `{"credit_risk": {"approved": {"limit": 0.4, "month_end_limit": 0.3}}}`.
+4. `decikit build` does what a server worker does at startup, then stops. It imports the pipeline, validates the params and scores `sample_request.json` through every kernel, which fills numba's disk cache. Run it in CI and on the image the server runs on.
+5. `decikit serve` stages and activates the latest version in each worker before `GET /ping` answers 200. Until then both routes answer 503.
+
+The template's tests pass straight away (`pytest -q` in the project). They show one `FallbackWarning`, because `month_end` reads a `date`, which no kernel holds. See [compile and fallback](compile-and-fallback.md).
+
+## Request and response
+
+A JSON object is one record and takes the fast single-record path. Anything else is a frame. `content-type` can be `application/json` (object or array), `application/jsonl`, `text/csv`, `application/x-parquet` or Arrow. `accept` picks JSON, JSONL, CSV, Parquet or Arrow IPC for the response, which holds the input columns plus every pipeline output.
+
+Errors raised by the toolkit come back as `{"message": ...}` with their status. A missing input is a 400:
+
+```bash
+$ curl -s -d '{"debt":350,"applied_on":"2026-01-15"}' -H 'content-type: application/json' localhost:8080/invocations
+{"message": "input 'income' of step 'credit_risk/debt_ratio' is required but column 'income' is not in the input frame or record. Fix the data, or declare `income: T = missing_as(fill)` or `income: T | None`."}
+```
+
+An unsupported `content-type` is a 415 and an unsupported `accept` a 406. Other exceptions, such as a `ZeroDivisionError` in a step, come back as a plain 500, so guard divisions in the step.
+
+To change request handling, override a hook in the project's `inference.py` `Handler`: `input_fn`, `output_fn`, `process_fn`, `warm_fn`, `pipeline_fn`, `init_fn` or `shutdown_fn`.
+
+## Retune with a new config version
+
+A version is a folder, `configs/<major.minor.patch>/<key>.json`, and it is never edited after it is written. To change the policy, add a folder and rebuild:
+
+```bash
+$ mkdir configs/0.1.0
+$ echo '{"credit_risk": {"approved": {"limit": 0.3, "month_end_limit": 0.2}}}' > configs/0.1.0/params.json
+$ decikit build
+built config version 0.1.0 (pipeline credit_risk.pipeline:build, engine fused)
+```
+
+Restart `decikit serve` and it serves 0.1.0. A request with `debt: 350` on `income: 1000` is now declined (ratio 0.35 against a limit of 0.3). In Python, `JsonFileStore(...).create_version({"params": ...})` writes the next version for you. Params are validated when a version is staged, so a bad value such as `limit: 1.5` fails `decikit build`, not a request.
+
+A running server stages the latest version once, at startup. `RequestHandler.stage()`, `activate()` and `rollback()` swap versions in your own code. To replay an old decision, run it against the version that made it.
+
+??? note "Documents, containers and reuse"
+    Each argument of `build` names a key of the config version, so `def build(risk)` receives `configs/<version>/risk.json` already loaded. A version with a changed tree builds a new pipeline.
+    `docker/Dockerfile` builds a serving image. Run `decikit build` while the image is built so a bad config fails the build, not the first request.
+    To reuse another project, import its package and put its pipeline in yours: `flow(build_core().relabel(reads={"debt": "total_debt"}), offer)`.
+
+## Common mistakes
+
+!!! warning "Serving a different CPU than you built on"
+    `decikit build` records the CPU it built for. If `decikit serve` starts on another, it warns and every worker compiles at startup.
+
+!!! warning "Sending one record as an array"
+    A one-element array goes down the frame path and comes back as an object. Send a single JSON object for one decision.
+
+## Next
+
+- [Compile and fallback](compile-and-fallback.md) for what the first request costs.
+- [Loan granting and pricing](walkthroughs/loan-granting-and-pricing.md) builds and retunes a full project.
+- [Serving](../../architecture/serving.md) and [config store](../../architecture/config-store.md) architecture.

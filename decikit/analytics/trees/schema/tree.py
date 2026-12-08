@@ -31,9 +31,11 @@ class TreeOutput(BaseModel):
     `{"$key": key}` or the key). `{"type": "List", "inner": ...}` is a list column, of values or
     of struct records.
 
-    Example::
-
-        TreeOutput(data=[{"band": "low"}], default={"band": "high"}, dtypes=[("band", "String")])
+    Examples
+    --------
+    ```python
+    TreeOutput(data=[{"band": "low"}], default={"band": "high"}, dtypes=[("band", "String")])
+    ```
     """
 
     data: t.List[t.Dict[str, t.Any]] = Field(default_factory=list)
@@ -93,10 +95,12 @@ class Tree(SchemaModel):
     rule's result is returned. A v3 tree document is a single rule.
     Get one from a document with `to_tree()`.
 
-    Example::
-
-        tree = load_document(document).to_tree()
-        [tree.nodes[rule.root].data for rule in tree.rules]
+    Examples
+    --------
+    ```python
+    tree = load_document(document).to_tree()
+    [tree.nodes[rule.root].data for rule in tree.rules]
+    ```
     """
 
     name: str = "output"
@@ -146,9 +150,11 @@ class BaseTreeDocument(BaseModel):
     `input_schema` (`[[column, dtype], ...]`) is what the tree editor saves for its own use. Its structure is
     checked and it round-trips on dump, but the tree never reads it: its dtype names aren't validated.
 
-    Example::
-
-        load_document(document).to_tree()
+    Examples
+    --------
+    ```python
+    load_document(document).to_tree()
+    ```
     """
 
     name: str = "output"

@@ -25,11 +25,13 @@ class ColumnDiff(BaseModel):
 class OutputDiff(BaseModel):
     """Which rows and columns differ between two versions' outputs over one frame.
 
-    Example::
-
-        o = diff.outputs(old, new, frame, key="application_id")
-        o.columns["offer"].max_abs
-        o.table()
+    Examples
+    --------
+    ```python
+    o = diff.outputs(old, new, frame, key="application_id")
+    o.columns["offer"].max_abs
+    o.table()
+    ```
     """
 
     model_config = ConfigDict(arbitrary_types_allowed=True)
@@ -65,9 +67,11 @@ def outputs(old: Any, new: Any, frame: Any, params: Any = None, key: str | None 
     `params` goes to both; leave it out and each runs with its own defaults.
     `key` names a column that labels rows in samples and `table()`.
 
-    Example::
-
-        diff.outputs(old, new, frame, key="application_id").rows_changed
+    Examples
+    --------
+    ```python
+    diff.outputs(old, new, frame, key="application_id").rows_changed
+    ```
     """
     frame = frame.collect() if isinstance(frame, pl.LazyFrame) else frame
     runs = [step.compile("interpreted").run(frame, params) for step in (old, new)]

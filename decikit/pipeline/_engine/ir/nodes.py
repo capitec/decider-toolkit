@@ -29,10 +29,12 @@ class IRNode(ABC):
         are the element's fields, not the pipeline's); a frame step of unknown
         lineage reads and writes nothing known.
 
-        Example::
-
-            reads, writes = to_ir(affordability).interface()
-            # ({"net_income", "expenses", "instalment"}, {"disposable_income", "ratio", "affordable"})
+        Examples
+        --------
+        ```python
+        reads, writes = to_ir(affordability).interface()
+        # ({"net_income", "expenses", "instalment"}, {"disposable_income", "ratio", "affordable"})
+        ```
         """
 
 
@@ -64,10 +66,12 @@ class CallNode(IRNode):
     `Value[T]`. Like params they arrive as arguments at run time, never baked
     into compiled code, so changing one never recompiles.
 
-    Example::
-
-        CallNode(origin, "scalar", ratio, (Input("income", float),), (Output("ratio", float),), ())
-        CallNode(origin, "row", kernel, inputs, outputs, (), consts=(("threshold", 0.5),))
+    Examples
+    --------
+    ```python
+    CallNode(origin, "scalar", ratio, (Input("income", float),), (Output("ratio", float),), ())
+    CallNode(origin, "row", kernel, inputs, outputs, (), consts=(("threshold", 0.5),))
+    ```
     """
 
     origin: Origin
@@ -186,9 +190,11 @@ class FiniteStateMachineNode(IRNode):
 def iter_nodes(node: IRNode) -> Iterator[IRNode]:
     """Every node of an IR tree, parents before children.
 
-    Example::
-
-        paths = [n.origin.path for n in iter_nodes(ir)]
+    Examples
+    --------
+    ```python
+    paths = [n.origin.path for n in iter_nodes(ir)]
+    ```
     """
     yield node
     for child in node.children():

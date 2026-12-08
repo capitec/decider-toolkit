@@ -1,5 +1,5 @@
 """Personal loan: unsecured, 6 to 84 months. Pricing: the base rate by term, a loading by risk grade, fees by amount, capped by regulation."""
-from decikit import dag, flow, param, step
+from decikit.pipeline import dag, flow, param, step
 from decikit.analytics.tables import DecisionTableConfig
 
 pl_base_rates = DecisionTableConfig(

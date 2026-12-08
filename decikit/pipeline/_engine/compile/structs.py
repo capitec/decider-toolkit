@@ -38,9 +38,11 @@ def bad_field(schema: Schema) -> tuple[str, Any] | None:
 def struct_dtype(schema: Schema) -> np.dtype:
     """The record dtype of `schema`, one per distinct field name/type sequence.
 
-    Example::
-
-        struct_dtype((("income", float), ("age", int)))
+    Examples
+    --------
+    ```python
+    struct_dtype((("income", float), ("age", int)))
+    ```
     """
     # The get comes first so a warm call builds no closure.
     return _DTYPES.get(schema) or once(_DTYPES, schema, lambda: _record_dtype(schema))
@@ -64,9 +66,11 @@ def build_struct(schema: Schema, values: np.ndarray, source: pl.Series | None,
     field, a missing field or a column that is not a struct raises, naming
     the field.
 
-    Example::
-
-        build_struct((("income", float),), values, df["applicant"], "applicant", "p/afford")
+    Examples
+    --------
+    ```python
+    build_struct((("income", float),), values, df["applicant"], "applicant", "p/afford")
+    ```
     """
     out = np.empty(len(values), struct_dtype(schema))
     if source is not None and isinstance(source.dtype, pl.Struct):

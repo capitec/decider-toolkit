@@ -21,11 +21,15 @@ class Checkpoint:
     `before` and one `after`, whatever the row count. Nodes inside an arm no
     row takes yield nothing; a loop body yields once per iteration.
 
-    Args:
-        arm: inside a branch arm, the arm's index (of the innermost branch).
-        iteration: inside a loop, the iteration from 1 (of the innermost loop);
-            the condition checked before iteration `k` carries `k` too.
-        rows: the indices of the records the node runs on, or `None` for every record.
+    Parameters
+    ----------
+    arm : int | None
+        inside a branch arm, the arm's index (of the innermost branch).
+    iteration : int | None
+        inside a loop, the iteration from 1 (of the innermost loop);
+        the condition checked before iteration `k` carries `k` too.
+    rows : np.ndarray | None
+        the indices of the records the node runs on, or `None` for every record.
     """
 
     origin: Origin
@@ -41,10 +45,12 @@ class Runner(Protocol):
     Draining the generator runs the whole plan; a debug session advances it
     one checkpoint at a time and may inspect or change `state` in between.
 
-    Example::
-
-        for checkpoint in InterpretedRunner().iterate(plan, state, params):
-            print(checkpoint.when, checkpoint.origin.path)
+    Examples
+    --------
+    ```python
+    for checkpoint in InterpretedRunner().iterate(plan, state, params):
+        print(checkpoint.when, checkpoint.origin.path)
+    ```
     """
 
     def iterate(self, plan: Plan, state: State, params: RunParams, trace=None, table=None) -> Iterator[Checkpoint]: ...

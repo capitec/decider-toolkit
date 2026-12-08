@@ -24,12 +24,14 @@ def run(pipeline: Any, checks: Iterable[Any] | None = None, *, config: str | Pat
     listed in `report.skipped`. A step's `suppress_checks` marks matching
     findings suppressed instead of dropping them.
 
-    Example::
-
-        report = checks.run(pipeline)
-        report = checks.run(pipeline, [checks.standard, NoFloatMoney(allow=["fee"])])
-        report = checks.run(pipeline, config="ci/checks.yaml", data=frame, params=doc)
-        report.ok, report.to_text()
+    Examples
+    --------
+    ```python
+    report = checks.run(pipeline)
+    report = checks.run(pipeline, [checks.standard, NoFloatMoney(allow=["fee"])])
+    report = checks.run(pipeline, config="ci/checks.yaml", data=frame, params=doc)
+    report.ok, report.to_text()
+    ```
     """
     cfg = load_config(config) if config is not None else _project_config()
     if checks is None:
@@ -81,9 +83,11 @@ def _step_findings(ctx: CheckContext) -> list[Finding]:
 def catalogue() -> list[dict[str, Any]]:
     """Every registered check: alias, code, family, needs_data, executes, severity and config schema.
 
-    Example::
-
-        [(c["code"], c["alias"]) for c in checks.catalogue()]
+    Examples
+    --------
+    ```python
+    [(c["code"], c["alias"]) for c in checks.catalogue()]
+    ```
     """
     rows = []
     for tag, cls in sorted(registered().items(), key=lambda kv: (getattr(kv[1], "code", ""), kv[0])):

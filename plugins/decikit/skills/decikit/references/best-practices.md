@@ -89,7 +89,7 @@ Config versions are immutable. A new policy is a new version
 
 ```python
 from datetime import date
-from decikit import FusedEngine
+from decikit.pipeline import FusedEngine
 from decikit.config import JsonFileStore
 from credit_risk.pipeline import build
 

@@ -14,7 +14,7 @@ edit the Python or YAML yourself, because no tool writes either.
 
 ```python
 from pathlib import Path
-from decikit import load_flow
+from decikit.pipeline import load_flow
 from flowapp import components
 
 def build():

@@ -5,7 +5,7 @@ import re
 
 import polars as pl
 import pytest
-from decikit import TreeConfig
+from decikit.pipeline import TreeConfig
 from playwright.sync_api import Page, expect
 
 from node_ui import (

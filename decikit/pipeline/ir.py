@@ -1,9 +1,11 @@
 """The intermediate representation of a flow: declarations, nodes and origins.
 
-Example::
-
-    from decikit.pipeline.ir import iter_nodes, to_ir
-    paths = [node.path for node in iter_nodes(to_ir(pipeline))]
+Examples
+--------
+```python
+from decikit.pipeline.ir import iter_nodes, to_ir
+paths = [node.path for node in iter_nodes(to_ir(pipeline))]
+```
 """
 from decikit.pipeline._engine.ir import (BranchNode, CallNode, Input, IRContext, IRNode, LoopNode, NullPolicy, Origin, Output,
                                 ParamDecl, SequenceNode)

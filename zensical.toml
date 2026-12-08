@@ -1,95 +1,169 @@
 [project]
-site_name = "Decider toolkit"
+site_name = "decikit"
 site_description = "Build, serve and inspect decision pipelines"
 site_url = "https://capitec.github.io/dsp-decision-engine/"
 repo_url = "https://github.com/capitec/dsp-decision-engine"
-edit_uri = "edit/main/docs/"
+# Only docs/website/ is the site; design_decisions/, design_specs/, examples/ and notebooks/ stay in the repo.
+docs_dir = "docs/website"
+edit_uri = "edit/main/docs/website/"
 
-# tutorials/ is generated, and gitignored, from the notebooks in docs/notebooks/.
+# website/pages/tutorials/ is generated, and gitignored, from the notebooks in docs/notebooks/.
 # Outputs are not re-run; commit them in the .ipynb. Convert before building:
-#   uv run --group docs jupyter nbconvert --to markdown docs/notebooks/*.ipynb --output-dir docs/tutorials
+#   uv run --group docs jupyter nbconvert --to markdown docs/notebooks/*.ipynb --output-dir docs/website/pages/tutorials
 nav = [
-  { "Home" = "index.md" },
-  { "Getting started" = ["getting-started.md", "concepts.md"] },
-  { "User guides" = [
-      "guides/steps-and-params.md",
-      "guides/branches-loops-frames.md",
-      "guides/types-and-money.md",
-      "guides/compile-and-fallback.md",
-      "guides/polars-engine.md",
-      "guides/trees-tables-scorecards.md",
-      "guides/parameter-tables.md",
-      "guides/flow-files.md",
-      "guides/projects-and-serving.md",
-      "guides/debugging-and-testing.md",
-      "guides/tracing.md",
-      "guides/checks.md",
-      "guides/diff-and-equivalence.md",
-      "guides/experiments.md",
-      "guides/data-and-datasets.md",
-      "guides/cli-and-mcp.md",
-      "guides/extending.md",
-    ] },
-  { "Tutorials" = [
-      "tutorials/quickstart.md",
-      "walkthroughs/loan-granting-and-pricing.md",
-      "walkthroughs/compare-two-policy-versions.md",
-    ] },
-  { "Architecture" = [
-      "architecture/index.md",
-      "architecture/package-layout.md",
-      "architecture/foundation.md",
-      "architecture/steps-and-ir.md",
-      { "Engine" = [
-          "architecture/engine/index.md",
-          "architecture/engine/ir.md",
-          "architecture/engine/wiring.md",
-          "architecture/engine/params.md",
-          "architecture/engine/runners.md",
-          "architecture/engine/compile.md",
-          "architecture/engine/kernels.md",
-          "architecture/engine/cache.md",
-          "architecture/engine/boundary.md",
-          "architecture/engine/debug.md",
-          "architecture/engine/trace.md",
-          "architecture/engine/concurrency.md",
-          "architecture/engine/polars.md",
+  { "Home" = "pages/index.md" },
+  { "Getting Started" = [
+      "pages/getting-started.md",
+      { "Overview" = [
+          "pages/overview/index.md",
+          "pages/overview/model-development.md",
+          "pages/overview/pipeline.md",
         ] },
-      { "Configurable steps" = [
-          "architecture/configurable-steps/index.md",
-          "architecture/configurable-steps/trees.md",
-          "architecture/configurable-steps/tables.md",
-          "architecture/configurable-steps/scorecards.md",
-          "architecture/configurable-steps/expr-and-flowfile.md",
+    ] },
+  { "Guides" = [
+      { "Model Development" = [
+          "pages/guides/model-development/index.md",
+          "pages/guides/model-development/profiling.md",
+          "pages/guides/model-development/target-and-features.md",
+          "pages/guides/model-development/binning.md",
+          "pages/guides/model-development/feature-selection.md",
+          "pages/guides/model-development/scorecards.md",
+          "pages/guides/model-development/metrics.md",
+          "pages/guides/model-development/walkthrough.md",
+        ] },
+      { "Production Pipeline" = [
+          "pages/guides/pipeline/index.md",
+          { "Build" = [
+              "pages/guides/pipeline/steps-and-params.md",
+              "pages/guides/pipeline/branches-loops-frames.md",
+              "pages/guides/pipeline/types-and-money.md",
+              "pages/guides/pipeline/trees-tables-scorecards.md",
+              "pages/guides/pipeline/parameter-tables.md",
+              "pages/guides/pipeline/flow-files.md",
+            ] },
+          { "Run" = [
+              "pages/guides/pipeline/projects-and-serving.md",
+              "pages/guides/pipeline/compile-and-fallback.md",
+              "pages/guides/pipeline/cli-and-mcp.md",
+            ] },
+          { "Verify" = [
+              "pages/guides/pipeline/debugging-and-testing.md",
+              "pages/guides/pipeline/tracing.md",
+              "pages/guides/pipeline/checks.md",
+              "pages/guides/pipeline/diff-and-equivalence.md",
+              "pages/guides/pipeline/experiments.md",
+              "pages/guides/pipeline/data-and-datasets.md",
+            ] },
+          "pages/guides/pipeline/extending.md",
+          { "Walkthroughs" = [
+              "pages/guides/pipeline/walkthroughs/loan-granting-and-pricing.md",
+              "pages/guides/pipeline/walkthroughs/compare-two-policy-versions.md",
+            ] },
+        ] },
+    ] },
+  { "API References" = [
+      "pages/api-reference/index.md",
+      { "Analytics" = [
+          "pages/api-reference/analytics/index.md",
+          { "profiling" = "pages/api-reference/analytics/profiling.md" },
+          { "sampling" = "pages/api-reference/analytics/sampling.md" },
+          { "target" = "pages/api-reference/analytics/target.md" },
+          { "featurisation" = "pages/api-reference/analytics/featurisation.md" },
+          { "selection" = "pages/api-reference/analytics/selection.md" },
+          { "binning" = "pages/api-reference/analytics/binning.md" },
+          { "scoring" = "pages/api-reference/analytics/scoring.md" },
+          { "metrics" = "pages/api-reference/analytics/metrics.md" },
+          { "lending" = "pages/api-reference/analytics/lending.md" },
+          { "visualisations" = "pages/api-reference/analytics/visualisations.md" },
+        ] },
+      { "Pipeline" = [
+          "pages/api-reference/pipeline/index.md",
+          { "build" = "pages/api-reference/pipeline/build.md" },
+          { "params" = "pages/api-reference/pipeline/params.md" },
+          { "configurable steps" = "pages/api-reference/pipeline/configurable.md" },
+          { "run" = "pages/api-reference/pipeline/run.md" },
+          { "extend" = "pages/api-reference/pipeline/extend.md" },
+          { "types" = "pages/api-reference/pipeline/types.md" },
+          { "config" = "pages/api-reference/pipeline/config.md" },
+          { "ir" = "pages/api-reference/pipeline/ir.md" },
+          { "serving" = "pages/api-reference/pipeline/serving.md" },
+          { "exceptions" = "pages/api-reference/pipeline/exceptions.md" },
         ] },
       { "Lab" = [
-          "architecture/lab/index.md",
-          "architecture/lab/data.md",
-          "architecture/lab/checks.md",
-          "architecture/lab/testing.md",
-          "architecture/lab/diff.md",
-          "architecture/lab/experiments.md",
+          "pages/api-reference/lab/index.md",
+          { "describe" = "pages/api-reference/lab/describe.md" },
+          { "data" = "pages/api-reference/lab/data.md" },
+          { "checks" = "pages/api-reference/lab/checks.md" },
+          { "diff" = "pages/api-reference/lab/diff.md" },
+          { "testing" = "pages/api-reference/lab/testing.md" },
+          { "experiments" = "pages/api-reference/lab/experiments.md" },
+          { "debug" = "pages/api-reference/lab/debug.md" },
+          { "trace" = "pages/api-reference/lab/trace.md" },
         ] },
-      "architecture/serving.md",
-      "architecture/config-store.md",
-      "architecture/tooling.md",
-      "architecture/editor-bridge.md",
     ] },
-  { "API reference" = "reference.md" },
+  { "Developers" = [
+      "pages/contributing.md",
+      "pages/git-workflow.md",
+      { "Architecture" = [
+          "pages/architecture/index.md",
+          "pages/architecture/package-layout.md",
+          "pages/architecture/foundation.md",
+          "pages/architecture/steps-and-ir.md",
+          { "Engine" = [
+              "pages/architecture/engine/index.md",
+              "pages/architecture/engine/ir.md",
+              "pages/architecture/engine/wiring.md",
+              "pages/architecture/engine/params.md",
+              "pages/architecture/engine/runners.md",
+              "pages/architecture/engine/compile.md",
+              "pages/architecture/engine/kernels.md",
+              "pages/architecture/engine/cache.md",
+              "pages/architecture/engine/boundary.md",
+              "pages/architecture/engine/debug.md",
+              "pages/architecture/engine/trace.md",
+              "pages/architecture/engine/concurrency.md",
+              "pages/architecture/engine/polars.md",
+            ] },
+          { "Configurable steps" = [
+              "pages/architecture/configurable-steps/index.md",
+              "pages/architecture/configurable-steps/trees.md",
+              "pages/architecture/configurable-steps/tables.md",
+              "pages/architecture/configurable-steps/scorecards.md",
+              "pages/architecture/configurable-steps/expr-and-flowfile.md",
+            ] },
+          { "Lab" = [
+              "pages/architecture/lab/index.md",
+              "pages/architecture/lab/data.md",
+              "pages/architecture/lab/checks.md",
+              "pages/architecture/lab/testing.md",
+              "pages/architecture/lab/diff.md",
+              "pages/architecture/lab/experiments.md",
+            ] },
+          "pages/architecture/serving.md",
+          "pages/architecture/config-store.md",
+          "pages/architecture/tooling.md",
+          "pages/architecture/editor-bridge.md",
+        ] },
+    ] },
 ]
 
-extra_css = ["stylesheets/extra.css"]
+extra_css = [
+  "stylesheets/extra.css",
+  "stylesheets/table.css",
+  "stylesheets/code-toc.css",
+]
 
 # The viewer renders .drawio files; javascripts/drawio.js feeds it.
 extra_javascript = [
   "https://viewer.diagrams.net/js/viewer-static.min.js",
   "javascripts/drawio.js",
   "javascripts/version-switcher.js",
+  "javascripts/page-toc-imports.js",
 ]
 
 [project.theme]
-logo = "assets/decikit-app-icon.svg"
-favicon = "assets/decikit-app-icon.svg"
+logo = "assets/decider-toolkit-icon-transparent.svg"
+favicon = "assets/decider-toolkit-icon-black.svg"
 features = [
   "content.code.copy",
   "content.tooltips",
@@ -102,20 +176,18 @@ features = [
 ]
 
 [[project.theme.palette]]
-media = "(prefers-color-scheme: light)"
-scheme = "default"
-primary = "orange"
-accent = "deep-orange"
-toggle.icon = "lucide/moon"
-toggle.name = "Switch to dark mode"
-
-[[project.theme.palette]]
-media = "(prefers-color-scheme: dark)"
 scheme = "slate"
 primary = "orange"
 accent = "orange"
 toggle.icon = "lucide/sun"
 toggle.name = "Switch to light mode"
+
+[[project.theme.palette]]
+scheme = "default"
+primary = "orange"
+accent = "deep-orange"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to dark mode"
 
 [project.markdown_extensions.admonition]
 [project.markdown_extensions.attr_list]
@@ -127,6 +199,9 @@ toggle.name = "Switch to light mode"
 
 [project.markdown_extensions.toc]
 permalink = true
+# API reference pages put {{TOC}} in a .page-toc block; javascripts/page-toc-imports.js
+# rewrites it into an import statement.
+marker = "{{TOC}}"
 
 [project.markdown_extensions.pymdownx.superfences]
 custom_fences = [
@@ -136,13 +211,28 @@ custom_fences = [
 [project.markdown_extensions.pymdownx.tabbed]
 alternate_style = true
 
-[project.plugins.mkdocstrings.handlers.python.options]
-docstring_style = "google"
-show_root_heading = true
-show_root_full_path = false
-separate_signature = true
-show_source = false
+[project.plugins.mkdocstrings.handlers.python]
+inventories = ["https://docs.python.org/3/objects.inv"]
+paths = ["."]
 
-# docs/design_decisions/ and docs/design_specs/ are maintainer references read in the repo, not part of the site.
-[project.plugins.exclude]
-glob = ["design_decisions/*", "design_specs/*"]
+[project.plugins.mkdocstrings.handlers.python.options]
+# docs/griffe_ext/stub_dispatchers.py keeps @decikit_function functions as functions.
+extensions = ["docs/griffe_ext/stub_dispatchers.py"]
+docstring_style = "numpy"
+docstring_section_style = "table"
+inherited_members = true
+show_source = false
+show_root_full_path = false
+show_root_heading = false
+show_root_toc_entry = false
+show_bases = false
+parameter_headings = false
+signature_crossrefs = true
+show_symbol_type_heading = true
+show_symbol_type_toc = false
+merge_init_into_class = true
+show_signature = false
+show_signature_annotations = true
+separate_signature = false
+show_overloads = false
+allow_inspection = false

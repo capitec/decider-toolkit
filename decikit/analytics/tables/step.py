@@ -41,41 +41,45 @@ class DecisionTableConfig(ConfigurableStep):
 
     Row `r` is the locator `<name>#<r>` a session breaks on.
 
-    Example::
-
-        bands = DecisionTableConfig.load({
-            "type": "decision_table", "name": "bands",
-            "columns": {"lo": "Float64", "hi": "Float64", "band": "String"},
-            "rows": [{"lo": None, "hi": 30.0, "band": "low"}, {"lo": 30.0, "hi": None, "band": "high"}],
-            "expression": {"type": "between", "variable": "score",
-                           "lower_bound_column": "lo", "upper_bound_column": "hi"},
-            "outputs": ["band"], "default": ["other"],
-        })
-        bands.run(df)                                       # writes band
+    Examples
+    --------
+    ```python
+    bands = DecisionTableConfig.load({
+        "type": "decision_table", "name": "bands",
+        "columns": {"lo": "Float64", "hi": "Float64", "band": "String"},
+        "rows": [{"lo": None, "hi": 30.0, "band": "low"}, {"lo": 30.0, "hi": None, "band": "high"}],
+        "expression": {"type": "between", "variable": "score",
+                       "lower_bound_column": "lo", "upper_bound_column": "hi"},
+        "outputs": ["band"], "default": ["other"],
+    })
+    bands.run(df)                                       # writes band
+    ```
 
     Rows from params (a parameter table): write `"rows": {"table": "<param>"}`
     and the rows become a required param of the step, named `<param>`. The
     params document holds them under the step's node path, as a list with
-    one dict per row, a value for every declared column (`None` for null)::
+    one dict per row, a value for every declared column (`None` for null):
 
-        pricing = DecisionTableConfig.load({
-            "type": "decision_table", "name": "pricing",
-            "columns": {"product": "String", "lo": "Float64", "hi": "Float64", "rate": "Float64"},
-            "rows": {"table": "prices"},
-            "expression": {"type": "and", "expressions": [
-                {"type": "eq", "variable": "product", "value_column": "product"},
-                {"type": "between", "variable": "amount", "lower_bound_column": "lo", "upper_bound_column": "hi"}]},
-            "outputs": ["rate"],
-        })
-        pipeline = flow(pricing, name="loans")
-        pipeline.parameters()
-        # {'loans/pricing': {'prices': {'type': 'table', 'schema':
-        #     {'product': 'String', 'lo': 'Float64', 'hi': 'Float64', 'rate': 'Float64'}, 'required': True}}}
-        params = {"loans": {"pricing": {"prices": [
-            {"product": "loan", "lo": None, "hi": 10000.0, "rate": 0.20},
-            {"product": "loan", "lo": 10000.0, "hi": None, "rate": 0.15},
-        ]}}}
-        pipeline.run(df, params=params)       # df has product and amount; writes rate
+    ```python
+    pricing = DecisionTableConfig.load({
+        "type": "decision_table", "name": "pricing",
+        "columns": {"product": "String", "lo": "Float64", "hi": "Float64", "rate": "Float64"},
+        "rows": {"table": "prices"},
+        "expression": {"type": "and", "expressions": [
+            {"type": "eq", "variable": "product", "value_column": "product"},
+            {"type": "between", "variable": "amount", "lower_bound_column": "lo", "upper_bound_column": "hi"}]},
+        "outputs": ["rate"],
+    })
+    pipeline = flow(pricing, name="loans")
+    pipeline.parameters()
+    # {'loans/pricing': {'prices': {'type': 'table', 'schema':
+    #     {'product': 'String', 'lo': 'Float64', 'hi': 'Float64', 'rate': 'Float64'}, 'required': True}}}
+    params = {"loans": {"pricing": {"prices": [
+        {"product": "loan", "lo": None, "hi": 10000.0, "rate": 0.20},
+        {"product": "loan", "lo": 10000.0, "hi": None, "rate": 0.15},
+    ]}}}
+    pipeline.run(df, params=params)       # df has product and amount; writes rate
+    ```
 
     The table has no default: `pipeline.parameters().defaults()` shows it
     as `[]` (no rows, so every record takes `default`), and a document

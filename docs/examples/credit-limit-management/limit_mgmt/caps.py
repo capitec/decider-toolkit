@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 
-from decikit import flow, helper, missing_as, param, step
+from decikit.pipeline import flow, helper, missing_as, param, step
 
 from limit_mgmt.vocab import PRODUCT_EVERYDAY_CARD
 

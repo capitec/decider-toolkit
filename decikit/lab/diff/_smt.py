@@ -426,9 +426,11 @@ def differ(old: t.Any, new: t.Any) -> t.Optional[dict[str, t.Any]]:
 
     Raises `Unencodable` when either step uses something the encoding doesn't model.
 
-    Example::
-
-        differ(old_tree, new_tree)   # {"amount": 5.0} where only one of them says "high"
+    Examples
+    --------
+    ```python
+    differ(old_tree, new_tree)   # {"amount": 5.0} where only one of them says "high"
+    ```
     """
     if type(old) is not type(new):
         raise Unencodable("one step is a tree and the other a table")
