@@ -1,0 +1,26 @@
+name: Branch guard
+
+# main only takes pull requests from dev (main <-- dev <-- feature/<name>).
+# The "Source is dev" check is required by the main ruleset.
+on:
+  pull_request:
+    branches:
+      - main
+
+permissions: {}
+
+jobs:
+  source:
+    name: Source is dev
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the source branch
+        if: github.head_ref != 'dev'
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          echo "Pull requests into main must come from dev, not ${HEAD_REF}."
+          exit 1
+      - name: Source is dev
+        if: github.head_ref == 'dev'
+        run: echo "Source branch is dev."

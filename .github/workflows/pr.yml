@@ -4,6 +4,7 @@ on:
   pull_request:
     branches:
       - main
+      - dev
 
 # Number of parallel test jobs. Change this one number to scale the test split.
 env:
