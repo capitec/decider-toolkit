@@ -42,7 +42,8 @@ git push -u origin feature/short-description
 
 Open a pull request with **base `dev`** and **compare `feature/short-description`**.
 
-- It needs **one approval from an admin** before it can merge.
+- It needs **one approval from an admin**, a code owner in `.github/CODEOWNERS` (today `@chrisva1994` and `@sjnarmstrong`). You can't approve your own pull request.
+- The **PR Checks** workflow runs the test suite on it.
 - Bring the branch up to date with `dev` first and resolve any conflicts on your branch, not on `dev`.
 - Run `uv run pytest` locally; the same suite runs again before anything is published.
 
@@ -56,7 +57,7 @@ Each push to `dev`, which in practice is each merged pull request, runs the **Pu
 2. It works out the next development version. The base is the version after the last release tag, so after `v0.1.1` the builds are `0.1.2.dev0`, `0.1.2.dev1`, and so on, numbered from what PyPI already has.
 3. It builds the wheel and publishes it to PyPI as a **pre-release**.
 
-The run waits for approval on the `release` environment before it publishes.
+It runs in the `pypi-dev` environment, which has no reviewers, so a merge publishes without anyone approving it.
 
 `pip` ignores pre-releases unless asked, so users on released versions never get one by accident. To try the latest `dev`:
 
@@ -71,7 +72,7 @@ uv add --prerelease allow decikit      # the same with uv
 When `dev` holds what should be the next release, open a pull request with **base `main`** and **compare `dev`**.
 
 - It needs **two approvals from admins** before it can merge.
-- The **PR Checks** workflow (`.github/workflows/pr.yml`) runs the full test suite on it.
+- The **PR Checks** workflow (`.github/workflows/pr.yml`) runs the full test suite, and **Branch guard** fails any pull request into `main` that doesn't come from `dev`.
 - Merge with a merge commit, so `main` and `dev` keep the same history.
 
 Merging into `main` does not release anything by itself. A release only happens when a tag is pushed.
