@@ -1,0 +1,31 @@
+name: Add the dev docs
+description: >
+  Puts the newest dev docs (the docs-dev pre-release) at _site/dev/ and lists "dev" last in
+  _site/versions.json, so it is only reached by picking it in the version switcher. Does nothing when
+  main has everything dev has: a release or docs publish that catches main up with dev removes dev from
+  the site. Needs the checkout to have full history. Run after the docs bundle is packaged, so dev never
+  ends up in a release's docs-site.tar.gz.
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        git rev-parse --verify -q origin/dev >/dev/null || { echo "No dev branch; no dev docs"; exit 0; }
+        if [ "$(git rev-list --count origin/main..origin/dev)" -eq 0 ]; then
+          echo "dev has nothing main lacks; no dev docs"
+          exit 0
+        fi
+        rm -rf /tmp/dev-docs
+        if ! gh release download docs-dev --pattern docs-dev.tar.gz --dir /tmp/dev-docs 2>/dev/null; then
+          echo "::warning::dev is ahead of main but no docs-dev bundle exists; no dev docs"
+          exit 0
+        fi
+        mkdir -p _site/dev
+        tar -xzf /tmp/dev-docs/docs-dev.tar.gz -C _site/dev
+        [ -f _site/versions.json ] || echo '["latest"]' > _site/versions.json
+        jq 'map(select(. != "dev")) + ["dev"]' _site/versions.json > /tmp/versions.json
+        mv /tmp/versions.json _site/versions.json
+        cat _site/versions.json
