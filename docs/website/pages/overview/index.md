@@ -12,13 +12,13 @@ Two halves, one package: build the model, then run it as a decision.
 
 **Model Development**
 
-Profile features, bin them, select the strongest, then score and measure the result, on polars or pandas.
+Profile, bin, select and score features on polars or pandas.
 
 ```python
 from decikit.analytics import apply_bins, fit_bins, gini
 ```
 
-[Explore →](model-development.md)
+[↗](model-development.md "Explore Model Development")
 
 </div>
 
@@ -30,13 +30,13 @@ from decikit.analytics import apply_bins, fit_bins, gini
 
 **Production Pipeline**
 
-Turn plain Python functions into a pipeline that runs over a whole table or one record, and serve it over HTTP.
+Turn plain functions into a pipeline for a table or one record.
 
 ```python
 from decikit.pipeline import flow, param
 ```
 
-[Explore →](pipeline.md)
+[↗](pipeline.md "Explore Production Pipeline")
 
 </div>
 

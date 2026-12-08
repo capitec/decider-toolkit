@@ -61,7 +61,7 @@ nav = [
             ] },
         ] },
     ] },
-  { "API reference" = [
+  { "API References" = [
       "pages/api-reference/index.md",
       { "Analytics" = [
           "pages/api-reference/analytics/index.md",
@@ -162,8 +162,8 @@ extra_javascript = [
 ]
 
 [project.theme]
-logo = "assets/decider-toolkit-icon-v8.png"
-favicon = "assets/decider-toolkit-icon-v8.png"
+logo = "assets/decider-toolkit-icon-transparent.svg"
+favicon = "assets/decider-toolkit-icon-black.svg"
 features = [
   "content.code.copy",
   "content.tooltips",

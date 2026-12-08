@@ -7,14 +7,18 @@ icon: lucide/chart-line
 The `decikit.analytics` module covers the half of credit modelling that happens in a notebook: profile the data, build a target, engineer and select features, bin them, score, and measure. Every function takes plain polars (or pandas) data and returns plain data, so you can use them one at a time.
 
 ```mermaid
-flowchart LR
-    A[Profile] --> B[Target]
-    B --> C[Features]
-    C --> D[Bin]
-    D --> E[Select]
-    E --> F[Score]
-    F --> G[Measure]
-    G --> H[Hand to a pipeline]
+flowchart TB
+    subgraph prepare [" "]
+        direction LR
+        A[Profile] --> B[Target] --> C[Features] --> D[Bin]
+    end
+    subgraph model [" "]
+        direction LR
+        E[Select] --> F[Score] --> G[Measure] --> H[Hand to a pipeline]
+    end
+    prepare --> model
+    style prepare fill:none,stroke:none
+    style model fill:none,stroke:none
 ```
 
 ## Pages in this track
