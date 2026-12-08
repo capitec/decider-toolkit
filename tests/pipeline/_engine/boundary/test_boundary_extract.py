@@ -161,7 +161,9 @@ def test_the_garbage_slot_under_a_null_is_never_read():
         pl.when(pl.col("m")).then(pl.col("v")).otherwise(None).alias("v")
     )["v"]
     assert s.null_count() == 1
-    assert s._get_buffers()["values"].to_numpy(allow_copy=False)[1] == 9.0  # the garbage, confirmed present
+    arrow = s.to_arrow()  # zero-copy export; polars 2 dropped the private Series._get_buffers
+    values = np.frombuffer(arrow.buffers()[1], dtype=np.float64, count=len(arrow), offset=arrow.offset * 8)
+    assert values[1] == 9.0  # the garbage, confirmed present
     ex = extract_frame(pl.DataFrame({"v": s}), [Input("v", float, NullPolicy.MISSING_AS, fill=0.0)])
     assert ex.columns["v"].values.tolist() == [9.0, 0.0, 9.0]
 

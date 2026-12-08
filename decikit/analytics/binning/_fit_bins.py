@@ -86,7 +86,9 @@ def fit_bins(
     if codes:
         kept = [c for c in codes if c is not None and isinstance(c, str) != numeric]
         if kept:
-            real = real.filter(~pl.col("feature").is_in(kept))
+            # polars 2 compares only like with like, so match the codes as Float64 (numeric) or String.
+            dtype = pl.Float64 if numeric else pl.String
+            real = real.filter(~pl.col("feature").cast(dtype).is_in(pl.Series(kept, dtype=dtype).implode()))
     values = real["feature"]
     fit_target = real["target"] if target is not None else None
     fit_weight = real["weight"] if weight is not None else None
