@@ -21,14 +21,14 @@ jobs:
       run:
         working-directory: ui/tree-editor/merge-core
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Rust toolchain
         run: |
           rustup toolchain install 1.95.0 --profile minimal --target wasm32-unknown-unknown
           rustup default 1.95.0
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/bin/wasm-pack
@@ -44,7 +44,7 @@ jobs:
         run: cargo test
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v4
+        uses: astral-sh/setup-uv@v7
 
       - name: Build the wheel (abi3, manylinux_2_28)
         run: uvx --from 'maturin[zig]==1.15.0' maturin build --release --zig --compatibility manylinux_2_28 -o dist
@@ -56,7 +56,7 @@ jobs:
       - name: Build pkg/ (WebAssembly)
         run: wasm-pack build --target web --release --no-pack -- --features wasm
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
 
