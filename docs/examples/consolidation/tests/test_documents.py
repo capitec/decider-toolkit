@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 from assessment.documents import shipped as assessment_document
-from decikit import ConfigurableStep, DecisionTableConfig
+from decikit.pipeline import ConfigurableStep, DecisionTableConfig
 from decikit.lab import diff
 
 from consolidation.pipeline import build

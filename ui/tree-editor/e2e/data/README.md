@@ -24,14 +24,14 @@ not something an export loses: the tests put them back around the export before 
 | `stored-upgraded-v1` | same file, `upgraded_v1` | v3, two subtrees | 6 nodes | - | - |
 | `docs-guide-fraud-rules` | decikit/GUIDE.md | prioritized, `mode: all` | 2 rules | big_amount, new_device | `path_output` |
 | `docs-guide-risk` | decikit/GUIDE.md | v3 | 2 nodes | - | `trace_output` |
-| `docs-trees-loan-tree` | docs/architecture/configurable-steps/trees.md | v3 | 6 nodes | max_dti | `path_output`, `trace_output` |
-| `docs-debugging-and-testing-risk-tree` | docs/guides/debugging-and-testing.md | v3 | 2 nodes | - | `path_output` |
-| `docs-trees-tables-scorecards-risk` | docs/guides/trees-tables-scorecards.md (`risk_tree.json` block) | v3 | 6 nodes | max_ratio | `path_output`, `trace_output` |
+| `docs-trees-loan-tree` | docs/website/pages/architecture/configurable-steps/trees.md | v3 | 6 nodes | max_dti | `path_output`, `trace_output` |
+| `docs-debugging-and-testing-risk-tree` | docs/website/pages/guides/pipeline/debugging-and-testing.md | v3 | 2 nodes | - | `path_output` |
+| `docs-trees-tables-scorecards-risk` | docs/website/pages/guides/pipeline/trees-tables-scorecards.md (`risk_tree.json` block) | v3 | 6 nodes | max_ratio | `path_output`, `trace_output` |
 | `docs-trees-tables-scorecards-risk-2` | same page | flat_rule | 1 rule | max_ratio | `path_output` |
 | `docs-trees-tables-scorecards-fraud` | same page | prioritized, `mode: all` | 3 rules | big_amount | `path_output` |
 | `docs-trees-tables-scorecards-fraud-2` | same page | prioritized | 3 rules | big_amount | `path_output` |
 | `docs-trees-tables-scorecards-afford` | same page | flat_rule | 1 rule | min_surplus | - |
-| `docs-expr-and-flowfile-output` | docs/architecture/configurable-steps/expr-and-flowfile.md (a bare tree document) | flat_rule | 1 rule | - | - |
+| `docs-expr-and-flowfile-output` | docs/website/pages/architecture/configurable-steps/expr-and-flowfile.md (a bare tree document) | flat_rule | 1 rule | - | - |
 | `campaign-scale` | examples/campaign-trees/tests/test_scale.py `random_tree(150, seed=7)` | v3, composites, no positions | 627 nodes | - | `path_output`, `trace_output` |
 | `fraud-live` | examples/transaction-fraud via `fraud_interdiction/rules.py` | prioritized, `mode: all` | 521 rules | - | - |
 | `fraud-shadow` | same | prioritized, `mode: all` | 114 rules | - | - |
@@ -63,8 +63,8 @@ How each kind is found:
 | stored_documents.json `default_flat` | decikit refuses to build it: an empty rule set whose output declares no columns |
 | decikit/GUIDE.md `band` (two versions) | only loaded when z3 (the `prove` extra) is installed, so the e2e environment never has it; `docs-guide-risk` is the same one-node v3 shape |
 | examples/transaction-fraud/configs/0.1.0/rule_set.json | a `rule_set` step type, not a tree; its trees are `fraud-*` above, and importing the file is its own test (`test_fraud_rule_set_is_refused_with_a_clear_message`) |
-| docs/architecture/configurable-steps/trees.md first block, docs/architecture/lab/diff.md | they build trees from names defined outside the block (`OUT`, `leaf`, `diff`), so nothing loads |
-| docs/architecture/configurable-steps/expr-and-flowfile.md `RISK` | passed to `load_flow` with a flow project the page does not include; the same two-node v3 shape as `docs-guide-risk` |
+| docs/website/pages/architecture/configurable-steps/trees.md first block, docs/website/pages/architecture/lab/diff.md | they build trees from names defined outside the block (`OUT`, `leaf`, `diff`), so nothing loads |
+| docs/website/pages/architecture/configurable-steps/expr-and-flowfile.md `RISK` | passed to `load_flow` with a flow project the page does not include; the same two-node v3 shape as `docs-guide-risk` |
 
 ## What a comparison ignores
 

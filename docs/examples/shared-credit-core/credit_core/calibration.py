@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import math
 
-from decikit import DecisionTableConfig, step
+from decikit.pipeline import DecisionTableConfig, step
 
 from credit_core.evidence import cell_id
 

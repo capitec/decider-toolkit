@@ -58,11 +58,13 @@ class SteppedRunner(InterpretedRunner):
     `strict=True` it raises instead, unless the step is `@allow_fallback`. A
     `Columnar[Item]` input still runs compiled, one call per row.
 
-    Example::
-
-        exe = SteppedEngine().bind(pipeline)
-        for checkpoint in exe.runner.iterate(exe.plan, *exe.prepare(df)):
-            ...
+    Examples
+    --------
+    ```python
+    exe = SteppedEngine().bind(pipeline)
+    for checkpoint in exe.runner.iterate(exe.plan, *exe.prepare(df)):
+        ...
+    ```
     """
 
     fuse = False

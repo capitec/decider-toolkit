@@ -3,7 +3,7 @@ import json
 
 import polars as pl
 import pytest
-from decikit import TreeConfig
+from decikit.pipeline import TreeConfig
 
 from campaign_trees.trees import changed_nodes, problems
 

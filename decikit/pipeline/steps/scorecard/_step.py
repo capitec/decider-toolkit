@@ -26,9 +26,11 @@ class _Model(BaseModel):
 class DefaultBin(_Model):
     """The points a variable scores when no bin matches, or its input is null.
 
-    Example::
-
-        {"value": 0, "name": "unknown"}
+    Examples
+    --------
+    ```python
+    {"value": 0, "name": "unknown"}
+    ```
     """
 
     value: Value[float]
@@ -38,9 +40,11 @@ class DefaultBin(_Model):
 class BoundBin(DefaultBin):
     """Points for `lower_bound < x <= upper_bound`; a missing bound is taken from the neighbouring bin, or is open.
 
-    Example::
-
-        {"value": 10, "lower_bound": 25, "upper_bound": {"param": "old", "default": 60}}
+    Examples
+    --------
+    ```python
+    {"value": 10, "lower_bound": 25, "upper_bound": {"param": "old", "default": 60}}
+    ```
     """
 
     lower_bound: t.Optional[Value[float]] = None
@@ -50,9 +54,11 @@ class BoundBin(DefaultBin):
 class ValuesBin(DefaultBin):
     """Points for an input equal to one of `items`; checked before any `BoundBin`.
 
-    Example::
-
-        {"value": 15, "items": ["gold", "platinum"]}
+    Examples
+    --------
+    ```python
+    {"value": 15, "items": ["gold", "platinum"]}
+    ```
     """
 
     items: list[t.Union[int, float, str]] = Field(default_factory=list)
@@ -83,10 +89,12 @@ class ScoredVariable(_Model):
     With `strict` (the default) consecutive bound bins must meet exactly; otherwise gaps score the default.
     A null scores `missing` if set, else the default.
 
-    Example::
-
-        {"type": "scored", "variable_name": "age", "default": {"value": 0},
-         "bins": [{"value": 5, "upper_bound": 25}, {"value": 10, "lower_bound": 25}]}
+    Examples
+    --------
+    ```python
+    {"type": "scored", "variable_name": "age", "default": {"value": 0},
+     "bins": [{"value": 5, "upper_bound": 25}, {"value": 10, "lower_bound": 25}]}
+    ```
     """
 
     type: t.Literal["scored"] = "scored"
@@ -144,10 +152,12 @@ class ScoredVariable(_Model):
 
         A value in no bin scores `default` (default: `bins.default_points`), and a null the missing bin's value.
 
-        Example::
-
-            ScoredVariable.from_bins(age_bins, "age")                                   # points
-            ScoredVariable.from_bins(age_bins, "age", lambda i, b: b.woe, output="age_woe")
+        Examples
+        --------
+        ```python
+        ScoredVariable.from_bins(age_bins, "age")                                   # points
+        ScoredVariable.from_bins(age_bins, "age", lambda i, b: b.woe, output="age_woe")
+        ```
         """
         if bins.closed != "right":
             raise NotImplementedError("only closed='right' bins can be scored")
@@ -213,9 +223,11 @@ class AdjustedVariable(_Model):
 
     `{variable_name}` and `{score_value_output_name}` are filled in; the unadjusted score is written too.
 
-    Example::
-
-        {"type": "adjusted", "scale": 2.0, "offset": -5.0, "variable": {"type": "scored", ...}}
+    Examples
+    --------
+    ```python
+    {"type": "adjusted", "scale": 2.0, "offset": -5.0, "variable": {"type": "scored", ...}}
+    ```
     """
 
     type: t.Literal["adjusted"] = "adjusted"
@@ -243,9 +255,11 @@ class AdjustedVariable(_Model):
 class ConstantScore(_Model):
     """The same points for every row, written to `output_name`.
 
-    Example::
-
-        {"type": "constant", "score": 600, "output_name": "base_score"}
+    Examples
+    --------
+    ```python
+    {"type": "constant", "score": 600, "output_name": "base_score"}
+    ```
     """
 
     type: t.Literal["constant"] = "constant"
@@ -272,19 +286,21 @@ class PointsStep(ConfigurableStep, Bindable):
     checked in order, values bins first; a null input scores the default.
     A variable's params live under `<scorecard>/<variable_name>`.
 
-    Example::
-
-        card = PointsStep.load({
-            "type": "scorecard", "name": "card",
-            "variables": [{
-                "type": "scored", "variable_name": "age",
-                "bins": [{"value": 5, "upper_bound": {"param": "young", "default": 25}},
-                         {"value": 10, "lower_bound": {"param": "young", "default": 25}}],
-                "default": {"value": 0},
-            }],
-        })
-        card.run(df)                                              # age_score and score
-        card.run(df, params={"card": {"age": {"young": 30.0}}})   # retuned edge
+    Examples
+    --------
+    ```python
+    card = PointsStep.load({
+        "type": "scorecard", "name": "card",
+        "variables": [{
+            "type": "scored", "variable_name": "age",
+            "bins": [{"value": 5, "upper_bound": {"param": "young", "default": 25}},
+                     {"value": 10, "lower_bound": {"param": "young", "default": 25}}],
+            "default": {"value": 0},
+        }],
+    })
+    card.run(df)                                              # age_score and score
+    card.run(df, params={"card": {"age": {"young": 30.0}}})   # retuned edge
+    ```
     """
 
     type: t.Literal["scorecard"] = "scorecard"
@@ -308,9 +324,11 @@ class PointsStep(ConfigurableStep, Bindable):
 
         Each variable's points are written to `{variable}_points`, as `apply_scorecard` writes them.
 
-        Example::
-
-            PointsStep.from_bins({"age": age_bins, "income": income_bins}).run(df)
+        Examples
+        --------
+        ```python
+        PointsStep.from_bins({"age": age_bins, "income": income_bins}).run(df)
+        ```
         """
         if isinstance(bins, ScoredBins):
             if bins.feature is None:
@@ -323,9 +341,11 @@ class PointsStep(ConfigurableStep, Bindable):
     def output(self) -> str:
         """The column the total is written to, after any `relabel`: `input(card.output)` wires the next step to it.
 
-        Example::
-
-            pd = probability_default.bind(credit_score=input(card.output))
+        Examples
+        --------
+        ```python
+        pd = probability_default.bind(credit_score=input(card.output))
+        ```
         """
         return dict(self.writes).get(self.output_name, self.output_name)
 
@@ -334,9 +354,11 @@ class PointsStep(ConfigurableStep, Bindable):
              output_name: str = "score") -> PointsStep:
         """The step a `decikit_function` with `bind=PointsStep.bind` makes: `from_bins(scorecard, ...)`.
 
-        Example::
-
-            points.bind("card", scorecard={"age": age_bins, "income": income_bins}).run(df)
+        Examples
+        --------
+        ```python
+        points.bind("card", scorecard={"age": age_bins, "income": income_bins}).run(df)
+        ```
         """
         return cls.from_bins(scorecard, output_name=output_name)
 
@@ -364,9 +386,11 @@ def points_of(bins: ScoredBins, value: t.Any) -> float:
 
     A null scores the missing bin's points, and a value in no bin `bins.default_points`.
 
-    Example::
-
-        points_of(age_bins, 31)     # 10.0
+    Examples
+    --------
+    ```python
+    points_of(age_bins, 31)     # 10.0
+    ```
     """
     return kernels.score_bins((value,), (), _consts(bins))[0]
 
@@ -377,10 +401,12 @@ class BinsStep(ConfigurableStep, Bindable):
     It runs the scorecard kernel with each bin's WOE (or index) in place of its
     points. A value in no bin, and a null, take the missing bin's value.
 
-    Example::
-
-        step = apply_bins.bind(bins=income_bins)               # writes income_woe
-        step = apply_bins.bind(bins=income_bins, to="index")   # writes income_index
+    Examples
+    --------
+    ```python
+    step = apply_bins.bind(bins=income_bins)               # writes income_woe
+    step = apply_bins.bind(bins=income_bins, to="index")   # writes income_index
+    ```
     """
 
     type: t.Literal["bins"] = "bins"
@@ -391,9 +417,11 @@ class BinsStep(ConfigurableStep, Bindable):
                   name: str | None = None) -> BinsStep:
         """The step that maps `feature` (default: `bins.feature`) to its bin's WOE or index.
 
-        Example::
-
-            BinsStep.from_bins(income_bins, to="index").run(df)
+        Examples
+        --------
+        ```python
+        BinsStep.from_bins(income_bins, to="index").run(df)
+        ```
         """
         feature = feature or bins.feature
         if feature is None:
@@ -417,9 +445,11 @@ class BinsStep(ConfigurableStep, Bindable):
              feature: str | None = None) -> BinsStep:
         """The step a `decikit_function` with `bind=BinsStep.bind` makes: `from_bins(bins, feature, to)`.
 
-        Example::
-
-            apply_bins.bind(bins=income_bins, to="woe").run(df)
+        Examples
+        --------
+        ```python
+        apply_bins.bind(bins=income_bins, to="woe").run(df)
+        ```
         """
         return cls.from_bins(bins, feature, to)
 

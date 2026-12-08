@@ -12,7 +12,7 @@ from typing import TypedDict
 import numpy as np
 import polars as pl
 
-from decikit import Engine, flow
+from decikit.pipeline import Engine, flow
 from decikit.ops import Struct
 
 N = 200_000

@@ -74,10 +74,12 @@ class StructureDiff(BaseModel):
 def structure(old: Any, new: Any) -> StructureDiff:
     """Compare two pipelines' structure, params and wiring.
 
-    Example::
-
-        s = diff.structure(old, new)
-        s.changed_steps[0].consts   # True: a constant of that step changed
+    Examples
+    --------
+    ```python
+    s = diff.structure(old, new)
+    s.changed_steps[0].consts   # True: a constant of that step changed
+    ```
     """
     return compare(_snap(old), _snap(new))
 

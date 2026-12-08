@@ -1,7 +1,7 @@
 from datetime import date
 
 import pytest
-from decikit import ConfigurableStep, flow
+from decikit.pipeline import ConfigurableStep, flow
 from decikit.lab import diff
 
 from credit_core.dates import EffectiveVersions, Version

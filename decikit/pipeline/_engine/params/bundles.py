@@ -38,10 +38,12 @@ def _decode(name: str) -> tuple[str, ...]:
 def bundle_class(fields: tuple[str, ...]) -> type:
     """The namedtuple class for these field names; the same object on every call.
 
-    Example::
-
-        Params = bundle_class(("cap", "base_rate"))
-        Params(48.0, 5.0).cap  # 48.0
+    Examples
+    --------
+    ```python
+    Params = bundle_class(("cap", "base_rate"))
+    Params(48.0, 5.0).cap  # 48.0
+    ```
     """
     fields = tuple(fields)
     cls = _CLASSES.get(fields)

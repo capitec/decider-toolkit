@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from decikit import allow_fallback, param, step
+from decikit.pipeline import allow_fallback, param, step
 
 from governance.evidence import EvidenceStore
 from governance.replay import replay

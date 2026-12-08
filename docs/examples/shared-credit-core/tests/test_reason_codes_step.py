@@ -1,5 +1,5 @@
 import pytest
-from decikit import ConfigurableStep, flow
+from decikit.pipeline import ConfigurableStep, flow
 from decikit.lab import diff
 
 from credit_core.reason_codes import Code, ReasonCodes

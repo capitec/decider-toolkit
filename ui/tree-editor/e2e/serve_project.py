@@ -10,7 +10,7 @@ import urllib.request
 from pathlib import Path
 
 import polars as pl
-from decikit import ConfigurableStep, flow
+from decikit.pipeline import ConfigurableStep, flow
 from decikit.config import JsonFileStore
 from decikit.serving import RequestHandler
 
@@ -18,7 +18,7 @@ from real_trees import REPO
 
 ROOT = REPO / ".scratch/serve-projects"
 VERSION = "0.0.1"
-PIPELINE = '''from decikit import flow
+PIPELINE = '''from decikit.pipeline import flow
 
 
 def build(tree):

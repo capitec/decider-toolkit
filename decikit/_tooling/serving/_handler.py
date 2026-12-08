@@ -85,22 +85,24 @@ class RequestHandler:
     default `sample_request.json` in `code_path`) if it exists, else a
     synthetic record; override `warm_fn` to warm another way.
 
-    Example::
+    Examples
+    --------
+    ```python
+    # myapp/pipeline.py
+    def build(tree: ConfigurableStep) -> Step:      # the version's "tree" document
+        return flow(prepare, tree, decide, name="credit")
 
-        # myapp/pipeline.py
-        def build(tree: ConfigurableStep) -> Step:      # the version's "tree" document
-            return flow(prepare, tree, decide, name="credit")
+    store = JsonFileStore(basepath="configs")
+    store.create_version({"tree": tree_doc, "params": {"credit": {"decide": {"cut": 0.7}}}})
 
-        store = JsonFileStore(basepath="configs")
-        store.create_version({"tree": tree_doc, "params": {"credit": {"decide": {"cut": 0.7}}}})
+    handler = RequestHandler(store, "myapp.pipeline:build")
+    handler.stage()          # latest version; or stage("1.2.0")
+    handler.activate()
+    handler.rollback()       # back to the previously active version
 
-        handler = RequestHandler(store, "myapp.pipeline:build")
-        handler.stage()          # latest version; or stage("1.2.0")
-        handler.activate()
-        handler.rollback()       # back to the previously active version
-
-        # or serve it: DECIKIT_API__PIPELINE=myapp.pipeline:build, then
-        # uvicorn --factory decikit._tooling.serving._servers.starlette:create_app
+    # or serve it: DECIKIT_API__PIPELINE=myapp.pipeline:build, then
+    # uvicorn --factory decikit._tooling.serving._servers.starlette:create_app
+    ```
     """
 
     store: ConfigStore
@@ -139,10 +141,12 @@ class RequestHandler:
     def stage(self, version: str | Version | None = None) -> Version:
         """Build and warm `version` (default: the store's latest) without serving it.
 
-        Example::
-
-            handler.stage("1.3.0")
-            handler.activate()
+        Examples
+        --------
+        ```python
+        handler.stage("1.3.0")
+        handler.activate()
+        ```
         """
         with self._lock:
             if version is None:
@@ -163,10 +167,12 @@ class RequestHandler:
     def activate(self) -> Version:
         """Serve the staged version; the one it replaces is kept for `rollback()`.
 
-        Example::
-
-            handler.stage()
-            handler.activate()   # Version(1, 3, 0), now answering requests
+        Examples
+        --------
+        ```python
+        handler.stage()
+        handler.activate()   # Version(1, 3, 0), now answering requests
+        ```
         """
         with self._lock:
             if self._staged is None:
@@ -180,9 +186,11 @@ class RequestHandler:
     def rollback(self) -> Version:
         """Serve the previously active version again.
 
-        Example::
-
-            handler.rollback()   # Version(1, 2, 0)
+        Examples
+        --------
+        ```python
+        handler.rollback()   # Version(1, 2, 0)
+        ```
         """
         with self._lock:
             if not self._history:
@@ -252,10 +260,12 @@ class RequestHandler:
         `date` and `datetime` inputs, so a parsed JSON body can be passed as it is.
         The active version is read once, so one call never mixes two versions.
 
-        Example::
-
-            handler.run({"income": 1000, "debt": 250, "applied_on": "2026-01-15"})
-            handler.run(pl.DataFrame({"income": [1000], "debt": [250], "applied_on": ["2026-01-15"]}))
+        Examples
+        --------
+        ```python
+        handler.run({"income": 1000, "debt": 250, "applied_on": "2026-01-15"})
+        handler.run(pl.DataFrame({"income": [1000], "debt": [250], "applied_on": ["2026-01-15"]}))
+        ```
         """
         live = self.module_fn()
         if isinstance(request, dict):

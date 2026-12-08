@@ -268,14 +268,16 @@ class Experiment:
     `params` is the baseline's params document; without one, each revision
     runs on its own code's defaults.
 
-    Example::
-
-        result = (Experiment("drift", pipeline)
-                  .scenario("limit_0.3", params={"demo": {"approved": {"limit": 0.3}}})
-                  .metric(Divergence(column="approved"))
-                  .plot(Changes(metric="divergence"))
-                  .run(df))
-        result.summaries["divergence"]["limit_0.3"].changed
+    Examples
+    --------
+    ```python
+    result = (Experiment("drift", pipeline)
+              .scenario("limit_0.3", params={"demo": {"approved": {"limit": 0.3}}})
+              .metric(Divergence(column="approved"))
+              .plot(Changes(metric="divergence"))
+              .run(df))
+    result.summaries["divergence"]["limit_0.3"].changed
+    ```
     """
 
     def __init__(self, name: str, step, *, params=None, revision: str = "HEAD", batch_size: int = 100_000):
@@ -290,9 +292,11 @@ class Experiment:
 
         Without `step` the flow is imported from `flow.entry`.
 
-        Example::
-
-            exp = Experiment.from_def(ExperimentDef(name="x", flow={"entry": "credit:build"}))
+        Examples
+        --------
+        ```python
+        exp = Experiment.from_def(ExperimentDef(name="x", flow={"entry": "credit:build"}))
+        ```
         """
         check_experiment_version(def_.version)
         exp = cls(def_.name, step if step is not None else import_flow(def_.flow.entry), params=params)
@@ -342,9 +346,11 @@ class Experiment:
 
         Without `step` the flow is imported from `flow.entry`.
 
-        Example::
-
-            result = Experiment.load("experiments/premium_sweep/experiment.json").run(df)
+        Examples
+        --------
+        ```python
+        result = Experiment.load("experiments/premium_sweep/experiment.json").run(df)
+        ```
         """
         return cls.from_def(read_definition(Path(path)), step, params=params)
 
@@ -357,11 +363,13 @@ class Experiment:
     def start(self, data: pl.DataFrame | pl.LazyFrame, *, out_dir: str | None = None) -> RunHandle:
         """Run in a background thread and return a handle with `.status`, `.progress`, `.cancel()` and `.result()`.
 
-        Example::
-
-            handle = experiment.start(df)
-            handle.cancel()          # stops at the next batch
-            handle.result().status   # RunStatus.CANCELLED
+        Examples
+        --------
+        ```python
+        handle = experiment.start(df)
+        handle.cancel()          # stops at the next batch
+        handle.result().status   # RunStatus.CANCELLED
+        ```
         """
         from decikit.lab.experiments._runner import _run
 

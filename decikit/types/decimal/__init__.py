@@ -106,14 +106,16 @@ def round_float(x, digits=0, mode=Rounding.HALF_UP):
     sign of zero is kept. The mode is an ordinary int, so one compiled step
     serves every mode.
 
-    Example::
+    Examples
+    --------
+    ```python
+    from decikit.types import decimal
+    from decikit.types.decimal import Rounding
 
-        from decikit.types import decimal
-        from decikit.types.decimal import Rounding
-
-        decimal.round_float(2.5)                            # 3.0
-        decimal.round_float(2.5, mode=Rounding.HALF_EVEN)   # 2.0
-        decimal.round_float(-2.99, 1, Rounding.DOWN)        # -2.9
+    decimal.round_float(2.5)                            # 3.0
+    decimal.round_float(2.5, mode=Rounding.HALF_EVEN)   # 2.0
+    decimal.round_float(-2.99, 1, Rounding.DOWN)        # -2.9
+    ```
     """
     if not math.isfinite(x):
         return x
@@ -228,12 +230,14 @@ class Decimal:
     outside int64 raises `OverflowError` here and wraps in a compiled step (a float
     product outside int64 has no defined value there).
 
-    Example::
-
-        a = Decimal("2.50"); b = Decimal("0.05")
-        a * b            # Decimal('0.12'), 0.125 rounded half-even
-        a + 1            # Decimal('3.50')
-        a < 2.6          # True
+    Examples
+    --------
+    ```python
+    a = Decimal("2.50"); b = Decimal("0.05")
+    a * b            # Decimal('0.12'), 0.125 rounded half-even
+    a + 1            # Decimal('3.50')
+    a < 2.6          # True
+    ```
     """
 
     __slots__ = ("raw", "scale", "units")
@@ -371,10 +375,12 @@ class Currency(Decimal):
     annotation sets it for a step's input or output. Negation and `abs` stay a
     Currency; the other arithmetic returns a plain Decimal.
 
-    Example::
-
-        Currency(2, 6500, units="R")    # R 2.6500
-        Currency(-2, 5)                 # Currency('-2.0005')
+    Examples
+    --------
+    ```python
+    Currency(2, 6500, units="R")    # R 2.6500
+    Currency(-2, 5)                 # Currency('-2.0005')
+    ```
     """
 
     __slots__ = ()
@@ -409,13 +415,15 @@ def round(x, digits=0, mode=Rounding.HALF_UP):
     `round_float`. A Decimal result outside int64 raises `OverflowError` here and
     wraps in a compiled step.
 
-    Example::
+    Examples
+    --------
+    ```python
+    from decikit.types import decimal
+    from decikit.types.decimal import Decimal, Rounding
 
-        from decikit.types import decimal
-        from decikit.types.decimal import Decimal, Rounding
-
-        decimal.round(Decimal("2.675"), 2)                          # Decimal('2.680')
-        decimal.round(Decimal("2.675"), 2, Rounding.HALF_EVEN)      # Decimal('2.680')
-        decimal.round(Decimal("2.5"), 0, Rounding.HALF_EVEN)        # Decimal('2.0')
+    decimal.round(Decimal("2.675"), 2)                          # Decimal('2.680')
+    decimal.round(Decimal("2.675"), 2, Rounding.HALF_EVEN)      # Decimal('2.680')
+    decimal.round(Decimal("2.5"), 0, Rounding.HALF_EVEN)        # Decimal('2.0')
+    ```
     """
     return _round_decimal(x, digits, Rounding(mode)) if isinstance(x, Decimal) else round_float(x, digits, mode)

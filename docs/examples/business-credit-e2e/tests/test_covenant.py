@@ -4,7 +4,8 @@ from datetime import date
 
 import pytest
 
-from decikit import HiddenStateWarning, InterpretedEngine, flow
+from decikit import HiddenStateWarning
+from decikit.pipeline import InterpretedEngine, flow
 from decikit.lab import diff
 
 from business_credit_e2e import covenant, vocab

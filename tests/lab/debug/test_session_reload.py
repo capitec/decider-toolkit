@@ -96,7 +96,7 @@ def test_a_reload_that_doesnt_wire_changes_nothing():
 
 
 NOTEBOOK = [
-    "import polars as pl\nfrom decikit import flow",
+    "import polars as pl\nfrom decikit.pipeline import flow",
     "def helper(x):\n    return x * 1.0",
     "def ratio(disposable_income: float, instalment: float) -> float:\n    return helper(disposable_income / instalment)",
     "def disposable_income(net_income: float, expenses: float) -> float:\n    return net_income - expenses",

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from decikit import allow_fallback, dag, flow, step
+from decikit.pipeline import allow_fallback, dag, flow, step
 
 from credit_core import (
     affordability, calibration, deductions, eligibility, expense_norms, fees, income, instalment, obligations,

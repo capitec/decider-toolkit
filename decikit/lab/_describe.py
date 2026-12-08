@@ -26,13 +26,14 @@ def describe(step: Any) -> FlowDescription:
     Layers over the IR and wiring: nodes and control edges come from the IR
     tree, data edges and value slots from `resolve` (which knows which node
     wrote each value). A wiring problem raises the engine's own `WiringError`.
-    Also importable as `decikit.describe`.
 
-    Example::
-
-        desc = describe(pipeline)
-        [n.path for n in desc.nodes]
-        [e.values for e in desc.edges if e.kind == "data"]
+    Examples
+    --------
+    ```python
+    desc = describe(pipeline)
+    [n.path for n in desc.nodes]
+    [e.values for e in desc.edges if e.kind == "data"]
+    ```
     """
     ir = to_ir(step)
     plan = resolve(ir)
@@ -53,9 +54,11 @@ def resolve_step(description: FlowDescription, ref: StepRef) -> StepRef:
     that matches nothing warns and returns `ref` unchanged, so its capture-time
     name, source and path survive for repair instead of vanishing.
 
-    Example::
-
-        node = resolve_step(desc, StepRef(step_id="cap", path="term/cap_by_income", source="credit.rules:cap_by_income"))
+    Examples
+    --------
+    ```python
+    node = resolve_step(desc, StepRef(step_id="cap", path="term/cap_by_income", source="credit.rules:cap_by_income"))
+    ```
     """
     if ref.step_id is not None:
         for node in description.nodes:
@@ -76,9 +79,11 @@ def source_location(source: str) -> tuple[str, int] | None:
     A step whose module can't be imported, or that is built in, has no source
     location; callers treat that as unavailable rather than an error.
 
-    Example::
-
-        source_location("credit.rules:cap_by_income")  # ("credit/rules.py", 41)
+    Examples
+    --------
+    ```python
+    source_location("credit.rules:cap_by_income")  # ("credit/rules.py", 41)
+    ```
     """
     module_name, _, qualname = source.partition(":")
     try:

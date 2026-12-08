@@ -64,9 +64,11 @@ def lookup(values: typing.Sequence[Any], dtype: pl.DataType) -> type[Lookup]:
     Like a `Literal`, for values a `Literal` can't hold: lists, records,
     lists of records. `dtype` is the polars type of the column.
 
-    Example::
-
-        Output("actions", lookup(([{"code": 1}], [{"code": 1}, {"code": 2}]), pl.List(pl.Struct({"code": pl.Int64}))))
+    Examples
+    --------
+    ```python
+    Output("actions", lookup(([{"code": 1}], [{"code": 1}, {"code": 2}]), pl.List(pl.Struct({"code": pl.Int64}))))
+    ```
     """
     return type("Lookup", (Lookup,), {"values": tuple(values), "dtype": dtype})
 

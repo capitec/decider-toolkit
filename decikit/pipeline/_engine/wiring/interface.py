@@ -10,10 +10,12 @@ def interface(node: IRNode) -> tuple[set[str], set[str]]:
     `each` reads its list column and writes its output (its child's names are
     the element's fields, not the pipeline's); a frame step of unknown lineage reads and writes nothing known.
 
-    Example::
-
-        reads, writes = interface(to_ir(affordability))
-        # ({"net_income", "expenses", "instalment"}, {"disposable_income", "ratio", "affordable"})
+    Examples
+    --------
+    ```python
+    reads, writes = interface(to_ir(affordability))
+    # ({"net_income", "expenses", "instalment"}, {"disposable_income", "ratio", "affordable"})
+    ```
     """
     if isinstance(node, CallNode):
         return {i.name for i in node.inputs or ()}, {o.name for o in node.outputs or ()}

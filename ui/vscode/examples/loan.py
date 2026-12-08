@@ -1,7 +1,7 @@
 """A worked loan example on the real decikit API, plus a loop and a stand-in tree."""
 import polars as pl
 
-from decikit import ConfigurableStep, branch, dag, flow, frame_step, loop, missing_as, param, step
+from decikit.pipeline import ConfigurableStep, branch, dag, flow, frame_step, loop, missing_as, param, step
 from decikit.pipeline.ir import CallNode, Input, Output
 
 BUREAU = pl.DataFrame({"client_id": [1, 2], "bureau_score": [640.0, 710.0]})

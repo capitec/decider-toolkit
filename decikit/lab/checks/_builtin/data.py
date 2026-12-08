@@ -98,9 +98,11 @@ class Int64Range(Check):
     Only expressions over input columns, int and float constants and earlier assignments are
     evaluated; anything else (calls, branches' assignments, loops) is unknown and never flagged.
 
-    Example::
-
-        checks.run(pipeline, ["int64_range"], data=frame)
+    Examples
+    --------
+    ```python
+    checks.run(pipeline, ["int64_range"], data=frame)
+    ```
     """
 
     type: Literal["int64_range"] = "int64_range"

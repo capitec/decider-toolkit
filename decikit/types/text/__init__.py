@@ -23,15 +23,17 @@ class Text:
     no prefix, suffix or part. Declare it `Text | None` to accept one. An output
     declared `Text` is written as a `str` column, in Python.
 
-    Example::
+    Examples
+    --------
+    ```python
+    from decikit.types import Text
 
-        from decikit.types import Text
+    def is_government(employer: Text) -> bool:
+        return employer.startswith("GOV") or "DEPT" in employer
 
-        def is_government(employer: Text) -> bool:
-            return employer.startswith("GOV") or "DEPT" in employer
-
-        Text("private") == "private"        # True
-        Text(None) == Text(None)            # False
+    Text("private") == "private"        # True
+    Text(None) == Text(None)            # False
+    ```
     """
 
     __slots__ = ("bytes", "text")

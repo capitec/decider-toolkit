@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from decikit import allow_fallback, missing_as, param, step
+from decikit.pipeline import allow_fallback, missing_as, param, step
 
 from consolidation.records import EligibilityGateVerdicts
 

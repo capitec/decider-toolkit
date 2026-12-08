@@ -28,10 +28,12 @@ def type_name(annotation: Any) -> str:
 def record_shared_type(types: dict[str, tuple[Any, str]], decl: ParamDecl, path: str) -> None:
     """Record the type of a shared param in `types`; raise if another node declared it differently.
 
-    Example::
-
-        types = {}
-        record_shared_type(types, ParamDecl("base_rate", float, 5.0, shared_key="base_rate"), "term/cap")
+    Examples
+    --------
+    ```python
+    types = {}
+    record_shared_type(types, ParamDecl("base_rate", float, 5.0, shared_key="base_rate"), "term/cap")
+    ```
     """
     seen_type, seen_path = types.setdefault(decl.shared_key, (decl.annotation, path))
     if seen_type != decl.annotation:
@@ -85,10 +87,12 @@ class NodeParams:
     The model covers the node's local params and the shared keys it uses, each
     under the param's own name, with the node's own bounds and defaults.
 
-    Example::
-
-        node = NodeParams("term/cap_by_income", params)
-        node.defaults.cap  # 48.0
+    Examples
+    --------
+    ```python
+    node = NodeParams("term/cap_by_income", params)
+    node.defaults.cap  # 48.0
+    ```
     """
 
     __slots__ = ("path", "decls", "model", "bundle_type", "conversions", "defaults", "local_names")

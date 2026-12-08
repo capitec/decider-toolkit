@@ -55,14 +55,16 @@ def _json_schema(decl: ParamDecl) -> dict[str, Any]:
 class ParamsSchema(dict):
     """Every param a step needs, keyed by node path, plus shared params under `"shared"`.
 
-    Example::
-
-        schema = pipeline.parameters()
-        schema["term/cap_by_income"]["cap"]   # {"type": "float", "default": 48.0, "ge": 6, "le": 60}
-        schema["shared"]["min_ratio"]["used_by"]  # ["affordability/affordable"]
-        schema.defaults()                     # a params document of every default
-        schema.json_schema()                  # JSON Schema of the params document
-        schema.validate(doc).check()          # raises ParamsError listing every problem in `doc`
+    Examples
+    --------
+    ```python
+    schema = pipeline.parameters()
+    schema["term/cap_by_income"]["cap"]   # {"type": "float", "default": 48.0, "ge": 6, "le": 60}
+    schema["shared"]["min_ratio"]["used_by"]  # ["affordability/affordable"]
+    schema.defaults()                     # a params document of every default
+    schema.json_schema()                  # JSON Schema of the params document
+    schema.validate(doc).check()          # raises ParamsError listing every problem in `doc`
+    ```
     """
 
     def __init__(self, decls: dict[str, dict[str, ParamDecl]], used_by: dict[str, list[str]],
@@ -100,10 +102,12 @@ class ParamsSchema(dict):
         required), `warnings` the values replaced by their default, and `bundle`
         is `None`. `.check()` raises `ParamsError` when there are errors.
 
-        Example::
-
-            problems = pipeline.parameters().validate({"term": {"cap_by_income": {"cap": 99.0}}})
-            problems.errors   # ("term/cap_by_income: param 'cap': ... (got 99.0)",)
+        Examples
+        --------
+        ```python
+        problems = pipeline.parameters().validate({"term": {"cap_by_income": {"cap": 99.0}}})
+        problems.errors   # ("term/cap_by_income: param 'cap': ... (got 99.0)",)
+        ```
         """
         nodes = {path: NodeParams(path, decls) for path, decls in self._nodes.items()}
         try:
@@ -132,9 +136,11 @@ class ParamsSchema(dict):
 def parameters(root: IRNode) -> ParamsSchema:
     """Collect the params of every `CallNode` in an IR tree, and a `ScatterGatherNode`'s hoisted child params.
 
-    Example::
-
-        parameters(to_ir(pipeline))
+    Examples
+    --------
+    ```python
+    parameters(to_ir(pipeline))
+    ```
     """
     shared: dict[str, ParamDecl] = {}
     used_by: dict[str, list[str]] = {}

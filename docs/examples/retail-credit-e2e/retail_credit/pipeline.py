@@ -7,7 +7,7 @@ offer; final validation; reasons and outcome.
 """
 from __future__ import annotations
 
-from decikit import dag, step
+from decikit.pipeline import dag, step
 
 from credit_core import deductions, expense_norms, income, instalment, obligations
 from retail_credit import (

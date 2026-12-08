@@ -82,9 +82,11 @@ class PolarsSchema(RootModel):
     A type is a polars dtype name (`"Float64"`), an explicit type with its
     arguments (`{"type": "List", "inner": "String"}`) or a nested struct.
 
-    Example::
-
-        PolarsSchema.model_validate({"income": "Float64", "tags": {"type": "List", "inner": "String"}}).schema
+    Examples
+    --------
+    ```python
+    PolarsSchema.model_validate({"income": "Float64", "tags": {"type": "List", "inner": "String"}}).schema
+    ```
     """
 
     root: TStruct
@@ -202,9 +204,11 @@ def handle_explicit_type(t: ExplicitType):
 class PrimitiveSchema(RootModel):
     """One polars type that isn't a struct, written as JSON: `"Float64"` or `{"type": "List", "inner": "String"}`.
 
-    Example::
-
-        PrimitiveSchema.model_validate({"type": "Array", "inner": "Int32", "shape": [4]}).polars_type
+    Examples
+    --------
+    ```python
+    PrimitiveSchema.model_validate({"type": "Array", "inner": "Int32", "shape": [4]}).polars_type
+    ```
     """
 
     root: t.Union[str, ExplicitType]
@@ -233,9 +237,11 @@ _ARGS: t.Dict[str, t.Tuple[str, ...]] = {
 def convert_schema(schema: pl.Schema) -> list:
     """A polars schema as the JSON `PolarsSchema` reads: `[[column, type], ...]`, in column order.
 
-    Example::
-
-        convert_schema(pl.Schema({"tags": pl.List(pl.String)}))   # [("tags", {"type": "List", "inner": "String"})]
+    Examples
+    --------
+    ```python
+    convert_schema(pl.Schema({"tags": pl.List(pl.String)}))   # [("tags", {"type": "List", "inner": "String"})]
+    ```
     """
     return [(name, convert_dtype(dtype)) for name, dtype in schema.items()]
 

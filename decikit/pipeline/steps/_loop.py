@@ -37,29 +37,35 @@ def loop(condition: Any, body: Any, *, carries: Sequence[str], max_iterations: i
     The body may be one step or a flow of several. A row that reaches
     `max_iterations` stops there, without an error.
 
-    Args:
-        carries: the names each iteration updates: the condition and body
-            see the latest values, the body writes every one of them, and
-            they are all that leaves the loop.
-        max_iterations: the most iterations any row may take; required, since
-            compiled code can't be interrupted.
-        suppress_checks: check aliases or codes to silence for every step inside.
+    Parameters
+    ----------
+    carries : Sequence[str]
+        the names each iteration updates: the condition and body
+        see the latest values, the body writes every one of them, and
+        they are all that leaves the loop.
+    max_iterations : int
+        the most iterations any row may take; required, since
+        compiled code can't be interrupted.
+    suppress_checks : Sequence[str]
+        check aliases or codes to silence for every step inside.
 
-    Example::
+    Examples
+    --------
+    ```python
+    def unpaid(balance: float) -> bool:
+        return balance > 0.0
 
-        def unpaid(balance: float) -> bool:
-            return balance > 0.0
+    @step(output="balance")
+    def pay(balance: float, payment: float) -> float:
+        return balance * 1.01 - payment
 
-        @step(output="balance")
-        def pay(balance: float, payment: float) -> float:
-            return balance * 1.01 - payment
+    @step(output="months")
+    def tick(months: int) -> int:
+        return months + 1
 
-        @step(output="months")
-        def tick(months: int) -> int:
-            return months + 1
-
-        repay = loop(unpaid, flow(pay, tick, name="month"), carries=["balance", "months"],
-                     max_iterations=360, name="repay")
+    repay = loop(unpaid, flow(pay, tick, name="month"), carries=["balance", "months"],
+                 max_iterations=360, name="repay")
+    ```
     """
     if not carries:
         raise WiringError(f"loop {name!r} needs carries=[...]: the names each iteration updates")

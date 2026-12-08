@@ -15,17 +15,22 @@ class PolarsEngine(Engine):
     a frame step sees the whole frame, so the stream breaks there. A dict
     record runs on `segments` directly.
 
-    Args:
-        segments: the fused engine that runs every batch and every record;
-            set `strict_compile` on it.
-        params_validation: must equal `segments.params_validation`, which
-            validates the document, so set both to change it.
+    Attributes
+    ----------
+    segments : FusedEngine
+        the fused engine that runs every batch and every record;
+        set `strict_compile` on it.
+    params_validation : Literal["eager", "lazy"]
+        must equal `segments.params_validation`, which
+        validates the document, so set both to change it.
 
-    Example::
-
-        exe = pipeline.compile("polars")
-        exe.run(pl.scan_parquet("applications.parquet")).sink_parquet("decisions.parquet")
-        PolarsEngine(segments=FusedEngine(strict_compile=True)).bind(pipeline)
+    Examples
+    --------
+    ```python
+    exe = pipeline.compile("polars")
+    exe.run(pl.scan_parquet("applications.parquet")).sink_parquet("decisions.parquet")
+    PolarsEngine(segments=FusedEngine(strict_compile=True)).bind(pipeline)
+    ```
     """
 
     type: Literal["polars"] = "polars"

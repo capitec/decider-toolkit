@@ -3,7 +3,7 @@ import json
 import warnings
 from pathlib import Path
 
-from decikit import ConfigurableStep, InterpretedEngine
+from decikit.pipeline import ConfigurableStep, InterpretedEngine
 from decikit.exceptions import HiddenStateWarning
 from decikit.lab import diff
 

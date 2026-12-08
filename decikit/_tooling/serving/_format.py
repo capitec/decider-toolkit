@@ -7,9 +7,11 @@ import polars as pl
 class Response(t.NamedTuple):
     """What `RequestHandler.output_fn` returns: the body and its media type.
 
-    Example::
-
-        Response(b'{"capped": 48.0}', "application/json")
+    Examples
+    --------
+    ```python
+    Response(b'{"capped": 48.0}', "application/json")
+    ```
     """
 
     content: bytes

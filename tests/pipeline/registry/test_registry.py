@@ -257,7 +257,7 @@ def test_root_composes_with_a_slotted_abc():
 
 
 def test_built_in_tags_resolve_before_their_modules_are_imported():
-    code = ("import sys; from decikit import ConfigurableStep; "
+    code = ("import sys; from decikit.pipeline import ConfigurableStep; "
             "assert 'decikit.analytics.tables' not in sys.modules and 'decikit.analytics.trees' not in sys.modules; "
             "assert 'decikit.pipeline.steps.scorecard' not in sys.modules; "
             "print(*(ConfigurableStep.resolve(t).__name__ for t in ('tree', 'decision_table', 'scorecard', 'bins')))")

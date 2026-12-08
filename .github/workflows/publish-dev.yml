@@ -1,0 +1,78 @@
+name: Publish dev
+
+# Every merge to dev publishes the next <base>.devN pre-release to PyPI.
+# pip skips pre-releases unless asked (--pre), so this doesn't reach release users.
+on:
+  push:
+    branches:
+      - dev
+
+permissions:
+  contents: read
+
+# One run at a time, so two merges can't pick the same dev number.
+concurrency:
+  group: publish-dev
+  cancel-in-progress: false
+
+jobs:
+  publish-dev:
+    # Private repo (CodeArtifact configured) doesn't publish to PyPI.
+    if: vars.CODEARTIFACT_DOMAIN == ''
+    runs-on: ubuntu-latest
+    environment:
+      name: release
+      url: https://pypi.org/p/decikit
+    permissions:
+      id-token: write     # OIDC trusted publishing — no token secret needed
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # full history so hatch-vcs can read tags
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run tests
+        run: |
+          uv sync --group dev
+          uv run pytest
+
+      # The version comes from git tags (hatch-vcs), not pyproject.toml, so pretend one for the build.
+      - name: Compute next .dev<N> version
+        run: |
+          DEV_VERSION=$(uv run python - <<'EOF'
+          import json, re, urllib.error, urllib.request
+          from importlib.metadata import version
+
+          # 0.3.1.dev5+gabc123 -> 0.3.1
+          base = re.match(r"\d+(?:\.\d+)*", version("decikit")).group(0)
+
+          try:
+              with urllib.request.urlopen("https://pypi.org/pypi/decikit/json") as r:
+                  released = json.load(r)["releases"]
+          except urllib.error.HTTPError as e:
+              if e.code != 404:   # 404: the project has no releases yet
+                  raise
+              released = {}
+
+          pattern = re.compile(rf"^{re.escape(base)}\.dev(\d+)$")
+          nums = [int(m.group(1)) for v in released if (m := pattern.match(v))]
+          print(f"{base}.dev{max(nums) + 1 if nums else 0}")
+          EOF
+          )
+          echo "Building development version: ${DEV_VERSION}"
+          echo "SETUPTOOLS_SCM_PRETEND_VERSION=${DEV_VERSION}" >> "$GITHUB_ENV"
+
+      - name: Build wheel + sdist
+        run: uv build
+
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          skip-existing: true

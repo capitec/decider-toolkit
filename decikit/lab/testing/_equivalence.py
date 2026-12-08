@@ -44,17 +44,19 @@ def assert_equivalent(
     `EngineError` (polars and an untyped `dict` output, say) is skipped with
     a warning naming it and the reason.
 
-    Example::
+    Examples
+    --------
+    ```python
+    assert_equivalent(pipeline, df, params={"term": {"cap": 36.0}})
+    assert_equivalent(pipeline, df, engines=("fused", "polars"))
 
-        assert_equivalent(pipeline, df, params={"term": {"cap": 36.0}})
-        assert_equivalent(pipeline, df, engines=("fused", "polars"))
+    def override(s):
+        s.break_at("affordability_ratio")
+        s.resume()
+        s.set("disposable_income", 1200.0)
 
-        def override(s):
-            s.break_at("affordability_ratio")
-            s.resume()
-            s.set("disposable_income", 1200.0)
-
-        assert_equivalent(pipeline, df, script=override)
+    assert_equivalent(pipeline, df, script=override)
+    ```
     """
     if not isinstance(frame, pl.DataFrame):
         raise TypeError(f"assert_equivalent needs a polars DataFrame, not {type(frame).__name__}")

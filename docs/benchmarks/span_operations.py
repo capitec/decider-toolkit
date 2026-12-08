@@ -11,7 +11,7 @@ import warnings
 import numpy as np
 import polars as pl
 
-from decikit import flow, param
+from decikit.pipeline import flow, param
 from decikit.ops import Text
 from decikit._engine import FusedEngine
 

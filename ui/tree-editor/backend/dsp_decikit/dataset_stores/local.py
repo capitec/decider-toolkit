@@ -15,7 +15,7 @@ from .core import (
     ConnectionError,
 )
 from dsp_decikit.cache.keys import CacheKeys
-from decikit import PolarsSchema
+from decikit.pipeline import PolarsSchema
 from decikit.lab.data import Dataset, FolderDataset
 
 

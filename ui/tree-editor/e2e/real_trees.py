@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import polars as pl
-from decikit import TreeConfig, flow
+from decikit.pipeline import TreeConfig, flow
 from decikit.steps.trees.schema import detect_format
 
 REPO = Path(__file__).resolve().parents[3]

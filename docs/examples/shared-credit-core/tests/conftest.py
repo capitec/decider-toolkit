@@ -3,7 +3,7 @@ from datetime import date
 from pathlib import Path
 
 import pytest
-from decikit import ConfigurableStep, DecisionTableConfig
+from decikit.pipeline import ConfigurableStep, DecisionTableConfig
 
 from credit_core.pipeline import build
 

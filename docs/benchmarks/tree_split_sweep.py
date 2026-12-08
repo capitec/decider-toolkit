@@ -89,7 +89,7 @@ STRING_SHAPES = {"isin_str", "str_eq"}
 
 
 def tree(shape: str, n: int, part: str):
-    from decikit import TreeConfig
+    from decikit.pipeline import TreeConfig
 
     k, build = SHAPES[shape]
     rng = random.Random(1)
@@ -127,7 +127,7 @@ def frame(shape: str, rows: int):
 
 
 def one(shape: str, n: int, part: str, rows: int, calls: int) -> dict:
-    from decikit import flow
+    from decikit.pipeline import flow
     from decikit._engine import FusedEngine
 
     warnings.simplefilter("ignore")

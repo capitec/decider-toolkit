@@ -172,9 +172,11 @@ def _apply(source: str, edits: Iterable[tuple[int, int, str]]) -> str:
 def add_ids(source: str, id_for: Callable[[_Decl], str] | None = None) -> tuple[str, list[tuple[int, str | None, str]]]:
     """Return `source` with `id="…"` added to each declaration missing one, and the changes as `(lineno, name, id)`.
 
-    Example::
-
-        text, changes = add_ids(open("pipeline.py").read())
+    Examples
+    --------
+    ```python
+    text, changes = add_ids(open("pipeline.py").read())
+    ```
     """
     id_for = id_for or (lambda _d: gen_id())
     offs = _offsets(source)
@@ -288,9 +290,11 @@ def generate(path: str | Path = ".", *, fix: bool = False, check: bool = False) 
     step name or duplicate id. With `fix`, a duplicate id is re-assigned to its
     later copies; with `check`, nothing is written.
 
-    Example::
-
-        generate("credit")   # adds ids to every step/flow in credit/
+    Examples
+    --------
+    ```python
+    generate("credit")   # adds ids to every step/flow in credit/
+    ```
     """
     dir_ = Path(path)
     dir_ = dir_ if dir_.is_dir() else dir_.parent

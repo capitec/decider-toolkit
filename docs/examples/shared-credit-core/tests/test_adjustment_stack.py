@@ -2,7 +2,7 @@ import json
 from datetime import date
 
 import pytest
-from decikit import ConfigurableStep, flow, step
+from decikit.pipeline import ConfigurableStep, flow, step
 from decikit.exceptions import WiringError
 from decikit.lab import diff
 

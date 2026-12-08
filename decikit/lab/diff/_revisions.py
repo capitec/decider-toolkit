@@ -67,11 +67,13 @@ def remove(tree: Path) -> None:
 class Revisions:
     """Two git revisions of one pipeline, each loaded in its own subprocess.
 
-    Example::
-
-        r = diff.revisions("main", "HEAD", entry="credit.pipeline:build")
-        r.structure().changed_steps
-        r.outputs(frame, key="application_id").rows_changed
+    Examples
+    --------
+    ```python
+    r = diff.revisions("main", "HEAD", entry="credit.pipeline:build")
+    r.structure().changed_steps
+    r.outputs(frame, key="application_id").rows_changed
+    ```
     """
 
     def __init__(self, base: str, head: str, entry: str):
@@ -125,8 +127,10 @@ class Revisions:
 def revisions(base: str, head: str, entry: str) -> Revisions:
     """Compare two git revisions of the pipeline that `entry` (`"module:factory"`) builds.
 
-    Example::
-
-        diff.revisions("main", "HEAD", entry="credit.pipeline:build").outputs(frame)
+    Examples
+    --------
+    ```python
+    diff.revisions("main", "HEAD", entry="credit.pipeline:build").outputs(frame)
+    ```
     """
     return Revisions(base, head, entry)

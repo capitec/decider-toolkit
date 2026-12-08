@@ -17,13 +17,15 @@ class FieldMetadata:
     The flow debugger formats values by it, and without it guesses from the
     name (and says it guessed).
 
-    Example::
+    Examples
+    --------
+    ```python
+    from typing import Annotated
+    from decikit.types.measures import Duration, Percent
 
-        from typing import Annotated
-        from decikit.types.measures import Duration, Percent
-
-        def instalment(rate: Annotated[float, Percent()], term: Annotated[int, Duration("months")]) -> float:
-            return rate / term
+    def instalment(rate: Annotated[float, Percent()], term: Annotated[int, Duration("months")]) -> float:
+        return rate / term
+    ```
     """
 
     kind: ClassVar[str] = "value"
@@ -60,9 +62,11 @@ class DecimalSpec(FieldMetadata):
 def metadata_of(annotation: Any) -> FieldMetadata | None:
     """The `FieldMetadata` in an `Annotated[...]` type, or `None`.
 
-    Example::
-
-        metadata_of(Annotated[float, Percent()])   # Percent()
+    Examples
+    --------
+    ```python
+    metadata_of(Annotated[float, Percent()])   # Percent()
+    ```
     """
     if typing.get_origin(annotation) is not typing.Annotated:
         return None

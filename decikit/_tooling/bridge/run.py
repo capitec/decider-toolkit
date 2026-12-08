@@ -32,9 +32,11 @@ def node_path() -> str | None:
 
     An editor evaluates this at a breakpoint to tell which node a shared function was called for.
 
-    Example::
-
-        node_path()   # 'credit/affordable/eligible'
+    Examples
+    --------
+    ```python
+    node_path()   # 'credit/affordable/eligible'
+    ```
     """
     f = runner_frame()
     return f.f_locals["node"].origin.path if f else None

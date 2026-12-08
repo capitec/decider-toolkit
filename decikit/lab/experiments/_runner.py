@@ -65,10 +65,12 @@ def run(def_: ExperimentDef | str | Path, frame: Frame, *, out_dir: str | None =
     each scenario's output as parquet plus `result.json`. A failing scenario never stops
     the others; a failing baseline stops the run.
 
-    Example::
-
-        result = run("experiments/drift/experiment.json", df, out_dir="results/drift")
-        result.status   # RunStatus.COMPLETED, or NON_REPRODUCIBLE / PARTIAL / FAILED
+    Examples
+    --------
+    ```python
+    result = run("experiments/drift/experiment.json", df, out_dir="results/drift")
+    result.status   # RunStatus.COMPLETED, or NON_REPRODUCIBLE / PARTIAL / FAILED
+    ```
     """
     return _run(*_load(def_), frame, callbacks=callbacks, out_dir=out_dir)
 
@@ -77,10 +79,12 @@ def start(def_: ExperimentDef | str | Path, frame: Frame, *, out_dir: str | None
           callbacks: Sequence[Callback] = ()) -> RunHandle:
     """`run` in a background thread; the handle has `.status`, `.progress`, `.cancel()` and `.result()`.
 
-    Example::
-
-        handle = start("experiments/drift/experiment.json", df)
-        handle.result().status
+    Examples
+    --------
+    ```python
+    handle = start("experiments/drift/experiment.json", df)
+    handle.result().status
+    ```
     """
     return RunHandle(lambda job: _run(*_load(def_), frame, callbacks=callbacks, job=job, out_dir=out_dir))
 

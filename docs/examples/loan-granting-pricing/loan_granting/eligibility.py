@@ -9,7 +9,7 @@ import math
 from datetime import date
 from typing import TypedDict
 
-from decikit import allow_fallback, dag, missing_as, param, step
+from decikit.pipeline import allow_fallback, dag, missing_as, param, step
 
 from loan_granting import reasons
 

@@ -11,9 +11,11 @@ from decikit.exceptions import MissingInputError
 def check_required(frame: pl.DataFrame, inputs: Sequence[Input], path: str = "") -> None:
     """Raise `MissingInputError` for the first REQUIRED input that is null on any row, or absent.
 
-    Example::
-
-        check_required(frame, [Input("income", float)], path="affordability/income")
+    Examples
+    --------
+    ```python
+    check_required(frame, [Input("income", float)], path="affordability/income")
+    ```
     """
     required = [d for d in inputs if d.null_policy is NullPolicy.REQUIRED]
     if not required:

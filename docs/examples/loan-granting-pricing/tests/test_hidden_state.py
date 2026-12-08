@@ -2,7 +2,8 @@
 import warnings
 
 import pytest
-from decikit import HiddenStateWarning, InterpretedEngine, flow
+from decikit import HiddenStateWarning
+from decikit.pipeline import InterpretedEngine, flow
 
 from loan_granting import eligibility, waterfall
 from loan_granting.pipeline import build

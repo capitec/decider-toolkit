@@ -5,12 +5,14 @@ one. A check is a `Check` subclass (or a function decorated with `check`) with
 a stable code; a step silences findings with `suppress_checks=[alias_or_code]`.
 `decikit check ENTRY` is the same from the command line, with an exit status.
 
-Example::
-
-    from decikit.lab import checks
-    report = checks.run(pipeline)
-    report = checks.run(pipeline, [checks.standard, NoFloatMoney(allow=["fee"])])
-    print(report.to_text()); report.ok; report.counts
+Examples
+--------
+```python
+from decikit.lab import checks
+report = checks.run(pipeline)
+report = checks.run(pipeline, [checks.standard, NoFloatMoney(allow=["fee"])])
+print(report.to_text()); report.ok; report.counts
+```
 """
 from decikit.lab.checks._base import STANDARD, Check, CheckContext, check
 from decikit.lab.checks._report import Finding, Report, Severity, SkippedCheck, Suppression

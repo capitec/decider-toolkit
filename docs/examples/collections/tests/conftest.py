@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from decikit import ConfigurableStep, DecisionTableConfig
+from decikit.pipeline import ConfigurableStep, DecisionTableConfig
 
 from collections_treatment.pipeline import build
 

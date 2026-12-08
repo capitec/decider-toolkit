@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/assets/decikit-logo.svg" alt="decikit" width="420"></p>
+<p align="center"><img src="docs/website/assets/decider-toolkit-icon-v8.png" alt="Decider toolkit" width="160"></p>
 
 # Decider toolkit
 
@@ -30,7 +30,7 @@ From a checkout: `uv sync`, then `uv run pytest`.
 
 ```python
 import polars as pl
-from decikit import FusedEngine, flow, param
+from decikit.pipeline import FusedEngine, flow, param
 
 def ratio(income: float, debt: float) -> float:
     return debt / income
@@ -75,8 +75,8 @@ troubleshooting: [setup-project.md](plugins/decikit/skills/decikit/references/se
 ## Documentation
 
 - Start with `decikit guide` (the same text as `decikit/GUIDE.md`): concepts,
-  runnable examples, project layout and common mistakes. `docs/` is the docs site.
-- `docs/architecture/`: how it works (steps and IR, engine, configurable steps, serving,
+  runnable examples, project layout and common mistakes. `docs/website/` is the docs site.
+- `docs/website/pages/architecture/`: how it works (steps and IR, engine, configurable steps, serving,
   lab); published on the docs site.
 - `docs/design_decisions/`: why it is built this way: decisions, experiments and known
   limitations.

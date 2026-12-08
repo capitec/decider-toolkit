@@ -13,12 +13,14 @@ def no_recompile() -> Iterator[None]:
     Only real compilations count: calls served by an existing specialisation
     (or loaded from numba's disk cache) don't.
 
-    Example::
-
-        exe = pipeline.compile("fused")
-        exe.run(df)
-        with no_recompile():
-            exe.run(df, params={"term": {"cap": 24.0}})
+    Examples
+    --------
+    ```python
+    exe = pipeline.compile("fused")
+    exe.run(df)
+    with no_recompile():
+        exe.run(df, params={"term": {"cap": 24.0}})
+    ```
     """
     with event.install_recorder("numba:compile") as recorder:
         yield

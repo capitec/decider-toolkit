@@ -55,26 +55,32 @@ def frame_step(
     like a plain step's. With both `reads` and `writes` declared, the step can
     be `.relabel()`ed.
 
-    Args:
-        reads: the columns it reads. `None` means unknown: names read after it
-            are checked against its actual output when it runs. A dict gives
-            their types, as a plain step's annotations do: a served JSON
-            request's ISO strings become `date`s where a type says so
-            (`{"accounts": list[Account]}`, `Account` a TypedDict with a
-            `date` field).
-        writes: the columns it adds or replaces; `None` means unknown. A dict
-            declares each column's polars dtype, which keeps a nested column's
-            shape when its values can't show it (an all-empty list infers
-            `List(Null)`), e.g. `writes={"clean": pl.List(pl.Struct(...))}`.
+    Parameters
+    ----------
+    reads : list[str] | dict[str, Any] | None
+        the columns it reads. `None` means unknown: names read after it
+        are checked against its actual output when it runs. A dict gives
+        their types, as a plain step's annotations do: a served JSON
+        request's ISO strings become `date`s where a type says so
+        (`{"accounts": list[Account]}`, `Account` a TypedDict with a
+        `date` field).
+    writes : list[str] | dict[str, Any] | None
+        the columns it adds or replaces; `None` means unknown. A dict
+        declares each column's polars dtype, which keeps a nested column's
+        shape when its values can't show it (an all-empty list infers
+        `List(Null)`), e.g. `writes={"clean": pl.List(pl.Struct(...))}`.
 
-        suppress_checks: check aliases or codes to silence for this step.
+    suppress_checks : Sequence[str]
+        check aliases or codes to silence for this step.
 
-    Example::
-
-        @frame_step(reads=["client_id"], writes=["bureau_score"])
-        def join_bureau(df: pl.DataFrame, floor: float = param(300.0)) -> pl.DataFrame:
-            return df.join(BUREAU, on="client_id", how="left").with_columns(
-                pl.col("bureau_score").clip(lower_bound=floor))
+    Examples
+    --------
+    ```python
+    @frame_step(reads=["client_id"], writes=["bureau_score"])
+    def join_bureau(df: pl.DataFrame, floor: float = param(300.0)) -> pl.DataFrame:
+        return df.join(BUREAU, on="client_id", how="left").with_columns(
+            pl.col("bureau_score").clip(lower_bound=floor))
+    ```
     """
 
     def make(fn: Callable) -> FrameStep:

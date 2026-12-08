@@ -76,9 +76,11 @@ def span_array(pairs: np.ndarray, kept: object = None) -> SpanArray:
 
     `kept` is whatever owns the bytes the addresses point into.
 
-    Example::
-
-        span_array(np.array([address, 5], np.int64), kept=[b"snoop"])
+    Examples
+    --------
+    ```python
+    span_array(np.array([address, 5], np.int64), kept=[b"snoop"])
+    ```
     """
     out = pairs.reshape(-1).view(SPAN_DTYPE).view(SpanArray)
     out.kept = kept

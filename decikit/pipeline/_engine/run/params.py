@@ -14,17 +14,23 @@ _EMPTY_KEY = document_key({})
 class RunReport:
     """What a run did with its params document.
 
-    Args:
-        validated: paths of the nodes validated during the run (every node
-            with params in eager mode, on a document not seen before; only
-            the nodes reached in lazy mode).
-        invalid: paths of nodes found invalid.
-        warnings: values replaced by their default under `on_invalid="warn"`.
+    Parameters
+    ----------
+    validated : list[str]
+        paths of the nodes validated during the run (every node
+        with params in eager mode, on a document not seen before; only
+        the nodes reached in lazy mode).
+    invalid : list[str]
+        paths of nodes found invalid.
+    warnings : list[str]
+        values replaced by their default under `on_invalid="warn"`.
 
-    Example::
-
-        exe.run(df, params=doc)
-        exe.report.validated   # ["term/cap_by_income", ...]
+    Examples
+    --------
+    ```python
+    exe.run(df, params=doc)
+    exe.report.validated   # ["term/cap_by_income", ...]
+    ```
     """
 
     validated: list[str] = field(default_factory=list)
@@ -37,10 +43,12 @@ class RunParams:
 
     `lazy` says the run validates a node only when it runs.
 
-    Example::
-
-        params = RunParams(nodes, doc, ParamsCache())
-        params.bundle(call.id, rows=len(df)).cap
+    Examples
+    --------
+    ```python
+    params = RunParams(nodes, doc, ParamsCache())
+    params.bundle(call.id, rows=len(df)).cap
+    ```
     """
 
     def __init__(self, nodes: dict[int, NodeParams], doc: Mapping[str, Any], cache: ParamsCache, lazy: bool = False):

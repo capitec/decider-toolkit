@@ -6,7 +6,7 @@ the rate card document `configs/<version>/rate_card_flex_loan.json` and the cap 
 """
 from __future__ import annotations
 
-from decikit import allow_fallback, branch, flow, missing_as, param, step
+from decikit.pipeline import allow_fallback, branch, flow, missing_as, param, step
 
 from credit_core import eligibility
 from credit_core.appetite import build_appetite_table

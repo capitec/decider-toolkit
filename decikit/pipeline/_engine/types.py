@@ -39,9 +39,11 @@ def plain_annotation(annotation: Any) -> Any:
 
     The metadata stays on the declaration, where tools read it.
 
-    Example::
-
-        plain_annotation(Annotated[float, Percent()])   # float
+    Examples
+    --------
+    ```python
+    plain_annotation(Annotated[float, Percent()])   # float
+    ```
     """
     return annotation.__origin__ if get_origin(annotation) is Annotated else annotation
 
@@ -99,9 +101,11 @@ def pydantic_ready(annotation: Any, _seen: tuple = ()) -> Any:
     """`annotation` with each `typing.TypedDict` in it rebuilt from `typing_extensions`, which pydantic takes on
     every Python; it refuses `typing`'s before 3.12.
 
-    Example::
-
-        TypeAdapter(list[pydantic_ready(Offer)]).validate_python([{"v": 1.0}])
+    Examples
+    --------
+    ```python
+    TypeAdapter(list[pydantic_ready(Offer)]).validate_python([{"v": 1.0}])
+    ```
     """
     if te.is_typeddict(annotation):
         if annotation in _seen:  # a TypedDict that holds itself stays as declared
@@ -205,9 +209,11 @@ def decimal_info(annotation: Any) -> DecimalInfo | None:
 
     A bare `Decimal` has no scale and raises `TypeError`.
 
-    Example::
-
-        decimal_info(Decimal[18, 2]).scale   # 2
+    Examples
+    --------
+    ```python
+    decimal_info(Decimal[18, 2]).scale   # 2
+    ```
     """
     try:
         return _decimal_info(annotation)

@@ -25,12 +25,14 @@ def to_postfix(e: Expr, slot: t.Callable[[str], int], consts: list[float]) -> tu
     `slot(name)` is where a name's value sits in the float array the kernel
     is given; literals are appended to `consts` and pushed by position.
 
-    Example::
-
-        consts = []
-        rows, depth = to_postfix(parse("x - 2"), {"x": 0}.__getitem__, consts)
-        code, lits = np.array(rows), np.array(consts)
-        evaluate(code.ctypes.data, 0, len(rows), lits.ctypes.data, (5.0,), depth)   # 3.0
+    Examples
+    --------
+    ```python
+    consts = []
+    rows, depth = to_postfix(parse("x - 2"), {"x": 0}.__getitem__, consts)
+    code, lits = np.array(rows), np.array(consts)
+    evaluate(code.ctypes.data, 0, len(rows), lits.ctypes.data, (5.0,), depth)   # 3.0
+    ```
     """
     rows: list[tuple[int, int]] = []
     depth = [0, 0]

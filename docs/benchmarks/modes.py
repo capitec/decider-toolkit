@@ -8,7 +8,7 @@ import time
 import numpy as np
 import polars as pl
 
-from decikit import flow, param
+from decikit.pipeline import flow, param
 from decikit._engine import Engine
 
 N = 1_000_000

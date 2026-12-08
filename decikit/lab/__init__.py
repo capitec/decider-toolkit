@@ -9,11 +9,13 @@ The names here are how all of them refer to a flow's parts: `describe(pipeline)`
 `FlowDescription` of `StepRef` nodes, `EdgeRef` edges and `ValueSlotRef` values, and a check
 finding or an experiment result points back at a step by its `StepRef`.
 
-Example::
-
-    from decikit.lab import checks, describe
-    checks.run(pipeline).ok
-    [n.path for n in describe(pipeline).nodes]
+Examples
+--------
+```python
+from decikit.lab import checks, describe
+checks.run(pipeline).ok
+[n.path for n in describe(pipeline).nodes]
+```
 """
 from decikit.lab._describe import describe, resolve_step, source_location
 from decikit.lab._refs import CONTRACT_VERSION, EdgeRef, FlowDescription, FlowRef, RecordRef, StepRef, ValueSlotRef

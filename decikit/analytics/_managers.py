@@ -23,12 +23,14 @@ class BoundFunction(DataclassStep, Bindable):
 
     An argument left out reads the input column of its own name, or keeps its default.
 
-    Example::
+    Examples
+    --------
+    ```python
+    @decikit_function(bind=BoundFunction.bind)
+    def margin(price: float, cost: float, floor: float = 0.0) -> float: ...
 
-        @decikit_function(bind=BoundFunction.bind)
-        def margin(price: float, cost: float, floor: float = 0.0) -> float: ...
-
-        margin.bind(price=input("p", missing=0.0), floor=param(1.0))
+    margin.bind(price=input("p", missing=0.0), floor=param(1.0))
+    ```
     """
 
     kind = "function"

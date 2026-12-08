@@ -5,7 +5,7 @@ the instalment the covenant is tested against, the master scale the grade is on,
 """
 from __future__ import annotations
 
-from decikit import allow_fallback, flow, param
+from decikit.pipeline import allow_fallback, flow, param
 
 from business_nested.pipeline import DECISION_OUTPUTS, build as build_assessment
 

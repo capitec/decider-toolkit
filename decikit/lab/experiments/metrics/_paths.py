@@ -24,9 +24,11 @@ class Flows(Summary):
 class BranchFlows(Metric):
     """How records flow through the flow's branch arms into each value of `outcome`.
 
-    Example::
-
-        BranchFlows(outcome="approved")
+    Examples
+    --------
+    ```python
+    BranchFlows(outcome="approved")
+    ```
     """
 
     type: t.Literal["branch_flows"] = "branch_flows"

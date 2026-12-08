@@ -31,21 +31,23 @@ class Check(BaseRegistryModule, root=True, group="checks"):
     `needs_data` when it only runs given a frame, and `executes` when it runs
     the flow. `run` yields findings built with `ctx.finding`.
 
-    Example::
+    Examples
+    --------
+    ```python
+    from typing import Literal
+    from decikit.lab.checks import Check
 
-        from typing import Literal
-        from decikit.lab.checks import Check
+    class NoPrint(Check):
+        type: Literal["no_print"] = "no_print"
+        code = "ACME002"
 
-        class NoPrint(Check):
-            type: Literal["no_print"] = "no_print"
-            code = "ACME002"
+        def run(self, ctx):
+            for node in ctx.calls():
+                ...
+                yield ctx.finding(node, "prints", fix="log instead")
 
-            def run(self, ctx):
-                for node in ctx.calls():
-                    ...
-                    yield ctx.finding(node, "prints", fix="log instead")
-
-        checks.run(pipeline, [checks.standard, NoPrint(severity="error")])
+    checks.run(pipeline, [checks.standard, NoPrint(severity="error")])
+    ```
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -86,11 +88,13 @@ class CheckContext:
     and `finding(...)` builds a `Finding` with code, check, step reference, file and
     line filled in, marked suppressed when the node or an ancestor suppresses it.
 
-    Example::
-
-        for node in ctx.calls():
-            src = ctx.source(node)
-            yield ctx.finding(node, "message", fix="do this", line=src.line(expr), expression="a * b")
+    Examples
+    --------
+    ```python
+    for node in ctx.calls():
+        src = ctx.source(node)
+        yield ctx.finding(node, "message", fix="do this", line=src.line(expr), expression="a * b")
+    ```
     """
 
     def __init__(self, pipeline: Any, params: Any = None, frame: Any = None) -> None:
@@ -193,14 +197,16 @@ def check(code: str, severity: Severity | str = Severity.WARNING, alias: str | N
     The alias defaults to the function's name. The result is a `Check` instance,
     ready for a `checks.run` list.
 
-    Example::
+    Examples
+    --------
+    ```python
+    @checks.check(code="ACME002", severity="warning")
+    def no_print(ctx):
+        for node in ctx.calls():
+            yield ctx.finding(node, "prints")
 
-        @checks.check(code="ACME002", severity="warning")
-        def no_print(ctx):
-            for node in ctx.calls():
-                yield ctx.finding(node, "prints")
-
-        checks.run(pipeline, [checks.standard, no_print])
+    checks.run(pipeline, [checks.standard, no_print])
+    ```
     """
     def wrap(fn: Callable) -> Check:
         tag = alias or fn.__name__

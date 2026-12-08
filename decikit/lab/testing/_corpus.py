@@ -36,10 +36,12 @@ def corpus(step: Any, baseline: float = 1.0) -> dict[str, pl.DataFrame]:
     first row, `"chunked"` the same rows in two chunks, `"empty"` no rows.
     A step with no inputs gets a one-row `"boundary"` holding only `case`.
 
-    Example::
-
-        for name, frame in corpus(pipeline).items():
-            assert_equivalent(pipeline, frame)
+    Examples
+    --------
+    ```python
+    for name, frame in corpus(pipeline).items():
+        assert_equivalent(pipeline, frame)
+    ```
     """
     plan = resolve(step)
     required = {v.name for c in plan.calls for i, v in zip(c.node.inputs, c.reads)

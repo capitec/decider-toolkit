@@ -2,7 +2,7 @@
 import json
 
 import pytest
-from decikit import FusedEngine
+from decikit.pipeline import FusedEngine
 from decikit.pipeline.config import JsonFileStore
 from decikit._tooling.serving import RequestHandler
 

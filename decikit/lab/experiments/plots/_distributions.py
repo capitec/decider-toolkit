@@ -16,9 +16,11 @@ class Distribution(Plot):
     each bin, or `"rows"` one histogram per scenario. Records below or above
     the bins show as one more bin at either end.
 
-    Example::
-
-        Distribution(metric="histogram", layout="rows", width=500)
+    Examples
+    --------
+    ```python
+    Distribution(metric="histogram", layout="rows", width=500)
+    ```
     """
 
     type: t.Literal["distribution"] = "distribution"
@@ -50,9 +52,11 @@ class Distribution(Plot):
 class Ranges(Plot):
     """A `Describe` metric per scenario: a line from min to max with a point at the mean.
 
-    Example::
-
-        Ranges(metric="describe")
+    Examples
+    --------
+    ```python
+    Ranges(metric="describe")
+    ```
     """
 
     type: t.Literal["ranges"] = "ranges"

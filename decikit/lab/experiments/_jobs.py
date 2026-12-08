@@ -28,9 +28,11 @@ class PartialResult(BaseModel):
     A cancelled or failed experiment run can report how many of its scenarios
     finished (`completed`) so the caller can resume or show what was lost.
 
-    Example::
-
-        PartialResult(description="3 of 5 scenarios", completed=3)
+    Examples
+    --------
+    ```python
+    PartialResult(description="3 of 5 scenarios", completed=3)
+    ```
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -47,13 +49,15 @@ class Job(BaseModel):
     (a paused `Session` is deliberately not a job). `JobHandle` mutates one and
     hands out these snapshots.
 
-    Example::
-
-        handle = JobHandle(job_id="j1", kind="experiment_run")
-        handle.start()
-        handle.progress(2, total=5)
-        handle.succeed()
-        handle.snapshot().status  # JobStatus.SUCCEEDED
+    Examples
+    --------
+    ```python
+    handle = JobHandle(job_id="j1", kind="experiment_run")
+    handle.start()
+    handle.progress(2, total=5)
+    handle.succeed()
+    handle.snapshot().status  # JobStatus.SUCCEEDED
+    ```
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -91,19 +95,21 @@ class JobHandle:
     `cancelled` (and `timed_out`) and stops. Terminal transitions are one-way:
     once a job has ended, later calls are ignored.
 
-    Example::
-
-        handle = JobHandle(job_id="j1", kind="check_run", timeout=30.0)
-        handle.start()
-        for i, row in enumerate(rows, 1):
-            if handle.cancelled:
-                break
-            if handle.timed_out:
-                handle.timeout()
-                break
-            handle.progress(i, total=len(rows))
-        else:
-            handle.succeed(result={"rows": len(rows)})
+    Examples
+    --------
+    ```python
+    handle = JobHandle(job_id="j1", kind="check_run", timeout=30.0)
+    handle.start()
+    for i, row in enumerate(rows, 1):
+        if handle.cancelled:
+            break
+        if handle.timed_out:
+            handle.timeout()
+            break
+        handle.progress(i, total=len(rows))
+    else:
+        handle.succeed(result={"rows": len(rows)})
+    ```
     """
 
     def __init__(self, job_id: str, kind: str, timeout: float | None = None):

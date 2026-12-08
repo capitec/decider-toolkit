@@ -68,18 +68,23 @@ def branch(condition: Any, *arms: Any, modifies: Sequence[str], name: str, id: s
     existing bool column `on_card`, the same as an identity step
     `def on_card(on_card: bool) -> bool: return on_card`.
 
-    Args:
-        modifies: the names the branch passes on; they keep their earlier
-            value on rows whose arm doesn't write them. Anything else an arm
-            (or the condition) writes stays inside the branch: reading it
-            after the branch, or emitting it by bare name, is an error, but
-            `.emit("name@path")` on the enclosing flow still outputs it.
-        suppress_checks: check aliases or codes to silence for every step inside.
+    Parameters
+    ----------
+    modifies : Sequence[str]
+        the names the branch passes on; they keep their earlier
+        value on rows whose arm doesn't write them. Anything else an arm
+        (or the condition) writes stays inside the branch: reading it
+        after the branch, or emitting it by bare name, is an error, but
+        `.emit("name@path")` on the enclosing flow still outputs it.
+    suppress_checks : Sequence[str]
+        check aliases or codes to silence for every step inside.
 
-    Example::
-
-        by_sector = branch(is_private, cap_private, cap_public, modifies=["term_cap"], name="by_sector")
-        flow(term_cap, by_sector, name="term").emit("is_private@term/by_sector/is_private")
+    Examples
+    --------
+    ```python
+    by_sector = branch(is_private, cap_private, cap_public, modifies=["term_cap"], name="by_sector")
+    flow(term_cap, by_sector, name="term").emit("is_private@term/by_sector/is_private")
+    ```
     """
     if not arms:
         raise WiringError(f"branch {name!r} needs at least one arm, got {len(arms)}")

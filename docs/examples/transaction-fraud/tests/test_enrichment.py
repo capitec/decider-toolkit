@@ -1,5 +1,5 @@
 import pytest
-from decikit import FusedEngine, InterpretedEngine, flow
+from decikit.pipeline import FusedEngine, InterpretedEngine, flow
 
 from fraud_interdiction import enrichment, vocab
 from fraud_interdiction.vocab import Mode, VelocityBand

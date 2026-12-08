@@ -26,10 +26,12 @@ class FusedRunner(SteppedRunner):
     once with a `FallbackWarning`, a kernel that splits at its first launch
     included, unless it is `@allow_fallback`.
 
-    Example::
-
-        exe = FusedEngine().bind(pipeline)
-        exe.run(df)
+    Examples
+    --------
+    ```python
+    exe = FusedEngine().bind(pipeline)
+    exe.run(df)
+    ```
     """
 
     fuse = True

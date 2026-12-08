@@ -1,5 +1,5 @@
 """Reasons, final validation and the outcome."""
-from decikit import flow, step
+from decikit.pipeline import flow, step
 
 from retail_credit import validation
 

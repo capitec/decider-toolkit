@@ -87,9 +87,11 @@ def numpy_dtype(annotation: Any) -> np.dtype:
 def jit(fn: Callable) -> tuple[str, Dispatcher]:
     """The content key of `fn` and its njit dispatcher, shared by every function of the same content.
 
-    Example::
-
-        key, dispatcher = jit(disposable_income)
+    Examples
+    --------
+    ```python
+    key, dispatcher = jit(disposable_income)
+    ```
     """
     key = fingerprint(fn)
     if isinstance(fn, Dispatcher):
@@ -129,9 +131,11 @@ def compile_call(node: CallNode) -> tuple[str, Callable, str | None, bool]:
     `@allow_fallback` says the author accepts the fallback. Only numba's
     compile-failure errors fall back; anything else raises.
 
-    Example::
-
-        key, fn, reason, declared = compile_call(plan.calls[0].node)
+    Examples
+    --------
+    ```python
+    key, fn, reason, declared = compile_call(plan.calls[0].node)
+    ```
     """
     prepared, helper_reason, undeclared = (_prepare_function(node.fn) if node.kind == "scalar"
                                            else (node.fn, None, ()))
@@ -419,9 +423,11 @@ def parameters(fn: Callable) -> tuple[str, ...]:
 def default_bundle(node: CallNode) -> tuple:
     """The params bundle of `node` with every param at its default; `()` for a node without params.
 
-    Example::
-
-        default_bundle(node).cap  # 48.0
+    Examples
+    --------
+    ```python
+    default_bundle(node).cap  # 48.0
+    ```
     """
     return NodeParams(node.origin.path, node.params).defaults if node.params else ()
 

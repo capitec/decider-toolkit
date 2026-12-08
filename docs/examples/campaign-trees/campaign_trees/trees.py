@@ -1,7 +1,7 @@
 """Checks on a tree document before it is published, and the diff between two versions of it."""
 from __future__ import annotations
 
-from decikit import TreeConfig
+from decikit.pipeline import TreeConfig
 
 
 def problems(tree: TreeConfig) -> list[str]:

@@ -16,12 +16,18 @@ from decikit.pipeline._engine.boundary.whole import check_series
 class ColumnPlan:
     """How one declared input crosses the boundary.
 
-    Args:
-        dtype: the frame's own dtype.
-        cast: the polars dtype exported instead, or `None` when the kind reads `dtype` as is.
-        scale: for a Decimal input, its scale: the column reads as the int64 mantissa at that scale.
-        arrow_type: set by `explain_boundary` only: the Arrow type nanoarrow reported.
-        error: set by `explain_boundary` only: why the column can't cross.
+    Parameters
+    ----------
+    dtype : pl.DataType
+        the frame's own dtype.
+    cast : pl.DataType | None
+        the polars dtype exported instead, or `None` when the kind reads `dtype` as is.
+    scale : int | None
+        for a Decimal input, its scale: the column reads as the int64 mantissa at that scale.
+    arrow_type : str | None
+        set by `explain_boundary` only: the Arrow type nanoarrow reported.
+    error : str | None
+        set by `explain_boundary` only: why the column can't cross.
     """
 
     name: str

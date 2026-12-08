@@ -7,7 +7,7 @@ expenses. `capacity_unit()` is everything that does: obligations, discretionary 
 """
 from __future__ import annotations
 
-from decikit import dag, flow
+from decikit.pipeline import dag, flow
 
 from credit_core import affordability, expense_norms
 

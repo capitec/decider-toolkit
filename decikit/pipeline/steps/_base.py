@@ -28,10 +28,12 @@ class Step(ABC):
     `loop`; a plain function converts automatically wherever a step is
     expected. Every step turns itself into IR through `to_ir`.
 
-    Example::
-
-        pipeline = step(disposable_income) | ratio | affordable
-        pipeline.parameters().defaults()
+    Examples
+    --------
+    ```python
+    pipeline = step(disposable_income) | ratio | affordable
+    pipeline.parameters().defaults()
+    ```
     """
 
     __slots__ = ("__weakref__",)
@@ -70,9 +72,11 @@ class Step(ABC):
     def named(self, name: str) -> Self:
         """A copy of this step under another name, e.g. to place it twice.
 
-        Example::
-
-            flow(cap, cap.named("cap_again"))
+        Examples
+        --------
+        ```python
+        flow(cap, cap.named("cap_again"))
+        ```
         """
         return self._replace(name=check_name(name))
 
@@ -85,10 +89,12 @@ class Step(ABC):
         chain: a key may be the original name or the current one. A key the
         step doesn't read or write is an error.
 
-        Example::
-
-            ratio.relabel(reads={"instalment": "monthly_instalment"}, writes={"ratio": "dti"})
-            ratio.relabel(writes={"ratio": "dti"}).relabel(writes={"dti": "dti_pct"})  # writes dti_pct
+        Examples
+        --------
+        ```python
+        ratio.relabel(reads={"instalment": "monthly_instalment"}, writes={"ratio": "dti"})
+        ratio.relabel(writes={"ratio": "dti"}).relabel(writes={"dti": "dti_pct"})  # writes dti_pct
+        ```
         """
         from decikit.pipeline._engine.ir.context import IRContext
         from decikit.pipeline._engine.ir.nodes import CallNode, iter_nodes
@@ -114,9 +120,11 @@ class Step(ABC):
     def parameters(self) -> ParamsSchema:
         """Every param this step needs, by node path, without running anything.
 
-        Example::
-
-            pipeline.parameters().defaults()   # a complete params document of defaults
+        Examples
+        --------
+        ```python
+        pipeline.parameters().defaults()   # a complete params document of defaults
+        ```
         """
         from decikit.pipeline._engine import to_ir
         from decikit.pipeline._engine.params.schema import parameters
@@ -126,10 +134,12 @@ class Step(ABC):
     def walk(self) -> Iterator[tuple[str, Step]]:
         """The authoring tree as `(path, step)` pairs; anonymous flows are transparent.
 
-        Example::
-
-            for path, s in pipeline.walk():
-                print(path, type(s).__name__)
+        Examples
+        --------
+        ```python
+        for path, s in pipeline.walk():
+            print(path, type(s).__name__)
+        ```
         """
         return _walk(self, "")
 
@@ -139,15 +149,17 @@ class Step(ABC):
         `engine` is an engine's tag (`"interpreted"`, `"stepped"`, `"fused"`,
         or an installed engine's) or an `Engine` instance, e.g.
         `FusedEngine(strict_compile=True)`, which raises instead of falling back.
-        `None` takes the default engine: fused, unless a `decikit.engine(...)`
+        `None` takes the default engine: fused, unless a `decikit.pipeline.engine(...)`
         block sets another.
 
-        Example::
-
-            exe = pipeline.compile()
-            exe.run({"income": 1000.0, "debt": 200.0})
-            with decikit.engine("interpreted"):
-                pipeline.compile()        # interpreted
+        Examples
+        --------
+        ```python
+        exe = pipeline.compile()
+        exe.run({"income": 1000.0, "debt": 200.0})
+        with decikit.pipeline.engine("interpreted"):
+            pipeline.compile()        # interpreted
+        ```
         """
         return _as_engine(engine).bind(self)
 
@@ -156,19 +168,21 @@ class Step(ABC):
 
         A frame returns a frame and a dict returns a dict, as `Executable.run`.
         `engine` is a tag or an `Engine` instance, as for `compile`; `None`
-        takes the default engine: fused, unless a `decikit.engine(...)` block
+        takes the default engine: fused, unless a `decikit.pipeline.engine(...)` block
         sets another. A `LazyFrame` with `engine=None` runs on the polars engine
         (the default's own settings when the default is a `PolarsEngine`), and returns a `LazyFrame` to collect, stream or
         sink; a numba engine named explicitly collects it first. Each call binds
         the pipeline again; for repeated runs, `compile` once instead.
 
-        Example::
-
-            out = pipeline.run(df, params={"term": {"cap_by_income": {"cap": 36.0}}})   # fused
-            with decikit.engine("interpreted"):                                        # instant while editing
-                out = pipeline.run(df)
-            pipeline.run(df, engine="stepped")
-            pipeline.run(pl.scan_parquet("in.parquet")).sink_parquet("out.parquet")   # polars
+        Examples
+        --------
+        ```python
+        out = pipeline.run(df, params={"term": {"cap_by_income": {"cap": 36.0}}})   # fused
+        with decikit.pipeline.engine("interpreted"):                                        # instant while editing
+            out = pipeline.run(df)
+        pipeline.run(df, engine="stepped")
+        pipeline.run(pl.scan_parquet("in.parquet")).sink_parquet("out.parquet")   # polars
+        ```
         """
         if engine is None and isinstance(data, pl.LazyFrame):
             default = _as_engine(None)
@@ -184,14 +198,16 @@ class Step(ABC):
         pauses at kernel boundaries only. Pass an instance for its settings,
         e.g. `InterpretedEngine(params_validation="lazy")`.
 
-        Example::
-
-            s = pipeline.session(df, engine="stepped")
-            s.break_at("term/cap_by_income")
-            s.resume()
-            s.set("term_cap", 36.0)
-            s.resume()
-            s.output()
+        Examples
+        --------
+        ```python
+        s = pipeline.session(df, engine="stepped")
+        s.break_at("term/cap_by_income")
+        s.resume()
+        s.set("term_cap", 36.0)
+        s.resume()
+        s.output()
+        ```
         """
         return _as_engine(engine).bind(self).session(data, params)
 
@@ -204,17 +220,19 @@ class DataclassStep(Step):
     positionally, in any order, with or without defaults. `name` is required;
     a subclass where it is optional redeclares it, keyword-only.
 
-    Example::
+    Examples
+    --------
+    ```python
+    @dataclass(frozen=True, slots=True, eq=False)
+    class Scaled(DataclassStep):
+        column: str
+        factor: float = 1.0
 
-        @dataclass(frozen=True, slots=True, eq=False)
-        class Scaled(DataclassStep):
-            column: str
-            factor: float = 1.0
+        def to_ir(self, ctx):
+            ...
 
-            def to_ir(self, ctx):
-                ...
-
-        Scaled("income", 2.0, name="doubled")
+    Scaled("income", 2.0, name="doubled")
+    ```
     """
 
     name: str
@@ -234,17 +252,19 @@ class Bindable(ABC):
     argument of `fn.bind`, is not one of its parameters: `fn.bind` sets it on
     what it returns.
 
-    Example::
+    Examples
+    --------
+    ```python
+    class PointsStep(ConfigurableStep, Bindable):
+        @classmethod
+        def bind(cls, function, /, scorecard, *, output_name="score") -> PointsStep:
+            return cls.from_bins(scorecard, output_name=output_name)
 
-        class PointsStep(ConfigurableStep, Bindable):
-            @classmethod
-            def bind(cls, function, /, scorecard, *, output_name="score") -> PointsStep:
-                return cls.from_bins(scorecard, output_name=output_name)
+    @decikit_function(bind=PointsStep.bind)
+    def points(scorecard: dict[str, ScoredBins], record: dict) -> float: ...
 
-        @decikit_function(bind=PointsStep.bind)
-        def points(scorecard: dict[str, ScoredBins], record: dict) -> float: ...
-
-        points.bind("card", scorecard=age_bins)   # a PointsStep named "card"
+    points.bind("card", scorecard=age_bins)   # a PointsStep named "card"
+    ```
     """
 
     __slots__ = ()
@@ -293,9 +313,11 @@ def _compose(step: Step, kind: str, old: tuple, new: dict | None, known: set[str
 def as_step(value: Any) -> Step:
     """`value` as a step: steps pass through, functions become `step(fn)`.
 
-    Example::
-
-        as_step(ratio)  # FunctionStep(name="ratio", ...)
+    Examples
+    --------
+    ```python
+    as_step(ratio)  # FunctionStep(name="ratio", ...)
+    ```
     """
     if isinstance(value, Step):
         return value

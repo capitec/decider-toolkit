@@ -4,7 +4,8 @@ import warnings
 from pathlib import Path
 
 import pytest
-from decikit import ConfigurableStep, DecisionTableConfig, HiddenStateWarning, InterpretedEngine
+from decikit import HiddenStateWarning
+from decikit.pipeline import ConfigurableStep, DecisionTableConfig, InterpretedEngine
 from decikit.lab import diff
 
 from fraud_interdiction.pipeline import build

@@ -99,9 +99,9 @@ dev = [
     "ortools>=9.12",
 ]
 docs = [
-    "zensical>=0.0.68; python_version >= '3.11'",
     "mkdocstrings[python]",
     "nbconvert",
+    "zensical>=0.1.5",
 ]
 
 # ── pytest ────────────────────────────────────────────────────────────────────

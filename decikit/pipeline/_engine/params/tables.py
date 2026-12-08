@@ -37,28 +37,36 @@ def param_table(
     rows or how many there are never recompiles; only changing `columns`
     does.
 
-    Args:
-        default: the rows used when the params document doesn't set them.
-        required: declare a table with no default rows; a document that
-            doesn't set it is invalid.
-        shared_key: read the rows from the document's top-level `"shared"`
-            entry under this key, so several steps use one table.
-        seeded_from: the config document the default rows were read from. Staging a config version
-            whose params document sets this table warns with `ShadowedTableWarning`, because the
-            params rows silently replace the document's.
-        allow_override: the params document is meant to replace the seeded rows; no warning for this table.
+    Parameters
+    ----------
+    default : Any
+        the rows used when the params document doesn't set them.
+    required : bool
+        declare a table with no default rows; a document that
+        doesn't set it is invalid.
+    shared_key : str | None
+        read the rows from the document's top-level `"shared"`
+        entry under this key, so several steps use one table.
+    seeded_from : str | None
+        the config document the default rows were read from. Staging a config version
+        whose params document sets this table warns with `ShadowedTableWarning`, because the
+        params rows silently replace the document's.
+    allow_override : bool
+        the params document is meant to replace the seeded rows; no warning for this table.
 
-    Example::
+    Examples
+    --------
+    ```python
+    def rate(score: int, rates: ParamTable = param_table({"floor": int, "rate": float},
+                                                     default=[{"floor": 0, "rate": 0.2}])) -> float:
+        r = 0.0
+        for i in range(len(rates.floor)):
+            if score >= rates.floor[i]:
+                r = rates.rate[i]
+        return r
 
-        def rate(score: int, rates: ParamTable = param_table({"floor": int, "rate": float},
-                                                         default=[{"floor": 0, "rate": 0.2}])) -> float:
-            r = 0.0
-            for i in range(len(rates.floor)):
-                if score >= rates.floor[i]:
-                    r = rates.rate[i]
-            return r
-
-        # params document: {"rate": {"rates": [{"floor": 0, "rate": 0.2}, {"floor": 600, "rate": 0.1}]}}
+    # params document: {"rate": {"rates": [{"floor": 0, "rate": 0.2}, {"floor": 600, "rate": 0.1}]}}
+    ```
     """
     if allow_override and seeded_from is None:
         raise TypeError("param_table: allow_override only applies with seeded_from")
@@ -93,9 +101,11 @@ def param_table(
 def table_type(schema: tuple[tuple[str, str], ...]) -> Any:
     """The pydantic type that checks a table's rows and returns them as columns; one object per schema.
 
-    Example::
-
-        TypeAdapter(table_type((("band", "int"),))).validate_python([{"band": 1}]).band   # array([1])
+    Examples
+    --------
+    ```python
+    TypeAdapter(table_type((("band", "int"),))).validate_python([{"band": 1}]).band   # array([1])
+    ```
     """
     row = TypedDict("Row", {c: _TYPES[k][0] for c, k in schema})
     row.__pydantic_config__ = ConfigDict(extra="forbid", strict=True)

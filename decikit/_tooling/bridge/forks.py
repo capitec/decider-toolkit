@@ -26,12 +26,16 @@ def checkpoint_key(session):
 def fork(step, frame, params, history, target, scenario, ir=None, forces=()):
     """One scenario from `target`: replay to it, apply the scenario's values and params, run to the end.
 
-    Args:
-        history: `(key, name, value)` overrides the original session made, in order.
-        target: the checkpoint key to fork at; `None` forks before anything runs.
-        scenario: `{"params": {...}, "overrides": {...}, "row": int | None}`; params
-            merge over the run's document and apply only to nodes that run after `target`.
-            Its `forces` replace the run's `forces` on the same branch or loop and record.
+    Parameters
+    ----------
+    history
+        `(key, name, value)` overrides the original session made, in order.
+    target
+        the checkpoint key to fork at; `None` forks before anything runs.
+    scenario
+        `{"params": {...}, "overrides": {...}, "row": int | None}`; params
+        merge over the run's document and apply only to nodes that run after `target`.
+        Its `forces` replace the run's `forces` on the same branch or loop and record.
     """
     s = InterpretedEngine().bind(step).session(frame, params)
     both = {(f["path"], f.get("row")): f for f in [*forces, *(scenario.get("forces") or ())]}

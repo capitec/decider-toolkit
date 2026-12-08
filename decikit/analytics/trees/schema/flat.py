@@ -179,13 +179,15 @@ class FlatRuleDocument(_FlatDocument):
     Nodes without an `id` get one from their path: the root is `"0"`, its
     `then` branch `"0.0"`, a cases node's `branches[2]` `"<id>.2"`.
 
-    Example (the `V3TreeDocument` example's logic, with path ids)::
+    Example (the `V3TreeDocument` example's logic, with path ids):
 
-        FlatRuleDocument(
-            rule={"rule": {"type": "unary", "condition": {"op": "<", "feature": "age", "threshold": 30},
-                           "then": {"type": "leaf", "result_idx": 0}}},
-            output={"data": [{"group": "young"}], "default": {"group": "adult"}, "dtypes": [("group", "String")]},
-        ).to_tree()
+    ```python
+    FlatRuleDocument(
+        rule={"rule": {"type": "unary", "condition": {"op": "<", "feature": "age", "threshold": 30},
+                       "then": {"type": "leaf", "result_idx": 0}}},
+        output={"data": [{"group": "young"}], "default": {"group": "adult"}, "dtypes": [("group", "String")]},
+    ).to_tree()
+    ```
     """
 
     type: t.Literal["flat_rule"] = "flat_rule"

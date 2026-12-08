@@ -36,11 +36,13 @@ class PolarsExecutable:
     `segments` lists them, with whether polars may stream each one, and
     `engine` is the engine document that bound it.
 
-    Example::
-
-        out = exe.run(pl.scan_parquet("applications.parquet"))
-        out.sink_parquet("decisions.parquet")
-        exe.segments   # ((("p/ratio", "p/affordable"), True), (("p/rank_income",), False), (("p/flag",), True))
+    Examples
+    --------
+    ```python
+    out = exe.run(pl.scan_parquet("applications.parquet"))
+    out.sink_parquet("decisions.parquet")
+    exe.segments   # ((("p/ratio", "p/affordable"), True), (("p/rank_income",), False), (("p/flag",), True))
+    ```
     """
 
     def __init__(self, step_or_ir: Any, bind: Callable[[IRNode], Executable], engine: Any = None):
@@ -91,11 +93,13 @@ class PolarsExecutable:
         `params` is validated against the whole pipeline before the plan is
         returned, so an invalid document fails here, not at `collect()`.
 
-        Example::
-
-            exe.run(pl.scan_parquet("in.parquet")).collect(engine="streaming")
-            exe.run(df)                                   # a DataFrame
-            exe.run({"income": 1000.0, "debt": 200.0})    # a dict
+        Examples
+        --------
+        ```python
+        exe.run(pl.scan_parquet("in.parquet")).collect(engine="streaming")
+        exe.run(df)                                   # a DataFrame
+        exe.run({"income": 1000.0, "debt": 200.0})    # a dict
+        ```
         """
         if trace is not None:
             raise EngineError("the polars engine records no trace; run the pipeline on the numba engine "
@@ -129,9 +133,11 @@ class PolarsExecutable:
     def fallbacks(self) -> dict[str, str]:
         """Every step that runs outside a compiled kernel, keyed by step path, with the reason why.
 
-        Example::
-
-            exe.fallbacks()   # {"order/order_total": "reads 'items' as list[dict], which no kernel takes"}
+        Examples
+        --------
+        ```python
+        exe.fallbacks()   # {"order/order_total": "reads 'items' as list[dict], which no kernel takes"}
+        ```
         """
         out: dict[str, str] = {}
         for seg in self._segments:

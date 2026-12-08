@@ -13,7 +13,7 @@ from typing import Callable
 
 from credit_core.adjustments import Overlay
 from credit_core.reason_codes import Code
-from decikit import ConfigurableStep
+from decikit.pipeline import ConfigurableStep
 from decikit.pipeline.config import JsonFileStore
 
 from governance.replayer import Replayer

@@ -79,17 +79,26 @@ def unpack(value: int) -> tuple[int, int, int, int]:
 class TraceEvent:
     """One decision-trace event, decoded: what ran, where, in what flow context.
 
-    Args:
-        schema_version: the envelope version this event was written against.
-        kind: the event kind (see `Kind`).
-        step: the 1-based index of the step's `Origin` in the run's constant table.
-        origin: the durable step reference — `Origin.id` — with its capture-time
-            `path` and `source`; `None` for an event with no step (a frame-scope marker).
-        arm: the branch arm (from 0), or `None` outside a branch.
-        iteration: the loop iteration (from 1), or `None` outside a loop.
-        record: the row index within the run the event belongs to; `None` for a
-            frame-scope event.
-        value: a fixed-width numeric payload for the kinds that carry one.
+    Parameters
+    ----------
+    schema_version : int
+        the envelope version this event was written against.
+    kind : Kind
+        the event kind (see `Kind`).
+    step : int
+        the 1-based index of the step's `Origin` in the run's constant table.
+    origin : Origin | None
+        the durable step reference — `Origin.id` — with its capture-time
+        `path` and `source`; `None` for an event with no step (a frame-scope marker).
+    arm : int | None
+        the branch arm (from 0), or `None` outside a branch.
+    iteration : int | None
+        the loop iteration (from 1), or `None` outside a loop.
+    record : int | None
+        the row index within the run the event belongs to; `None` for a
+        frame-scope event.
+    value : int | float | None
+        a fixed-width numeric payload for the kinds that carry one.
     """
 
     schema_version: int
@@ -128,9 +137,11 @@ def decode(headers: np.ndarray, table: StepTable, records: np.ndarray) -> list[T
     shift/mask unpack is vectorised; this is the driver's join step, where
     kernel-local step indices resolve to durable `Origin`s via `table`.
 
-    Example::
-
-        decode(np.array([pack(Kind.STEP, 1)]), StepTable((origin,)), np.array([0]))
+    Examples
+    --------
+    ```python
+    decode(np.array([pack(Kind.STEP, 1)]), StepTable((origin,)), np.array([0]))
+    ```
     """
     kinds, steps, arms, iters = _unpack(headers)
     rows = int(headers.shape[0])
@@ -160,8 +171,10 @@ def _unpack(headers: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, np
 def bitcast(value: Any) -> int:
     """A float64 as its int64 bits, losslessly, so a numeric value rides an int64 payload.
 
-    Example::
-
-        bitcast(42.125)  # 4631125384006467584
+    Examples
+    --------
+    ```python
+    bitcast(42.125)  # 4631125384006467584
+    ```
     """
     return int(np.float64(value).view(np.int64))

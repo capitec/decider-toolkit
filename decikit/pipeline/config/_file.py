@@ -16,10 +16,12 @@ class JsonFileStore(ConfigStore):
     A dotted key is a subdirectory, so `"credit.params"` is
     `{basepath}/1.2.0/credit/params.json`.
 
-    Example::
-
-        store = JsonFileStore(basepath="configs")
-        store.create_version({"params": {"cut": 0.7}})   # configs/0.0.0/params.json
+    Examples
+    --------
+    ```python
+    store = JsonFileStore(basepath="configs")
+    store.create_version({"params": {"cut": 0.7}})   # configs/0.0.0/params.json
+    ```
     """
 
     type: t.Literal["file:json"] = "file:json"

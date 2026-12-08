@@ -4,7 +4,7 @@ import math
 
 import polars as pl
 import pytest
-from decikit import InterpretedEngine
+from decikit.pipeline import InterpretedEngine
 
 from loan_granting import reasons
 from loan_granting.pipeline import build

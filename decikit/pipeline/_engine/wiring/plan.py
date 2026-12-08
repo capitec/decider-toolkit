@@ -12,16 +12,21 @@ from decikit.pipeline._engine.ir.nodes import BranchNode, CallNode, LoopNode, Se
 class NodeVersion:
     """One written value of a name: the state a runner stores and a reader reads.
 
-    Args:
-        id: position in `Plan.versions`; stable for one IR, never derived from paths.
-        producer: origin path of the node that wrote it; `None` for a pipeline
-            input column. A branch's merged value is produced by the branch, a
-            loop's carried value by the loop, a name read after an
-            unknown-lineage frame step by that frame step.
+    Parameters
+    ----------
+    id : int
+        position in `Plan.versions`; stable for one IR, never derived from paths.
+    producer : str | None
+        origin path of the node that wrote it; `None` for a pipeline
+        input column. A branch's merged value is produced by the branch, a
+        loop's carried value by the loop, a name read after an
+        unknown-lineage frame step by that frame step.
 
-    Example::
-
-        NodeVersion(3, "term_cap", "term/cap_by_income", float)
+    Examples
+    --------
+    ```python
+    NodeVersion(3, "term_cap", "term/cap_by_income", float)
+    ```
     """
 
     id: int
@@ -140,24 +145,34 @@ Resolved = Union[Call, Sequence, Branch, Loop, ScatterGather, FiniteStateMachine
 class Plan:
     """An IR with every name bound to a version: what runners and the compiler execute.
 
-    Args:
-        root: the resolved tree, same shape as the IR.
-        calls: every `Call` in execution order (a condition before its arms);
-            `calls[i].id == i`.
-        versions: every `NodeVersion`; `versions[i].id == i`.
-        inputs: the pipeline input columns, as declared by their first reader.
-            Their versions are the ones with `producer is None`.
-        outputs: output column name -> version: input columns, values nothing
-            reads, and emitted values (`"term_cap@term/cap_by_income"` for a
-            qualified emit). Frame columns no node reads pass through too,
-            unless dropped.
-        drops: names to leave out of the output, frame columns included.
-        chains: every produced version of each name, in production order.
+    Parameters
+    ----------
+    root : Resolved
+        the resolved tree, same shape as the IR.
+    calls : tuple[Call, ...]
+        every `Call` in execution order (a condition before its arms);
+        `calls[i].id == i`.
+    versions : tuple[NodeVersion, ...]
+        every `NodeVersion`; `versions[i].id == i`.
+    inputs : tuple[Input, ...]
+        the pipeline input columns, as declared by their first reader.
+        Their versions are the ones with `producer is None`.
+    outputs : dict[str, NodeVersion]
+        output column name -> version: input columns, values nothing
+        reads, and emitted values (`"term_cap@term/cap_by_income"` for a
+        qualified emit). Frame columns no node reads pass through too,
+        unless dropped.
+    drops : tuple[str, ...]
+        names to leave out of the output, frame columns included.
+    chains : dict[str, tuple[NodeVersion, ...]]
+        every produced version of each name, in production order.
 
-    Example::
-
-        plan = resolve(pipeline)
-        [v.producer for v in plan.chains["term_cap"]]
+    Examples
+    --------
+    ```python
+    plan = resolve(pipeline)
+    [v.producer for v in plan.chains["term_cap"]]
+    ```
     """
 
     root: Resolved

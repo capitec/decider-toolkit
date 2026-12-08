@@ -2,7 +2,7 @@
 from datetime import date
 
 import pytest
-from decikit import InterpretedEngine
+from decikit.pipeline import InterpretedEngine
 
 from business_nested import events, vocab
 

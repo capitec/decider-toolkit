@@ -81,37 +81,46 @@ def param(
 
     Params are configuration from the params document, the same for every
     record of a run; they are not request data. A request field is a plain
-    argument, read from the record by its name::
+    argument, read from the record by its name:
 
-        def affordable(ratio: float,                           # request field / earlier step's output
-                       min_ratio: float = param(0.3)) -> bool:  # config from the params document
-            return ratio >= min_ratio
+    ```python
+    def affordable(ratio: float,                           # request field / earlier step's output
+                   min_ratio: float = param(0.3)) -> bool:  # config from the params document
+        return ratio >= min_ratio
+    ```
 
     Every extra keyword (`ge`, `le`, `description`, ...) is passed to pydantic's
     `Field`, so the params document is validated against it.
 
-    Args:
-        default: the value used when the params document doesn't set it. Any
-            value works, including `None` and `bool`.
-        required: declare a param with no default; a params document that
-            doesn't set it is invalid.
-        shared_key: read the value from the document's top-level `"shared"`
-            entry under this key instead of from the step's own entry.
-        on_invalid: `"error"` fails, `"warn"` records a warning and uses the
-            default, `"default"` uses the default silently.
-
-    Example::
-
-        def cap_by_income(term_cap: float,
-                          cap: float = param(48.0, ge=6, le=60),
-                          base_rate: float = param(5.0, shared_key="base_rate")) -> float:
-            return min(term_cap, cap)
-
-        cap_by_income(60.0)  # 48.0: the function is still plain Python
-
     A `bool` or `None` default comes back as a marker that tests like its
     value (`if flag:` works on a direct call), but `flag is False` doesn't
     hold; write `if not flag:`. Param names must be Python identifiers.
+
+    Parameters
+    ----------
+    default : Any
+        the value used when the params document doesn't set it. Any
+        value works, including `None` and `bool`.
+    required : bool
+        declare a param with no default; a params document that
+        doesn't set it is invalid.
+    shared_key : str | None
+        read the value from the document's top-level `"shared"`
+        entry under this key instead of from the step's own entry.
+    on_invalid : OnInvalid
+        `"error"` fails, `"warn"` records a warning and uses the
+        default, `"default"` uses the default silently.
+
+    Examples
+    --------
+    ```python
+    def cap_by_income(term_cap: float,
+                      cap: float = param(48.0, ge=6, le=60),
+                      base_rate: float = param(5.0, shared_key="base_rate")) -> float:
+        return min(term_cap, cap)
+
+    cap_by_income(60.0)  # 48.0: the function is still plain Python
+    ```
     """
     if required == (default is not _NO_DEFAULT):
         raise TypeError("param() takes either a default or required=True, not both or neither")
@@ -130,12 +139,14 @@ def missing_as(value: Any) -> Any:
     (`missing_as(None)` is refused). A `bool` fill comes back as a marker
     that tests like its value on a direct call; use `if not x:`, not `x is False`.
 
-    Example::
-
-        def score(bureau_score: float = missing_as(0.0),
-                  deceased: bool = missing_as(False),
-                  bonus: float | None = None) -> float:
-            return bureau_score * 0.01
+    Examples
+    --------
+    ```python
+    def score(bureau_score: float = missing_as(0.0),
+              deceased: bool = missing_as(False),
+              bonus: float | None = None) -> float:
+        return bureau_score * 0.01
+    ```
     """
     if value is None:
         raise TypeError("missing_as(None) fills a null with a null; annotate the input `T | None` instead")
@@ -149,12 +160,14 @@ def input(name: str, *, missing: Any = _NO_DEFAULT) -> InputRef:
     to `BoundFunction` is bound as a step (`fn.bind(arg=input("col"))`); a plain function
     reads its arguments by name.
 
-    Example::
+    Examples
+    --------
+    ```python
+    @decikit_function(bind=BoundFunction.bind)
+    def margin(price: float, cost: float) -> float:
+        return price - cost
 
-        @decikit_function(bind=BoundFunction.bind)
-        def margin(price: float, cost: float) -> float:
-            return price - cost
-
-        margin.bind(price=input("list_price", missing=0.0))
+    margin.bind(price=input("list_price", missing=0.0))
+    ```
     """
     return InputRef(name, missing)

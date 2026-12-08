@@ -1,0 +1,37 @@
+
+
+.md-typeset table:not([class]) {
+    background: none;
+    border-radius: 8px;
+    border-width: 1.2px;
+}
+
+.md-typeset table:not([class]) th {
+    border-bottom: 1.1px solid var(--md-primary-fg-color);
+}
+
+/* Links inside tables: no underline */
+.md-typeset table:not([class]) a {
+    text-decoration: none;
+}
+
+/* Stretch a table to span the full content width (tables wrapped in `.table-full`).
+   Material sizes tables to their content by default; this forces 100% width and
+   gives the description column the remaining space. */
+.md-typeset .table-full table:not([class]) {
+    display: table;
+    width: 100%;
+}
+
+.md-typeset .table-full table:not([class]) td:first-child,
+.md-typeset .table-full table:not([class]) th:first-child {
+    white-space: nowrap;
+    width: 1%;
+}
+
+/* Prevent wrapping in the first column for tables wrapped in `.nowrap-first` */
+.md-typeset .nowrap-first table td:first-child,
+.md-typeset .nowrap-first table th:first-child {
+    white-space: nowrap;
+    width: 1%;
+}

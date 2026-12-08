@@ -4,7 +4,7 @@ import json
 import math
 import warnings
 
-from decikit import ConfigurableStep, InterpretedEngine, flow, step
+from decikit.pipeline import ConfigurableStep, InterpretedEngine, flow, step
 from decikit.exceptions import HiddenStateWarning
 from decikit.lab import diff
 

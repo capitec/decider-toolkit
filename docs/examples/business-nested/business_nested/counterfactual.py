@@ -8,7 +8,7 @@ from __future__ import annotations
 import copy
 from functools import cache
 
-from decikit import Executable, InterpretedEngine, flow
+from decikit.pipeline import Executable, InterpretedEngine, flow
 
 from business_nested import structure
 from business_nested.entity import entity_unit

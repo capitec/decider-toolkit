@@ -23,10 +23,12 @@ class Visit(t.NamedTuple):
 class Route(t.NamedTuple):
     """One way through a tree: the nodes passed, root first, and the output row it ends at (-1 for the default).
 
-    Example::
-
-        def depth(route: Route, tree: Tree) -> dict:
-            return {"depth": len(route.visits), "hit": route.result_idx >= 0}
+    Examples
+    --------
+    ```python
+    def depth(route: Route, tree: Tree) -> dict:
+        return {"depth": len(route.visits), "hit": route.result_idx >= 0}
+    ```
     """
 
     visits: t.Tuple[Visit, ...]

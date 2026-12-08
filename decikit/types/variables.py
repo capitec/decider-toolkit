@@ -9,10 +9,12 @@ class SpecialValue(BaseModel):
     `code` is the raw value in the data; `None` means the value is missing (null).
     Make your own by creating another instance (or subclassing for a shared base).
 
-    Example::
-
-        NO_BUREAU = SpecialValue(name="no_bureau", code=-999)
-        Bin(special=NO_BUREAU)
+    Examples
+    --------
+    ```python
+    NO_BUREAU = SpecialValue(name="no_bureau", code=-999)
+    Bin(special=NO_BUREAU)
+    ```
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")

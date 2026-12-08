@@ -39,9 +39,11 @@ class Validation:
     def check(self, rows: int | None = None) -> Validation:
         """Raise `ParamsError` if invalid; otherwise return self.
 
-        Example::
-
-            bundle = validate_node(node, doc).check(rows=len(df)).bundle
+        Examples
+        --------
+        ```python
+        bundle = validate_node(node, doc).check(rows=len(df)).bundle
+        ```
         """
         if self.status is Status.INVALID:
             suffix = f" (affects {rows} row{'' if rows == 1 else 's'})" if rows is not None else ""
@@ -79,10 +81,12 @@ def validate_node(node: NodeParams, doc: Mapping) -> Validation:
     or is replaced by its default when its param says `on_invalid="warn"` or
     `"default"`.
 
-    Example::
-
-        result = validate_node(node, {"term": {"cap_by_income": {"cap": 36.0}}})
-        result.status, result.bundle.cap  # Status.OK, 36.0
+    Examples
+    --------
+    ```python
+    result = validate_node(node, {"term": {"cap_by_income": {"cap": 36.0}}})
+    result.status, result.bundle.cap  # Status.OK, 36.0
+    ```
     """
     local = _local_view(doc, node.path)
     if not isinstance(local, Mapping):
@@ -124,9 +128,11 @@ def validate_node(node: NodeParams, doc: Mapping) -> Validation:
 def document_key(doc: Mapping) -> str:
     """A content hash identifying a params document; equal documents share a key.
 
-    Example::
-
-        key = document_key({"shared": {"base_rate": 5.0}})
+    Examples
+    --------
+    ```python
+    key = document_key({"shared": {"base_rate": 5.0}})
+    ```
     """
     # ponytail: JSON content only; key non-JSON values (DataFrames) by identity when table params arrive.
     return hashlib.sha256(json.dumps(doc, sort_keys=True).encode()).hexdigest()
@@ -135,9 +141,11 @@ def document_key(doc: Mapping) -> str:
 def merge(base: Mapping | None, extra: Mapping | None) -> dict:
     """`extra` merged over `base`, nested dicts merged key by key; neither is changed.
 
-    Example::
-
-        merge({"term": {"cap": 36.0, "floor": 6.0}}, {"term": {"cap": 48.0}})   # cap 48.0, floor 6.0
+    Examples
+    --------
+    ```python
+    merge({"term": {"cap": 36.0, "floor": 6.0}}, {"term": {"cap": 48.0}})   # cap 48.0, floor 6.0
+    ```
     """
     out = dict(base or {})
     for k, v in (extra or {}).items():
@@ -148,13 +156,15 @@ def merge(base: Mapping | None, extra: Mapping | None) -> dict:
 class ParamsCache:
     """Validation results per (params document, node path); a document seen before is never revalidated.
 
-    Example::
-
-        cache = ParamsCache()
-        key = document_key(doc)
-        cache.status(key, node.path)            # Status.UNKNOWN
-        bundle = cache.validate(key, doc, node).check().bundle
-        cache.status(key, node.path)            # Status.OK
+    Examples
+    --------
+    ```python
+    cache = ParamsCache()
+    key = document_key(doc)
+    cache.status(key, node.path)            # Status.UNKNOWN
+    bundle = cache.validate(key, doc, node).check().bundle
+    cache.status(key, node.path)            # Status.OK
+    ```
     """
 
     # ponytail: unbounded; add eviction when a long-lived server sees many distinct documents.
@@ -168,9 +178,11 @@ class ParamsCache:
         The document is treated as immutable: one edited in place and passed
         again keeps its old key, so pass an edited copy instead.
 
-        Example::
-
-            cache.key(doc) == document_key(doc)   # True; the second call with `doc` costs nothing
+        Examples
+        --------
+        ```python
+        cache.key(doc) == document_key(doc)   # True; the second call with `doc` costs nothing
+        ```
         """
         # One slot holding the document itself, so its id can't be reused by another object while cached.
         # ponytail: one document per cache; a small dict if callers alternate documents on one executable.
@@ -199,9 +211,11 @@ def check_namespaces(doc: Mapping[str, Any], nodes: Mapping[Any, NodeParams]) ->
     The error lists every step with params and its param names. An empty
     entry (`{}`) is accepted anywhere: it sets nothing.
 
-    Example::
-
-        check_namespaces({"kap": {"cap": 12.0}}, nodes)   # ParamsError: ... Did you mean 'cap'?
+    Examples
+    --------
+    ```python
+    check_namespaces({"kap": {"cap": 12.0}}, nodes)   # ParamsError: ... Did you mean 'cap'?
+    ```
     """
     if not isinstance(doc, Mapping):
         raise ParamsError(f"a params document is a mapping of step paths, got {type(doc).__name__}")

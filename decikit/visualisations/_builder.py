@@ -19,13 +19,15 @@ class PlotBuilder:
     suffix (`"bin:N"`) or an `altair` channel object; extra keyword arguments
     are further encoding channels (`color`, `tooltip`, `xOffset`, ...).
 
-    Example::
-
-        (PlotBuilder(table)
-            .add_bar_plot(x="bin", y="count_share")
-            .add_line_plot(x="bin", y="woe", secondary_axis=True)
-            .add_title("income")
-            .save("income.html"))
+    Examples
+    --------
+    ```python
+    (PlotBuilder(table)
+        .add_bar_plot(x="bin", y="count_share")
+        .add_line_plot(x="bin", y="woe", secondary_axis=True)
+        .add_title("income")
+        .save("income.html"))
+    ```
     """
 
     def __init__(self, table: t.Any):

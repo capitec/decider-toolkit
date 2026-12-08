@@ -29,10 +29,12 @@ class LoadedData(BaseModel):
     content fingerprint) a run manifest binds; `suggested_key` is the record-key
     suggestion, `None` when no column looks like an id.
 
-    Example::
-
-        data = LoadedData.from_frame(frame, dataset="loans")
-        data.summary.row_count, data.summary.columns, data.suggested_key
+    Examples
+    --------
+    ```python
+    data = LoadedData.from_frame(frame, dataset="loans")
+    data.summary.row_count, data.summary.columns, data.suggested_key
+    ```
     """
 
     summary: InputFingerprint
@@ -78,9 +80,11 @@ def read(source: Any, *, format: str | None = None) -> pl.DataFrame:
     JSON is one object per line (a Redshift UNLOAD) or an array of objects.
     `format` is required only when the source has no file extension.
 
-    Example::
-
-        df = read("loans.parquet")
+    Examples
+    --------
+    ```python
+    df = read("loans.parquet")
+    ```
     """
     try:
         return _read(source, format)

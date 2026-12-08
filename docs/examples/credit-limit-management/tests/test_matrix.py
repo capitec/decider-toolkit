@@ -3,7 +3,7 @@ from datetime import date
 
 import polars as pl
 import pytest
-from decikit import ConfigurableStep
+from decikit.pipeline import ConfigurableStep
 from decikit.lab import diff
 
 from limit_mgmt import overlays

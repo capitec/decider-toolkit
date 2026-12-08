@@ -133,10 +133,12 @@ def fused_kernel(program: tuple, outputs: tuple[tuple, ...], variables: tuple[np
     loop-iteration context. The signature then is
     `kernel(n, cols, valids, params, flats, sinks, outs, header, cursor, offsets)`.
 
-    Example::
-
-        kernel = fused_kernel((Spec(key, fn, (("col", 0),), (np.dtype("f8"),), False),), (("res", 0, 0),))
-        kernel(n, (x,), (), (), (), (), (out,))
+    Examples
+    --------
+    ```python
+    kernel = fused_kernel((Spec(key, fn, (("col", 0),), (np.dtype("f8"),), False),), (("res", 0, 0),))
+    kernel(n, (x,), (), (), (), (), (out,))
+    ```
     """
     trace = trace_refs is not None
     key = (_key(program), outputs, variables, trace, trace_refs)

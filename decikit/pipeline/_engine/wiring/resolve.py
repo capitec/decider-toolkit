@@ -37,10 +37,12 @@ def resolve(ir: Any) -> Plan:
     `name@path` whose path produces no such name, a `modifies` name no arm
     writes, and a `carries` name the loop body never writes.
 
-    Example::
-
-        plan = resolve(pipeline)
-        plan.outputs["term_cap"].producer   # "term/by_sector"
+    Examples
+    --------
+    ```python
+    plan = resolve(pipeline)
+    plan.outputs["term_cap"].producer   # "term/by_sector"
+    ```
     """
     if not isinstance(ir, IRNode):
         from decikit.pipeline._engine.ir.context import to_ir

@@ -2,7 +2,8 @@
 import json
 import warnings
 
-from decikit import ConfigurableStep, HiddenStateWarning, InterpretedEngine
+from decikit import HiddenStateWarning
+from decikit.pipeline import ConfigurableStep, InterpretedEngine
 from decikit.lab import diff
 
 from credit_core.pipeline import build

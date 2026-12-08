@@ -47,9 +47,11 @@ class FunctionStep(DataclassStep, Bindable):
     def outputs(self) -> tuple[str, ...]:
         """The names this step writes, after any `relabel`.
 
-        Example::
-
-            probability_default.bind().relabel(writes={"probability_default": "pd"}).outputs  # ("pd",)
+        Examples
+        --------
+        ```python
+        probability_default.bind().relabel(writes={"probability_default": "pd"}).outputs  # ("pd",)
+        ```
         """
         renamed = dict(self.writes)
         return tuple(renamed.get(n, n) for n in self.written)
@@ -61,9 +63,11 @@ class FunctionStep(DataclassStep, Bindable):
         A step writing the fields of a `NamedTuple` gives that tuple of names, so
         `input(split.output.low)` follows a rename and a typo fails at once.
 
-        Example::
-
-            pd = probability_default.bind(credit_score=input(score.output, missing=10))
+        Examples
+        --------
+        ```python
+        pd = probability_default.bind(credit_score=input(score.output, missing=10))
+        ```
         """
         names = self.outputs
         if len(names) == 1:
@@ -85,10 +89,12 @@ class FunctionStep(DataclassStep, Bindable):
         of the `NamedTuple` it returns; rename with `relabel`. `nogil` and
         `suppress_checks` come from `decikit_function(compile=...)`.
 
-        Example::
-
-            strict = credit_score.bind(base_score=600)   # FunctionStep.bind(credit_score, base_score=600)
-            pd = probability_default.bind(credit_score=input("score", missing=10), base_score=param(600))
+        Examples
+        --------
+        ```python
+        strict = credit_score.bind(base_score=600)   # FunctionStep.bind(credit_score, base_score=600)
+        pd = probability_default.bind(credit_score=input("score", missing=10), base_score=param(600))
+        ```
         """
         first = function.overloads[0]
         # The public name is the column, not the first overload's own (`_scaled` for `decikit_function(_scaled, name="scaled")`).
@@ -99,9 +105,11 @@ class FunctionStep(DataclassStep, Bindable):
     def with_defaults(self, **values: Any) -> FunctionStep:
         """A copy wired by `values`: a value or `param(...)` for a param, `input(...)` for an input.
 
-        Example::
-
-            strict = cap_by_income.with_defaults(cap=36.0)
+        Examples
+        --------
+        ```python
+        strict = cap_by_income.with_defaults(cap=36.0)
+        ```
         """
         inputs, params, _ = harvest(self.fn, self.written)
         kinds = {**{i.arg: "input" for i in inputs}, **{p.name: "param" for p in params}}
@@ -118,10 +126,12 @@ class FunctionStep(DataclassStep, Bindable):
     def with_compile(self, properties: CompileProperties | None = None, /, **changes: Any) -> FunctionStep:
         """A copy compiled with `properties`, or with this step's own after `changes`.
 
-        Example::
-
-            fast = ratio.bind().with_compile(nogil=True)
-            safe = ratio.bind().with_compile(SAFE_PROPERTIES, nogil=False)
+        Examples
+        --------
+        ```python
+        fast = ratio.bind().with_compile(nogil=True)
+        safe = ratio.bind().with_compile(SAFE_PROPERTIES, nogil=False)
+        ```
         """
         current = properties or CompileProperties(self.nogil, tuple(self.suppress_checks))
         made = replace(current, **changes)
@@ -169,34 +179,45 @@ def step(
 
     Plain arguments are request fields (or earlier steps' outputs), read per
     record by name. `param()` arguments are configuration from the params
-    document, fixed for the run; never declare request data as a `param()`::
+    document, fixed for the run; never declare request data as a `param()`:
 
-        def affordable(ratio: float, min_ratio: float = param(0.3)) -> bool:
-            return ratio >= min_ratio   # ratio: per record; min_ratio: params document
+    ```python
+    def affordable(ratio: float, min_ratio: float = param(0.3)) -> bool:
+        return ratio >= min_ratio   # ratio: per record; min_ratio: params document
+    ```
 
-    Args:
-        name: the step's name in paths (default: the function's name).
-        output: the one name it writes (default: the function's name, or
-            `name` for a lambda; the fields of a returned `NamedTuple`). Several steps writing one name in a `flow`
-            is a waterfall: later wins.
-        outputs: several names it writes; the return annotation must be a
-            `tuple[...]` of the same length.
-        nogil: release the GIL in compiled code.
-        id: an optional opaque 12-hex durable id (`"0123abcdef45"`), carried in
-            the step's `Origin` alongside name/path/source.
-        suppress_checks: check aliases or codes to silence for this step (by alias, e.g. `"int64_overflow"`, or code).
+    Parameters
+    ----------
+    name : str | None
+        the step's name in paths (default: the function's name).
+    output : str | None
+        the one name it writes (default: the function's name, or
+        `name` for a lambda; the fields of a returned `NamedTuple`). Several steps writing one name in a `flow`
+        is a waterfall: later wins.
+    outputs : tuple[str, ...] | None
+        several names it writes; the return annotation must be a
+        `tuple[...]` of the same length.
+    nogil : bool
+        release the GIL in compiled code.
+    id : str | None
+        an optional opaque 12-hex durable id (`"0123abcdef45"`), carried in
+        the step's `Origin` alongside name/path/source.
+    suppress_checks : Sequence[str]
+        check aliases or codes to silence for this step (by alias, e.g. `"int64_overflow"`, or code).
 
-    Example::
+    Examples
+    --------
+    ```python
+    @step(output="term_cap", suppress_checks=["int64_overflow"])
+    def cap_by_income(term_cap: float, cap: float = param(48.0)) -> float:
+        return min(term_cap, cap)
 
-        @step(output="term_cap", suppress_checks=["int64_overflow"])
-        def cap_by_income(term_cap: float, cap: float = param(48.0)) -> float:
-            return min(term_cap, cap)
+    @step(outputs=("band", "band_score"))
+    def banding(ratio: float) -> tuple[int, float]:
+        return (1, 10.0) if ratio > 2 else (0, 0.0)
 
-        @step(outputs=("band", "band_score"))
-        def banding(ratio: float) -> tuple[int, float]:
-            return (1, 10.0) if ratio > 2 else (0, 0.0)
-
-        double = step(lambda x: x * 2, name="dbl")   # writes "dbl"
+    double = step(lambda x: x * 2, name="dbl")   # writes "dbl"
+    ```
     """
     if output is not None and outputs is not None:
         raise TypeError("step() takes output= or outputs=, not both")

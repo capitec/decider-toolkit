@@ -35,14 +35,16 @@ class IRContext:
     A `ConfigurableStep` usually needs one of two helpers: `ctx.call` for one
     function called per row, or `ctx.expand` to assemble other steps.
 
-    Example::
+    Examples
+    --------
+    ```python
+    class Scaled(ConfigurableStep):
+        column: str
+        factor: Value[float]
 
-        class Scaled(ConfigurableStep):
-            column: str
-            factor: Value[float]
-
-            def to_ir(self, ctx):
-                return ctx.call(self, scale, inputs={"x": self.column}, values={"factor": self.factor})
+        def to_ir(self, ctx):
+            return ctx.call(self, scale, inputs={"x": self.column}, values={"factor": self.factor})
+    ```
     """
 
     path: str = ""
@@ -95,11 +97,13 @@ class IRContext:
 
         For a `ConfigurableStep` whose `to_ir` assembles other steps.
 
-        Example::
-
-            class Affordability(ConfigurableStep):
-                def to_ir(self, ctx):
-                    return ctx.expand(self, flow(disposable_income, ratio))
+        Examples
+        --------
+        ```python
+        class Affordability(ConfigurableStep):
+            def to_ir(self, ctx):
+                return ctx.expand(self, flow(disposable_income, ratio))
+        ```
         """
         node = self.child(owner.name).build(helper)
         return replace(node, origin=self.origin(owner))
@@ -111,15 +115,19 @@ class IRContext:
         defaults to the type of the ref's default. A literal goes in the
         node's `consts` as `(arg, literal)`, a `ParamDecl` in its `params`.
 
-        Args:
-            arg: the function argument a scalar call feeds, whatever the
-                ref's param is called in the params document.
+        Parameters
+        ----------
+        arg : str | None
+            the function argument a scalar call feeds, whatever the
+            ref's param is called in the params document.
 
-        Example::
-
-            ctx.value(0.7)                                            # 0.7
-            ctx.value(ParamRef(param="hi_thresh", default=0.7), float, arg="threshold")
-            # ParamDecl("hi_thresh", float, 0.7, arg="threshold")
+        Examples
+        --------
+        ```python
+        ctx.value(0.7)                                            # 0.7
+        ctx.value(ParamRef(param="hi_thresh", default=0.7), float, arg="threshold")
+        # ParamDecl("hi_thresh", float, 0.7, arg="threshold")
+        ```
         """
         from decikit.pipeline.steps import ParamRef
 
@@ -140,26 +148,32 @@ class IRContext:
     ) -> CallNode:
         """A scalar `CallNode` for `owner` calling `fn` per row, read from `fn`'s signature like `step(fn)`.
 
-        Args:
-            inputs: function argument -> column it reads, for arguments not
-                reading the column of their own name.
-            outputs: the names `fn` writes (default: `owner.name`); several
-                need a `tuple[...]` return annotation.
-            values: function argument -> a config's `Value[T]` field. A
-                literal is passed as is; a `ParamRef` becomes a param, so
-                retuning it never rebuilds anything.
+        Parameters
+        ----------
+        inputs : Mapping[str, str] | None
+            function argument -> column it reads, for arguments not
+            reading the column of their own name.
+        outputs : Sequence[str] | None
+            the names `fn` writes (default: `owner.name`); several
+            need a `tuple[...]` return annotation.
+        values : Mapping[str, Any] | None
+            function argument -> a config's `Value[T]` field. A
+            literal is passed as is; a `ParamRef` becomes a param, so
+            retuning it never rebuilds anything.
 
-        Example::
+        Examples
+        --------
+        ```python
+        def threshold(x: float, cut: float) -> bool:
+            return x > cut
 
-            def threshold(x: float, cut: float) -> bool:
-                return x > cut
+        class Threshold(ConfigurableStep):
+            column: str
+            cut: Value[float]
 
-            class Threshold(ConfigurableStep):
-                column: str
-                cut: Value[float]
-
-                def to_ir(self, ctx):
-                    return ctx.call(self, threshold, inputs={"x": self.column}, values={"cut": self.cut})
+            def to_ir(self, ctx):
+                return ctx.call(self, threshold, inputs={"x": self.column}, values={"cut": self.cut})
+        ```
         """
         from decikit.pipeline._engine.params.harvest import harvest
 
@@ -187,9 +201,11 @@ class IRContext:
         `schema` maps each column to its dtype; the param carries it so rows
         are checked when they arrive.
 
-        Example::
-
-            ctx.table(TableRef(table="prices"), {"product": "str", "rate": "float"})
+        Examples
+        --------
+        ```python
+        ctx.table(TableRef(table="prices"), {"product": "str", "rate": "float"})
+        ```
         """
         if isinstance(value, FrameDoc):
             return value
@@ -206,10 +222,12 @@ def to_ir(step: Any) -> IRNode:
     `shared`, and shared params agree on their type. Unchanged steps return
     the IR built before.
 
-    Example::
-
-        from decikit.pipeline.ir import to_ir
-        ir = to_ir(pipeline)
+    Examples
+    --------
+    ```python
+    from decikit.pipeline.ir import to_ir
+    ir = to_ir(pipeline)
+    ```
     """
     return _build(step)[0]
 
@@ -217,9 +235,11 @@ def to_ir(step: Any) -> IRNode:
 def step_map(step: Any) -> dict[str, Step]:
     """The step object behind each node path of `to_ir(step)`, conditions, arms and loop bodies included.
 
-    Example::
-
-        step_map(pipeline)["term/by_sector/cap_private"]  # the FunctionStep
+    Examples
+    --------
+    ```python
+    step_map(pipeline)["term/by_sector/cap_private"]  # the FunctionStep
+    ```
     """
     return _build(step)[1]
 

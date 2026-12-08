@@ -39,11 +39,13 @@ class Adapter(Protocol):
 class PassThroughAdapter:
     """Collects every event it receives, for inspection; a named pass-through.
 
-    Example::
-
-        adapter = PassThroughAdapter()
-        exe.run(df, trace=TraceSink(adapter))
-        adapter.events[0].kind
+    Examples
+    --------
+    ```python
+    adapter = PassThroughAdapter()
+    exe.run(df, trace=TraceSink(adapter))
+    adapter.events[0].kind
+    ```
     """
 
     def __init__(self) -> None:
@@ -56,27 +58,34 @@ class PassThroughAdapter:
 class TraceSink:
     """Where a run's decision evidence goes: capture, conservation, adapter handoff.
 
-    Args:
-        adapter: an `Adapter` that also receives each event (to transform,
-            redact, enrich or export); the sink always retains events for
-            inspection, so leaving it unset is a pass-through.
-        max_events: drop events past this many (reported as `dropped`), so a
-            high-volume batch run cannot grow unbounded.
-        sample_rate: keep this fraction of events (a deterministic 1-in-N
-            sample), for batch runs where full capture is not wanted.
-        strict: raise `TraceLossError` when a kernel emits fewer events than it
-            declared (conservation); when false, count it as `dropped` instead.
-
     Events are ordered within one record's stream; cross-record order is the
     driver's, unspecified. `status()` reports delivery and loss, never silently.
 
     Not thread-safe: use one per call.
 
-    Example::
+    Parameters
+    ----------
+    adapter : Adapter | None
+        an `Adapter` that also receives each event (to transform,
+        redact, enrich or export); the sink always retains events for
+        inspection, so leaving it unset is a pass-through.
+    max_events : int | None
+        drop events past this many (reported as `dropped`), so a
+        high-volume batch run cannot grow unbounded.
+    sample_rate : float
+        keep this fraction of events (a deterministic 1-in-N
+        sample), for batch runs where full capture is not wanted.
+    strict : bool
+        raise `TraceLossError` when a kernel emits fewer events than it
+        declared (conservation); when false, count it as `dropped` instead.
 
-        sink = TraceSink()
-        exe.run(df, trace=sink)
-        [e.origin.path for e in sink.events() if e.kind is Kind.STEP]
+    Examples
+    --------
+    ```python
+    sink = TraceSink()
+    exe.run(df, trace=sink)
+    [e.origin.path for e in sink.events() if e.kind is Kind.STEP]
+    ```
     """
 
     def __init__(self, adapter: Adapter | None = None, *, max_events: int | None = None,

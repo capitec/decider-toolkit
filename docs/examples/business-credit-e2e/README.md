@@ -185,7 +185,7 @@ only thing that moved:
 
 ```python
 import json
-from decikit import InterpretedEngine
+from decikit.pipeline import InterpretedEngine
 from business_credit_e2e import history, review, vocab
 from business_credit_e2e.pipeline import build
 from business_credit_e2e.records import parse_dates

@@ -10,7 +10,7 @@ import calendar
 from datetime import date
 from functools import cache
 
-from decikit import Executable, InterpretedEngine
+from decikit.pipeline import Executable, InterpretedEngine
 
 from business_credit_e2e import history, vocab
 

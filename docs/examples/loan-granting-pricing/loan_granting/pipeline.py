@@ -5,7 +5,7 @@ reason codes as the documents in `configs/<version>/`.
 """
 from __future__ import annotations
 
-from decikit import dag, flow, param, step
+from decikit.pipeline import dag, flow, param, step
 
 from assessment import modes
 from assessment.pipeline import build as build_assessment

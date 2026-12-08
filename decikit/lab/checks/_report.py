@@ -13,9 +13,11 @@ class Severity(Enum):
 
     `decikit` only reports. `Report.fail_on` and `decikit check --fail-on` are the gate.
 
-    Example::
-
-        Severity.ERROR in {f.severity for f in report.findings}
+    Examples
+    --------
+    ```python
+    Severity.ERROR in {f.severity for f in report.findings}
+    ```
     """
 
     INFO = "info"
@@ -30,9 +32,11 @@ class Severity(Enum):
 class Suppression(BaseModel):
     """Why a finding is silenced: the step `path` whose `suppress_checks` named `name`.
 
-    Example::
-
-        Suppression(path="legacy", name="int64_overflow")
+    Examples
+    --------
+    ```python
+    Suppression(path="legacy", name="int64_overflow")
+    ```
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -50,10 +54,12 @@ class Finding(BaseModel):
     `detail` holds machine-readable specifics. A suppressed finding stays in
     the report and doesn't count against `ok`.
 
-    Example::
-
-        Finding(code="ACME001", check="no_float_money", severity=Severity.WARNING,
-                message="fee is held as a float", step=StepRef(path="term/cap"), line=12)
+    Examples
+    --------
+    ```python
+    Finding(code="ACME001", check="no_float_money", severity=Severity.WARNING,
+            message="fee is held as a float", step=StepRef(path="term/cap"), line=12)
+    ```
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -73,9 +79,11 @@ class Finding(BaseModel):
 class SkippedCheck(BaseModel):
     """A check that didn't run, and why (it needs data it wasn't given).
 
-    Example::
-
-        SkippedCheck(check="missing_required", code="DCD504", reason="needs data=")
+    Examples
+    --------
+    ```python
+    SkippedCheck(check="missing_required", code="DCD504", reason="needs data=")
+    ```
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -92,12 +100,14 @@ class Report(BaseModel):
     severity `fail_on()` uses by default (the project's `fail_on`).
     `model_dump_json()` is the JSON form.
 
-    Example::
-
-        report = checks.run(pipeline)
-        print(report.to_text())
-        report.ok, report.counts, report.fail_on("warning")
-        sarif = report.to_sarif()
+    Examples
+    --------
+    ```python
+    report = checks.run(pipeline)
+    print(report.to_text())
+    report.ok, report.counts, report.fail_on("warning")
+    sarif = report.to_sarif()
+    ```
     """
 
     # "ignore" so a dumped report, with its computed `ok` and `counts`, loads back.

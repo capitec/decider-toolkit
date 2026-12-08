@@ -54,9 +54,11 @@ def scorecard(
     Notes
     -----
     With ``factor = pdo / ln(2)``, ``offset = base_score - factor * ln(base_odds)`` and
-    ``n`` model features, the points of bin ``j`` of feature ``i`` are::
+    ``n`` model features, the points of bin ``j`` of feature ``i`` are:
 
-        points_ij = -(coefficient_i * woe_ij + intercept / n) * factor + offset / n
+    ```text
+    points_ij = -(coefficient_i * woe_ij + intercept / n) * factor + offset / n
+    ```
 
     WOE is ``ln(dist_good / dist_bad)``, so a model of the bad probability has
     negative coefficients and a higher WOE earns more points. Points are not rounded.

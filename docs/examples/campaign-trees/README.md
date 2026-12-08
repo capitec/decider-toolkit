@@ -194,7 +194,7 @@ plain `0.33`. The node keeps its id, so its volume history continues; ask which 
 
 ```python
 import json
-from decikit import TreeConfig
+from decikit.pipeline import TreeConfig
 from campaign_trees.trees import changed_nodes, problems
 
 old, new = (TreeConfig.load(json.load(open(f"configs/{v}/campaign_23.json"))) for v in ("0.1.0", "0.2.0"))

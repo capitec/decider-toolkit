@@ -29,9 +29,11 @@ class Codec(NamedTuple):
 def codec_for(annotation: Any) -> Codec:
     """The `Codec` of a value declared `annotation`.
 
-    Example::
-
-        codec_for(Decimal[18, 2]).encode(Decimal(1, 2))   # 100
+    Examples
+    --------
+    ```python
+    codec_for(Decimal[18, 2]).encode(Decimal(1, 2))   # 100
+    ```
     """
     decode = None
     encode: Callable[[Any], Any] = _unwrap

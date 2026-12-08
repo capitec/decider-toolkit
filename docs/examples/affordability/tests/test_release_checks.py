@@ -3,7 +3,8 @@ import json
 import warnings
 
 import pytest
-from decikit import ConfigurableStep, HiddenStateWarning, InterpretedEngine
+from decikit import HiddenStateWarning
+from decikit.pipeline import ConfigurableStep, InterpretedEngine
 from decikit.lab import diff
 
 from assessment import documents

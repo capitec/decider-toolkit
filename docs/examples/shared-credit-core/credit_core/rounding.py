@@ -1,7 +1,7 @@
 """Money rounding in one place, so a pricing step and a contract step cannot disagree by a cent."""
 from __future__ import annotations
 
-from decikit import step
+from decikit.pipeline import step
 from decikit.types import decimal
 
 

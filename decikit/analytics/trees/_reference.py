@@ -184,10 +184,12 @@ def reference(tree: Tree, inputs: t.Sequence[t.Any], kinds: dict[str, str],
     the rule that answered, else of the last rule). A list column's value is
     a copy, unless `shared`: then it is the output table's own object.
 
-    Example::
-
-        walk = reference(tree, program.inputs, kinds, program.columns)
-        walk((0.9,), params, (), print)    # prints the node ids passed, returns the outputs
+    Examples
+    --------
+    ```python
+    walk = reference(tree, program.inputs, kinds, program.columns)
+    walk((0.9,), params, (), print)    # prints the node ids passed, returns the outputs
+    ```
     """
     names = [(i.name, _text(i.name) if kinds[i.name] == "str" else _CAST[kinds[i.name]]) for i in inputs]
     rows = [*tree.output.data, tree.output.default or {}]

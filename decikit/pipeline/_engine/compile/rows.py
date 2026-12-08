@@ -75,9 +75,11 @@ def rows_class(schema: Schema) -> type:
 def rows_probe(schema: Schema) -> Any:
     """A zero-length instance of `schema`'s namedtuple: enough for numba to type the argument.
 
-    Example::
-
-        typeof(rows_probe((("price", float),)))
+    Examples
+    --------
+    ```python
+    typeof(rows_probe((("price", float),)))
+    ```
     """
     nt, dtypes, _ = _layout(schema)
     return nt(*(span_array(np.empty((0, 2), np.int64)) if dtype == SPAN_DTYPE else np.empty(0, dtype)
@@ -95,9 +97,11 @@ def build_rows(values: np.ndarray, schema: Schema, source: pl.Series | None = No
     its Arrow buffers; `alive` keeps that import alive for as long as the
     arrays are used.
 
-    Example::
-
-        build_rows(np.array([[{"price": 2.0}], None], object), (("price", float),))
+    Examples
+    --------
+    ```python
+    build_rows(np.array([[{"price": 2.0}], None], object), (("price", float),))
+    ```
     """
     nt, dtypes, optional = _layout(schema)
     nested = _from_arrow(values, schema, dtypes, optional, source, alive)

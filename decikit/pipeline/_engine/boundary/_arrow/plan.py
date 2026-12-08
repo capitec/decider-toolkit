@@ -30,9 +30,11 @@ class FramePlan:
 
     Slot `j` of kind `K` is the `j`-th input of kind `K`, in declaration order.
 
-    Example::
-
-        plan = FramePlan([ColumnSpec("income", FeatureKind.F64, fill=0.0)], df.columns)
+    Examples
+    --------
+    ```python
+    plan = FramePlan([ColumnSpec("income", FeatureKind.F64, fill=0.0)], df.columns)
+    ```
     """
 
     __slots__ = ("specs", "columns", "ncols", "names", "kinds", "slots", "child_idx",

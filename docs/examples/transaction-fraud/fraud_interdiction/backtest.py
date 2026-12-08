@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import polars as pl
-from decikit import Executable
+from decikit.pipeline import Executable
 
 from fraud_interdiction.vocab import Action
 
