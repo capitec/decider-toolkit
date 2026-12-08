@@ -1,4 +1,9 @@
-<p align="center"><img src="docs/website/assets/decider-toolkit-icon-v8.png" alt="Decider toolkit" width="160"></p>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/website/assets/decider-toolkit-logo-dark.png">
+    <img src="docs/website/assets/decider-toolkit-logo.png" alt="Decider Toolkit" width="480">
+  </picture>
+</p>
 
 # Decider toolkit
 
