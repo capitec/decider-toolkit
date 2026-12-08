@@ -21,7 +21,7 @@
       'border:1px solid var(--md-default-fg-color--lighter)';
     versions.forEach((v) => {
       const href = new URL(v === 'latest' ? '.' : v + '/', base).href;
-      const option = new Option(v === 'latest' ? 'latest' : 'v' + v, href);
+      const option = new Option(v === 'latest' || v === 'dev' ? v : 'v' + v, href);
       option.selected = v === current;
       select.add(option);
     });

@@ -1,0 +1,47 @@
+name: Restore docs history
+description: >
+  Unpacks docs-site.tar.gz from the newest release that has one into _site/. A release without it
+  (e.g. its docs job failed) must not drop the history, so older releases are tried in turn.
+
+inputs:
+  mode:
+    description: >
+      versions: only the earlier versions' folders and versions.json; the root is the build about to be made,
+      so pages it dropped don't linger there. all: the whole bundle, root copy included.
+    default: versions
+
+outputs:
+  tag:
+    description: The release the docs came from; empty if none had a bundle.
+    value: ${{ steps.restore.outputs.tag }}
+
+runs:
+  using: composite
+  steps:
+    - id: restore
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        MODE: ${{ inputs.mode }}
+      run: |
+        mkdir -p _site
+        rm -rf /tmp/prev-docs /tmp/prev-site
+        for PREV in $(gh release list --limit 20 --json tagName -q '.[].tagName' 2>/dev/null); do
+          gh release download "$PREV" --pattern "docs-site.tar.gz" --dir /tmp/prev-docs 2>/dev/null && break
+        done
+        if [ -f /tmp/prev-docs/docs-site.tar.gz ]; then
+          if [ "$MODE" = all ]; then
+            tar -xzf /tmp/prev-docs/docs-site.tar.gz -C _site
+          else
+            mkdir -p /tmp/prev-site
+            tar -xzf /tmp/prev-docs/docs-site.tar.gz -C /tmp/prev-site
+            for v in $(jq -r '.[] | select(. != "latest")' /tmp/prev-site/versions.json); do
+              [ -d "/tmp/prev-site/$v" ] && cp -r "/tmp/prev-site/$v" _site/
+            done
+            cp /tmp/prev-site/versions.json _site/
+          fi
+          echo "tag=$PREV" >> "$GITHUB_OUTPUT"
+          echo "Restored docs history from $PREV"
+        else
+          echo "::warning::No release has a docs-site.tar.gz; building without version history"
+        fi

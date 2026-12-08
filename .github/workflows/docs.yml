@@ -24,49 +24,23 @@ jobs:
       id-token: write
       contents: read        # needed to download release assets via gh cli
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v5
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          python-version: "3.12"
+          persist-credentials: false
+          fetch-depth: 0        # origin/main and origin/dev, for the dev-docs check
 
-      - name: Install docs dependencies
-        run: uv sync --group docs
-
-      - name: Restore versioned docs from the latest release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir -p _site
-          PREV=$(gh release list --limit 1 --json tagName -q '.[0].tagName' 2>/dev/null || echo "")
-          if [ -n "$PREV" ]; then
-            gh release download "$PREV" --pattern "docs-site.tar.gz" --dir /tmp/prev-docs 2>/dev/null || true
-            if [ -f /tmp/prev-docs/docs-site.tar.gz ]; then
-              mkdir -p /tmp/prev-site
-              tar -xzf /tmp/prev-docs/docs-site.tar.gz -C /tmp/prev-site
-              for v in $(jq -r '.[] | select(. != "latest")' /tmp/prev-site/versions.json); do
-                [ -d "/tmp/prev-site/$v" ] && cp -r "/tmp/prev-site/$v" _site/
-              done
-              cp /tmp/prev-site/versions.json _site/
-              echo "Restored docs history from $PREV"
-            fi
-          fi
-
-      - name: Build docs
-        run: |
-          uv run jupyter nbconvert --to markdown docs/notebooks/*.ipynb --output-dir docs/website/pages/tutorials
-          uv run zensical build --strict
-          cp -r site/. _site/
-
-      - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v3
+      - uses: ./.github/actions/setup-uv
         with:
-          path: _site/
+          group: docs
 
-      - name: Deploy to GitHub Pages
-        id: deploy
-        uses: actions/deploy-pages@v4
+      - uses: ./.github/actions/restore-docs
+
+      - uses: ./.github/actions/build-docs
+
+      - name: Make this build the site root
+        run: cp -r site/. _site/
+
+      - uses: ./.github/actions/add-dev-docs
+
+      - id: deploy
+        uses: ./.github/actions/deploy-pages

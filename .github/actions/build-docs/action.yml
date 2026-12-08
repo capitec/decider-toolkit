@@ -1,0 +1,16 @@
+name: Build the docs
+description: Converts the notebooks and builds the site into site/ under working-directory. Needs setup-uv with group docs.
+
+inputs:
+  working-directory:
+    description: Checkout to build.
+    default: .
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: |
+        uv run jupyter nbconvert --to markdown docs/notebooks/*.ipynb --output-dir docs/website/pages/tutorials
+        uv run zensical build --strict
