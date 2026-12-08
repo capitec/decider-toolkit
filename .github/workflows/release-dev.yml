@@ -20,10 +20,10 @@ jobs:
     # Private repo (CodeArtifact configured) doesn't publish to PyPI.
     if: vars.CODEARTIFACT_DOMAIN == ''
     runs-on: ubuntu-latest
-    # No reviewers on pypi-dev, so a merge publishes straight away. PyPI's trusted
-    # publisher for this workflow must name the same environment.
+    # No reviewers on release-dev, so a merge publishes straight away. PyPI's trusted
+    # publisher names this file (release-dev.yml) and this environment.
     environment:
-      name: pypi-dev
+      name: release-dev
       url: https://pypi.org/p/decikit
     permissions:
       id-token: write     # OIDC trusted publishing — no token secret needed
