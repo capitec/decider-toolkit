@@ -306,3 +306,18 @@ def test_an_open_edge_that_borrows_an_empty_band_from_the_row_before_is_rejected
     # Row 2 starts the second amount's term bands, but its ladder is the whole table: its lower would be row 1's inf.
     with pytest.raises(ValueError, match=r"Row 2: band \(inf, 12.0\) is empty"):
         _grid(t_lo=None)
+
+
+def test_decimal_columns_compare_as_float64_in_every_mode(run):
+    dec = {"type": "Decimal", "precision": 10, "scale": 2}
+    rows = [{"lo": None, "hi": 0.30, "v": 0.30, "vs": [0.30], "pts": 1},
+            {"lo": 0.30, "hi": None, "v": None, "vs": None, "pts": 2}]
+    columns = {"lo": dec, "hi": dec, "v": dec, "vs": {"type": "List", "inner": dec}, "pts": "Int64"}
+    frame = pl.DataFrame({"score": [0.1, 0.3, 0.7]})
+    for expression, want in (
+            ({"type": "between", "variable": "score", "lower_bound_column": "lo", "upper_bound_column": "hi"}, [1, 2, 2]),
+            ({"type": "eq", "variable": "score", "value_column": "v"}, [0, 1, 0]),
+            ({"type": "in", "variable": "score", "values_column": "vs"}, [0, 1, 0])):
+        table = DecisionTableConfig(name="d", columns=columns, rows=rows, expression=expression, outputs=["pts"],
+                                    default=[0])
+        assert run(table, frame)["pts"].to_list() == want
