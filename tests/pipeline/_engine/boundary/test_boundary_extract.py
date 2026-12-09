@@ -194,7 +194,7 @@ def _canonical(ex, n):
     """Every extracted column as plain Python values, spans decoded, codes mapped to text."""
     out = {}
     for name, ec in ex.columns.items():
-        if ec.plan.kind.name == "STR":
+        if ec.values.ndim == 2:                                             # STR: (address, length) spans
             out[name] = _spans(ec.values)
         elif ec.categories is not None:
             out[name] = [None if c < 0 else ec.categories[c] for c in ec.values.tolist()]

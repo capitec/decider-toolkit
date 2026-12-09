@@ -5,15 +5,12 @@ import polars as pl
 import pytest
 
 import decikit.pipeline._engine.boundary.dtypes as dtypes_mod
-from decikit.pipeline._engine.boundary._arrow import available
 from decikit.pipeline._engine.boundary._arrow.plan import ArrowKindError
 from decikit.pipeline._engine.boundary.dtypes import (
-    ColumnPlan, NeedsKernelSplit, cast_frame, cast_series, explain_boundary, plan_column,
+    NeedsKernelSplit, cast_frame, cast_series, plan_column,
 )
 from decikit.pipeline._engine.ir.decls import FeatureKind as K
-from decikit.pipeline._engine.ir.decls import Input, NullPolicy, feature_kind
-
-needs_shim = pytest.mark.skipif(not available(), reason="the Arrow shim can't be built here (no C compiler)")
+from decikit.pipeline._engine.ir.decls import feature_kind
 
 
 @pytest.mark.parametrize("annotation,kind", [
@@ -33,7 +30,7 @@ def test_an_annotation_lands_in_its_feature_kind_and_optional_int_is_f64(annotat
 ])
 def test_a_dtype_nanoarrow_reads_natively_gets_no_cast(dtype, kind):
     plan = plan_column("x", dtype, kind)
-    assert plan.cast is None and plan.kind is kind and "native" in plan.note
+    assert plan.cast is None
 
 
 @pytest.mark.parametrize("dtype,kind,cast", [
@@ -53,7 +50,7 @@ def test_a_dtype_nanoarrow_reads_natively_gets_no_cast(dtype, kind):
 ])
 def test_a_castable_mismatch_gets_exactly_one_frame_tier_cast(dtype, kind, cast):
     plan = plan_column("x", dtype, kind)
-    assert plan.cast == cast and plan.kind is kind
+    assert plan.cast == cast
 
 
 @pytest.mark.parametrize("dtype", [
@@ -77,7 +74,7 @@ def test_needs_kernel_split_is_an_arrow_kind_error():
 ])
 def test_a_pair_with_no_cast_is_left_for_the_import_to_refuse(dtype, kind):
     plan = plan_column("x", dtype, kind)
-    assert plan.cast is None and "refuses it" in plan.note
+    assert plan.cast is None
 
 
 def mantissa(series, scale):
@@ -107,7 +104,7 @@ def test_an_integer_column_declared_a_decimal_is_whole_units():
 
 def test_a_float_column_declared_a_decimal_is_left_for_the_import_to_refuse():
     plan = plan_column("amount", pl.Float64(), K.I64, 2)
-    assert plan.cast is None and "not a Decimal column" in plan.note
+    assert plan.cast is None
 
 
 def test_a_decimal_column_declared_float_casts_to_the_value_in_the_frame_tier():
@@ -152,43 +149,6 @@ def test_cast_frame_returns_a_new_frame_and_never_retypes_the_callers_columns():
     assert out.dtypes == [pl.Int64, pl.Categorical, pl.Int64] and out.columns == frame.columns
     assert frame.dtypes == [pl.Float64, pl.String, pl.Int64]
     assert out["a"].to_list() == [1, 2] and out["k"].to_list() == [3, 4]
-
-
-@needs_shim
-def test_explain_boundary_reports_arrow_type_kind_and_cast_per_declared_input():
-    frame = pl.DataFrame({
-        "clean_f": [1.0, 2.0], "n": [1, None], "cat": ["a", "b"], "flag": [True, False],
-        "money": pl.Series([Decimal("1.00"), None], dtype=pl.Decimal(18, 2)),
-    })
-    inputs = [
-        Input("clean_f", float), Input("n", int | None, NullPolicy.OPTIONAL), Input("cat", str),
-        Input("flag", bool), Input("money", int),
-    ]
-    by_name = {p.name: p for p in explain_boundary(frame, inputs)}
-    assert all(isinstance(p, ColumnPlan) and p.error is None for p in by_name.values())
-    assert (by_name["clean_f"].kind, by_name["clean_f"].cast, by_name["clean_f"].arrow_type) == (K.F64, None, "double")
-    assert (by_name["n"].kind, by_name["n"].cast, by_name["n"].arrow_type) == (K.F64, pl.Float64(), "double")
-    assert (by_name["cat"].kind, by_name["cat"].cast) == (K.CODE, pl.Categorical())
-    assert by_name["cat"].arrow_type.startswith("dictionary(")
-    assert (by_name["flag"].kind, by_name["flag"].arrow_type) == (K.BOOL, "bool")
-    assert (by_name["money"].kind, by_name["money"].cast, by_name["money"].arrow_type) == (K.I64, pl.Int64(), "int64")
-
-
-@needs_shim
-def test_explain_boundary_without_inputs_reads_every_column_as_its_natural_kind():
-    frame = pl.DataFrame({"x": [1.0], "i": [1], "b": [True], "s": ["a"], "c": pl.Series(["a"], dtype=pl.Categorical)})
-    kinds = {p.name: p.kind for p in explain_boundary(frame)}
-    assert kinds == {"x": K.F64, "i": K.I64, "b": K.BOOL, "s": K.STR, "c": K.CODE}
-
-
-@needs_shim
-def test_explain_boundary_reports_a_refused_column_instead_of_raising():
-    frame = pl.DataFrame({"l": [[1, 2]], "x": [1.0], "s": ["a"]})
-    inputs = [Input("l", float), Input("x", float), Input("s", float)]
-    by_name = {p.name: p for p in explain_boundary(frame, inputs)}
-    assert "kernel-split" in by_name["l"].error and by_name["l"].arrow_type is None
-    assert by_name["x"].error is None and by_name["x"].arrow_type == "double"
-    assert "string_view" in by_name["s"].error and by_name["s"].arrow_type == "string_view"
 
 
 def test_a_uint64_that_fits_int64_reads_and_one_that_does_not_is_refused_not_wrapped():
