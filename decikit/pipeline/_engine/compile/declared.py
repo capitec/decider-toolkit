@@ -11,6 +11,7 @@ from functools import lru_cache
 from typing import Any, Sequence
 
 import numpy as np
+import typing_extensions as te
 from numba.core import types
 from pydantic import PydanticSchemaGenerationError, PydanticUserError, TypeAdapter, ValidationError
 
@@ -41,7 +42,7 @@ def schema_of(annotation: Any) -> Any:
         return item
     if (item := columnar_item(t)) is not None:
         return list[item]
-    if typing.is_typeddict(t) or (typing.get_origin(t) in (dict, list) and not _bare(t)):
+    if te.is_typeddict(t) or (typing.get_origin(t) in (dict, list) and not _bare(t)):
         return t
     return None
 
