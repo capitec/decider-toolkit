@@ -77,6 +77,13 @@ def test_a_decimal_item_field_declared_int_refuses_a_fraction_on_every_each_path
         exe.run(pl.DataFrame({"items": items}))
 
 
+@pytest.mark.parametrize("value", ["NaN", "Infinity", "-Infinity", "sNaN"])
+def test_a_decimal_that_is_not_finite_for_an_int_record_input_is_refused(bind, value):
+    exe = bind(flow(to_int, name="p"))
+    with pytest.raises(NotIntegralError, match="input 'x'"):
+        exe.run({"x": Decimal(value)})
+
+
 def test_a_whole_decimal_is_accepted_for_an_int_input_as_a_record_and_a_frame(bind):
     exe = bind(flow(to_int, name="p"))
     assert exe.run({"x": Decimal("3.00")})["to_int"] == 3

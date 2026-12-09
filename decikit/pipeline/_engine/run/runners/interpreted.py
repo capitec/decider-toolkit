@@ -200,10 +200,13 @@ class InterpretedRunner:
         cond = scope.child()
         yield from self._node(branch.condition, state, params, cond)
         picked, valid = state.read(branch.condition.writes[0], scope.rows)
-        if valid is not None and not valid.all():
-            raise ValueError(f"branch {branch.node.origin.path}: the condition was null on "
-                             f"{int((~valid).sum())} row(s), which matches no arm")
         arm = np.where(picked, 0, 1) if picked.dtype == bool else picked.astype(np.int64)
+        if valid is not None and not valid.all():
+            if branch.node.null_arm is None:
+                raise ValueError(f"branch {branch.node.origin.path}: the condition was null on "
+                                 f"{int((~valid).sum())} row(s), which matches no arm; "
+                                 "set null_handling= on the branch to route them")
+            arm = np.where(valid, arm, branch.node.null_arm)
         n_arms = len(branch.arms)
         bad = (arm < 0) | (arm >= n_arms)
         if bad.any():

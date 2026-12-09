@@ -7,6 +7,10 @@ def eligible(score: float) -> bool:
     return score > 50.0
 
 
+def maybe_eligible(score: float | None) -> bool | None:
+    return None if score is None else score > 50.0
+
+
 @step(output="limit")
 def full_limit(limit: float, bonus: float = param(1000.0)) -> float:
     return limit + bonus

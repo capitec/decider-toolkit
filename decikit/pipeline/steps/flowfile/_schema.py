@@ -122,6 +122,7 @@ class BranchNode(Node):
     modifies: list[str]
     then: list[dict[str, Any]]
     else_: list[dict[str, Any]] | None = Field(None, alias="else")
+    null_handling: str = "error"
     id: str | None = None
     suppress_checks: list[str] = []
 
@@ -131,7 +132,7 @@ class BranchNode(Node):
         if self.else_ is not None:
             arms.append(ctx.flow_or_single(self.else_, f"{loc}.else"))
         return branch(condition, *arms, modifies=self.modifies, name=self.branch, id=self.id,
-                      suppress_checks=self.suppress_checks)
+                      null_handling=self.null_handling, suppress_checks=self.suppress_checks)
 
 
 class LoopNode(Node):
