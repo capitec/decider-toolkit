@@ -9,7 +9,7 @@ import pytest
 from decikit.analytics.binning import QuantileBinning, apply_bins, fit_bins
 from decikit.analytics.scoring import apply_scorecard, credit_score, points, scorecard
 from decikit.pipeline.steps.scorecard import PointsStep
-from decikit.types.bins import ScoredBins
+from decikit.types.bins import MISSING_VALUE, ScoredBin, ScoredBins, SpecialValue
 
 COEFFICIENTS = {"age": -1.0, "income": -0.9}
 INTERCEPT = -1.0
@@ -126,6 +126,20 @@ def test_nan_handling_error_raises_in_every_form(card):
     with pytest.raises(ValueError, match="input 'age' is NaN"):
         points.bind(scorecard=card, nan_handling="error").run(frame)
     assert points(card, {"age": None}, nan_handling="error") == pytest.approx(points(card, {"age": None}))
+
+
+def test_numeric_levels_score_a_nan_and_a_special_code_as_the_points_step_does():
+    card = {"grade": ScoredBins(feature="grade", pdo=20, base_score=600, base_odds=50, default_points=7.0, bins=[
+        ScoredBin(categories=[1.0, 2.0], woe=0.1, points=3.0),
+        ScoredBin(special=SpecialValue(code=-999, name="unknown"), woe=0.2, points=9.0),
+        ScoredBin(special=MISSING_VALUE, woe=0.0, points=1.0)])}
+    frame = pl.DataFrame({"grade": [1.0, -999.0, 5.0, math.nan, None]})
+
+    out = apply_scorecard(frame, card)["grade_points"].to_list()
+
+    assert out == PointsStep.from_bins(card).run(frame)["grade_points"].to_list() == [3.0, 9.0, 7.0, 1.0, 1.0]
+    with pytest.raises(Exception, match="'grade' holds a NaN"):
+        apply_scorecard(frame, card, nan_handling="error")
 
 
 def test_points_scores_one_record_as_apply_scorecard_does(sample, card):

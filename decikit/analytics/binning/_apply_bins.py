@@ -163,7 +163,7 @@ def _missing_index(bins: Bins) -> int | None:
 
 
 def _numeric(bins: Bins) -> bool:
-    return any(b.kind == "interval" for b in bins.bins)
+    return any(b.kind == "interval" or any(not isinstance(c, str) for c in b.categories or ()) for b in bins.bins)
 
 
 def _in_interval(x: float, b: Bin, closed: str) -> bool:
