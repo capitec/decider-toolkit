@@ -7,7 +7,7 @@ Kept from the old project CLAUDE.md.
   (`fingerprint` plus `SALT`). Key compiled code by content, never by path or
   name.
 - Serving kernels are `nogil=True`. `fastmath` is off by default.
-- Kernels use CPython-equal `round(x, n)` and `x ** n`; int64 still wraps silently. Money
+- Kernels use CPython-equal `round(x, n)` and `x ** n` (an int ** int is an exact int64 power: a negative exponent or a result beyond int64 raises, where Python gives a float or a big int); other int64 arithmetic still wraps silently. Money
   is `Currency` / `Decimal[p, s]`: an int64 mantissa with the scale in the type, half-even
   operators, `decikit.types.decimal.round` for other modes. Running totals accumulate in float64.
 - Compile-time failures and steps compiled engines refuse fall back to Python per
