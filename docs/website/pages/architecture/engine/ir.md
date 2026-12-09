@@ -22,7 +22,7 @@ Step-type authors import the public names from `decikit.ir`.
 <div class="diagram" markdown>
 ![IRNode at the top, with its five subclasses in a box below: CallNode, SequenceNode, BranchNode, LoopNode and ScatterGatherNode, each with its fields](../../../assets/diagrams/engine-ir-nodes.svg)
 
-*The node classes in `decikit/_engine/ir/nodes.py` and their fields. The red one is declared but nothing builds or runs it.*
+*The node classes in `decikit/_engine/ir/nodes.py` and their fields.*
 </div>
 
 Every node is a frozen, slotted dataclass with `eq=False`, so two nodes are equal only when they are the same
@@ -345,7 +345,8 @@ IRError: shared param 'base_rate' is declared float by p/a and int by p/b
 `shared` is reserved because it is the top-level key of the params document that holds the shared params.
 
 `step_map(step)` returns the path to `Step` map the build collected, including branch conditions, arms and loop
-bodies. `Step.walk()` lists the same paths with their steps, parents first, in the order written.
+bodies. `Step.walk()` lists the steps the author wrote, parents first, in the order written: the same paths, except
+those of the steps a step builds for itself, such as the loop inside `optimise`.
 
 ### Relabelling
 

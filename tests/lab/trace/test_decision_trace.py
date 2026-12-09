@@ -270,6 +270,15 @@ def test_a_custom_adapter_receives_events_and_failure_is_reported():
     assert sink2.status() == {"delivered": 0, "dropped": 0, "failed": 1, "errors": 1}
 
 
+def test_an_adapter_object_that_is_not_callable_is_refused_at_once():
+    class Exporter:
+        def accept(self, events):
+            pass
+
+    with pytest.raises(TypeError, match="such as obj.accept"):
+        TraceSink(Exporter())
+
+
 def test_batch_capture_is_bounded_and_loss_is_reported():
     exe = FusedEngine().bind(AFFORDABILITY)
     sink = TraceSink(max_events=5)

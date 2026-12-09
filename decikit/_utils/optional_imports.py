@@ -35,9 +35,9 @@ def wrap_import_errors(optional_source: str | None = None):
 
 
 def read_document(path: Path) -> Any:
-    # A `.json` file as JSON, any other as YAML (an optional dependency).
+    # A `.yaml`/`.yml` file as YAML (an optional dependency), any other as JSON, as `Bins.save` writes them.
     text = path.read_text()
-    if path.suffix == ".json":
+    if path.suffix not in (".yaml", ".yml"):
         return json.loads(text)
     with wrap_import_errors("yaml"):
         import yaml

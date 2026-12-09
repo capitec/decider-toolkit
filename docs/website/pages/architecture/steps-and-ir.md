@@ -502,7 +502,9 @@ Origin(path='loan/base_limit', source='__main__:base_limit', locator=None, id='0
 ```
 
 - `Step.walk()` yields every named step, parents first, in the order written. It enters branch conditions and arms,
-  loop bodies and `each` items, so its paths are the IR's paths: the ones a debug session breaks at and edits.
+  loop bodies and `each` items, so its paths are the ones a debug session breaks at and edits. A step that builds
+  steps of its own is one entry: `optimise`'s inner loop and a scorecard's per-variable calls have IR paths, and a
+  session pauses at them, but they are not listed and cannot be replaced one by one.
 - `step_map(step)` is the `path -> Step` map `IRContext` collects while building. Tools use it to jump from a node to
   the object that made it: the editor bridge locates source lines with it, a live session swaps a step at a path with
   it, and checks read a step's own document through it. It is never serialised.

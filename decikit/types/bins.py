@@ -234,7 +234,7 @@ def _values(bins: Bins, to: str) -> list[Any]:
     if to == "bin":
         return list(bins.labels)
     if to == "woe":
-        unfitted = [b.label for b in bins.bins if b.woe is None]
+        unfitted = [label for label, b in zip(bins.labels, bins.bins) if b.woe is None]
         if unfitted:
             raise ValueError(f"bins {unfitted} have no WOE; fit them with fit_bins(feature, target), or use to='index'")
         return [b.woe for b in bins.bins]
