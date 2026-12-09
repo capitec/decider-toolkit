@@ -22,6 +22,7 @@ from numba.core.dispatcher import Dispatcher
 from numba.extending import _Intrinsic
 
 from decikit.pipeline._engine.params.declare import MissingAs, ParamSpec
+from decikit.pipeline.registry import import_path
 
 _LITERALS = (int, float, complex, bool, str, bytes, type(None))
 _OWN_CODE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(__file__)))) + os.sep
@@ -185,12 +186,23 @@ def _is_library(filename: str) -> bool:
     return filename.startswith(_LIBRARY_ROOTS) and not filename.startswith(_OWN_CODE)
 
 
+_distributions = functools.cache(importlib.metadata.packages_distributions)
+
+
 @functools.lru_cache(maxsize=None)
 def _version(module: str | None) -> str:
+    top = str(module).partition(".")[0]
     try:
-        return importlib.metadata.version(str(module).partition(".")[0])
+        if top not in sys.stdlib_module_names:
+            try:
+                return importlib.metadata.version(top)
+            except importlib.metadata.PackageNotFoundError:
+                # Installed under another name (`yaml` is PyYAML), or a namespace package spanning several: only
+                # these pay the one scan of every installed distribution (about 0.5 s).
+                return ",".join(map(importlib.metadata.version, sorted(set(_distributions()[top]))))
     except Exception:  # the standard library has no distribution, and a broken one is no reason to fail a build
-        return sys.version.partition(" ")[0]
+        pass
+    return sys.version.partition(" ")[0]
 
 
 def _code(h: Any, code: types.CodeType) -> None:
@@ -227,12 +239,8 @@ def _by_identity(w: _Walk, value: Any) -> None:
     w.h.update(f"object:{type(value).__qualname__}:{id(value)}".encode())
 
 
-def _qualified(cls: type) -> str:
-    return f"{cls.__module__}:{cls.__qualname__}"
-
-
 def _class(w: _Walk, cls: type) -> None:
-    w.h.update(f"class:{_qualified(cls)}".encode())
+    w.h.update(f"class:{import_path(cls)}".encode())
     if id(cls) in w.seen:
         return
     w.seen.add(id(cls))
@@ -349,7 +357,7 @@ def _value(w: _Walk, value: Any, names: frozenset | set = frozenset()) -> None:
     elif isinstance(value, re.Pattern):
         h.update(f"regex:{value.flags}:{value.pattern!r}".encode())
     elif isinstance(value, enum.Enum):
-        h.update(f"member:{_qualified(type(value))}.{value.name}".encode())
+        h.update(f"member:{import_path(type(value))}.{value.name}".encode())
     elif isinstance(value, type):
         _class(w, value)
     elif isinstance(value, _LITERALS + _BY_VALUE):

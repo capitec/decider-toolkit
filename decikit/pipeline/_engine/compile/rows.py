@@ -19,9 +19,8 @@ import polars as pl
 from decikit.types.text._numba import SPAN_DTYPE, span_array, spans_of
 from decikit.pipeline._engine.boundary.whole import int64_array
 from decikit.pipeline._engine.concurrency import Cache, once
+from decikit.pipeline._engine.compile.structs import Schema
 from decikit.pipeline._engine.ir.decls import NullPolicy, base_annotation
-
-Schema = tuple[tuple[str, Any], ...]
 
 # Above this, reading the Arrow buffers beats iterating the Python values; below it the export
 # costs more than it saves.

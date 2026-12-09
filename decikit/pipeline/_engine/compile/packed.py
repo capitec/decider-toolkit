@@ -7,7 +7,8 @@ from decikit.pipeline._engine.compile.njit import compile_call
 from decikit.pipeline._engine.compile.outputs import output_dtype
 from decikit.pipeline._engine.compile.units import Kernel, Layout
 from decikit.pipeline._engine.ir.decls import NullPolicy, base_annotation, is_typed, nullable
-from decikit.pipeline._engine.wiring.plan import Branch, Call, Loop, Plan, Resolved, Sequence, NodeVersion
+from decikit.pipeline._engine.wiring.plan import (Branch, Call, Loop, NodeVersion, Plan, Resolved, ScatterGather,
+                                                  Sequence, children)
 from decikit.types.nested import struct_item
 
 
@@ -68,31 +69,20 @@ def compile_packed(plan: Plan, lazy: bool = False, python: Collection[int] = ())
 
 
 def _constructs(r: Resolved) -> Iterator[Branch | Loop]:
-    if isinstance(r, Sequence):
-        for child in r.children:
-            yield from _constructs(child)
-    elif isinstance(r, Branch):
+    if isinstance(r, ScatterGather):
+        return
+    if isinstance(r, (Branch, Loop)):
         yield r
-        for arm in r.arms:
-            yield from _constructs(arm)
-    elif isinstance(r, Loop):
-        yield r
-        yield from _constructs(r.body)
+    for child in children(r):
+        yield from _constructs(child)
 
 
 def _calls(r: Resolved) -> Iterator[Call]:
     if isinstance(r, Call):
         yield r
-    elif isinstance(r, Sequence):
-        for child in r.children:
+    elif isinstance(r, (Sequence, Branch, Loop)):
+        for child in children(r):
             yield from _calls(child)
-    elif isinstance(r, Branch):
-        yield r.condition
-        for arm in r.arms:
-            yield from _calls(arm)
-    elif isinstance(r, Loop):
-        yield r.condition
-        yield from _calls(r.body)
     else:
         # An each or a state machine runs outside any kernel.
         raise _Unpackable

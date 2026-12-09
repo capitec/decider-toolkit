@@ -9,7 +9,7 @@ import numpy as np
 import polars as pl
 
 from decikit.pipeline import flow, param
-from decikit._engine import Engine
+from decikit.pipeline._engine import Engine
 
 N = 1_000_000
 ROW = {"net_income": 4100.0, "expenses": 1500.0, "instalment": 800.0, "term_cap": 60.0, "min_net_salary": 4100.0}

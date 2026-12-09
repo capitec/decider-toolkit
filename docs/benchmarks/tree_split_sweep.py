@@ -128,7 +128,7 @@ def frame(shape: str, rows: int):
 
 def one(shape: str, n: int, part: str, rows: int, calls: int) -> dict:
     from decikit.pipeline import flow
-    from decikit._engine import FusedEngine
+    from decikit.pipeline._engine import FusedEngine
 
     warnings.simplefilter("ignore")
     start = time.perf_counter()

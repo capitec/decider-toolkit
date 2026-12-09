@@ -14,8 +14,8 @@ import time
 import numpy as np
 import polars as pl
 
-from decikit._engine import Engine, FusedEngine
-from decikit.steps.tables import DecisionTableConfig
+from decikit.pipeline._engine import Engine, FusedEngine
+from decikit.pipeline import DecisionTableConfig
 
 N = 1_000_000
 rng = np.random.default_rng(0)
