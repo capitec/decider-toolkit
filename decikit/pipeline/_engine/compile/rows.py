@@ -17,6 +17,7 @@ import numpy as np
 import polars as pl
 
 from decikit.types.text._numba import SPAN_DTYPE, span_array, spans_of
+from decikit.pipeline._engine.boundary.whole import int64_array
 from decikit.pipeline._engine.concurrency import Cache, once
 from decikit.pipeline._engine.ir.decls import NullPolicy, base_annotation
 
@@ -225,4 +226,6 @@ def _flat(values: np.ndarray, name: str, dtype: np.dtype, optional: bool) -> np.
     # tenth of a microsecond on one row, where `np.isnan(...).any()` costs four.
     if not optional and None in items:
         raise null_item(name, items.index(None), item_starts(values))
+    if dtype == np.int64:
+        return int64_array(items, lambda k: f"item {k} field '{name}'")
     return np.fromiter(items, dtype, len(items))
