@@ -65,3 +65,24 @@ def test_float_to_an_int_power_matches_cpython_in_every_mode():
     want = [annual_rate(x) for x in frame["monthly"]]
     for mode in ("interpreted", "stepped", "fused"):
         assert Engine.resolve(mode)().bind(flow(annual_rate)).run(frame)["annual_rate"].to_list() == want, mode
+
+
+def inverse(n: int) -> float:
+    return n ** -1
+
+
+def power(n: int, k: int) -> float:
+    return n ** k
+
+
+def square(n: int) -> int:
+    return n ** 2
+
+
+def test_int_to_a_negative_int_power_matches_cpython_in_every_mode():
+    frame = pl.DataFrame({"n": [2, -7, 5], "k": [-1, -1, -2]})
+    for mode in ("interpreted", "stepped", "fused"):
+        run = lambda fn: Engine.resolve(mode)().bind(flow(fn)).run(frame)[fn.__name__].to_list()
+        assert run(inverse) == [n ** -1 for n in frame["n"]], mode
+        assert run(power) == [n ** k for n, k in zip(frame["n"], frame["k"])], mode
+        assert run(square) == [4, 49, 25], mode

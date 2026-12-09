@@ -471,6 +471,9 @@ def _currency(major=0, minor=None):
 #
 # `x ** n` (float x, int n): numba multiplies by squaring, which drifts a few ulps from the libm
 # `pow` CPython calls, e.g. in `(1 + r) ** 12`.
+#
+# `n ** k` (int n, int k): CPython gives a float for a negative k (`2 ** -1` is `0.5`), numba's int power
+# gives 0. Only a literal non-negative k keeps the int result; any other signed k is a float.
 @register_jitable
 def cpython_round(x: float, ndigits: int) -> float:
     return ops.round(x, ndigits, Rounding.HALF_EVEN)
@@ -486,7 +489,10 @@ def _float_pow(x, n):
     if isinstance(x, types.Float) and isinstance(n, types.Integer):
         # ponytail: LLVM still folds a literal `x ** 2` into `x * x`, which misses libm's pow by an ulp now and then.
         return lambda x, n: x ** float(n)
+    if isinstance(x, types.Integer) and isinstance(n, types.Integer) and n.signed:
+        if not (isinstance(n, types.IntegerLiteral) and n.literal_value >= 0):
+            return lambda x, n: float(x) ** float(n)
 
 
-overload(operator.pow, target="cpu")(_float_pow)
-overload(operator.ipow, target="cpu")(_float_pow)
+overload(operator.pow, target="cpu", prefer_literal=True)(_float_pow)
+overload(operator.ipow, target="cpu", prefer_literal=True)(_float_pow)
