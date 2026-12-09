@@ -278,3 +278,18 @@ def test_a_params_document_edited_in_place_is_not_seen_by_a_record_run_but_a_cop
     edited = copy.deepcopy(params)
     edited["t"]["capped"]["cap"] = 30.0
     assert exe.run({"x": 50.0}, edited)["capped"] == 30.0
+
+
+def test_a_document_holding_decimals_has_a_key_that_follows_their_values():
+    from decimal import Decimal
+
+    doc = lambda v: {"fee": {"rate": v}}
+    assert document_key(doc(Decimal("2.50"))) == document_key(doc(Decimal("2.50")))
+    assert document_key(doc(Decimal("2.50"))) != document_key(doc(Decimal("3.50")))
+    assert document_key(doc(Decimal("2.50"))) != document_key(doc("2.50"))
+
+
+def test_a_document_holding_a_currency_has_a_key_that_follows_its_value():
+    from decikit.types import Currency
+
+    assert document_key({"rate": Currency("2.50")}) != document_key({"rate": Currency("3.50")})
