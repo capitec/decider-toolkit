@@ -40,6 +40,9 @@ def apply_group_remapping(
     groups: t.List[str], remapping_rules: t.List
 ) -> t.List[t.Tuple[str, TeamRole]]:
     """Apply group remapping rules to convert OIDC groups to internal team names with roles"""
+    if not remapping_rules:
+        return [(group, TeamRole.MEMBER) for group in groups]
+
     mapped_team_roles = []
 
     for group in groups:
@@ -195,12 +198,9 @@ async def auth_oidc_redirect(
     groups = decoded_payload.get(provider_config.groups_field, [])
 
     # Apply OIDC-specific group remapping rules with roles
-    if len(provider_config.group_remapping_rules):
-        mapped_team_roles = apply_group_remapping(
-            groups, provider_config.group_remapping_rules
-        )
-    else:
-        mapped_team_roles = groups
+    mapped_team_roles = apply_group_remapping(
+        groups, provider_config.group_remapping_rules
+    )
     if not len(mapped_team_roles):
         raise UnauthorizedException(
             "The user did not belong to any groups or the users groups did not match any pattern in the group remapping rules."
