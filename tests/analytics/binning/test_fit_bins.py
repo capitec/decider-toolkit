@@ -69,6 +69,17 @@ def test_a_weighted_quantile_follows_the_weights():
     assert bins.bins[0].upper_bound == 1
 
 
+def test_weighted_quantile_cuts_do_not_depend_on_the_weight_scale():
+    x = pl.Series("x", [float(i) for i in range(1, 101)])
+    method = QuantileBinning(4)
+    plain = fit_bins(x, method=method).labels
+    uneven = pl.Series([1.0 + i % 3 for i in range(100)])
+
+    for scale in (0.5, 0.01, 7.0):
+        assert fit_bins(x, method=method, weight=pl.Series([scale] * 100)).labels == plain
+        assert fit_bins(x, method=method, weight=uneven * scale).labels == fit_bins(x, method=method, weight=uneven).labels
+
+
 def test_pandas_input():
     bins = fit_bins(DATA["age"].to_pandas(), DATA["default"].to_pandas(), QuantileBinning(4))
 
