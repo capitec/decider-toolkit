@@ -65,3 +65,42 @@ async def test_the_overview_lists_only_the_dataset_stores_the_users_teams_may_re
 
     assert [s["name"] for s in overview["dataset_stores"]] == [s["name"] for s in stores] == ["open"]
     assert overview["total_dataset_stores"] == 1
+
+
+async def shared_folder(owner, sharee, mode, parent_id=None):
+    folder = (await owner.post("/api/v1/folders", json={"name": "shared", "parent_id": parent_id})).json()
+    share = await owner.post(f"/api/v1/folders/{folder['id']}/shares",
+                             json={"share_type": "user", "user_id": sharee.id, "access_mode": mode})
+    assert share.status_code == 201, share.text
+    return folder["id"]
+
+
+async def new_project(client, folder_id, name="p"):
+    reply = await client.post("/api/v1/projects", json={"name": name, "folder_id": folder_id})
+    assert reply.status_code == 200, reply.text
+    return reply.json()["id"]
+
+
+async def test_a_folder_admin_cannot_delete_other_users_projects_through_the_folder(users):
+    owner, admin = await users(), await users()
+    folder = await shared_folder(owner, admin, "admin")
+    theirs = await new_project(owner, folder)
+    own = await new_project(admin, folder)
+
+    refused = await admin.delete(f"/api/v1/folders/{folder}", params={"delete_projects": "true"})
+
+    assert refused.status_code == 403
+    assert (await owner.get(f"/api/v1/projects/{theirs}")).status_code == 200
+    assert (await admin.get(f"/api/v1/projects/{own}")).status_code == 200
+    assert (await owner.get(f"/api/v1/folders/{folder}")).status_code == 200
+
+
+async def test_a_folder_admin_deletes_a_folder_holding_only_their_own_projects_with_delete_projects(users):
+    owner, admin = await users(), await users()
+    folder = await shared_folder(owner, admin, "admin")
+    own = await new_project(admin, folder)
+
+    deleted = await admin.delete(f"/api/v1/folders/{folder}", params={"delete_projects": "true"})
+
+    assert deleted.status_code == 204
+    assert (await admin.get(f"/api/v1/projects/{own}")).status_code == 404

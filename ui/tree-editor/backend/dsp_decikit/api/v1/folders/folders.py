@@ -12,7 +12,7 @@ from dsp_decikit.db.session import db_session
 from dsp_decikit.db.models.folders import Folder, FolderShare
 from dsp_decikit.db.models.projects import Project, AccessMode, ShareType
 from dsp_decikit.db.models.users import User, Team
-from dsp_decikit.auth.authorization import get_current_user_session
+from dsp_decikit.auth.authorization import get_current_user_session, is_superadmin
 from dsp_decikit.auth.models import SessionInfo
 from dsp_decikit.services.folder_permissions import (
     check_folder_access,
@@ -412,6 +412,8 @@ async def delete_folder(
     Requires ADMIN access.
 
     Must specify either move_to_root=true or delete_projects=true if folder has contents.
+    delete_projects is refused with 403 if any project in the folder belongs to someone else (superadmins
+    excepted).
     """
     async with db_session() as session:
         # Check ADMIN access
@@ -471,10 +473,18 @@ async def delete_folder(
                 subfolder.parent_id = None
 
         elif delete_projects:
-            # Delete all projects (shares will cascade)
+            # Same rule as deleting a project: only its owner or a superadmin
             stmt = select(Project).where(Project.folder_id == folder_id)
-            result = await session.execute(stmt)
-            for project in result.scalars():
+            projects = (await session.execute(stmt)).scalars().all()
+            if any(p.created_by != current_user.user_id for p in projects) and not await is_superadmin(
+                current_user
+            ):
+                raise HTTPException(
+                    status_code=403,
+                    detail="The folder holds projects you do not own; only project owners and superadmins can "
+                    "delete projects",
+                )
+            for project in projects:
                 await session.delete(project)
 
             # Move subfolders to root (don't delete them)
