@@ -39,7 +39,7 @@ def _hoist(child_ir: IRNode) -> tuple[tuple, tuple[tuple[str, str], ...]]:
     # The child's params become this node's params, so `parameters()` lists them under the node's
     # path and a tuned value reaches the child. `hoist` maps each param name to the child path the
     # runner forwards it into.
-    params, hoist, seen = [], [], {}
+    params, hoist, seen = [], [], set()
     for n in iter_nodes(child_ir):
         if not isinstance(n, CallNode):
             continue
@@ -48,7 +48,7 @@ def _hoist(child_ir: IRNode) -> tuple[tuple, tuple[tuple[str, str], ...]]:
                 raise IRError(f"each child: shared param {d.shared_key!r} is not supported")
             if d.name in seen:
                 raise IRError(f"each child: two steps have a param named {d.name!r}; rename one")
-            seen[d.name] = n.origin.path
+            seen.add(d.name)
             params.append(d)
             hoist.append((d.name, n.origin.path))
     return tuple(params), tuple(hoist)
