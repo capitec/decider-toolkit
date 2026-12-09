@@ -122,3 +122,19 @@ def test_a_record_refuses_text_where_a_number_is_declared(bind, declared, text):
         exe.run({"x": text})
     with pytest.raises(TypeError):
         exe.run(pl.DataFrame({"x": [text]}))
+
+
+def test_a_record_reads_a_decikit_decimal_given_for_a_number(bind):
+    from decikit.exceptions import NotIntegralError
+    from decikit.types import Currency, Decimal
+
+    def half(x: float) -> float:
+        return x / 2
+
+    def tenfold(k: int) -> int:
+        return k * 10
+
+    assert bind(flow(half)).run({"x": Currency("1.50")})["half"] == 0.75
+    assert bind(flow(tenfold)).run({"k": Decimal("3")})["tenfold"] == 30
+    with pytest.raises(NotIntegralError, match="input 'k'"):
+        bind(flow(tenfold)).run({"k": Decimal("1.5")})

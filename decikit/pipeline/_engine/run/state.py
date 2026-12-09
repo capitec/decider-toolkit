@@ -18,6 +18,7 @@ from decikit.pipeline._engine.ir.decls import Input, NullPolicy, base_annotation
 from decikit.pipeline._engine.run.loose import loosen
 from decikit.pipeline._engine.run.representations import despan
 from decikit.pipeline._engine.wiring.plan import Plan, NodeVersion
+from decikit.types.decimal import Decimal
 from decikit.types.nested import struct_item
 from decikit.pipeline._engine.types import annotation_cache, columnar_item, decimal_info, is_decimal, item_schema, to_raw_input
 
@@ -353,7 +354,7 @@ def load_record(state: State, record: Mapping[str, Any], versions: list[NodeVers
             block[k] = x
     else:
         for x, v in zip(xs, given):
-            if x is not None and not isinstance(x, (Number, np.generic)):
+            if x is not None and not isinstance(x, (Number, np.generic, Decimal)):
                 raise ArrowKindError(f"input '{v.name}' is declared {dtype.name} but got {type(x).__name__} {x!r}")
         xs = [0 if null else x for x, null in zip(xs, nulls)] if any(nulls) else xs
         # Ints are the common case and numpy already types them int64; anything else (a float, a bool,
