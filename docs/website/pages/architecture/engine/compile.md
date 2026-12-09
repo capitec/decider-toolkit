@@ -491,8 +491,8 @@ reading it builds its records from them (`State.write`).
 A `Columnar[Item]` output has a variable number of items per row, which no fixed-stride output
 column holds. `compile_call` wraps the step: the wrapper calls it, pushes each returned tuple into a
 `Sink`, and returns the sink's running length. `Sink` is a numba `jitclass` holding a
-`(rows, n_fields)` float64 buffer that doubles when full, so every item schema shares one buffer
-shape. The kernel stores the running length as an ordinary int64 output, and `Kernel.run` turns
+`(rows, n_fields)` float64 buffer and an int64 twin that double when full, so every item schema shares one buffer
+shape (a float field reads the first, an int or bool field the second, exact beyond 2**53). The kernel stores the running length as an ordinary int64 output, and `Kernel.run` turns
 it back into one `list[dict]` per row (`_ragged_values`), narrowing bool and int fields again.
 
 ### Coded outputs

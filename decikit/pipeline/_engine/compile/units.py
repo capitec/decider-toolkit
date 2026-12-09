@@ -11,7 +11,7 @@ from decikit.pipeline._engine.compile.kernel import Spec, SrcKind, fused_kernel
 from decikit.pipeline._engine.compile.njit import FALLBACK_ERRORS, compile_call, parameters
 from decikit.pipeline._engine.compile.outputs import CodeTable, coded, coded_values, output_dtype
 from decikit.pipeline._engine.compile.rows import Ragged
-from decikit.pipeline._engine.compile.sink import Sink
+from decikit.pipeline._engine.compile.sink import Sink, items
 from decikit.pipeline._engine.compile.structs import Schema
 from decikit.pipeline._engine.ir.decls import Input, NullPolicy, base_annotation, is_typed, nullable, read_key
 from decikit.pipeline._engine.wiring.plan import Branch, Call, Loop, Plan, Resolved, ScatterGather, Sequence, NodeVersion
@@ -227,9 +227,7 @@ def _ragged_values(hi: np.ndarray, sink: Sink, schema: Schema) -> np.ndarray:
     lo[1:] = hi[:-1]
     out = np.empty(len(hi), object)
     for r in range(len(hi)):
-        out[r] = [{name: (bool(v) if t is bool else int(v) if t is int else float(v))
-                   for (name, t), v in zip(schema, item)}
-                  for item in sink.data[lo[r]:hi[r]]]
+        out[r] = items(sink, schema, lo[r], hi[r])
     return out
 
 

@@ -16,6 +16,7 @@ from decikit.pipeline._engine.boundary._arrow._shim import GET_STRING_ADDR, lib
 from decikit.pipeline._engine.boundary._arrow.kernels import string_spans
 from decikit.pipeline._engine.boundary._arrow.plan import ArrowImportError, FramePlan
 from decikit.pipeline._engine.boundary._arrow.view import FrameView, _Borrowed
+from decikit.pipeline._engine.boundary.whole import refuse
 from decikit.types.text._numba import SPAN_DTYPE, span_array
 
 # nanoarrow storage types (enum values are API): the list kinds, by offset width.
@@ -142,6 +143,13 @@ def _field(child, dtype: np.dtype, optional: bool, name: str, base: int, count: 
         x = _bits(child, 1, at, count, view).astype(dtype)
     else:
         x = _buffer(child, 1, at, count, _FIELD_DTYPE[storage], view)
+        if dtype == np.int64 and x.dtype.kind == "f":
+            bad = ~np.isfinite(x) | (x != np.floor(x))
+            if valid is not None:
+                bad &= valid
+            if bad.any():
+                k = int(bad.argmax())
+                raise refuse(f"item {k} field '{name}'", float(x[k]))
         if x.dtype != dtype:
             x = x.astype(dtype)
     return x if valid is None else np.where(valid, x, np.nan)
