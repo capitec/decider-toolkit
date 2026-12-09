@@ -307,7 +307,9 @@ def _from_values(name: str, values: list, annotation: Any, widen: bool = True) -
     if schema_of(annotation) is not None:
         # The step's values were checked against the declaration, so what polars widens (an int
         # beside a float) is the same number; its strict inference would truncate a later float.
-        return pl.Series(name, values, dtype=_typed_dtype(annotation), strict=False)
+        # A part with no polars type (a date, a `dict[str, float]`) is left to polars to infer.
+        dtype = annotated_dtype(annotation, lambda t: _POLARS_FIELD.get(base_annotation(t)))
+        return pl.Series(name, values, dtype=dtype, strict=False)
     try:
         s = pl.Series(name, values)
     except TypeError:
@@ -446,21 +448,21 @@ def declared_dtype(annotation: Any) -> pl.DataType | None:
     return None if isinstance(inner, type) or inner in (pl.Null, pl.Object) else dtype
 
 
-_POLARS_FIELD = {float: pl.Float64, int: pl.Int64, bool: pl.Boolean, str: pl.String}
-
-
-def _typed_dtype(annotation: Any) -> pl.DataType | None:
-    # The polars type of a declared dict/list shape made of numbers, text, bools and nested records; None
-    # when any part has none (a date, a `dict[str, float]`), and polars then infers it.
+def annotated_dtype(annotation: Any, leaf=declared_dtype) -> Any:
+    # A polars dtype as is, a TypedDict a Struct and a list a List of their parts' dtypes, which `leaf` gives;
+    # None when any part has none.
+    if isinstance(annotation, pl.DataType) or (isinstance(annotation, type) and issubclass(annotation, pl.DataType)):
+        return annotation
     t = base_annotation(annotation)
-    if t in _POLARS_FIELD:
-        return _POLARS_FIELD[t]
     if typing.is_typeddict(t):
-        fields = {name: _typed_dtype(ft) for name, ft in item_schema(t)}
+        fields = {name: annotated_dtype(ft, leaf) for name, ft in item_schema(t)}
         return None if None in fields.values() else pl.Struct(fields)
-    if typing.get_origin(t) is list and (item := _typed_dtype(typing.get_args(t)[0])) is not None:
-        return pl.List(item)
-    return None
+    if typing.get_origin(t) is list and (inner := annotated_dtype(typing.get_args(t)[0], leaf)) is not None:
+        return pl.List(inner)
+    return leaf(annotation)
+
+
+_POLARS_FIELD = {float: pl.Float64, int: pl.Int64, bool: pl.Boolean, str: pl.String}
 
 
 def _item_dtype(item: Any) -> pl.Struct:

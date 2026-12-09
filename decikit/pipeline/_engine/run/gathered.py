@@ -6,9 +6,7 @@ from typing import Any
 
 import polars as pl
 
-from decikit.pipeline._engine.ir.decls import base_annotation
-from decikit.pipeline._engine.run.state import declared_dtype
-from decikit.pipeline._engine.types import item_schema
+from decikit.pipeline._engine.run.state import annotated_dtype
 from decikit.pipeline._engine.wiring.plan import NodeVersion, ScatterGather
 from decikit.exceptions import EngineError
 
@@ -47,18 +45,6 @@ def version_dtype(v: NodeVersion, gathers: dict, known: dict, schema: Any) -> pl
     if v.producer is None:
         return schema.get(v.name)
     return annotated_dtype(v.annotation)
-
-
-def annotated_dtype(annotation: Any) -> Any:
-    if isinstance(annotation, pl.DataType) or (isinstance(annotation, type) and issubclass(annotation, pl.DataType)):
-        return annotation
-    t = base_annotation(annotation)
-    if typing.is_typeddict(t):
-        fields = {name: annotated_dtype(ft) for name, ft in item_schema(t)}
-        return None if None in fields.values() else pl.Struct(fields)
-    if typing.get_origin(t) is list and (inner := annotated_dtype(typing.get_args(t)[0])) is not None:
-        return pl.List(inner)
-    return declared_dtype(annotation)
 
 
 def named(annotation: Any) -> str:

@@ -9,7 +9,8 @@ import polars as pl
 from decikit.pipeline._engine.ir.context import to_ir
 from decikit.pipeline._engine.ir.nodes import CallNode, IRNode, SequenceNode, iter_nodes
 from decikit.pipeline._engine.run.engine import Executable
-from decikit.pipeline._engine.run.gathered import annotated_dtype, fitted, gathered_dtype, named
+from decikit.pipeline._engine.run.gathered import fitted, gathered_dtype, named
+from decikit.pipeline._engine.run.state import annotated_dtype
 from decikit.exceptions import EngineError, WiringError
 
 _FRAME_NOTE = "in frame step "
