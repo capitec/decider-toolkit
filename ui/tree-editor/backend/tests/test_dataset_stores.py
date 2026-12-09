@@ -121,6 +121,9 @@ def test_edit_rule_is_limited_to_its_table_pattern(tmp_path):
     "select * from t, lateral read_csv('/x')",
     "drop table t",
     "select 1; select * from t",
+    "select * from (with \"x.csv\" as (select 1 as a) select * from \"x.csv\") q, 'x.csv'",
+    "with c as (select * from 'x.csv'), \"x.csv\" as (select 1 as a) select * from c",
+    "with e as (select 1 as a) select * from e'x.csv'",
 ])
 def test_restricted_users_can_only_query_the_source_table(tmp_path, sql):
     from dsp_decikit.dataset_stores.core import AccessDeniedError
