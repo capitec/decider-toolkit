@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any, Literal
 
@@ -11,7 +10,7 @@ from decikit.lab.checks._base import STANDARD, Check
 from decikit.lab.checks._report import Severity
 from decikit._utils.project import project_root
 from decikit.exceptions import DecikitError
-from decikit._utils.optional_imports import wrap_import_errors
+from decikit._utils.optional_imports import read_document
 from decikit.pipeline.registry import ref
 
 CheckRef = ref(Check)
@@ -59,15 +58,9 @@ def load_config(path: str | Path) -> ChecksConfig:
     """Read and validate a `checks.yaml` / `checks.json`; every problem is a `DecikitError` naming the file."""
     path = Path(path)
     try:
-        text = path.read_text()
+        doc = read_document(path)
     except OSError as e:
         raise DecikitError(f"{path}: cannot read checks config: {e}") from e
-    if path.suffix == ".json":
-        doc = json.loads(text)
-    else:
-        with wrap_import_errors("yaml"):
-            import yaml
-        doc = yaml.safe_load(text)
     if doc is None:
         doc = {}
     if not isinstance(doc, dict):

@@ -7,6 +7,7 @@ from typing import Any, ClassVar, Iterable, Mapping
 from pydantic import ConfigDict, Field
 from pydantic.json_schema import SkipJsonSchema
 
+from decikit._utils.optional_imports import read_document
 from decikit.pipeline.registry import BaseRegistryModule, ref
 from decikit.pipeline.steps._base import Step
 
@@ -80,7 +81,7 @@ class ConfigurableStep(Step, BaseRegistryModule, root=True, group="steps"):
 
     @classmethod
     def load(cls, source: str | Path | Mapping[str, Any]) -> Any:
-        """A config from a JSON file path, JSON text or a parsed dict, loaded as the class its `type` names.
+        """A config from a file path (`.json`, else YAML), JSON text or a dict, loaded as the class its `type` names.
 
         On a subclass the tag may be left out, and must name that subclass (or one of its own) if given.
 
@@ -97,7 +98,7 @@ class ConfigurableStep(Step, BaseRegistryModule, root=True, group="steps"):
         elif isinstance(source, str) and source.lstrip().startswith("{"):
             doc = json.loads(source)
         else:
-            doc = json.loads(Path(source).read_text())
+            doc = read_document(Path(source))
         tag = doc.get("type")
         return (cls if tag is None else cls.resolve(tag)).model_validate(doc)
 

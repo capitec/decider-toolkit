@@ -3,7 +3,6 @@ from __future__ import annotations
 import dataclasses
 import importlib
 import inspect
-import json
 import pkgutil
 from pathlib import Path
 from types import ModuleType
@@ -12,7 +11,7 @@ from typing import Any, Mapping, Sequence
 from pydantic import ValidationError
 
 from decikit.exceptions import WiringError
-from decikit._utils.optional_imports import wrap_import_errors
+from decikit._utils.optional_imports import read_document
 from decikit._utils.suggest import hint
 from decikit.pipeline.steps._base import Step, as_step
 from decikit.pipeline.steps._branch import _column_condition
@@ -160,12 +159,7 @@ def read_flow(path: Path) -> Any:
     read_flow(Path("flows/credit.yaml"))["flow"]  # "credit"
     ```
     """
-    text = path.read_text()
-    if path.suffix == ".json":
-        return json.loads(text)
-    with wrap_import_errors("yaml"):
-        import yaml
-    return yaml.safe_load(text)
+    return read_document(path)
 
 
 def components(module: ModuleType | None) -> dict[str, Any]:
