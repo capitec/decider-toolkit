@@ -1,4 +1,4 @@
-// Adds a version dropdown to the sidebar. CI writes /versions.json (strings,
+// Adds a version dropdown to the header. CI writes /versions.json (strings,
 // "latest" first), puts each release at /<version>/ and the newest build at the
 // site root too. One build serves both places, so the location decides which.
 (function () {
@@ -6,19 +6,13 @@
   const load = (url) => fetch(url).then((r) => (r.ok ? r.json() : Promise.reject()));
 
   function inject(versions, base, current) {
-    const sidebar = document.querySelector('.md-sidebar--primary .md-sidebar__inner');
-    if (!sidebar) return;
-
-    const label = document.createElement('div');
-    label.textContent = 'Version';
-    label.style.cssText = 'font-size:.65rem;margin-bottom:.25rem;color:var(--md-default-fg-color--light)';
+    const title = document.querySelector('.md-header__title');
+    if (!title) return;
 
     const select = document.createElement('select');
+    select.className = 'version-switcher';
     select.title = 'Switch version';
-    select.style.cssText =
-      'width:100%;padding:.3rem .5rem;font:inherit;font-size:.7rem;cursor:pointer;border-radius:4px;' +
-      'color:var(--md-default-fg-color);background:var(--md-default-bg-color);' +
-      'border:1px solid var(--md-default-fg-color--lighter)';
+    select.setAttribute('aria-label', 'Documentation version');
     versions.forEach((v) => {
       const href = new URL(v === 'latest' ? '.' : v + '/', base).href;
       const option = new Option(v === 'latest' || v === 'dev' ? v : 'v' + v, href);
@@ -27,10 +21,8 @@
     });
     select.addEventListener('change', () => { window.location.href = select.value; });
 
-    const box = document.createElement('div');
-    box.style.cssText = 'padding:.75rem .8rem';
-    box.append(label, select);
-    sidebar.append(box);
+    // In the header, between the title and the palette toggle, so it is in the same place on every page.
+    title.after(select);
   }
 
   // The root copy has versions.json beside it; a versioned copy has it one level up.
