@@ -201,7 +201,12 @@ class _Tests:
 def _text(p: t.Any) -> t.Any:
     if isinstance(p, ParamRef):
         raise Unencodable("a pattern is a param")
-    return z3.StringVal(p)
+    return _str(p)
+
+
+def _str(v: str) -> t.Any:
+    # z3 decodes `\u{..}` in the text it is given; escaping the backslash keeps the characters as written.
+    return z3.StringVal(v.replace("\\", "\\u{5c}"))
 
 
 def _select(tree: t.Any, tests: _Tests, root: str, leaf: t.Callable[[str], t.Any], default: t.Any) -> t.Any:
@@ -282,13 +287,13 @@ def _table_matches(cfg: DecisionTableConfig, env: Env) -> tuple[list[t.Any], dic
             ok = [_cmp(op, k, x, _const(b, k)) for op, b in ((low, lo), (high, hi)) if b is not None]
         elif isinstance(e, EqExpression):
             v = data[r][e.value_column]
-            ok = [] if v is None else [x == z3.StringVal(v) if k == "str" else x == z3.BoolVal(v) if k == "bool"
+            ok = [] if v is None else [x == _str(v) if k == "str" else x == z3.BoolVal(v) if k == "bool"
                                        else _cmp("==", k, x, _const(v, k))]
             if v is None:
                 return z3.BoolVal(False)
         elif isinstance(e, InExpression):
             items = [v for v in data[r][e.values_column] or () if v is not None]
-            ok = [z3.Or(*[x == z3.StringVal(v) if k == "str" else _cmp("==", k, x, _const(v, k)) for v in items])
+            ok = [z3.Or(*[x == _str(v) if k == "str" else _cmp("==", k, x, _const(v, k)) for v in items])
                   if items else z3.BoolVal(False)]
         else:
             ok = [x]
