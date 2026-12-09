@@ -42,13 +42,13 @@ def maybe(accounts: list[Account], bonus: float | None, kind: str) -> str:
     return f"{kind}:{bonus}:{len(accounts)}"
 
 
-def _handler(tmp_path, *steps, sample=None):
+def _handler(tmp_path, *steps, sample=None, engine="fused"):
     store = JsonFileStore(basepath=str(tmp_path / "configs"))
     store.create_version({"params": {}})
     if sample is not None:
         (tmp_path / "sample.json").write_text(json.dumps(sample))
     handler = RequestHandler(store, lambda: flow(*steps, name="f"),
-                             sample_request=None if sample is None else str(tmp_path / "sample.json"))
+                             sample_request=None if sample is None else str(tmp_path / "sample.json"), engine=engine)
     handler.stage()
     handler.activate()
     return handler
@@ -183,6 +183,11 @@ def day_month(d: dt.date, ts: dt.datetime) -> float:
     {"d": "2026-01-15", "ts": "2026-01-15T10:00:00Z"},
     {"d": "2026-01-15", "ts": "2026-01-15T10:00:00+02:00"},
     {"d": "2026-01-15", "ts": "2026-01-15T10:00:00"},
+    {"d": "2026-01-15", "ts": "2026-01-15 10:00:00+02:00"},
+    {"d": "2026-01-15", "ts": "2026-01-15T10:00:00.1234567Z"},
+    {"d": "2026-01-15", "ts": "2026-13-01T10:00:00"},
+    {"d": "2026-01-15", "ts": "2026-01-15T23:59:60"},
+    {"d": "2026-02-30", "ts": "2026-01-15T10:00:00"},
 ])
 def test_an_array_accepts_and_refuses_the_same_date_strings_as_a_record(tmp_path, record):
     handler = _handler(tmp_path, day_month)
@@ -197,9 +202,78 @@ def test_an_array_accepts_and_refuses_the_same_date_strings_as_a_record(tmp_path
     assert many == ([single] * 2 if isinstance(single, float) else single)
 
 
+def clock(ts: dt.datetime) -> str:
+    return f"{ts.hour}|{ts.utcoffset()}|{ts.tzinfo!r}"
+
+
+def clock_if_any(ts: dt.datetime | None) -> str:
+    return "none" if ts is None else clock(ts)
+
+
+class Event(TypedDict):
+    at: dt.datetime
+
+
+def event_clocks(events: list[Event]) -> str:
+    return ",".join(clock(e["at"]) for e in events)
+
+
+STAMPS = ["2026-01-15T10:00:00", "2026-01-15T10:00:00Z", "2026-01-15T10:00:00+02:00", "2026-01-15T10:00:00-05:30",
+          "2026-01-15T10:00:00.5+02:00", "2026-01-15 10:00:00-05:30"]
+
+
 @PYTHON_PATH
-def test_an_array_mixing_timestamps_with_and_without_a_zone_is_a_parsing_error(tmp_path):
-    handler = _handler(tmp_path, day_month)
-    rows = [{"d": "2026-01-15", "ts": "2026-01-15T10:00:00"}, {"d": "2026-01-15", "ts": "2026-01-15T10:00:00Z"}]
-    with pytest.raises(DecikitError, match="time zone"):
-        _send(handler, rows)
+@pytest.mark.parametrize("engine", ["interpreted", "stepped", "fused"])
+def test_an_array_hands_a_step_the_datetime_a_record_gets(tmp_path, engine):
+    handler = _handler(tmp_path, clock, engine=engine)
+    for stamp in STAMPS:
+        record = _send(handler, {"ts": stamp})["clock"]
+        assert [r["clock"] for r in _send(handler, [{"ts": stamp}] * 2)] == [record] * 2
+    assert _send(handler, {"ts": STAMPS[2]})["clock"].startswith("10|2:00:00|")
+
+
+@PYTHON_PATH
+@pytest.mark.parametrize("engine", ["interpreted", "stepped", "fused"])
+def test_every_row_of_a_mixed_array_keeps_the_offset_it_was_sent_with(tmp_path, engine):
+    handler = _handler(tmp_path, clock_if_any, engine=engine)
+    rows = [{"ts": s} for s in STAMPS] + [{"ts": None}, {"ts": STAMPS[2]}]
+    answers = [_send(handler, r)["clock_if_any"] for r in rows]
+    assert [r["clock_if_any"] for r in _send(handler, rows)] == answers
+    assert len(set(answers)) == 5
+
+
+@PYTHON_PATH
+@pytest.mark.parametrize("content_type, body", [
+    ("application/jsonl", "\n".join(json.dumps({"ts": s}) for s in STAMPS[1:4])),
+    ("text/csv", "ts\n" + "\n".join(STAMPS[1:4])),
+])
+def test_other_text_formats_keep_the_offset_too(tmp_path, content_type, body):
+    handler = _handler(tmp_path, clock)
+    want = [_send(handler, {"ts": s})["clock"] for s in STAMPS[1:4]]
+    got = json.loads(handler.process_fn(body.encode(), "application/json", content_type).content)
+    assert [r["clock"] for r in got] == want
+
+
+@PYTHON_PATH
+def test_datetimes_inside_an_array_item_keep_their_offsets(tmp_path):
+    handler = _handler(tmp_path, event_clocks)
+    items = [{"events": [{"at": s} for s in STAMPS[:4]]}, {"events": [{"at": STAMPS[2]}]}]
+    want = [_send(handler, item)["event_clocks"] for item in items]
+    assert [r["event_clocks"] for r in _send(handler, items)] == want
+    assert "10|2:00:00|" in want[1]
+
+
+@PYTHON_PATH
+@pytest.mark.parametrize("accept", ["application/json", "application/jsonl", "text/csv", "application/x-parquet",
+                                    "application/vnd.apache.arrow.stream"])
+def test_an_array_with_offsets_can_be_answered_in_every_format(tmp_path, accept):
+    handler = _handler(tmp_path, clock)
+    body = json.dumps([{"ts": STAMPS[2]}, {"ts": STAMPS[3]}]).encode()
+    assert handler.process_fn(body, accept, "application/json").content
+
+
+@PYTHON_PATH
+def test_the_echoed_input_of_an_array_is_the_text_a_record_echoes(tmp_path):
+    handler = _handler(tmp_path, clock)
+    assert [r["ts"] for r in _send(handler, [{"ts": STAMPS[2]}, {"ts": STAMPS[3]}])] == STAMPS[2:4]
+    assert _send(handler, {"ts": STAMPS[2]})["ts"] == STAMPS[2]

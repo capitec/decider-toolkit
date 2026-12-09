@@ -51,6 +51,8 @@ The template's tests pass straight away (`pytest -q` in the project). They show 
 
 A JSON object is one record and takes the fast single-record path. Anything else is a frame. `content-type` (case and parameters such as `; charset=utf-8` are ignored; the charset must be UTF-8) can be `application/json` (object or array), `application/jsonl`, `text/csv`, `application/x-parquet` or Arrow. `accept` (a list with `q` values and `*/*` wildcards is understood) picks JSON, JSONL, CSV, Parquet or Arrow IPC for the response, which holds the input columns plus every pipeline output.
 
+A `date` or `datetime` input arrives as an ISO string, in a record or in an array alike (`"2026-01-31"`, `"2026-01-31T10:00:00"`); anything else is a 400 naming the input. A time zone is kept as sent: `"2026-01-15T10:00:00+02:00"` reaches the step with `ts.hour == 10` and a `+02:00` offset, a `Z` timestamp as UTC, and an array may hold different offsets, each row its own. A step that needs one zone converts it itself, for example `ts.astimezone(ZoneInfo("Africa/Johannesburg"))`. A timestamp without an offset stays naive (nothing is assumed), and a `date` input refuses a timestamp.
+
 Errors raised by the toolkit come back as `{"message": ...}` with their status. A missing input is a 400:
 
 ```bash

@@ -2,8 +2,9 @@ import typing as t
 from io import BytesIO
 
 import polars as pl
+from pydantic_core import to_jsonable_python
 
-from ._parse import media_type
+from ._parse import media_type, typed_column
 
 
 class Response(t.NamedTuple):
@@ -18,6 +19,14 @@ class Response(t.NamedTuple):
 
     content: bytes
     media_type: str
+
+
+def printable(result: pl.DataFrame) -> pl.DataFrame:
+    # An echoed time-zone-aware input is a column of Python objects, which no writer takes: it goes out as ISO text,
+    # as a record's reply writes it.
+    objects = [c for c, d in result.schema.items() if d == pl.Object]
+    text = [typed_column(c, to_jsonable_python(result.get_column(c).to_list())) for c in objects]
+    return result.with_columns(text) if text else result
 
 
 def _json(result: pl.DataFrame) -> bytes:

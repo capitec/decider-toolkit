@@ -142,6 +142,9 @@ Workaround: set `serve.workers` explicitly in restricted containers.
 **Arrow request bodies reach the kernels without a full validation pass.** `serving/_parse.py` reads Arrow IPC with polars, and the boundary shim reads string views with nanoarrow's unchecked accessor, so a malformed view that polars accepts could crash the worker. Whether polars rejects such views was not tested.
 Workaround: accept Arrow bodies only from trusted callers, or serve JSON.
 
+**A request column of time-zone-aware timestamps is a column of Python objects.** `coerce_frame` keeps each offset a JSON, JSONL or CSV array was sent with, which no polars column can hold (one zone per column, and no `-05:30`), so such a `datetime` input is a `pl.Object` column; naive timestamps and dates stay typed. A step reading it gets exactly what a record gives, but a frame step reading it with `pl.col("ts").dt...` meets the object dtype, and the column cannot be written by any polars writer (the reply converts it to ISO text; a custom `output_fn` that writes the frame itself must do the same).
+Workaround: read the timestamp in a row step, or convert in the pipeline's first step (`ts.astimezone(...)`) to one zone.
+
 ## Tree editor dataset stores
 
 **A data source's own error carries the driver's message.** An unexpected error is logged and the browser gets

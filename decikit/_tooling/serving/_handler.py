@@ -25,7 +25,7 @@ from decikit.pipeline._engine.run import Engine, Executable, FusedEngine, NumbaE
 from decikit.pipeline.ir import base_annotation, has_optional_key
 from decikit.pipeline.steps import ConfigurableStep, Step
 from decikit.types.nested import Columnar, struct_item
-from ._format import DEFAULT_OUTPUT_FORMATTERS, Response, negotiate
+from ._format import DEFAULT_OUTPUT_FORMATTERS, Response, negotiate, printable
 from ._parse import DEFAULT_INPUT_HANDLERS, coerce_frame, coerce_record, dummy, has_date, media_type
 
 
@@ -252,7 +252,7 @@ class RequestHandler:
             output = pl.DataFrame([output])
         content_type, write = DEFAULT_OUTPUT_FORMATTERS[key]
         try:
-            return Response(write(output), content_type)
+            return Response(write(printable(output)), content_type)
         except Exception as e:
             raise OutputFormattingError(str(e))
 
