@@ -6,7 +6,7 @@ import pytest
 from polars.testing import assert_frame_equal
 
 from decikit.pipeline._engine.run import FusedEngine
-from decikit.pipeline._engine.polars.engine import PolarsEngine
+from decikit.pipeline._engine.run.engines import PolarsEngine
 from decikit.pipeline.steps import allow_fallback, branch, each, flow, frame_step, step
 from decikit.pipeline._engine.params import missing_as, param
 from decikit.exceptions import EngineError, ParamsError

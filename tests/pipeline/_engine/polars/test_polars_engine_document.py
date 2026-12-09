@@ -3,7 +3,7 @@ import pytest
 from pydantic import ValidationError
 
 from decikit.pipeline._engine.run import Engine, FusedEngine
-from decikit.pipeline._engine.polars.engine import PolarsEngine
+from decikit.pipeline._engine.run.engines import PolarsEngine
 from decikit.pipeline.steps import flow
 from decikit.exceptions import EngineError
 

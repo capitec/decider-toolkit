@@ -3,15 +3,20 @@ from __future__ import annotations
 from abc import abstractmethod
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Any, Iterator, Literal
+import warnings
+from typing import TYPE_CHECKING, Any, Iterator, Literal
 
-from pydantic import ConfigDict
+from pydantic import ConfigDict, model_validator
 
+from decikit.exceptions import EngineError, HiddenStateWarning
+from decikit.pipeline._engine.compile import hidden_state
 from decikit.pipeline._engine.run.engine import Executable
-from decikit.pipeline._engine.run.hidden import warn_hidden_state
 from decikit.pipeline._engine.run.runners import FusedRunner, InterpretedRunner, Runner, SteppedRunner
-from decikit.pipeline._engine.wiring import resolve
+from decikit.pipeline._engine.wiring import Plan, resolve
 from decikit.pipeline.registry import BaseRegistryModule
+
+if TYPE_CHECKING:
+    from decikit.pipeline._engine.polars.host import PolarsExecutable
 
 
 class Engine(BaseRegistryModule, root=True, group="engines"):
@@ -137,6 +142,68 @@ class FusedEngine(NumbaEngine):
         return FusedRunner(strict=self.strict_compile)
 
 
+class PolarsEngine(Engine):
+    """Runs a pipeline as a polars `LazyFrame` plan: collect it, stream it or sink it.
+
+    Every step still runs on the fused engine, on each batch polars hands it;
+    a frame step sees the whole frame, so the stream breaks there. A dict
+    record runs on `segments` directly.
+
+    Attributes
+    ----------
+    segments : FusedEngine
+        the fused engine that runs every batch and every record;
+        set `strict_compile` on it.
+    params_validation : Literal["eager", "lazy"]
+        must equal `segments.params_validation`, which
+        validates the document, so set both to change it.
+
+    Examples
+    --------
+    ```python
+    exe = pipeline.compile("polars")
+    exe.run(pl.scan_parquet("applications.parquet")).sink_parquet("decisions.parquet")
+    PolarsEngine(segments=FusedEngine(strict_compile=True)).bind(pipeline)
+    ```
+    """
+
+    type: Literal["polars"] = "polars"
+    segments: FusedEngine = FusedEngine()
+
+    @model_validator(mode="after")
+    def _one_params_validation(self) -> PolarsEngine:
+        if self.params_validation != self.segments.params_validation:
+            raise ValueError(
+                f"params_validation is {self.params_validation!r} on the polars engine but "
+                f"{self.segments.params_validation!r} on its segments, which validate the document; set both "
+                f"the same, e.g. PolarsEngine(params_validation='lazy', segments=FusedEngine(params_validation='lazy'))")
+        return self
+
+    def bind(self, step_or_ir: Any) -> PolarsExecutable:
+        # Here, not at the top: host.py imports the run package, which imports this module.
+        from decikit.pipeline._engine.polars.host import PolarsExecutable
+
+        return PolarsExecutable(step_or_ir, self.segments.bind, self)
+
+
+_HIDDEN_ADVICE = (
+    " decikit.lab.diff cannot compare an object, so a release check cannot tell \"unchanged\" from \"the limit "
+    "doubled\", and numba cannot compile the step. Put the data in a config document or a "
+    "ConfigurableStep/CustomFunction field and call a plain function, or use param()/param_table().")
+
+
+def warn_hidden_state(plan: Plan, strict: bool = False) -> None:
+    """Warn once per hidden object each scalar or row step of `plan` reads; with `strict`, raise instead."""
+    for call in plan.calls:
+        if call.node.kind == "frame":
+            continue
+        for name, _, type_name, site in hidden_state(call.node.fn):
+            message = f"{call.node.origin.path} reads {type_name} `{name}` ({site}).{_HIDDEN_ADVICE}"
+            if strict:
+                raise EngineError(message)
+            warnings.warn(message, HiddenStateWarning, stacklevel=3)
+
+
 _FUSED = FusedEngine()
 _default: ContextVar[Engine | None] = ContextVar("decikit_default_engine", default=None)
 
@@ -183,7 +250,3 @@ def engine(which: str | Engine) -> Iterator[None]:
         yield
     finally:
         _default.reset(token)
-
-
-# Lazy, because its module imports this one.
-Engine.lazy({"polars": "decikit.pipeline._engine.polars.engine"})
