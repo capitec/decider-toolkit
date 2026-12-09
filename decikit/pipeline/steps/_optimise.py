@@ -49,7 +49,7 @@ def _no_reject() -> bool:
 @step(outputs=("best_index", "best_score", "evaluated", "disqualified"), name="keep")
 def _keep(index: int, best_index: int, best_score: float, evaluated: int, disqualified: int,
           score: float, reject: bool) -> tuple[int, float, int, int]:
-    if reject:
+    if reject or score != score:
         disqualified += 1
     else:
         evaluated += 1
@@ -105,7 +105,8 @@ class OptimiseStep(DataclassStep):
 
         def keep_record(best_record: Struct[item], best_index: int, score: float, best_score: float,
                         reject: bool, record: Struct[item]) -> Struct[item]:
-            return record if not reject and (score > best_score or best_index == -1) else best_record
+            better = score > best_score or best_index == -1
+            return record if better and not (reject or score != score) else best_record
 
         keep_record.__annotations__ = {"best_record": Struct[item], "best_index": int, "score": float,
                                        "best_score": float, "reject": bool, "record": Struct[item],
@@ -151,8 +152,9 @@ def optimise(count: Any, evaluate: Any, *, score: str = "score", disqualify: Any
     wins; negate the score to minimise. A tie keeps the earlier candidate.
 
     `disqualify` is an optional bool step run after `evaluate`; a disqualified
-    candidate is counted and excluded. To skip expensive work, have `evaluate`
-    return `-inf` for a candidate you reject cheaply and disqualify `-inf`.
+    candidate is counted and excluded, and so is one with a NaN score. To skip
+    expensive work, have `evaluate` return `-inf` for a candidate you reject cheaply and
+    disqualify `-inf`.
 
     The winner is `best_index` (`-1` when no candidate survived), its score
     `best_score` (`-1e300` when there is no winner), and the counts `evaluated`

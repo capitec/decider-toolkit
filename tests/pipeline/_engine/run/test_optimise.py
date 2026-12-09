@@ -212,3 +212,21 @@ def test_a_record_follows_a_winner_scoring_minus_infinity():
     assert out["best_index"].to_list() == [1]
     assert out["record"].to_list() == [{"total": 42.0, "weight": 1.0}]
 
+
+@pytest.mark.parametrize("with_record", [False, True])
+def test_a_nan_score_never_wins_and_is_counted_as_disqualified(with_record):
+    @step(output="count")
+    def _three() -> int:
+        return 3
+
+    @step(outputs=("score", "record"))
+    def _nan_first(index: int) -> tuple[float, Struct[Offer]]:
+        return (float("nan") if index == 1 else float(index)), (float(index), 0.0)
+
+    kwargs = {"record": Offer} if with_record else {}
+    p = flow(optimise(_three, flow(_nan_first, name="e"), max_candidates=3, name="best", **kwargs), name="p")
+    out = assert_equivalent(p, pl.DataFrame([{}]))
+    assert out.select("best_index", "best_score", "evaluated", "disqualified").to_dicts() == [
+        {"best_index": 3, "best_score": 3.0, "evaluated": 2, "disqualified": 1}]
+    if with_record:
+        assert out["record"].to_list() == [{"total": 3.0, "weight": 0.0}]
