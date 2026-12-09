@@ -168,9 +168,7 @@ class ScatterGatherNode(IRNode):
     hoist: tuple[tuple[str, str], ...] = ()  # (param name, child path) so the runner forwards hoisted params
 
     def children(self) -> tuple[IRNode, ...]:
-        if self.accumulate is None:
-            return (self.each,)
-        return (self.each, self.accumulate)
+        return (self.each,) if self.accumulate is None else (self.each, self.accumulate)
 
     def interface(self) -> tuple[set[str], set[str]]:
         return {self.column}, {self.output}
