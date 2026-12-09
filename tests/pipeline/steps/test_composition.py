@@ -158,6 +158,54 @@ def test_an_anonymous_dag_inside_a_flow_is_transparent():
     ]
 
 
+def test_a_session_breaks_at_and_replaces_every_path_walk_yields():
+    import polars as pl
+
+    from decikit.pipeline.steps import each
+
+    @step(output="ratio")
+    def capped(ratio: float) -> float:
+        return min(ratio, 1.0)
+
+    @step(output="balance")
+    def opening(loan: float) -> float:
+        return loan
+
+    def unpaid(balance: float) -> bool:
+        return balance > 0.0
+
+    @step(output="balance")
+    def pay(balance: float, payment: float) -> float:
+        return balance - payment
+
+    def heavy(weight: float) -> bool:
+        return weight > 20.0
+
+    pipeline = flow(
+        flow(disposable_income, ratio),
+        branch(affordable, capped, modifies=["ratio"], name="cap"),
+        opening,
+        loop(unpaid, pay, carries=["balance"], max_iterations=10, name="repay"),
+        each("items", flow(heavy, name="item"), name="items", output="weighed"),
+        name="p",
+    )
+    df = pl.DataFrame({"net_income": [900.0], "expenses": [100.0], "instalment": [400.0], "loan": [50.0],
+                       "payment": [20.0], "items": [[{"weight": 5.0}, {"weight": 25.0}]]})
+    expected = pipeline.run(df, engine="interpreted")
+    walked = list(pipeline.walk())
+    assert [path for path, _ in walked] == [
+        "p", "p/disposable_income", "p/ratio", "p/cap", "p/opening", "p/repay", "p/items"]
+    for path, member in walked:
+        s = pipeline.session(df)
+        s.break_at(path)
+        cp = s.resume()
+        assert cp is not None and (cp.origin.path == path or cp.origin.path.startswith(path + "/")), path
+        s.replace(path, member.named(member.name))  # a copy: the same object is no edit
+        s.clear_break(path)
+        s.resume()
+        assert s.output().equals(expected), path
+
+
 def test_emit_and_drop_return_new_flows_and_reach_the_ir():
     p = flow(disposable_income, ratio)
     emitted = p.emit("disposable_income").drop("expenses")
