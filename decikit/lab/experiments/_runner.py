@@ -107,6 +107,7 @@ def _run(def_: ExperimentDef, step, frame: Frame, params=None, *, callbacks: Seq
     if problems:
         raise ValueError("; ".join(problems))
     base_params = params if params is not None else step.parameters().defaults()
+    source = _source_state()
     total = _height(frame)
     sample = _collect(frame.head(def_.batch_size))
     report = checks.run(step, ["missing_required", "invalid_params_doc"], data=sample, params=base_params)
@@ -149,7 +150,7 @@ def _run(def_: ExperimentDef, step, frame: Frame, params=None, *, callbacks: Seq
         output_ref=ResultRef(name=sc.name, location=str(Path(out_dir) / sc.name)) if out_dir else None,
     ) for sc in scenarios)
     result = ExperimentResult(
-        manifest=_manifest(def_, step, frame, total, resolve(def_.revision), results), status=status,
+        manifest=_manifest(def_, step, frame, total, resolve(def_.revision), source, results), status=status,
         name=def_.name, nondeterministic=nondeterministic, scenarios=results, preflight=report, cost=estimate_cost(step, sample.height),
         job=job.snapshot() if job is not None else None, summaries=summaries,
         plots={p.key: Figure.of(p.render(summaries[p.metric])) for p in def_.plots}, definition=def_,
@@ -367,14 +368,13 @@ def _status(stop: str | None, errors: dict[str, str], nondeterministic: bool) ->
     return RunStatus.PARTIAL if errors else RunStatus.COMPLETED
 
 
-def _manifest(def_: ExperimentDef, step, frame: Frame, total: int, resolved: str | None,
+def _manifest(def_: ExperimentDef, step, frame: Frame, total: int, resolved: str | None, source: SourceState,
               results: tuple[ScenarioResult, ...]) -> RunManifest:
     if isinstance(frame, pl.DataFrame):
         data = LoadedData.from_frame(frame).summary
     else:
         data = InputFingerprint(row_count=total,
                                 columns=tuple((c, str(t)) for c, t in frame.collect_schema().items()))
-    source = _source_state()
     return RunManifest(
         manifest_id=new_manifest_id(),
         kind="experiment_run",

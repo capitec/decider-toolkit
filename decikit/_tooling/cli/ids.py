@@ -55,15 +55,19 @@ def gen_id() -> str:
     return secrets.token_hex(6)
 
 
+_EOL = re.compile(r"\r\n|\r|\n")
+_GAP = r"(?:\s|#[^\r\n]*(?![^\r\n]))*"  # whitespace and whole comments
+
+
 def _offsets(source: str) -> list[int]:
-    ends = [m.end() for m in re.finditer(r"\r\n|\r|\n", source)]
+    ends = [m.end() for m in _EOL.finditer(source)]
     if not ends or ends[-1] != len(source):
         ends.append(len(source))
     return [0, *ends]
 
 
 def _pos(source: str, offs: list[int], lineno: int, col: int) -> int:
-    """Character offset of an `ast` position, whose column counts UTF-8 bytes."""
+    # `ast` columns count UTF-8 bytes; this is the character offset.
     start = offs[lineno - 1]
     return start + len(source[start:offs[lineno]].encode()[:col].decode())
 
@@ -162,18 +166,19 @@ def _insert_kwarg(source: str, offs: list[int], call: ast.Call, fragment: str) -
         pos = _pos(source, offs, call.lineno, call.func.end_col_offset) + 1  # right after the opening paren
         return pos, pos, fragment + ","
     arg_end = _last_arg_end(source, offs, call)
+    arg_end += re.match(rf"(?:{_GAP}\))*", source[arg_end:close]).end()  # parentheses around the last argument
     if call.lineno == call.end_lineno:
         return arg_end, arg_end, ", " + fragment
     arg_indent = _line_indent(source, offs, _last_arg(call).lineno)
-    comma = re.match(r"(?:\s|#[^\n]*)*,", source[arg_end:close])
+    comma = re.match(rf"{_GAP},", source[arg_end:close])
     end = arg_end + comma.end() if comma else arg_end
     sep = "" if comma else ","
-    nl = source.find("\n", end, close)
-    if nl == -1:
+    eol = _EOL.search(source, end, close)
+    if eol is None:
+        nl = _EOL.search(source, offs[call.lineno - 1]).group()
         paren_indent = _line_indent(source, offs, call.lineno)
-        return end, close, sep + "\n" + arg_indent + fragment + ",\n" + paren_indent
-    nl -= source[nl - 1] == "\r"
-    return arg_end, nl, sep + source[arg_end:nl] + "\n" + arg_indent + fragment + ","
+        return end, close, sep + nl + arg_indent + fragment + "," + nl + paren_indent
+    return arg_end, eol.start(), sep + source[arg_end:eol.start()] + eol.group() + arg_indent + fragment + ","
 
 
 def _apply(source: str, edits: Iterable[tuple[int, int, str]]) -> str:
@@ -383,6 +388,12 @@ def generate(path: str | Path = ".", *, fix: bool = False, check: bool = False) 
                 edits.append(_insert_kwarg(src, offs, d.node, f'id="{id_}"'))
         if edits:
             new_contents[f] = _apply(src, edits)
+    for f, new in new_contents.items():
+        try:
+            ast.parse(new)
+        except SyntaxError as e:
+            raise IdError(f"{f}:{e.lineno}: inserting ids would break this file ({e.msg}); nothing was written",
+                          "add the id to this call by hand and re-run") from e
     if not check:
         for f, new in new_contents.items():
             _atomic_write(f, new)

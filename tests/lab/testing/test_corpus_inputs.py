@@ -23,7 +23,8 @@ def test_corpus_of_a_flow_with_an_opaque_frame_step():
 
 
 def test_crash_probe_runs_on_a_flow_with_an_opaque_frame_step():
-    assert not checks.run(flow(double, opaque, name="term"), ["crash_probe"]).findings
+    report = checks.run(flow(double, opaque, name="term"), ["crash_probe"])
+    assert not report.findings and not report.skipped
 
 
 @step(output="age_days")
@@ -56,3 +57,13 @@ def test_checks_skip_a_flow_with_an_input_the_corpus_cannot_type(alias):
 def test_corpus_refuses_an_input_it_cannot_type():
     with pytest.raises(TypeError, match="no boundary values for input 'items'"):
         corpus(flow(count, name="term"))
+
+
+@frame_step(reads=["x"], writes=["z"])
+def untyped_read(df: pl.DataFrame) -> pl.DataFrame:
+    return df.with_columns(z=pl.col("x") * 2)
+
+
+def test_an_untyped_input_still_gets_floats_and_the_runtime_checks_run():
+    assert corpus(flow(untyped_read, name="term"))["single"].schema["x"] == pl.Float64
+    assert not checks.run(flow(untyped_read, name="term"), ["crash_probe"]).skipped

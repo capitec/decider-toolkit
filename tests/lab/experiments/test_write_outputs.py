@@ -28,3 +28,11 @@ def test_rerun_keeps_the_files_of_scenarios_it_does_not_run(tmp_path):
     _run([10.0], tmp_path)
 
     assert len(list((tmp_path / "other").glob("*.parquet"))) == 2
+
+
+def test_rerun_keeps_parquet_files_it_did_not_write(tmp_path):
+    (tmp_path / "baseline").mkdir()
+    pl.DataFrame({"y": [0.0]}).write_parquet(tmp_path / "baseline" / "reference.parquet")
+    _run([1.0], tmp_path)
+
+    assert (tmp_path / "baseline" / "reference.parquet").exists()

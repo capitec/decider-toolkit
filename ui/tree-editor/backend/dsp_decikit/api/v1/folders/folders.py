@@ -18,7 +18,7 @@ from dsp_decikit.services.folder_permissions import (
     check_folder_access,
     get_effective_folder_permissions,
     get_folder_hierarchy,
-    get_shared_folder_modes,  # Returns team IDs (UUIDs), not names
+    get_shared_folder_modes,
 )
 
 from .routes import router

@@ -55,6 +55,8 @@ class DatasetStoreManager:
         """
         store = self.settings.sources.get(name)
         have = store.permission(self.teams, table) if store else Permission.NONE
+        if table is not None and ("/" in table or "\\" in table):
+            have = Permission.NONE
         if have == Permission.NONE:
             if table is None or not store:
                 raise DatasetStoreNotFoundError(f"Dataset store '{name}' is not configured")
@@ -76,13 +78,16 @@ class DatasetStoreManager:
         if len(statements) != 1 or not isinstance(statements[0], exp.Query):
             raise AccessDeniedError("Only a single SELECT statement is allowed")
         tree = statements[0]
-        allowed = {table} | {cte.alias for cte in tree.find_all(exp.CTE)}
+        ctes = {cte.alias for cte in tree.find_all(exp.CTE)}
         for node in tree.find_all(exp.Table, exp.Unnest, exp.Lateral):
+            alias = node.args.get("alias")
+            # Polars reads a quoted name it cannot resolve (and E'...') as a file, so only `table` may be quoted.
             if not (
                 isinstance(node, exp.Table)
                 and isinstance(node.this, exp.Identifier)
                 and not node.args.get("db")
-                and node.name in allowed
+                and (node.name == table or (node.name in ctes and not node.this.quoted))
+                and not (alias and alias.this and alias.this.quoted)
             ):
                 raise AccessDeniedError(f"SQL may only read the table '{table}'")
 

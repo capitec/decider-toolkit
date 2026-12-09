@@ -121,6 +121,9 @@ def test_edit_rule_is_limited_to_its_table_pattern(tmp_path):
     "select * from t, lateral read_csv('/x')",
     "drop table t",
     "select 1; select * from t",
+    "select * from (with \"x.csv\" as (select 1 as a) select * from \"x.csv\") q, 'x.csv'",
+    "with c as (select * from 'x.csv'), \"x.csv\" as (select 1 as a) select * from c",
+    "with e as (select 1 as a) select * from e'x.csv'",
 ])
 def test_restricted_users_can_only_query_the_source_table(tmp_path, sql):
     from dsp_decikit.dataset_stores.core import AccessDeniedError
@@ -152,6 +155,8 @@ def test_a_dataset_is_only_handed_out_for_tables_the_user_can_read(tmp_path):
     assert asyncio.run(manager.get_dataset("a", "risk_a")).path.endswith("risk_a")
     with pytest.raises(TableNotFoundError):
         asyncio.run(manager.get_dataset("a", "hr_a"))
+    with pytest.raises(TableNotFoundError):
+        asyncio.run(manager.get_dataset("a", "risk_a/../hr_a"))
 
 
 def test_static_credentials_are_read_from_the_environment_when_the_storage_is_used(monkeypatch):

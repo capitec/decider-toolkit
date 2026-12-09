@@ -184,6 +184,10 @@ docker run -p 8000:8000 decider-tree-editor
 
 Releases push `decider-tree-editor:<version>` with the same version as the `decikit` wheel. Settings are read from environment variables and `config.yaml` (see `backend/dsp_decikit/settings.py`).
 
+Sign-up with a password is open by default. With OIDC enabled it is off unless `auth.basic.registration_enabled` is
+set (`DSP_AUTH__BASIC='{"registration_enabled": true}'`), since nothing checks that a sign-up owns its address. An OIDC
+sign-in to an account that has a password removes the password, the account's API tokens and its sessions.
+
 ### More than one backend node
 
 Any number of backend processes can share one Postgres behind a load balancer, without sticky routing. Sign-in
