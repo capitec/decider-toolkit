@@ -6,6 +6,7 @@ import typing
 from functools import lru_cache
 from numbers import Number
 from typing import Any, Hashable, Mapping
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import polars as pl
@@ -273,12 +274,13 @@ def _series(name: str, values: np.ndarray, valid: np.ndarray | None, annotation:
         values = [record_value(x, annotation) for x in rows.tolist()]
         if base_annotation(annotation) is dt.datetime:
             # Not left to polars, which takes the zone from the first row: a mix would drop an offset or relabel
-            # a naive time as UTC.
-            aware = {x.tzinfo is not None for x in values if isinstance(x, dt.datetime)}
-            if len(aware) == 2:
+            # a naive time as UTC. One zone polars can name (a typed input's ZoneInfo, or UTC) stays typed in it.
+            zones = {x.tzinfo for x in values if isinstance(x, dt.datetime)}
+            if None in zones and len(zones) > 1:
                 raise EngineError(f"output {name!r} mixes timestamps with and without a time zone; "
                                   f"return all of one kind")
-            if aware == {True} and keep_zones:
+            one = next(iter(zones)) if len(zones) == 1 else None
+            if zones - {None} and keep_zones and not (isinstance(one, ZoneInfo) or one is dt.timezone.utc):
                 return pl.Series(name, values, dtype=pl.Object)
         # Polars infers a list's element type from its first row: `[[1, 2], [1.5]]` would become ints,
         # and an all-null `Literal` column `Null`.
