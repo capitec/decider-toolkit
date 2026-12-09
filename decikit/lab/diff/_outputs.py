@@ -130,7 +130,11 @@ def _mask(old: pl.Series, new: pl.Series, rtol: float, atol: float) -> pl.Series
 
 
 def _delta(old: pl.Series, new: pl.Series) -> pl.Series | None:
-    return new - old if old.dtype.is_numeric() and new.dtype.is_numeric() else None
+    if not (old.dtype.is_numeric() and new.dtype.is_numeric()):
+        return None
+    if old.dtype.is_integer() and new.dtype.is_integer():  # unsigned and narrow ints would wrap
+        old, new = old.cast(pl.Int64), new.cast(pl.Int64)
+    return new - old
 
 
 def _stats(old: pl.Series, delta: pl.Series | None) -> dict[str, Any]:
@@ -140,7 +144,7 @@ def _stats(old: pl.Series, delta: pl.Series | None) -> dict[str, Any]:
     d, base = delta.filter(ok), old.filter(ok)
     if d.is_empty():
         return {}
-    rel = (d.abs() / base.abs()).filter(base != 0)
+    rel = (d.cast(pl.Float64).abs() / base.cast(pl.Float64).abs()).filter(base != 0)
     return {"max_abs": d.abs().max(), "mean_delta": float(d.mean()),
             "max_rel": float(rel.max()) if not rel.is_empty() else None}
 
