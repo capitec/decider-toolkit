@@ -10,7 +10,7 @@ from decikit.pipeline.steps import branch, dag, each, flow, frame_step, loop, st
 from decikit.pipeline._engine.params import missing_as, param
 from decikit.pipeline._engine import Engine, FusedEngine, InterpretedEngine
 from decikit.pipeline._engine.ir.origin import Origin
-from decikit.pipeline._engine.trace import (Kind, StepTable, TraceEvent, TraceLossError, TraceSink,
+from decikit.pipeline._engine.trace import (Kind, TraceEvent, TraceLossError, TraceSink,
                                   decode, pack, unpack)
 from decikit.pipeline._engine.trace.envelope import SCHEMA_VERSION
 
@@ -219,7 +219,7 @@ def test_conservation_raises_when_a_trace_point_is_dropped():
     sink = TraceSink()
     header = np.array([pack(Kind.STEP, 1)], dtype=np.int64)
     offsets = np.array([1], dtype=np.int64)
-    table = StepTable((Origin("a", "m:1"),))
+    table = (Origin("a", "m:1"),)
     with pytest.raises(TraceLossError):
         sink.drain_kernel(header, offsets, table, 1, expected=3)
 
@@ -227,7 +227,7 @@ def test_conservation_raises_when_a_trace_point_is_dropped():
 def test_without_strict_a_dropped_trace_point_is_counted_and_the_rest_kept():
     sink = TraceSink(strict=False)
     header = np.array([pack(Kind.STEP, 1)], dtype=np.int64)
-    sink.drain_kernel(header, np.array([1], dtype=np.int64), StepTable((Origin("a", "m:1"),)), 1, expected=3)
+    sink.drain_kernel(header, np.array([1], dtype=np.int64), (Origin("a", "m:1"),), 1, expected=3)
     assert [e.origin.path for e in sink.events()] == ["a"]
     assert sink.status() == {"delivered": 1, "dropped": 2, "failed": 0, "errors": 0}
 
@@ -236,7 +236,7 @@ def test_conservation_passes_when_counts_match():
     sink = TraceSink()
     header = np.array([pack(Kind.STEP, 1), pack(Kind.STEP, 2)], dtype=np.int64)
     offsets = np.array([1, 2], dtype=np.int64)
-    table = StepTable((Origin("a", "m:1"), Origin("b", "m:2")))
+    table = (Origin("a", "m:1"), Origin("b", "m:2"))
     sink.drain_kernel(header, offsets, table, 2, expected=2)
     assert [e.origin.path for e in sink.events()] == ["a", "b"]
 
@@ -244,7 +244,7 @@ def test_conservation_passes_when_counts_match():
 def test_envelope_round_trips_and_decodes_to_origin():
     value = pack(Kind.STEP, 3, 1, 2)
     assert unpack(value) == (Kind.STEP.value, 3, 1, 2)
-    table = StepTable((Origin("a", "m:1"), Origin("b", "m:2"), Origin("c", "m:3")))
+    table = (Origin("a", "m:1"), Origin("b", "m:2"), Origin("c", "m:3"))
     events = decode(np.array([value]), table, np.array([7]))
     assert events == [TraceEvent(SCHEMA_VERSION, Kind.STEP, 3, Origin("c", "m:3"), 0, 2, 7)]
 

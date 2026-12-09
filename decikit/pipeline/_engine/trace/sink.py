@@ -18,7 +18,8 @@ from typing import Any, Callable, Sequence
 
 import numpy as np
 
-from decikit.pipeline._engine.trace.envelope import SCHEMA_VERSION, Kind, StepTable, TraceEvent, decode
+from decikit.pipeline._engine.ir.origin import Origin
+from decikit.pipeline._engine.trace.envelope import SCHEMA_VERSION, Kind, TraceEvent, decode
 
 
 class TraceLossError(RuntimeError):
@@ -97,7 +98,7 @@ class TraceSink:
         """Record one driver-emitted event (a Python step, a branch arm, a loop iteration, a frame step)."""
         self._append(TraceEvent(SCHEMA_VERSION, kind, step, origin, arm, iteration, record))
 
-    def drain_kernel(self, headers: np.ndarray, offsets: np.ndarray, table: StepTable,
+    def drain_kernel(self, headers: np.ndarray, offsets: np.ndarray, table: tuple[Origin, ...],
                      written: int, expected: int | None = None, record_of: np.ndarray | None = None) -> None:
         """Decode a kernel's raw events, verify conservation, and hand them to the adapter.
 

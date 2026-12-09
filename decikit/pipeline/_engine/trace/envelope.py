@@ -58,11 +58,19 @@ def pack(kind: Kind | int, step: int = 0, arm: int = 0, iteration: int = 0) -> i
     return int(kind) | (int(step) << STEP_SHIFT) | (int(arm) << ARM_SHIFT) | (int(iteration) << ITER_SHIFT)
 
 
-def unpack(value: int) -> tuple[int, int, int, int]:
-    """`(kind, step, arm, iteration)` of a packed event; `arm` is already minus 1."""
-    v = int(value)
-    return (v & _KIND_MASK, (v >> STEP_SHIFT) & _STEP_MASK, (v >> ARM_SHIFT) & _ARM_MASK,
-            (v >> ITER_SHIFT) & _ITER_MASK)
+def unpack(value: int | np.ndarray) -> tuple:
+    """`(kind, step, arm, iteration)` of one packed event or an array of them, as `pack` took them.
+
+    `arm` is the stored field, the branch arm index plus 1 (0 means not in an arm).
+
+    Examples
+    --------
+    ```python
+    unpack(pack(Kind.STEP, 3, 2, 4)) == (0, 3, 2, 4)
+    ```
+    """
+    v = np.asarray(value, np.int64)
+    return v & _KIND_MASK, (v >> STEP_SHIFT) & _STEP_MASK, (v >> ARM_SHIFT) & _ARM_MASK, (v >> ITER_SHIFT) & _ITER_MASK
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,59 +106,21 @@ class TraceEvent:
     record: int | None
 
 
-class StepTable:
-    """The per-run constant table: step ref (1-based) to the step's durable `Origin`.
-
-    Versioned (`schema_version`), like the envelope, because a reader joins
-    events to it; an event written by one version must not resolve against a
-    table written by another.
-    """
-
-    __slots__ = ("schema_version", "steps")
-
-    def __init__(self, steps: tuple[Origin, ...]):
-        self.schema_version = SCHEMA_VERSION
-        self.steps = steps
-
-    def origin(self, ref: int) -> Origin | None:
-        return self.steps[ref - 1] if 0 < ref <= len(self.steps) else None
-
-
-def decode(headers: np.ndarray, table: StepTable, records: np.ndarray) -> list[TraceEvent]:
+def decode(headers: np.ndarray, table: tuple[Origin, ...], records: np.ndarray) -> list[TraceEvent]:
     """Decode a kernel's int64 events into `TraceEvent`s.
 
     `headers` is the flat event buffer; `records[i]` is the row each event
-    belongs to, so `records` and `headers` must be the same length. The
-    shift/mask unpack is vectorised; this is the driver's join step, where
-    kernel-local step indices resolve to durable `Origin`s via `table`.
+    belongs to, so `records` and `headers` must be the same length. `table`
+    is the run's step table: step ref k is the `Origin` `table[k - 1]`.
 
     Examples
     --------
     ```python
-    decode(np.array([pack(Kind.STEP, 1)]), StepTable((origin,)), np.array([0]))
+    decode(np.array([pack(Kind.STEP, 1)]), (origin,), np.array([0]))
     ```
     """
-    kinds, steps, arms, iters = _unpack(headers)
-    rows = int(headers.shape[0])
-    version = table.schema_version
-    events = []
-    append = events.append
-    for i in range(rows):
-        kind = Kind(kinds[i])
-        step = int(steps[i])
-        arm = int(arms[i]) - 1
-        iteration = int(iters[i])
-        append(TraceEvent(version, kind, step, table.origin(step), None if arm < 0 else arm,
-                          None if iteration == 0 else iteration, int(records[i])))
-    return events
-
-
-def _unpack(headers: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    # Vectorised shift/mask over the whole buffer at once, never per-event Python.
-    v = headers.astype(np.int64, copy=False)
-    kinds = v & _KIND_MASK
-    steps = (v >> STEP_SHIFT) & _STEP_MASK
-    arms = (v >> ARM_SHIFT) & _ARM_MASK
-    iters = (v >> ITER_SHIFT) & _ITER_MASK
-    return kinds, steps, arms, iters
+    n = len(table)
+    return [TraceEvent(SCHEMA_VERSION, Kind(k), s, table[s - 1] if 0 < s <= n else None, a - 1 if a else None,
+                       i or None, r)
+            for k, s, a, i, r in zip(*(c.tolist() for c in (*unpack(headers), records)))]
 
