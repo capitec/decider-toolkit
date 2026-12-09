@@ -13,12 +13,12 @@ from decikit.pipeline._engine.compile.outputs import CodeTable, coded, coded_val
 from decikit.pipeline._engine.compile.rows import Ragged
 from decikit.pipeline._engine.compile.sink import Sink
 from decikit.pipeline._engine.compile.structs import Schema
-from decikit.pipeline._engine.ir.decls import Input, NullPolicy, base_annotation, is_typed, nullable
+from decikit.pipeline._engine.ir.decls import Input, NullPolicy, base_annotation, is_typed, nullable, read_key
 from decikit.pipeline._engine.wiring.plan import Branch, Call, Loop, Plan, Resolved, ScatterGather, Sequence, NodeVersion
 from decikit.types.nested import struct_item
 from decikit.pipeline._engine.types import columnar_item, decimal_scale, item_schema
 
-Values = dict[int, np.ndarray]
+Values = dict[Any, np.ndarray]
 
 
 class Kernel:
@@ -56,7 +56,7 @@ class Kernel:
         self.declared: tuple[bool, ...] = declared or (False,) * len(calls)
         self.on_split = None
         self.fn = fn
-        self.reads: tuple[NodeVersion, ...] = reads
+        self.reads: tuple[int | tuple[int, str], ...] = reads
         self.optional: tuple[NodeVersion, ...] = optional
         self.ragged: tuple[NodeVersion, ...] = ragged
         self.sinks: tuple[tuple[NodeVersion, Schema], ...] = sinks
@@ -81,7 +81,7 @@ class Kernel:
             for fallback in self._python:
                 fallback.run(values, valid, bundles, n)
             return False
-        cols = tuple([values[v.id] for v in self.reads])
+        cols = tuple([values[k] for k in self.reads])
         # One shared all-valid mask: a tree can read dozens of nullable columns, and one allocation each showed in a record's run.
         ones = np.ones(n, np.bool_) if self.optional else None
         valids = tuple([valid.get(v.id, ones) for v in self.optional])
@@ -171,7 +171,7 @@ class Fallback:
         call = self.calls[0]
         node = call.node
         bundle = bundles[call.id] if node.params else ()
-        cols = [(i.arg, _per_row(values[v.id], self._python),
+        cols = [(i.arg, _per_row(values[read_key(v, i)], self._python),
                  valid.get(v.id) if i.null_policy is NullPolicy.OPTIONAL else None) for i, v in zip(node.inputs, call.reads)]
         outs = [np.empty(n, dtype) for _, dtype in self.writes]
         masks: list = [None] * len(outs)  # made when a null turns up
@@ -386,13 +386,13 @@ class Layout:
     """
 
     def __init__(self) -> None:
-        self.reads: list[NodeVersion] = []
+        self.reads: list[int | tuple[int, str]] = []
         self.optional: list[NodeVersion] = []
         self.ragged: list[NodeVersion] = []
         self.sinks: list[tuple[NodeVersion, Schema]] = []
         self.layout: list[tuple] = []
         self.produced: dict[int, tuple] = {}
-        self._cols: dict[int, int] = {}
+        self._cols: dict[Any, int] = {}
         self._masks: dict[int, int] = {}
         self._rag: dict[int, tuple] = {}
         self._flats = 0
@@ -415,16 +415,17 @@ class Layout:
                 raise TypeError(f"'{v.name}' is read as Columnar[...] with two different Item types in one "
                                 "kernel; read it with one Item type")
             return source
-        if v.id not in self._cols:
-            self._cols[v.id] = len(self.reads)
-            self.reads.append(v)
+        key = read_key(v, inp)
+        if key not in self._cols:
+            self._cols[key] = len(self.reads)
+            self.reads.append(key)
         # A null `bytes` value is a span of length -1, so it needs no mask.
         if inp is None or inp.null_policy is not NullPolicy.OPTIONAL or base_annotation(inp.annotation) is bytes:
-            return (SrcKind.COL, self._cols[v.id])
+            return (SrcKind.COL, self._cols[key])
         if v.id not in self._masks:
             self._masks[v.id] = len(self.optional)
             self.optional.append(v)
-        return (SrcKind.OPT, self._cols[v.id], self._masks[v.id])
+        return (SrcKind.OPT, self._cols[key], self._masks[v.id])
 
     def spec(self, call: Call, key: str, fn) -> Spec:
         node = call.node
