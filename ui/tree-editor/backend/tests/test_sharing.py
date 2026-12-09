@@ -18,6 +18,7 @@ async def users():
     from dsp_decikit.asgi import app
     from dsp_decikit.db.session import engine
 
+    await engine.dispose()  # drop connections another test's event loop left in the pool
     clients = []
 
     async def new_user(name="N"):
@@ -104,3 +105,37 @@ async def test_a_folder_admin_deletes_a_folder_holding_only_their_own_projects_w
 
     assert deleted.status_code == 204
     assert (await admin.get(f"/api/v1/projects/{own}")).status_code == 404
+
+
+async def test_projects_and_sub_folders_reachable_through_a_folder_share_are_listed(users):
+    owner, reader = await users(), await users()
+    folder = await shared_folder(owner, reader, "read")
+    child = (await owner.post("/api/v1/folders", json={"name": "child", "parent_id": folder})).json()["id"]
+    top = await new_project(owner, folder, "top")
+    deep = await new_project(owner, child, "deep")
+    await new_project(owner, None, "private")
+
+    listed = (await reader.get("/api/v1/projects", params={"folder_id": folder})).json()["items"]
+    everything = (await reader.get("/api/v1/projects")).json()["items"]
+    folders = (await reader.get("/api/v1/folders", params={"parent_id": folder})).json()
+    overview = (await reader.get("/api/v1/overview")).json()
+
+    assert [p["id"] for p in listed] == [top]
+    assert {p["id"] for p in everything} == {top, deep}
+    assert {p["access_mode"] for p in everything} == {"read"} and not any(p["is_owner"] for p in everything)
+    assert [f["id"] for f in folders] == [child]
+    assert overview["total_projects"] == 2
+    assert {p["id"] for p in overview["recent_projects"]} == {top, deep}
+
+
+async def test_a_project_shared_directly_and_through_its_folder_is_listed_once_with_the_higher_mode(users):
+    owner, sharee = await users(), await users()
+    folder = await shared_folder(owner, sharee, "write")
+    project = await new_project(owner, folder)
+    share = await owner.post(f"/api/v1/projects/{project}/shares",
+                             json={"share_type": "user", "user_id": sharee.id, "access_mode": "read"})
+    assert share.status_code in (200, 201), share.text
+
+    listed = (await sharee.get("/api/v1/projects")).json()["items"]
+
+    assert [(p["id"], p["access_mode"]) for p in listed] == [(project, "write")]

@@ -28,6 +28,7 @@ from dsp_decikit.auth.authorization import (
     get_user_teams,
 )
 from dsp_decikit.auth.models import SessionInfo
+from dsp_decikit.services.folder_permissions import get_shared_folder_modes, resolve_access_mode
 from .routes import router
 
 from dsp_decikit.services.documents import (
@@ -252,89 +253,61 @@ async def list_projects(
 
             return paginate(_newest_first(project_responses), params)
 
-        # Get user's teams for shared project lookup
+        def narrowed(query):
+            if search:
+                query = query.where(
+                    (Project.name.icontains(search, autoescape=True))
+                    | (Project.description.icontains(search, autoescape=True))
+                )
+            if project_type:
+                query = query.where(Project.project_type == project_type)
+            if folder_id is not None:
+                query = query.where(Project.folder_id == folder_id)
+            return query
+
         user_teams = await get_user_teams(current_user)
 
-        # Get projects owned by user
-        owned_query = select(Project).where(Project.created_by == current_user.user_id)
-        if search:
-            owned_query = owned_query.where(
-                (Project.name.icontains(search, autoescape=True))
-                | (Project.description.icontains(search, autoescape=True))
-            )
-        if project_type:
-            owned_query = owned_query.where(Project.project_type == project_type)
-        if folder_id is not None:
-            owned_query = owned_query.where(Project.folder_id == folder_id)
+        owned_query = narrowed(select(Project).where(Project.created_by == current_user.user_id))
+        owned_projects = (await session.execute(owned_query)).scalars().all()
 
-        owned_result = await session.execute(owned_query)
-        owned_projects = owned_result.scalars().all()
-
-        # Get projects shared with user directly
-        shared_query = (
+        shared_query = narrowed(
             select(Project, ProjectShare.access_mode)
             .join(ProjectShare)
             .where(ProjectShare.user_id == current_user.user_id)
         )
-        if search:
-            shared_query = shared_query.where(
-                (Project.name.icontains(search, autoescape=True))
-                | (Project.description.icontains(search, autoescape=True))
-            )
-        if project_type:
-            shared_query = shared_query.where(Project.project_type == project_type)
-        if folder_id is not None:
-            shared_query = shared_query.where(Project.folder_id == folder_id)
+        shared_projects = (await session.execute(shared_query)).all()
 
-        shared_result = await session.execute(shared_query)
-        shared_projects = shared_result.all()
-
-        # Get projects shared with user's teams
-        team_shared_query = (
+        team_shared_query = narrowed(
             select(Project, ProjectShare.access_mode)
             .join(ProjectShare)
             .join(Team, ProjectShare.team_id == Team.id)
             .where(Team.name.in_(user_teams))
         )
-        if search:
-            team_shared_query = team_shared_query.where(
-                (Project.name.icontains(search, autoescape=True))
-                | (Project.description.icontains(search, autoescape=True))
-            )
-        if project_type:
-            team_shared_query = team_shared_query.where(
-                Project.project_type == project_type
-            )
-        if folder_id is not None:
-            team_shared_query = team_shared_query.where(Project.folder_id == folder_id)
+        team_shared_projects = (await session.execute(team_shared_query)).all()
 
-        team_shared_result = await session.execute(team_shared_query)
-        team_shared_projects = team_shared_result.all()
+        folder_modes = await get_shared_folder_modes(session, current_user.user_id)
+        folder_query = narrowed(select(Project).where(Project.folder_id.in_(list(folder_modes))))
+        folder_shared_projects = [
+            (project, folder_modes[project.folder_id])
+            for project in (await session.execute(folder_query)).scalars()
+        ]
 
-        # Combine results
-        project_responses = []
+        found = {p.id: (p, True, AccessMode.ADMIN) for p in owned_projects}
+        for project, access_mode in [*shared_projects, *team_shared_projects, *folder_shared_projects]:
+            _, is_owner, seen = found.get(project.id, (project, False, None))
+            if not is_owner:
+                modes = [access_mode] if seen is None else [seen, access_mode]
+                found[project.id] = (project, False, resolve_access_mode(modes))
 
-        # Add owned projects
-        for project in owned_projects:
-            project_responses.append(
-                ProjectResponse(
-                    **project.__dict__, is_owner=True, access_mode=AccessMode.ADMIN
-                )
-            )
-
-        # Add shared projects (avoid duplicates)
-        seen_project_ids = {p.id for p in owned_projects}
-
-        for project, access_mode in shared_projects + team_shared_projects:
-            if project.id not in seen_project_ids:
-                project_responses.append(
-                    ProjectResponse(
-                        **project.__dict__, is_owner=False, access_mode=access_mode
-                    )
-                )
-                seen_project_ids.add(project.id)
-
-        return paginate(_newest_first(project_responses), params)
+        return paginate(
+            _newest_first(
+                [
+                    ProjectResponse(**project.__dict__, is_owner=is_owner, access_mode=access_mode)
+                    for project, is_owner, access_mode in found.values()
+                ]
+            ),
+            params,
+        )
 
 
 @router.post("/projects", response_model=ProjectCreateResponse)

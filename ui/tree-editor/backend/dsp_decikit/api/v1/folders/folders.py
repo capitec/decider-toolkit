@@ -5,7 +5,7 @@ import uuid
 from datetime import datetime, timezone
 
 from fastapi import Depends, HTTPException, Query, APIRouter
-from sqlalchemy import select, func, or_, and_
+from sqlalchemy import select, func, or_
 from sqlalchemy.orm import selectinload
 
 from dsp_decikit.db.session import db_session
@@ -18,7 +18,7 @@ from dsp_decikit.services.folder_permissions import (
     check_folder_access,
     get_effective_folder_permissions,
     get_folder_hierarchy,
-    get_user_teams,  # Returns team IDs (UUIDs), not names
+    get_shared_folder_modes,  # Returns team IDs (UUIDs), not names
 )
 
 from .routes import router
@@ -81,7 +81,6 @@ async def list_folders(
     """
     async with db_session() as session:
         user_id = current_user.user_id
-        team_ids = await get_user_teams(session, user_id)
 
         # Build query for accessible folders
         stmt = select(Folder).distinct()
@@ -97,30 +96,9 @@ async def list_folders(
         if search:
             stmt = stmt.where(Folder.name.icontains(search, autoescape=True))
 
-        # Access filter: owned OR shared
-        stmt = stmt.where(
-            or_(
-                Folder.created_by == user_id,
-                Folder.id.in_(
-                    select(FolderShare.folder_id).where(
-                        or_(
-                            and_(
-                                FolderShare.share_type == ShareType.USER,
-                                FolderShare.user_id == user_id,
-                            ),
-                            (
-                                and_(
-                                    FolderShare.share_type == ShareType.TEAM,
-                                    FolderShare.team_id.in_(team_ids),
-                                )
-                                if team_ids
-                                else False
-                            ),
-                        )
-                    )
-                ),
-            )
-        )
+        # Access filter: owned OR reachable through a share on the folder or an ancestor
+        shared = await get_shared_folder_modes(session, user_id)
+        stmt = stmt.where(or_(Folder.created_by == user_id, Folder.id.in_(list(shared))))
 
         # Order by name
         stmt = stmt.order_by(Folder.name)
