@@ -44,14 +44,14 @@
   <!-- decoded event -->
   <rect x="52" y="274" width="896" height="128" rx="10" fill="#f3f4f6" stroke="#6b7280" stroke-width="1.5"/>
   <text x="70" y="300" font-size="14" font-weight="600" fill="#1f2937">TraceEvent</text>
-  <text x="70" y="324" font-size="13" fill="#1f2937">schema_version = 1 (from the StepTable)      kind = Kind.STEP      step = 3</text>
-  <text x="70" y="346" font-size="13" fill="#1f2937">origin = table.steps[2], the third call's Origin: path, source, durable id</text>
+  <text x="70" y="324" font-size="13" fill="#1f2937">schema_version = 1 (SCHEMA_VERSION)      kind = Kind.STEP      step = 3</text>
+  <text x="70" y="346" font-size="13" fill="#1f2937">origin = table[2], the third call's Origin: path, source, durable id</text>
   <text x="70" y="368" font-size="13" fill="#1f2937">arm = 2 - 1 = 1 (None when the field is 0)      iteration = 4 (None when 0)</text>
-  <text x="70" y="390" font-size="13" fill="#1f2937">record = the row whose offsets slice holds this event      value = None (no kernel writes one)</text>
+  <text x="70" y="390" font-size="13" fill="#1f2937">record = the row whose offsets slice holds this event</text>
 
   <!-- step table -->
   <rect x="52" y="420" width="896" height="84" rx="10" fill="#ccfbf1" stroke="#0d9488" stroke-width="1.5"/>
-  <text x="70" y="446" font-size="14" font-weight="600" fill="#134e4a">StepTable, one per Executable</text>
-  <text x="70" y="470" font-size="13" fill="#134e4a">steps = tuple(c.node.origin for c in plan.calls): ref k is call id k - 1</text>
+  <text x="70" y="446" font-size="14" font-weight="600" fill="#134e4a">The step table, one per Executable</text>
+  <text x="70" y="470" font-size="13" fill="#134e4a">table = tuple(c.node.origin for c in plan.calls): ref k is call id k - 1</text>
   <text x="70" y="490" font-size="13" fill="#134e4a">The kernel only carries the integer; names, sources and ids are joined here, in the driver.</text>
 </svg>

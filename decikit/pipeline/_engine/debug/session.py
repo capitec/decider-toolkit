@@ -2,16 +2,13 @@ from __future__ import annotations
 
 import copy
 from collections import Counter
-from dataclasses import fields
 from typing import TYPE_CHECKING, Any, Callable, Mapping
 
 import polars as pl
 
-from decikit.pipeline._engine.debug.commands import Command
-from decikit.pipeline._engine.debug.edit import Edits
+from decikit.pipeline._engine.debug.edit import Edits, keys
 from decikit.pipeline._engine.debug.events import (ErrorEvent, Event, NodeFinished, NodeStarted, NodeVisited, Overridden,
                                          ParamsValidated, Paused, RunFinished, RunStarted, WarningEvent, summarize)
-from decikit.pipeline._engine.debug.hot import keys
 from decikit.pipeline._engine.ir.context import step_map
 from decikit.pipeline._engine.ir.nodes import CallNode, IRNode, SequenceNode, iter_nodes
 from decikit.pipeline._engine.ir.origin import Origin
@@ -95,7 +92,7 @@ class Session(Edits):
         self._index()
         # Snapshot now: a later redefinition of a helper a step calls changes the step's content.
         self._keys = keys(executable.plan, {} if isinstance(executable.step, IRNode) else step_map(executable.step))
-        self._emit(RunStarted(self.state.n))
+        self.events.append(RunStarted(self.state.n))
         self._log_params()
 
     def break_at(self, target: Breakpoint) -> None:
@@ -199,7 +196,7 @@ class Session(Edits):
             self.state.write(v, values.copy(), valid=None if valid is None else valid.copy())
         path = "" if self.current is None else self.current.origin.path
         record = self.state.record(name, f"override@{path}", values, valid)
-        self._emit(Overridden(name, record.producer, summarize(self.value(name)), previous))
+        self.events.append(Overridden(name, record.producer, summarize(self.value(name)), previous))
 
     def rewind(self, path: str) -> Checkpoint:
         """Re-run from just before the node at (or first under) `path`, keeping every value computed upstream of it.
@@ -230,19 +227,9 @@ class Session(Edits):
         self.state.restore(old, set(self.state.values) | {v.id for v in plan.versions if v.producer is None})
         self._visits.clear()
         self.current, self.finished = cp, False
-        self._emit(Paused(cp.origin, cp.when, "rewind", self._kernels.get(cp.origin.path, ()), cp.arm, cp.iteration))
+        self.events.append(Paused(cp.origin, cp.when, "rewind", self._kernels.get(cp.origin.path, ()), cp.arm,
+                                  cp.iteration))
         return cp
-
-    def apply(self, command: Command) -> Any:
-        """Run a command object (e.g. one decoded from JSON); returns what the matching method returns.
-
-        Examples
-        --------
-        ```python
-        session.apply(SetValue("disposable_income", 1200.0))
-        ```
-        """
-        return getattr(self, command.kind)(*(getattr(command, f.name) for f in fields(command) if f.name != "kind"))
 
     def value(self, spec: str) -> pl.Series:
         """The full current value of `name`, or of `name@path` (the version that node produced).
@@ -330,7 +317,8 @@ class Session(Edits):
                 why = reason
             else:
                 continue
-            self._emit(Paused(cp.origin, cp.when, why, self._kernels.get(cp.origin.path, ()), cp.arm, cp.iteration))
+            self.events.append(Paused(cp.origin, cp.when, why, self._kernels.get(cp.origin.path, ()), cp.arm,
+                                      cp.iteration))
             return cp
         return None
 
@@ -343,25 +331,26 @@ class Session(Edits):
             self._iterator, self.current, self.finished = None, None, True
             self._log_params()
             out = self.executable.output(self.state)
-            self._emit(RunFinished({c: summarize(out[c]) for c in out.columns}))
+            self.events.append(RunFinished({c: summarize(out[c]) for c in out.columns}))
             return None
         except Exception as e:
             self._iterator = None
             self._log_params()
-            self._emit(ErrorEvent(f"{type(e).__name__}: {e}", None if self.current is None else self.current.origin.path))
+            self.events.append(ErrorEvent(f"{type(e).__name__}: {e}",
+                                          None if self.current is None else self.current.origin.path))
             raise
         self._previous, self.current = self.current, cp
         self._log_params()
         if cp.when == "before":
-            self._emit(NodeStarted(cp.origin, cp.arm, cp.iteration))
+            self.events.append(NodeStarted(cp.origin, cp.arm, cp.iteration))
             return cp
         o = cp.origin
         for locator, rows in self._visits.items():
-            self._emit(NodeVisited(Origin(o.path, o.source, locator, o.id, o.suppress_checks), rows))
+            self.events.append(NodeVisited(Origin(o.path, o.source, locator, o.id, o.suppress_checks), rows))
         self._visited = set(self._visits)
         self._visits.clear()
         produced = self._produces.get(o.path, ())
-        self._emit(NodeFinished(o, {v.name: summarize(self.state.column(v.name, v)) for v in produced}))
+        self.events.append(NodeFinished(o, {v.name: summarize(self.state.column(v.name, v)) for v in produced}))
         return cp
 
     def _hits(self, target: Breakpoint, cp: Checkpoint) -> bool:
@@ -405,13 +394,10 @@ class Session(Edits):
         report = self._params.report
         n_valid, n_invalid, n_warn = self._logged
         if len(report.validated) > n_valid or len(report.invalid) > n_invalid:
-            self._emit(ParamsValidated(tuple(report.validated[n_valid:]), tuple(report.invalid[n_invalid:])))
+            self.events.append(ParamsValidated(tuple(report.validated[n_valid:]), tuple(report.invalid[n_invalid:])))
         for message in report.warnings[n_warn:]:
-            self._emit(WarningEvent(message))
+            self.events.append(WarningEvent(message))
         self._logged = (len(report.validated), len(report.invalid), len(report.warnings))
-
-    def _emit(self, event: Event) -> None:
-        self.events.append(event)
 
 
 def _under(path: str, prefix: str) -> bool:

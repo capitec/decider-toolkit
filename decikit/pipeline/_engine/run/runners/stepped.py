@@ -18,7 +18,8 @@ from decikit.pipeline._engine.ir.decls import Input, NullPolicy, base_annotation
 from decikit.pipeline._engine.run.params import RunParams
 from decikit.pipeline._engine.run.representations import span_objects, spans
 from decikit.pipeline._engine.run.runners.base import Checkpoint
-from decikit.pipeline._engine.run.runners.interpreted import InterpretedRunner, _absent, _Context, _encoded, _note, _Scope
+from decikit.pipeline._engine.run.runners.interpreted import (InterpretedRunner, _absent, _Context, _emit_rows, _encoded, _note,
+                                                              _Scope)
 from decikit.pipeline._engine.run.state import State, all_set, fill_missing
 from decikit.pipeline._engine.trace.envelope import Kind
 from decikit.exceptions import FallbackWarning, NotIntegralError, StrictCompileError
@@ -218,7 +219,7 @@ class SteppedRunner(InterpretedRunner):
                         if trace is not None and isinstance(unit, Kernel) and top else unit.run(values, valid, bundles, n))
             if trace is not None and not captured:
                 for c in unit.calls:
-                    self._emit_rows(Kind.STEP, c.node.origin, scope, n, step=c.id + 1)
+                    _emit_rows(Kind.STEP, c.node.origin, scope, n, step=c.id + 1)
         except Exception as e:
             paths = [c.node.origin.path for c in unit.calls]
             where = (f"step {paths[0]}" if len(paths) == 1 else

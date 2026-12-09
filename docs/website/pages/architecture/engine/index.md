@@ -114,7 +114,7 @@ call only does the rest. For the plan it was given it builds:
 - `_results`, `_boxers`, `_structs`, `_hidden`: the output versions, which of them are Decimals or structs, and
   which frame columns the output leaves out.
 - `_record_path`: true when the plan has no frame steps, so `run(record)` can skip polars entirely.
-- `_trace_table`: the per-run `StepTable` of origins a [trace](trace.md) sink receives.
+- `_trace_table`: the tuple of step origins a [trace](trace.md) sink decodes against.
 
 None of this changes after `__init__`. The convention test `test_runners_and_executable_keep_no_per_call_state`
 walks `engine.py` and every runner file and fails if any method other than `__init__`, `_compile` or `_build`

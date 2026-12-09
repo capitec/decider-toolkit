@@ -1190,8 +1190,9 @@ assert sink.status()["dropped"] == 0
 ```
 
 `decikit` emits evidence; it does not retain, redact or deliver it. Hand the
-events to an `Adapter` (`TraceSink(adapter)`) to transform, enqueue or export
-them — that adapter owns retention and privacy policy.
+events to an adapter, any callable taking a sequence of events
+(`TraceSink(adapter)`), to transform, enqueue or export them — that adapter
+owns retention and privacy policy.
 
 ### Checks
 

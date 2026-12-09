@@ -3,7 +3,7 @@ import polars as pl
 import pytest
 
 from decikit.pipeline.steps import branch, flow, step
-from decikit.pipeline._engine.debug import EVENT_LOG, NodeFinished, Paused, RunFinished
+from decikit.pipeline._engine.debug import EVENT, NodeFinished, Paused, RunFinished
 
 MODES = ("interpreted", "stepped", "fused")
 
@@ -111,7 +111,7 @@ def test_a_breakpoint_inside_a_fused_kernel_pauses_before_the_kernel_and_says_so
     assert (at.origin.path, at.when) == ("disposable_income", "before")
     (paused,) = [e for e in s.events if isinstance(e, Paused)]
     assert (paused.reason, paused.kernel) == ("breakpoint", KERNEL)
-    assert EVENT_LOG.validate_json(EVENT_LOG.dump_json(s.events)) == s.events
+    assert [EVENT.validate_json(EVENT.dump_json(e)) for e in s.events] == s.events
 
 
 def test_step_runs_a_whole_fused_kernel_and_reports_what_it_stores():

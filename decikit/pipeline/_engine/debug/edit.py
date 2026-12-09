@@ -1,13 +1,19 @@
 from __future__ import annotations
 
 import copy
+import dataclasses
+import types
 from typing import TYPE_CHECKING, Any, Callable
 
+from pydantic import BaseModel
+
+from decikit.pipeline._engine.compile.fingerprint import fingerprint
 from decikit.pipeline._engine.debug.events import Edited, Paused, ReloadFailed
-from decikit.pipeline._engine.debug.hot import ModuleWatcher, keys, same
+from decikit.pipeline._engine.debug.hot import ModuleWatcher
 from decikit.pipeline._engine.ir.nodes import CallNode, iter_nodes
 from decikit.pipeline._engine.wiring import resolve
-from decikit.pipeline._engine.wiring.plan import Branch, Call, Loop, Plan, Resolved, Sequence, NodeVersion
+from decikit.pipeline._engine.wiring.plan import (Branch, Call, Loop, NodeVersion, Plan, Resolved, ScatterGather, Sequence,
+                                                 children)
 from decikit.exceptions import WiringError
 
 if TYPE_CHECKING:
@@ -15,7 +21,7 @@ if TYPE_CHECKING:
     from decikit.pipeline.steps import Step
 
 # Fields through which a step holds its members.
-_MEMBERS = ("steps", "arms", "condition", "body")
+_MEMBERS = ("steps", "arms", "condition", "body", "item")
 
 
 class Edits:
@@ -154,7 +160,7 @@ class Edits:
             if new is not None:
                 self.reload(new)
         except Exception as e:
-            self._emit(ReloadFailed(f"{type(e).__name__}: {e}"))
+            self.events.append(ReloadFailed(f"{type(e).__name__}: {e}"))
             raise
 
     def _edit(self, action: str, path: str, new: Step | None) -> Checkpoint | None:
@@ -222,8 +228,7 @@ class Edits:
         self._visits.clear()
         self._index()
         self._keys = new_keys or keys(plan, step_map(root))
-        for e in edits:
-            self._emit(e)
+        self.events += edits
         if stop is None:
             return None
         if cp is None:
@@ -231,7 +236,7 @@ class Edits:
             self._next()
             return None
         self.current, self.finished = cp, False
-        self._emit(Paused(cp.origin, cp.when, "edit", self._kernels.get(cp.origin.path, ())))
+        self.events.append(Paused(cp.origin, cp.when, "edit", self._kernels.get(cp.origin.path, ())))
         return cp
 
 
@@ -284,23 +289,15 @@ def _swap(step: Step, here: str, path: str, new: Step | None) -> Step:
 
 def _check_producers(plan: Plan, old: Plan, path: str) -> None:
     # A name nothing produces any more reads as an input column, which would fail (or worse, not) at run time.
-    orphans = sorted({i.name for i in plan.inputs} & set(old.chains))
-    if orphans:
-        name = orphans[0]
-        reader = next((c.node.origin.path for c in plan.calls for v in c.reads or ()
-                       if v.producer is None and v.name == name), "a later step")
-        raise WiringError(f"after editing {path} nothing produces {name!r}, which {reader!r} reads; "
-                          "keep a step that writes it, or edit the reader too")
-
-
-def _children(r: Resolved) -> tuple[Resolved, ...]:
-    if isinstance(r, Sequence):
-        return r.children
-    if isinstance(r, Branch):
-        return (r.condition, *r.arms)
-    if isinstance(r, Loop):
-        return (r.condition, r.body)
-    return ()
+    # An input column a step overwrites was an input before the edit too.
+    orphans = sorted(({i.name for i in plan.inputs} - {i.name for i in old.inputs}) & set(old.chains))
+    if not orphans:
+        return
+    name = orphans[0]
+    reader = next((c.node.origin.path for c in plan.calls for v in c.reads or ()
+                   if v.producer is None and v.name == name), "a later step")
+    raise WiringError(f"after editing {path} nothing produces {name!r}, which {reader!r} reads; "
+                      "keep a step that writes it, or edit the reader too")
 
 
 def _order(root: Resolved) -> tuple[dict[tuple[str, str], int], dict[Resolved, tuple[int, int]]]:
@@ -311,13 +308,48 @@ def _order(root: Resolved) -> tuple[dict[tuple[str, str], int], dict[Resolved, t
     def walk(r: Resolved) -> None:
         path = r.node.origin.path
         begin = order[("before", path)] = len(order)
-        for child in _children(r):
+        for child in children(r):
             walk(child)
         spans[r] = (begin, len(order))
         order[("after", path)] = len(order)
 
     walk(root)
     return order, spans
+
+
+# Fields holding a node's children, which get their own checkpoints and keys.
+_CHILDREN = ("origin", "children_", "condition", "arms", "body")
+
+
+def keys(plan: Plan, steps: dict) -> list[tuple[str, str, Any]]:
+    """Every checkpoint of `plan` in order, as `(when, path, content)`; equal prefixes compute equal values."""
+    order, spans = _order(plan.root)
+    by_path = {r.node.origin.path: r for r in spans}
+    own = {p: _key(r, steps.get(p)) for p, r in by_path.items()}
+    return [(when, path, own[path]) for when, path in order]
+
+
+def same(a: Any, b: Any) -> bool:
+    # A value without a plain `==` (an array, a frame) counts as changed.
+    try:
+        return bool(a == b)
+    except Exception:
+        return False
+
+
+def _key(r: Any, step: Any) -> Any:
+    node = r.node
+    reads = isinstance(r, Call) and r.reads is not None and tuple((v.name, v.producer) for v in r.reads)
+    if isinstance(step, BaseModel):
+        # A config's IR holds addresses rebuilt on every load, so key it by its data and its class's code.
+        cls = type(step)
+        code = tuple(fingerprint(f) for c in cls.__mro__[:cls.__mro__.index(BaseModel)]
+                     for f in vars(c).values() if isinstance(f, types.FunctionType))
+        return cls.__qualname__, step.model_dump_json(), step.reads, step.writes, code, reads
+    if isinstance(node, CallNode):
+        return (node.kind, fingerprint(node.fn), node.reference and fingerprint(node.reference), node.inputs,
+                node.outputs, tuple((p, p.default) for p in node.params), node.consts, node.nogil, reads)
+    return type(node).__name__, *(getattr(node, f.name) for f in dataclasses.fields(node) if f.name not in _CHILDREN)
 
 
 def _skips(r: Resolved, stop: int, spans: dict, units: dict, skip: dict, done: list[str]) -> None:
@@ -337,9 +369,10 @@ def _skips(r: Resolved, stop: int, spans: dict, units: dict, skip: dict, done: l
         skip[r] = _passes(r, units)
         done.append(r.node.origin.path)
         return
+    # An item body runs on its own per-item state, so it runs again whole.
     # ponytail: a loop around the edit runs again from its first iteration; pass over iterations once runners can seek.
-    if not isinstance(r, Loop):
-        for child in _children(r):
+    if not isinstance(r, (Loop, ScatterGather)):
+        for child in children(r):
             _skips(child, stop, spans, units, skip, done)
 
 
@@ -354,6 +387,8 @@ def _passes(r: Resolved, units: dict) -> list[NodeVersion]:
         return [v for c in r.children for v in _passes(c, units)]
     if isinstance(r, Branch):
         return [m.version for m in r.merges]
+    if isinstance(r, ScatterGather):
+        return [r.out]
     return [c.version for c in r.carries]
 
 

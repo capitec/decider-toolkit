@@ -5,9 +5,9 @@ from collections import Counter
 import polars as pl
 import pytest
 
-from decikit.pipeline.steps import ConfigurableStep, Value, allow_fallback, branch, flow, step
+from decikit.pipeline.steps import ConfigurableStep, Value, allow_fallback, branch, each, flow, step
 from decikit.pipeline._engine.run import SteppedEngine
-from decikit.pipeline._engine.debug import COMMAND, EVENT_LOG, Delete, Edited, Paused, Replace
+from decikit.pipeline._engine.debug import EVENT, Edited, Paused
 from decikit.exceptions import WiringError
 from decikit.lab.testing import no_recompile
 
@@ -158,6 +158,20 @@ def test_deleting_the_last_step_of_a_finished_run_finishes_again():
     assert s.finished and "instalment_months" not in s.output().columns
 
 
+@step(output="instalment")
+def with_fee(instalment: float) -> float:
+    return instalment + 50.0
+
+
+def test_a_pipeline_that_overwrites_an_input_column_can_be_edited():
+    s = flow(with_fee, disposable_income, affordability_ratio, headroom).session(FRAME)
+    s.resume()
+    s.replace("affordability_ratio", halved_ratio)
+    s.resume()
+    assert s.output().equals(flow(with_fee, disposable_income, halved_ratio.named("affordability_ratio"),
+                                  headroom).run(FRAME))
+
+
 def test_a_missing_path_is_a_key_error():
     with pytest.raises(KeyError, match="no step at 'nope'"):
         pipeline.session(FRAME).delete("nope")
@@ -191,6 +205,49 @@ def test_replace_a_branch_arm(mode):
     s.replace("by_length/cap_at_48", step(term_cap, name="cap_at_48", output="term_cap"))
     s.resume()
     assert s.output()["instalment_months"].to_list() == [54.0, 50.0, 54.0]
+
+
+def doubled(weight: float) -> float:
+    return weight * 2.0
+
+
+@step(output="doubled")
+def tripled(weight: float) -> float:
+    return weight * 3.0
+
+
+def total(requested_term: float) -> float:
+    return requested_term + 1.0
+
+
+@step(output="total")
+def total_plus_100(requested_term: float) -> float:
+    return requested_term + 100.0
+
+
+in_items = flow(each("items", flow(doubled, name="item"), name="items"), total, name="p")
+ITEMS = TERMS.with_columns(items=pl.Series([[{"weight": 1.0}], [{"weight": 2.0}, {"weight": 3.0}], []]))
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize(("pause", "path", "new", "expected"), [
+    ("p/items", "p/total", total_plus_100,
+     flow(each("items", flow(doubled, name="item"), name="items"), total_plus_100.named("total"), name="p")),
+    ("p/total", "p/total", total_plus_100,
+     flow(each("items", flow(doubled, name="item"), name="items"), total_plus_100.named("total"), name="p")),
+    ("p/items", "p/items/item/doubled", tripled,
+     flow(each("items", flow(tripled.named("doubled"), name="item"), name="items"), total, name="p")),
+])
+def test_edits_after_and_inside_an_each_rerun_from_the_edit(mode, pause, path, new, expected):
+    s = in_items.session(ITEMS, engine=mode)
+    s.break_at(pause)
+    s.resume()
+    if pause == "p/items":
+        s.step()   # paused just after the each
+    s.clear_break(pause)
+    s.replace(path, new)
+    s.resume()
+    assert s.output().equals(expected.run(ITEMS))
 
 
 def scale(x: float, factor: float) -> float:
@@ -242,14 +299,13 @@ def test_an_edit_recompiles_only_what_changed():
     assert s.output().equals(edited.run(FRAME))
 
 
-def test_edit_events_and_commands_round_trip_as_json():
+def test_edit_events_round_trip_as_json():
     s = pipeline.session(FRAME)
     s.resume()
-    s.apply(Replace("affordability_ratio", halved_ratio))
-    s.apply(COMMAND.validate_json('{"kind": "delete", "path": "headroom"}'))
+    s.replace("affordability_ratio", halved_ratio)
+    s.delete("headroom")
     s.resume()
     assert Edited("delete", "headroom") in s.events
-    assert EVENT_LOG.validate_json(EVENT_LOG.dump_json(s.events)) == s.events
-    assert COMMAND.validate_json(COMMAND.dump_json(Delete("a/b"))) == Delete("a/b")
+    assert [EVENT.validate_json(EVENT.dump_json(e)) for e in s.events] == s.events
     assert "headroom" not in s.output().columns
 

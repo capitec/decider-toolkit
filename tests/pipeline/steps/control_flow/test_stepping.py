@@ -3,7 +3,7 @@ import polars as pl
 import pytest
 
 from decikit.pipeline.steps import branch, flow, loop, step
-from decikit.pipeline._engine.debug import EVENT_LOG, NodeStarted, Paused
+from decikit.pipeline._engine.debug import EVENT, NodeStarted, Paused
 from decikit.lab.testing import assert_equivalent
 
 
@@ -110,7 +110,7 @@ def test_a_paused_event_says_which_iteration_and_round_trips_as_json():
     s.resume()
     paused = [e for e in s.events if isinstance(e, Paused)]
     assert [(p.origin.path, p.iteration) for p in paused] == [("search/improve", 1), ("search/improve", 2)]
-    assert EVENT_LOG.validate_json(EVENT_LOG.dump_json(s.events)) == s.events
+    assert [EVENT.validate_json(EVENT.dump_json(e)) for e in s.events] == s.events
 
 
 def test_a_packed_branch_is_one_fused_checkpoint_covering_every_step_inside():

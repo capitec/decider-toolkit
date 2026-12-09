@@ -39,9 +39,8 @@ Read this before changing the debug `Session`, the editor bridge, the VS Code ex
 
 ## JSON exists only at the edge
 
-- Commands and events are frozen dataclasses with a `kind`; a command's `kind` is the `Session` method name so `apply` dispatches by `getattr`. `Replace` carries a Python object and has no JSON form.
-- The editor bridge does not use `COMMAND`; it calls `Session` methods and serialises events.
-- See: `decikit/_engine/debug/wire.py`
+- Events are frozen dataclasses with a `kind`; `EVENT` turns one into JSON and back. There is no command layer: every client, the editor bridge included, calls `Session` methods.
+- See: `decikit/_engine/debug/events.py`
 
 ## The bridge is an adapter over `Session`, never a second debugger
 

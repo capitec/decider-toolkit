@@ -8,7 +8,7 @@
 
   <rect x="38" y="86" width="384" height="104" rx="8" fill="#ffffff" stroke="#0d9488" stroke-width="1.5"/>
   <text x="52" y="110" font-size="14" font-weight="600" fill="#134e4a">Executable</text>
-  <text x="52" y="132" font-size="13" fill="#134e4a">plan, nodes, ParamsCache, StepTable</text>
+  <text x="52" y="132" font-size="13" fill="#134e4a">plan, nodes, ParamsCache, step table</text>
   <text x="52" y="152" font-size="13" fill="#134e4a">_checked, _warned: Cache filled by once()</text>
   <text x="52" y="172" font-size="13" fill="#134e4a">ParamsCache._results: setdefault, first wins</text>
 
