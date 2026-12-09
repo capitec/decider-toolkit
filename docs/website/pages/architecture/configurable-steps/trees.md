@@ -8,21 +8,21 @@ Using trees (writing documents, retuning thresholds, reading `path_output`, `tra
 
 | File | Role |
 |---|---|
-| `decikit/steps/trees/__init__.py` | `TreeConfig`: fields, `to_ir`, and `_python` (the fallback row function for regex, case folding and trimming) |
-| `decikit/steps/trees/schema/document.py` | `TreeDocument` (the discriminated union of formats), `detect_format`, `load_document` |
-| `decikit/steps/trees/schema/v3.py` | `V3TreeDocument`: positioned nodes and edges, as the editor saves them; `to_flat_rules()` |
-| `decikit/steps/trees/schema/flat.py` | `FlatRuleDocument`, `PrioritizedFlatRuleDocument`: rules that nest their branches |
-| `decikit/steps/trees/schema/tree.py` | `Tree`, `Node`, `Rule`, `TreeOutput`: the one model every format normalises into |
-| `decikit/steps/trees/schema/nodes.py` | Node kinds (`LeafNode`, `UnaryNode`, `CasesRanges`, `CasesStringMatch`, `CasesIsIn`, `CompositeNode`) and `arity` |
-| `decikit/steps/trees/schema/conditions.py` | Features, thresholds and the eleven unary conditions; range validation |
-| `decikit/steps/trees/schema/_output_types.py` | Custom categorical and struct output types, flattened into plain columns |
-| `decikit/steps/trees/_encode.py` | `encode`: `Tree` to `Program` (inputs, params, outputs, consts, arrays); feature kind inference |
-| `decikit/steps/trees/_walker.py` | `walk`, the compiled walker, and its helpers |
-| `decikit/steps/trees/_reference.py` | `reference`, the Python walker |
-| `decikit/steps/trees/_trace.py` | Path counting and enumeration for `trace_output` |
-| `decikit/steps/trees/_routes.py` | `path_columns`: `Route`, `Visit`, and unfolding a tree so every route ends at its own leaf |
-| `decikit/steps/trees/_condition.py` | `expr_condition`, covered on the [expressions and flow files page](expr-and-flowfile.md) |
-| `decikit/steps/trees/_ops.py` | The six comparison opcodes (`LT, LE, EQ, GT, GE, NE`), shared with tables |
+| `decikit/analytics/trees/step.py` | `TreeConfig`: fields and `to_ir`; the fallback row function for regex, case folding and trimming is `python_row` in `_impl.py` |
+| `decikit/analytics/trees/schema/document.py` | `TreeDocument` (the discriminated union of formats), `detect_format`, `load_document` |
+| `decikit/analytics/trees/schema/v3.py` | `V3TreeDocument`: positioned nodes and edges, as the editor saves them; `to_flat_rules()` |
+| `decikit/analytics/trees/schema/flat.py` | `FlatRuleDocument`, `PrioritizedFlatRuleDocument`: rules that nest their branches |
+| `decikit/analytics/trees/schema/tree.py` | `Tree`, `Node`, `Rule`, `TreeOutput`: the one model every format normalises into |
+| `decikit/analytics/trees/schema/nodes.py` | Node kinds (`LeafNode`, `UnaryNode`, `CasesRanges`, `CasesStringMatch`, `CasesIsIn`, `CompositeNode`) and `arity` |
+| `decikit/analytics/trees/schema/conditions.py` | Features, thresholds and the eleven unary conditions; range validation |
+| `decikit/analytics/trees/schema/_output_types.py` | Custom categorical and struct output types, flattened into plain columns |
+| `decikit/analytics/trees/_encode.py` | `encode`: `Tree` to `Program` (inputs, params, outputs, consts, arrays); feature kind inference |
+| `decikit/analytics/trees/_walker.py` | `walk`, the compiled walker, and its helpers |
+| `decikit/analytics/trees/_reference.py` | `reference`, the Python walker |
+| `decikit/analytics/trees/_trace.py` | Path counting and enumeration for `trace_output` |
+| `decikit/analytics/trees/_routes.py` | `path_columns`: `Route`, `Visit`, and unfolding a tree so every route ends at its own leaf |
+| `decikit/analytics/trees/_condition.py` | `expr_condition`, covered on the [expressions and flow files page](expr-and-flowfile.md) |
+| `decikit/analytics/trees/_ops.py` | The six comparison opcodes (`LT, LE, EQ, GT, GE, NE`), shared with tables |
 
 ## From document to row node
 
