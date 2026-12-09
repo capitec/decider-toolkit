@@ -405,22 +405,23 @@ class _Resolver:
             # A bare emit gives way to a later write of the name, not to an earlier one a branch or loop hid it from.
             final = None if "@" in n else scope.names.get(n)
             outputs[n] = final if final is not None and final.id > v.id else v
-        drops = []
         for where, name in self.drops:
-            if name not in outputs and name in self.chains:
+            if name in outputs:
+                continue
+            if name in self.chains:
                 raise WiringError(
                     f"{where or '<root>'}: drop({name!r}): {name!r} is an internal value, not an input "
                     "column, a final value or an emitted one, so there is nothing in the output to drop."
                 )
-            if name not in outputs and scope.barrier is None:
-                near = suggest(name, [*outputs, *self.chains], TYPO_CUTOFF)
-                if near is not None:
-                    raise WiringError(f"{where or '<root>'}: drop({name!r}): no such value. Did you mean {near!r}?")
+            near = suggest(name, [*outputs, *self.chains], TYPO_CUTOFF) if scope.barrier is None else None
+            if near is not None:
+                raise WiringError(f"{where or '<root>'}: drop({name!r}): no such value. Did you mean {near!r}?")
+        drops = tuple(dict.fromkeys(name for _, name in self.drops))
+        for name in drops:
             outputs.pop(name, None)
-            drops.append(name)
         return Plan(
-            root, tuple(self.calls), tuple(self.versions), tuple(self.inputs.values()), outputs,
-            tuple(dict.fromkeys(drops)), {name: tuple(chain) for name, chain in self.chains.items()},
+            root, tuple(self.calls), tuple(self.versions), tuple(self.inputs.values()), outputs, drops,
+            {name: tuple(chain) for name, chain in self.chains.items()},
         )
 
 

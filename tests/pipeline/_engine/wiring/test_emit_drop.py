@@ -92,6 +92,12 @@ def test_drop_of_an_output_removes_it():
     assert set(plan.outputs) == {"x"}
 
 
+def test_a_name_dropped_by_an_inner_and_an_outer_flow_is_dropped():
+    plan = resolve(flow(flow(a, b, name="inner").drop("b"), name="outer").drop("b"))
+    assert set(plan.outputs) == {"x"}
+    assert plan.drops == ("b",)
+
+
 def test_drop_of_an_internal_value_is_an_error():
     with pytest.raises(ValueError, match=r"^<root>: drop\('a'\): 'a' is an internal value"):
         resolve(flow(a, b).drop("a"))
