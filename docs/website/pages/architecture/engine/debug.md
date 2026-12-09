@@ -393,7 +393,7 @@ Everything is built on copies first, so a failure (a `WiringError`, a missing pa
 
 - A function call's content is the fingerprint of its function (and of its `reference`), its inputs, outputs, params with their defaults, consts, `nogil` and the `(name, producer)` pairs it reads. Defaults are listed separately because `ParamDecl` equality leaves `default` out.
 - A configurable step (a tree, a table, a scorecard) is keyed by its class name, `model_dump_json()`, its reads and writes, and the fingerprints of its class's methods. Its IR would not do: a tree's IR holds array addresses that change on every load.
-- A sequence, branch or loop is keyed on its own fields (emits, modifies, carries), never its children.
+- A sequence, branch, loop or `each` is keyed on its own fields (emits, modifies, carries, column, output), never its children.
 
 `reload` compares the session's snapshot with the new list, and the first index where `(when, path)` or the content differs is where the run restarts. Every checkpoint before it is the same code reading the same versions, so its values are kept. One `Edited` event is emitted per changed path, with action `"replace"`, `"add"` or `"delete"`; if nothing changed, nothing happens and no event is emitted.
 
