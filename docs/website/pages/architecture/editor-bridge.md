@@ -373,9 +373,10 @@ A separate web application for editing decision trees: a FastAPI backend (`backe
 ## Guarantees and how they are tested
 
 - The bridge runs flows on the interpreted engine, and an untouched interpreted `Session` outputs what `run()` does (`tests/lab/debug/test_session.py::test_an_untouched_session_outputs_what_run_does`).
+- A flow stepped through the bridge to the end outputs what `run()` gives on every built-in engine, on the frame and on each record, exactly (`tests/_tooling/bridge/test_parity.py::test_a_flow_stepped_through_the_bridge_matches_every_engine_exactly`).
 - A reply holding NaN or an infinity is valid JSON (`tests/_tooling/bridge/test_bridge_serve.py::test_a_reply_holding_nan_or_infinity_is_valid_json`), and a bad line is answered while the next request is still served (`test_a_bad_line_is_answered_and_the_next_request_still_served` in the same file).
 - A failing step is reported, not fatal: the reply carries `error` and the events hold the `Error`.
-- The bridge lives inside `decikit`, launched as `python -m decikit._tooling.bridge`, with no separate distribution.
+- The bridge lives inside `decikit`, launched as `python -m decikit._tooling.bridge`, with no separate distribution (`tests/_tooling/bridge/test_relocation.py`).
 
 The extension is tested at four levels: pytest for the bridge, a DAP test client for the old adapter, `@vscode/test-electron` with mocha inside the editor for activation and commands, and Playwright driving the editor binary headless (`--ozone-platform=headless`) for what a person sees, with screenshots. `pnpm test` in `ui/vscode` runs the TypeScript unit tests (YAML outline and edits, breakpoint and pause mapping); `pnpm test:vscode` runs inside VS Code.
 
