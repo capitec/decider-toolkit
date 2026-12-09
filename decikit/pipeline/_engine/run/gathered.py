@@ -66,23 +66,25 @@ def named(annotation: Any) -> str:
     return str(annotation) if typing.get_args(annotation) else getattr(annotation, "__name__", str(annotation))
 
 
-def fitted(s: pl.Series, dtype: pl.DataType) -> pl.Series:
-    """`s` cast to `dtype` when that only adds null fields, reorders fields or widens values; else `s` itself."""
-    if s.dtype == dtype or not _within(s.dtype, dtype):
+def fitted(s: pl.Series, dtype: pl.DataType, exact: bool = False) -> pl.Series | None:
+    """`s` cast to `dtype` if that only widens values and, unless `exact`, adds null fields or reorders them."""
+    if s.dtype == dtype:
         return s
+    if not _within(s.dtype, dtype, exact):
+        return None
     # polars casts a struct by field name, and a float to an int by truncation; casting back shows any loss.
     cast = s.cast(dtype, strict=False)
-    return cast if cast.cast(s.dtype, strict=False).equals(s) else s
+    return cast if cast.cast(s.dtype, strict=False).equals(s) else None
 
 
-def _within(got: pl.DataType, want: pl.DataType) -> bool:
+def _within(got: pl.DataType, want: pl.DataType, exact: bool) -> bool:
     if got == pl.Null:
         return True
     if isinstance(want, pl.Struct):
         fields = {f.name: f.dtype for f in want.fields}
-        return isinstance(got, pl.Struct) and all(f.name in fields and _within(f.dtype, fields[f.name])
-                                                  for f in got.fields)
+        return (isinstance(got, pl.Struct) and (not exact or [f.name for f in got.fields] == list(fields))
+                and all(f.name in fields and _within(f.dtype, fields[f.name], exact) for f in got.fields))
     if isinstance(want, (pl.List, pl.Array)):
-        return isinstance(got, (pl.List, pl.Array)) and _within(got.inner, want.inner)
+        return isinstance(got, (pl.List, pl.Array)) and _within(got.inner, want.inner, exact)
     # A cast between time zones keeps the instant but not the wall clock a reader sees.
     return not got.is_nested() and getattr(got, "time_zone", None) == getattr(want, "time_zone", None)

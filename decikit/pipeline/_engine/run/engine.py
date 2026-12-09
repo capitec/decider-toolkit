@@ -299,7 +299,8 @@ class Executable:
             dtype = gathered_dtype(self._gathered[name], self._gathers, {}, state.frame.schema)
         except EngineError:
             return s
-        return fitted(s, dtype)
+        cast = fitted(s, dtype)
+        return s if cast is None else cast
 
 
 def _declared(annotation: Any) -> pl.DataType | None:
