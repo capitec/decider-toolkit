@@ -1,4 +1,6 @@
 """`Bins.from_cuts` and `Bins.from_categories` build valid bins, with each special value and missing in a bin of its own."""
+import math
+
 import pytest
 
 from decikit.types.bins import Bins
@@ -77,3 +79,11 @@ def test_built_bins_round_trip_through_json():
     bins = Bins.from_cuts([25.5, 40], special_values=[-999], feature="age")
 
     assert Bins.load(bins.to_json()) == bins
+
+
+def test_non_finite_woe_survives_json_and_yaml_round_trips(tmp_path):
+    bins = Bins.from_cuts([25, 40]).with_woe([-math.inf, 0.5, math.inf, 0.0])
+
+    assert Bins.load(bins.to_json()) == bins
+    bins.save(tmp_path / "b.yaml")
+    assert Bins.load(tmp_path / "b.yaml") == bins

@@ -18,7 +18,7 @@ T = TypeVar("T", bound="_Document")
 class _Document(BaseModel):
     """Frozen, and read and written as JSON or YAML (by file suffix)."""
 
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid", ser_json_inf_nan="constants")
 
     def to_json(self) -> str:
         return self.model_dump_json(exclude_none=True, indent=2)
