@@ -456,11 +456,11 @@ CallNode[scalar] 'dti'  (disposable_income, monthly_instalment<-instalment) -> (
 ```
 
 !!! warning "Two relabel gaps"
-    `each(...)`, and a flow that contains an `each`, accepts `reads=` in `relabel`, but building its IR raises
-    `TypeError: can't relabel ScatterGatherNode`. A `writes=` key naming the `each` output is refused with
-    `WiringError: ... it writes no 'out'; it writes ['w']`, which lists an item field the body writes. And a frame step
-    without declared `reads=` and `writes=` accepts any relabel and ignores it: `add.relabel(writes={"b": "c"})` still
-    writes `b`.
+    `relabel(reads=...)` on an `each`, or on a flow that contains one, is accepted, but building the IR raises
+    `TypeError: can't relabel ScatterGatherNode`. `relabel(writes=...)` can't name the `each` output: on
+    `each("items", w, output="out")` it raises `WiringError: ... it writes no 'out'; it writes ['w']`, the body's
+    writes. And a frame step without declared `reads=` and `writes=` accepts any relabel and ignores it:
+    `add.relabel(writes={"b": "c"})` still writes `b`.
 
 ## Paths, origins and the two maps
 

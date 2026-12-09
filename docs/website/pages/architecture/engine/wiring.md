@@ -362,9 +362,8 @@ nothing known:
 `dag` uses it to sort members by dependency, `optimise` to check that its evaluator writes the score it names,
 and `Step.relabel` to reject a name the step neither reads nor writes.
 
-`interface` has no case for `ScatterGatherNode`, so it walks into the child and reports the item fields the child
-reads instead of the list column. `relabel(reads={"items": "basket"})` on a flow holding `each("items", ...)` is
-accepted, and building the IR then fails with `TypeError: can't relabel ScatterGatherNode`.
+An `each` reads its list column and writes its output. So `relabel(reads={"items": "basket"})` on a flow holding
+`each("items", ...)` is accepted, and building the IR then fails with `TypeError: can't relabel ScatterGatherNode`.
 
 ## Where wiring fails, and when
 
