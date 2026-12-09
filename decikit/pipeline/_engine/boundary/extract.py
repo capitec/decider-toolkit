@@ -48,7 +48,7 @@ class ExtractedFrame:
 # ponytail: unbounded, bound it if schemas ever vary per request.
 @lru_cache(maxsize=None)
 def _schema_plan(inputs: tuple[Input, ...], columns: tuple[str, ...], dtypes: tuple[pl.DataType, ...]
-                 ) -> tuple[tuple[tuple[int, ColumnPlan], ...], FramePlan | None]:
+                 ) -> tuple[tuple[tuple[int, ColumnPlan], ...], FramePlan]:
     # The casts as (position, plan), and the frame plan of the declared columns.
     position = {name: k for k, name in enumerate(columns)}
     casts, specs = [], []
@@ -58,7 +58,7 @@ def _schema_plan(inputs: tuple[Input, ...], columns: tuple[str, ...], dtypes: tu
         if plan.cast is not None:
             casts.append((position[decl.name], plan))
         specs.append((decl.name, kind))
-    return tuple(casts), FramePlan(specs, columns) if specs else None
+    return tuple(casts), FramePlan(specs, columns)
 
 
 # FrameViews hold row buffers, so they're pooled per thread: serving runs concurrent calls on one pipeline.
@@ -86,8 +86,6 @@ def extract_frame(frame: pl.DataFrame, inputs: Sequence[Input], *, path: str = "
     casts, fp = _schema_plan(tuple(inputs), tuple(frame.columns), tuple(frame.dtypes))
     kernel_frame = cast_frame(frame, casts) if casts else frame
     columns: dict[str, ExtractedColumn] = {}
-    if fp is None:
-        return ExtractedFrame(columns, kernel_frame)
     views = _local.__dict__.setdefault("views", {})
     # Popped while in use, so a re-entrant call on the same thread gets its own.
     view = views.pop(fp, None) or FrameView(fp)
