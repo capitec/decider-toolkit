@@ -26,8 +26,9 @@ class QuantileBinning:
     Quantiles are taken at ``i / n_bins`` for ``i`` in ``1 .. n_bins - 1`` with
     Polars' ``"nearest"`` interpolation, so every cut is a value of the feature.
     Integers are kept as integers. With a ``weight`` the same rule runs over
-    cumulative weight, so a row of weight 2 counts as the row twice and weights of 1
-    give the unweighted cuts.
+    cumulative weight in units of the smallest positive weight, so only the weights'
+    ratios matter: equal weights give the unweighted cuts, and a row of weight 2
+    beside weights of 1 counts as the row twice.
 
     Changed from Credit Crate: replaces ``find_bin_buckets(strategy="q_binning",
     bin_count=...)``, so ``fit_bins`` always takes a method object.
@@ -53,10 +54,13 @@ class QuantileBinning:
             cuts = [values.quantile(q, interpolation="nearest") for q in quantiles]
         else:
             # Polars' "nearest" picks index floor(q * (n - 1) + 0.5) of the sorted values; weighted, the same
-            # index runs over cumulative weight, so a weight of 2 is the row twice and all weights 1 is unweighted.
+            # index runs over cumulative weight in units of the smallest weight, so a weight of 2 beside 1 is the
+            # row twice, equal weights are unweighted, and only relative weights matter.
             order = np.argsort(values.to_numpy(), kind="stable")
             sorted_values = values.to_numpy()[order]
-            cumulative = np.cumsum(weight.to_numpy()[order].astype(float))
+            weights = weight.to_numpy()[order].astype(float)
+            positive = weights[weights > 0]
+            cumulative = np.cumsum(weights / positive.min() if positive.size else weights)
             total = cumulative[-1]
             cuts = [sorted_values[min(np.searchsorted(cumulative, math.floor(q * (total - 1) + 0.5), side="right"),
                                       len(cumulative) - 1)] for q in quantiles]

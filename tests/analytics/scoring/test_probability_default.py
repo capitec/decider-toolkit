@@ -98,3 +98,16 @@ def test_bound_step_matches_the_direct_call(engine):
     pds = step.run(frame, engine=engine)["probability_default"].to_list()
 
     assert pds == [probability_default(740, base_score=700), probability_default(590, base_score=700), None]
+
+
+def test_nan_is_missing_in_every_form():
+    import math
+
+    import pandas as pd
+
+    nan = math.nan
+    assert probability_default(nan) is None
+    assert probability_default(pl.Series("s", [600.0, nan, None])).is_null().to_list() == [False, True, True]
+    frame = pl.DataFrame({"s": [600.0, nan]}).select(probability_default(pl.col("s")))
+    assert frame["s"].is_null().to_list() == [False, True]
+    assert probability_default(pd.Series([600.0, nan])).isna().tolist() == [False, True]
