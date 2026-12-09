@@ -89,11 +89,7 @@ async def get_user_teams(user_id: UUID) -> t.List[str]:
         if not user:
             return []
 
-        teams = []
-        for membership in user.team_memberships:
-            teams.append(membership.team.name)
-
-        return teams
+        return [m.team.name for m in user.team_memberships if m.team is not None]
 
 
 async def is_user_superadmin(user_id: UUID, superadmin_teams: t.List[str]) -> bool:
