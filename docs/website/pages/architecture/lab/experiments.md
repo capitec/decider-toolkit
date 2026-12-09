@@ -426,9 +426,6 @@ RunStatus.PARTIAL [('baseline', 'completed', None), ('bad_cast', 'failed', "Valu
 
 A flow whose step reads a counter that changes between calls gives `RunStatus.NON_REPRODUCIBLE` with `nondeterministic=True`.
 
-!!! warning "A failing baseline with a global metric raises"
-    When the baseline raises in a batch and another scenario still runs that batch, every global metric gets a `Batch` whose `baseline` is `None`. `Divergence`, `Histogram` and any metric that reads `batch.baseline` then raise `TypeError: 'NoneType' object is not subscriptable` out of `run()`, instead of returning a result with status `failed`. With no scenarios, or no metric that reads the baseline, the run returns `failed` as designed.
-
 ### The manifest
 
 `RunManifest` (`decikit/lab/experiments/_manifest.py`) is the small, versioned, immutable record of what ran. It carries references to bulk results, never the results. The runner fills it like this, from the 20,000-record loan run:
@@ -743,7 +740,6 @@ Without a report, the default is an `Overview` and one `MetricSection` per metri
 | `ValueError: <scenario>: override 'x' is produced, not an input; declare 'at: <step path>'` (and the other `validate` messages) | The definition does not fit the flow | Fix the definition; `validate(def_, step)` lists every problem without running |
 | `DecikitError: flow needs decikit ...` | `flow.decikit` excludes the installed version | Install a matching decider toolkit version or widen the window |
 | A scenario `failed` with a revision error | The worker could not import the flow at that revision, or the run raised there | The error text is the worker's; the [diff page](diff.md) shows how to drive a worker by hand |
-| `TypeError: 'NoneType' object is not subscriptable` from `run()` | The baseline failed while a global metric reads `batch.baseline` (see the warning above) | Run the baseline alone first to see its error |
 | A metric or callback raises | Hook exceptions are not caught | The traceback points at the hook |
 | `DecikitError: experiment plots need altair: pip install 'decikit[experiments]'` | A plot rendered without altair | Install the extra |
 | A chart shows "could not load https://cdn.jsdelivr.net/..." | The page cannot reach the CDN | Open the report where the CDN is reachable |

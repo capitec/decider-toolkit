@@ -174,6 +174,8 @@ def _drive(def_, frame, scenarios, executors, shared, metrics, everyone, run_, e
                     nondeterministic = not out.equals(executors[BASELINE].run(index, offset, batch)[0])
             except Exception as e:  # noqa: BLE001  one failing scenario never stops the others
                 errors[sc.name] = f"{type(e).__name__}: {e}"
+                if sc.name == BASELINE:
+                    break
                 continue
             if sc.name == BASELINE:
                 baseline, baseline_nodes = out, {(n.path, n.iteration): n for n in nodes}
