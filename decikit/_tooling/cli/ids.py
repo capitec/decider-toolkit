@@ -67,7 +67,7 @@ def _offsets(source: str) -> list[int]:
 
 
 def _pos(source: str, offs: list[int], lineno: int, col: int) -> int:
-    """Character offset of an `ast` position, whose column counts UTF-8 bytes."""
+    # `ast` columns count UTF-8 bytes; this is the character offset.
     start = offs[lineno - 1]
     return start + len(source[start:offs[lineno]].encode()[:col].decode())
 
