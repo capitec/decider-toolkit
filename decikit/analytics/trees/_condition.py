@@ -99,13 +99,7 @@ def expr_condition(source: str, *, name: str, feature_types: t.Optional[t.Dict[s
     """
     from decikit.analytics.trees import TreeConfig  # local: TreeConfig imports this module back
 
-    if not isinstance(source, str) or not source.strip():
-        raise ExprError(f"expression is empty or not a string: {source!r}")
-    try:
-        body = ast.parse(source, mode="eval").body
-    except SyntaxError as e:
-        raise ExprError(f"{source!r} is not a valid expression: {e.msg}") from e
-    condition = _condition(body)
+    condition = _condition(expr._syntax_tree(source))
     leaf = {"type": "leaf", "result_idx": 0}
     rule = {**condition, "then": leaf} if condition.get("type") == "composite" else {
         "type": "unary", "condition": condition, "then": leaf}

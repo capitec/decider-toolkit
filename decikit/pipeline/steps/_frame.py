@@ -23,19 +23,16 @@ class FrameStep(DataclassStep):
     kind = "frame"
 
     fn: Callable
-    inputs: tuple[str, ...] | None = None
-    outputs: tuple[str, ...] | None = None
-    annotations: tuple[tuple[str, Any], ...] = ()
-    write_annotations: tuple[tuple[str, Any], ...] = ()
+    # (name, type) pairs; `None` when unknown.
+    inputs: tuple[tuple[str, Any], ...] | None = None
+    outputs: tuple[tuple[str, Any], ...] | None = None
 
     def __call__(self, df: Any, **params: Any) -> Any:
         return call_with_defaults(self.fn, df, **params)
 
     def to_ir(self, ctx: IRContext) -> CallNode:
-        types = dict(self.annotations)
-        write_types = dict(self.write_annotations)
-        inputs = None if self.inputs is None else tuple(Input(n, types.get(n, Any)) for n in self.inputs)
-        outputs = None if self.outputs is None else tuple(Output(n, write_types.get(n, Any)) for n in self.outputs)
+        inputs = None if self.inputs is None else tuple(Input(n, t) for n, t in self.inputs)
+        outputs = None if self.outputs is None else tuple(Output(n, t) for n, t in self.outputs)
         return CallNode(ctx.origin(self), "frame", self.fn, inputs, outputs, harvest(self.fn)[1])
 
 
@@ -84,12 +81,13 @@ def frame_step(
     """
 
     def make(fn: Callable) -> FrameStep:
-        return FrameStep(
-            fn,
-            None if reads is None else tuple(reads), None if writes is None else tuple(writes),
-            annotations=tuple(reads.items()) if isinstance(reads, dict) else (),
-            write_annotations=tuple(writes.items()) if isinstance(writes, dict) else (),
-            name=fn.__name__ if name is None else name, id=id, suppress_checks=tuple(suppress_checks),
-        )
+        return FrameStep(fn, _typed(reads), _typed(writes), name=fn.__name__ if name is None else name, id=id,
+                         suppress_checks=tuple(suppress_checks))
 
     return make if fn is None else make(fn)
+
+
+def _typed(names: list[str] | dict[str, Any] | None) -> tuple[tuple[str, Any], ...] | None:
+    if names is None:
+        return None
+    return tuple(names.items()) if isinstance(names, dict) else tuple((n, Any) for n in names)

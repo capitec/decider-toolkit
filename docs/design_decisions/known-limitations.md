@@ -85,7 +85,7 @@ Impact: compare such outputs by value with missing keys read as `None`, or decla
 **A `param_table` value is a numpy scalar in interpreted mode.** Arithmetic on it follows numpy, so `x / t.d[0]` with a zero gives `inf` and a warning where fused raises `ZeroDivisionError`.
 Workaround: convert with `float(t.d[0])` in the step, or guard the divisor.
 
-**Flow files cannot express everything.** `optimise(record=...)` takes a `TypedDict` class, so it is Python only; `each(execution_mode=...)` is accepted in Python but has no flow-file key (both modes run the same scatter and gather).
+**Flow files cannot express everything.** `optimise(record=...)` takes a `TypedDict` class, so it is Python only.
 Workaround: write those steps in Python.
 
 **A debug `Session` is a replay, not a live run.** Frame steps read inputs from the frame so they miss an input override, and an edit inside a loop reruns the loop from its first iteration (`_engine/debug/session.py`, `edit.py`).

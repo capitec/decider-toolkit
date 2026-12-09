@@ -944,11 +944,8 @@ assert exe.run(df)["bundle_total"].to_list() == [25.0, 0.0]
 assert pipeline.parameters().defaults() == {"order": {"items": {"heavy_kg": 20.0}}}
 ```
 
-`execution_mode=EachMode.PER_ROW` (the default) runs the child once per parent
-row in Python — fastest on a single record's `run()`, slower on a large batch.
-`EachMode.BATCH` explodes the list into one child frame and runs the child once
-over all items — faster on a large batch, slower on a single record. A null list
-reads as a row with no items in both modes. In a frame, an enriched list whose item type and child outputs
+The child runs over every item of every row at once (scattered into item rows,
+then gathered back into the lists). A null list reads as a row with no items. In a frame, an enriched list whose item type and child outputs
 are declared has the declared shape: every field of the item's TypedDict, null
 where unset, in its order, then the child's outputs; `run(record)` returns the
 items as built.
@@ -1095,6 +1092,7 @@ def approved(ratio: float, limit: float = param(0.4)) -> bool:
 pipeline = flow(ratio, approved, name="credit")
 df = pl.DataFrame({"income": [1000.0, 800.0], "debt": [500.0, 100.0]})
 
+assert [path for path, _ in pipeline.walk()] == ["credit", "credit/ratio", "credit/approved"]   # the paths to break at
 s = pipeline.session(df)                 # a debug session: break, inspect, override, resume
 s.break_at("credit/approved")
 s.resume()                               # paused before credit/approved

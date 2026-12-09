@@ -5,7 +5,7 @@ import polars as pl
 from decikit._utils.function_dispatch import decikit_function
 from decikit.analytics.binning import apply_bins
 from decikit.analytics.binning._apply_bins import _numeric
-from decikit.types.bins import NanHandling, ScoredBins
+from decikit.types.bins import NanHandling, ScoredBins, _missing_index
 from decikit.types.data_frame import PandasDataFrame, PolarsDataFrame, PolarsLazyFrame
 
 
@@ -108,7 +108,7 @@ def _points(name: str, bins: ScoredBins, nan_handling: NanHandling) -> pl.Expr:
     """The points of column `name`: its bin's, the missing bin's for a null or NaN, `default_points` in no bin."""
     feature = pl.col(name)
     index = apply_bins(feature, bins, to="index", nan_handling=nan_handling)
-    missing = next((i for i, b in enumerate(bins.bins) if b.special is not None and b.special.code is None), None)
+    missing = _missing_index(bins)
     points = index.replace_strict(list(range(len(bins.bins))), [b.points for b in bins.bins],
                                   return_dtype=pl.Float64)
     if missing is None:

@@ -1,4 +1,7 @@
+import json
 from contextlib import contextmanager
+from pathlib import Path
+from typing import Any
 
 from decikit.exceptions import DecikitMissingDependencyError
 
@@ -29,3 +32,13 @@ def wrap_import_errors(optional_source: str | None = None):
         if extra is None:
             raise
         raise DecikitMissingDependencyError(name, extra) from e
+
+
+def read_document(path: Path) -> Any:
+    # A `.json` file as JSON, any other as YAML (an optional dependency).
+    text = path.read_text()
+    if path.suffix == ".json":
+        return json.loads(text)
+    with wrap_import_errors("yaml"):
+        import yaml
+    return yaml.safe_load(text)

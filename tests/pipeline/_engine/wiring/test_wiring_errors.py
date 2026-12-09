@@ -151,6 +151,19 @@ def test_a_declared_input_resembling_an_output_is_not_flagged():
     assert [i.name for i in plan.inputs] == ["entity_bureau_score"]
 
 
+def test_inputs_declared_on_a_one_step_dag_are_kept():
+    def entity_base_score() -> float:
+        return 600.0
+
+    def total(entity_base_score: float, entity_bureau_score: float) -> float:
+        return entity_base_score + entity_bureau_score
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        plan = resolve(flow(entity_base_score, dag(total, inputs=["entity_bureau_score"])))
+    assert [i.name for i in plan.inputs] == ["entity_bureau_score"]
+
+
 def test_a_declared_input_that_is_otherwise_a_typo_is_accepted():
     import warnings
 

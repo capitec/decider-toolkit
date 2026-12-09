@@ -1,7 +1,7 @@
 # Overloads under one name are the point of decikit_function.
 # ruff: noqa: F811
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import NamedTuple
 
 import polars as pl
@@ -146,8 +146,7 @@ def test_the_decorators_compile_properties_reach_every_step():
 
     assert (s.nogil, list(s.suppress_checks)) == (True, ["int64_overflow"])
     assert to_ir(s).origin.suppress_checks == ("int64_overflow",)
-    assert ratio.bind().with_compile(nogil=False).nogil is False
-    assert ratio.bind().with_compile(CompileProperties(suppress_checks=("x",))).suppress_checks == ("x",)
+    assert replace(ratio.bind(), nogil=False).nogil is False
 
 
 def test_a_function_argument_may_be_called_name():
