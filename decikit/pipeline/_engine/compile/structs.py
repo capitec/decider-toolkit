@@ -14,13 +14,12 @@ import numpy as np
 import polars as pl
 
 from decikit.pipeline._engine.concurrency import Cache, once
-from decikit.pipeline._engine.ir.decls import KIND_DTYPES, Input, NullPolicy, feature_kind
+from decikit.pipeline._engine.ir.decls import KIND_DTYPES, TYPED, Input, NullPolicy, feature_kind
 from decikit.exceptions import MissingInputError
 from decikit.pipeline._engine.types import item_schema
 
 Schema = tuple[tuple[str, Any], ...]
 
-FIELD_TYPES = (float, int, bool)
 _DTYPES = Cache()
 _MISSING = object()
 
@@ -32,7 +31,7 @@ def struct_schema(item: Any) -> Schema:
 
 def bad_field(schema: Schema) -> tuple[str, Any] | None:
     """The first field of `schema` a record can't hold, as `(name, type)`; `None` when all can."""
-    return next(((name, t) for name, t in schema if t not in FIELD_TYPES), None)
+    return next(((name, t) for name, t in schema if t not in TYPED), None)
 
 
 def struct_dtype(schema: Schema) -> np.dtype:

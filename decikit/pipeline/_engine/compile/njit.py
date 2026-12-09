@@ -23,9 +23,9 @@ from decikit.pipeline._engine.compile.declared import tuple_mismatch
 from decikit.pipeline._engine.compile.fingerprint import fingerprint
 from decikit.pipeline._engine.compile.rows import rows_probe
 from decikit.types.text._numba import SPAN
-from decikit.pipeline._engine.compile.structs import FIELD_TYPES, bad_field, struct_dtype, struct_schema
-from decikit.pipeline._engine.ir.decls import (KIND_DTYPES, FeatureKind, Input, NullPolicy, Output, base_annotation,
-                                     feature_kind, nullable)
+from decikit.pipeline._engine.compile.structs import bad_field, struct_dtype, struct_schema
+from decikit.pipeline._engine.ir.decls import (KIND_DTYPES, TYPED, FeatureKind, Input, NullPolicy, Output,
+                                               base_annotation, feature_kind, nullable)
 from decikit.pipeline._engine.ir.nodes import CallNode
 from decikit.pipeline._engine.params import NodeParams
 from decikit.pipeline.steps._helpers import allows_fallback, helper_signatures
@@ -248,7 +248,7 @@ def _unstored(name: str, annotation: Any) -> str:
     typed = annotation if te.is_typeddict(annotation) else args[0] if origin is list and args else None
     held = ([t for _, t in item_schema(typed)] if te.is_typeddict(typed) else
             args[1:] if origin is dict else args if origin in (tuple, list) else ())
-    if any(t not in FIELD_TYPES for t in held):
+    if any(t not in TYPED for t in held):
         # A str or nested value has no record field or kernel column, so no declared form compiles.
         fix = "no compiled step returns one; accept it with @allow_fallback"
     elif origin is dict or te.is_typeddict(annotation):
@@ -411,12 +411,8 @@ def _lower(annotation: Any, optional: bool = False) -> Any | None:
 def _numba_type(annotation: type) -> Any:
     if (lowered := _lower(annotation)) is not None:
         return lowered
-    if annotation is float:
-        return types.float64
-    if annotation is int:
-        return types.int64
-    if annotation is bool:
-        return types.boolean
+    if annotation in TYPED:
+        return from_dtype(numpy_dtype(annotation))
     raise TypeError(f"unsupported @helper signature type {annotation!r}; use float, int, bool, Text or a Decimal")
 
 
