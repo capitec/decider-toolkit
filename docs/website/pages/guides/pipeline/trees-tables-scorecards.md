@@ -89,7 +89,7 @@ Each document loads from a dict, a JSON string or a `.json` path. Save the JSON 
 2. `name` is the step's name and the key of its params in the params document.
 3. A tree's leaf `result_idx` picks a row of `output.data`. A branch with no leaf, or `-1`, picks `output.default`.
 4. A table row is `[lo, hi)` by default. A null input matches no row, so it takes `default`.
-5. A scored variable's bins are `lower < x <= upper`. A null, or a value no bin holds, scores the variable's `default`. A literal bound of `0` counts as missing, so it is taken from the neighbouring bin, or is open at the ends; to keep a bound at zero, set it through a param whose default is `0`.
+5. A scored variable's bins are `lower < x <= upper`. A null, or a value no bin holds, scores the variable's `default`. A literal bound of `0` counts as missing: it is taken from the neighbouring bin, or is open at the ends. To keep a bound at zero, write it as a param with a default of `0`.
 
 ## Which one to use
 
@@ -136,7 +136,7 @@ To report why a tree answered, read the answer from the tree instead of copying 
 | `trace_output` | the ids of every node walked, joined with `>`, such as `root>decline` |
 | `path_columns` | whatever a function of your own returns for the route the record took |
 
-`path_output` and `trace_output` are names you set on the document. `path_columns` is a function `fn(route, tree) -> dict`, set in Python (a document never holds it), whose keys become output columns. It runs once per route when the step is built, not per row. `route.visits` lists the nodes passed, each with `node_id` and `branch`, and `route.result_idx` is the output row it ends at. In a `"mode": "all"` tree, `path_output` and `trace_output` give one column per rule, `<rule>.<name>`.
+`path_output` and `trace_output` are names you set on the document. `path_columns` is a function `fn(route, tree) -> dict`, set in Python (a document never holds it), whose keys become output columns. It runs once per route when the step is built, not per row. `route.visits` lists the nodes passed, each with `node_id` and `branch`, and `route.result_idx` is the output row it ends at, `-1` for the default row. In a `"mode": "all"` tree, `path_output` and `trace_output` give one column per rule, `<rule>.<name>`.
 
 ```python
 import json

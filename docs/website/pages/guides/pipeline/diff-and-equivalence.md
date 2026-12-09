@@ -103,8 +103,11 @@ decikit diff v1 HEAD lending.pipeline:build --data applications.parquet --key ap
 
 ## Common mistakes
 
-!!! warning "A tree or table with params cannot be proven"
-    The z3 check does not model params, so a tree with a `{"param": ...}` threshold or a table whose rows come from params, `trace_output`, `path_columns` or a regex match comes back from `prove` as `identical=None` unless the IR hashes are equal. Compare outputs over a population with `--data` or `diff.outputs` instead.
+!!! warning "A tree with a regex, case-insensitive or trimmed match always looks changed"
+    Such a tree runs a Python row function that can't be hashed by its content, so `structure` reports its `code` as changed even against itself, and `prove` returns `identical=None`. Compare its outputs with `--data` or `diff.outputs`.
+
+!!! warning "Some trees and tables can't be proven"
+    The z3 check does not model params (a `{"param": ...}` value, or table rows from params), `trace_output`, `path_columns`, `"null_handling": "error"`, computed features other than `+`, `-`, `*` and `abs`, or regex, case-insensitive and trimmed string matches. A changed tree or table that uses one comes back from `prove` as `identical=None`, and `reason` names what stopped it. Compare outputs over a population with `--data` or `diff.outputs` instead.
 
 !!! warning "Both versions must return the same number of rows"
     `diff.outputs` aligns rows by position. A frame step that filters rows differently in each version raises a `ValueError`.
