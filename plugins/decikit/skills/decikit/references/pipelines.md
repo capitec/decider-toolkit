@@ -42,7 +42,8 @@ pipeline from a flow file", has the rest.
 
 ## Read the structure first
 
-An `entry` is `module:factory` (`flowapp.pipeline:build`). The tools build it
+An `entry` is `module:factory` (`flowapp.pipeline:build`), or for a file outside
+a package its path (`/ws/alpha/pipeline.py:build`, as `discover_flows` lists it). The tools build it
 the way `decikit serve` does: a `build(limit_band)` that takes config documents
 gets the latest `configs/<version>/` documents, and runs use that version's
 `params.json`. The module is imported fresh on every call, so your edits count.
