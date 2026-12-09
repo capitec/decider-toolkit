@@ -29,8 +29,8 @@ from decikit.pipeline._engine.ir.decls import (KIND_DTYPES, FeatureKind, Input, 
 from decikit.pipeline._engine.ir.nodes import CallNode
 from decikit.pipeline._engine.params import NodeParams
 from decikit.pipeline.steps._helpers import allows_fallback, helper_signatures
+from decikit.types.decimal._numba import DecimalType
 from decikit.types.nested import struct_item
-from decikit.pipeline._engine.compile.lowering import lower
 from decikit.pipeline._engine.types import decimal_scale, is_raw, columnar_item, item_schema
 
 # UnsupportedBytecodeError (e.g. an `import` inside a step) isn't a NumbaError.
@@ -400,8 +400,16 @@ def _why(e: BaseException) -> str:
     return f"{type(e).__name__}: {str(e) or 'numba could not compile this step'}"
 
 
+def _lower(annotation: Any, optional: bool = False) -> Any | None:
+    # The type a kernel holds a Decimal (its int64) or a `bytes` value (a span) as; None for a float, int or bool.
+    # `optional` when a null reaches the kernel as `None`; a null span has length -1, so a span never is.
+    if (scale := decimal_scale(annotation)) is not None:
+        return types.Optional(DecimalType(scale)) if optional else DecimalType(scale)
+    return SPAN if base_annotation(annotation) is bytes else None
+
+
 def _numba_type(annotation: type) -> Any:
-    if (lowered := lower(annotation)) is not None:
+    if (lowered := _lower(annotation)) is not None:
         return lowered
     if annotation is float:
         return types.float64
@@ -440,7 +448,7 @@ def _input_type(inp: Input) -> Any:
     item = struct_item(inp.annotation)
     if item is not None:
         return from_dtype(struct_dtype(struct_schema(item)))
-    if (lowered := lower(inp.annotation, optional=inp.null_policy is NullPolicy.OPTIONAL)) is not None:
+    if (lowered := _lower(inp.annotation, optional=inp.null_policy is NullPolicy.OPTIONAL)) is not None:
         return lowered
     # An OPTIONAL `T | None` arrives as T's array plus a mask, so it is typed `Optional(T)`.
     t = from_dtype(numpy_dtype(base_annotation(inp.annotation)))
@@ -449,7 +457,7 @@ def _input_type(inp: Input) -> Any:
 
 def _param_type(decl: Any, value: Any) -> Any:
     # Only a decimal param is lowered; a `bytes` param reaches the kernel as the `bytes` it is.
-    return typeof(value) if decimal_scale(decl.annotation) is None else lower(decl.annotation)
+    return typeof(value) if decimal_scale(decl.annotation) is None else _lower(decl.annotation)
 
 
 def _has_span(ins: list) -> bool:
