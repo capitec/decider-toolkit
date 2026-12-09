@@ -176,21 +176,6 @@ class ScatterGatherNode(IRNode):
         return {self.column}, {self.output}
 
 
-@dataclass(frozen=True, slots=True, eq=False)
-class FiniteStateMachineNode(IRNode):
-    """Runs the transition_function to return the index of the child sequence to run. Continues till the transition_function returns < 0."""
-
-    origin: Origin
-    transition_function: CallNode
-    child_sequences: tuple[IRNode, ...]
-
-    def children(self) -> tuple[IRNode, ...]:
-        return (self.transition_function, *self.child_sequences)
-
-    def interface(self) -> tuple[set[str], set[str]]:
-        return _in_order(self.children())
-
-
 def iter_nodes(node: IRNode) -> Iterator[IRNode]:
     """Every node of an IR tree, parents before children.
 
