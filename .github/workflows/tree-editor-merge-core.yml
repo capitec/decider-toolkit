@@ -21,14 +21,16 @@ jobs:
       run:
         working-directory: ui/tree-editor/merge-core
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Rust toolchain
         run: |
           rustup toolchain install 1.95.0 --profile minimal --target wasm32-unknown-unknown
           rustup default 1.95.0
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/bin/wasm-pack
@@ -43,11 +45,12 @@ jobs:
       - name: cargo test
         run: cargo test
 
-      - name: Install uv
-        uses: astral-sh/setup-uv@v4
+      - uses: ./.github/actions/setup-uv
+        with:
+          group: ""
 
       - name: Build the wheel (abi3, manylinux_2_28)
-        run: uvx --from 'maturin[zig]==1.15.0' maturin build --release --zig --compatibility manylinux_2_28 -o dist
+        run: uvx --from 'maturin[zig]==1.15.0' --with ziglang==0.17.1 maturin build --release --zig --compatibility manylinux_2_28 -o dist
 
       - name: Vectors against the wheel (oldest supported Python)
         working-directory: ui/tree-editor/merge-core-bench
@@ -56,7 +59,7 @@ jobs:
       - name: Build pkg/ (WebAssembly)
         run: wasm-pack build --target web --release --no-pack -- --features wasm
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
 
