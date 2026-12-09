@@ -119,6 +119,13 @@ def test_a_tree_branch_no_input_can_take_is_reported():
     assert f.step.path == "term/t"
 
 
+def test_a_tree_with_path_columns_still_has_its_branches_checked():
+    pytest.importorskip("z3")
+    tree = _tree((_gt(5), 1, (_gt(10), 1, 0))).model_copy(update={"path_columns": lambda route, tree: {"why": "x"}})
+    (f,) = _found(flow(tree, name="term"), "unreachable_branch")
+    assert (f.detail["tree_node"], f.detail["branch"]) == ("n2", 0)
+
+
 def test_a_tree_whose_branches_all_matter_is_quiet():
     pytest.importorskip("z3")
     assert not _found(flow(_tree((_gt(5), (_gt(10), 1, 0), 0)), name="term"), "unreachable_branch")
