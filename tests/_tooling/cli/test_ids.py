@@ -143,6 +143,17 @@ def test_generate_adds_ids_to_a_clean_tree(repo: Path):
     assert text.count('id="') == 5
 
 
+def test_generate_finds_files_under_a_hidden_or_relative_path(repo: Path, monkeypatch):
+    proj = repo / ".work" / "build" / "proj"
+    proj.mkdir(parents=True)
+    (proj / "pipeline.py").write_text(PIPELINE)
+    (repo / "other").mkdir()
+    _commit(repo)
+    assert len(generate(proj, check=True).changes) == 5
+    monkeypatch.chdir(repo / "other")
+    assert len(generate("../.work/build/proj", check=True).changes) == 5
+
+
 def test_generate_refuses_a_dirty_tree(repo: Path):
     (repo / "pipeline.py").write_text(PIPELINE)
     _commit(repo)

@@ -216,7 +216,7 @@ def _py_files(path: Path) -> list[Path]:
     if path.is_file():
         return [path] if path.suffix == ".py" else []
     return [p for p in sorted(path.rglob("*.py"))
-            if not any(part.startswith(".") or part in _EXCLUDED for part in p.parts)]
+            if not any(part.startswith(".") or part in _EXCLUDED for part in p.relative_to(path).parts)]
 
 
 def _git(dir_: Path, *args: str) -> subprocess.CompletedProcess:
