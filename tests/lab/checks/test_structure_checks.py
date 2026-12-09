@@ -345,3 +345,20 @@ def test_structure_checks_are_in_standard_and_suppressible_by_code():
     (f,) = [f for f in report.findings if f.code == "DCD204"]
     assert f.suppressed is not None
     assert not [f for f in report.findings if f.code == "DCD403"]
+
+
+def test_an_overlap_example_is_one_the_named_row_wins():
+    pytest.importorskip("z3")
+    rows = [{"lo": 0.0, "hi": 10.0, "band": "a"}, {"lo": 5.0, "hi": 15.0, "band": "b"},
+            {"lo": 8.0, "hi": 20.0, "band": "c"}]
+    table = DecisionTableConfig.load({
+        "type": "decision_table", "name": "bands", "columns": {"lo": "Float64", "hi": "Float64", "band": "String"},
+        "rows": rows, "outputs": ["band"], "default": None,
+        "expression": {"type": "between", "variable": "score", "lower_bound_column": "lo",
+                       "upper_bound_column": "hi", "allow_gaps": True}})
+    overlaps = [f for f in checks.run(flow(table, name="term"), ["unreachable_branch"]).findings
+                if f.code == "DCD207"]
+    assert overlaps
+    for f in overlaps:
+        winner = table.run(pl.DataFrame({"score": [f.detail["example"]["score"]]}))["band"][0]
+        assert winner == rows[f.detail["rows"][0]]["band"]
