@@ -72,6 +72,22 @@ def test_constant_condition_leaves_an_arm_unreachable():
     assert f.code == "DCD201" and f.detail["index"] == 1 and "term/pick/low" in f.message and f.line
 
 
+def test_an_optional_bool_condition_picks_arms_as_a_bool():
+    def always(x: float) -> bool | None:
+        return True
+
+    @step(output="y")
+    def low(x: float) -> float:
+        return x
+
+    @step(output="y")
+    def high(x: float) -> float:
+        return x + 1
+
+    (f,) = _found(flow(branch(always, high, low, modifies=["y"], name="pick"), name="term"), "unreachable_branch")
+    assert f.detail["index"] == 1 and "term/pick/low" in f.message
+
+
 def test_a_condition_that_depends_on_data_keeps_both_arms():
     def big(x: float) -> bool:
         return x > 5
