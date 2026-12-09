@@ -267,17 +267,16 @@ def _series(name: str, values: np.ndarray, valid: np.ndarray | None, annotation:
         values = [record_value(x, annotation) for x in rows.tolist()]
         if not holds_datetime(annotation):
             return _from_values(name, values, annotation)
-        # Built first, and walked for zones only when what polars made can hide one (or it refused to build).
+        # Built first, and walked for zones only when what polars made can hide one, or it refused to build without
+        # widening: widened, an aware time becomes UTC text or a number.
         try:
-            built, failure = _from_values(name, values, annotation), None
-        except (pl.exceptions.PolarsError, TypeError) as e:
-            built, failure = None, e
+            built = _from_values(name, values, annotation, widen=False)
+        except (pl.exceptions.PolarsError, TypeError):
+            built = None
         if built is None or built.dtype == pl.Object or has_datetime_dtype(built.dtype):
             if (kept := zoned_series(name, values, keep_zones)) is not None:
                 return kept
-        if failure is not None:
-            raise failure
-        return built
+        return built if built is not None else _from_values(name, values, annotation)
     if values.dtype.names is not None:
         # A struct output is a record per row; polars reads dicts (not tuples) for a Struct
         # with nulls, so spell each row as the dict a step returns.
@@ -295,7 +294,7 @@ def _series(name: str, values: np.ndarray, valid: np.ndarray | None, annotation:
     return s
 
 
-def _from_values(name: str, values: list, annotation: Any) -> pl.Series:
+def _from_values(name: str, values: list, annotation: Any, widen: bool = True) -> pl.Series:
     # Polars infers a list's element type from its first row: `[[1, 2], [1.5]]` would become ints,
     # and an all-null `Literal` column `Null`.
     dtype = declared_dtype(annotation)
@@ -316,6 +315,8 @@ def _from_values(name: str, values: list, annotation: Any) -> pl.Series:
     try:
         s = pl.Series(name, values)
     except TypeError:
+        if not widen:
+            raise
         s = pl.Series(name, values, strict=False)
     # Only nulls (or no rows) infer `Null`: the declared type keeps the schema the pipeline's, not the data's.
     return s.cast(dtype) if dtype is not None and s.dtype == pl.Null else s

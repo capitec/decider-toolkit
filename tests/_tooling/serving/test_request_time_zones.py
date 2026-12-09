@@ -314,3 +314,14 @@ def test_an_untyped_output_mixing_naive_and_aware_datetimes_is_an_error_in_a_bat
     handler = _handler(tmp_path, untyped_mix, engine=engine, sample={"ts": NAIVE})
     with pytest.raises(DecikitError, match="time zone"):
         _send(handler, [{"ts": P2}, {"ts": M530}])
+
+
+def clock_and_tag(ts: dt.datetime) -> Any:
+    return [ts, "tag"]
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_an_untyped_output_holding_an_aware_time_beside_text_keeps_its_offset_in_a_batch(tmp_path, engine):
+    handler = _handler(tmp_path, clock_and_tag, engine=engine, sample={"ts": NAIVE})
+    assert _send(handler, {"ts": M530})["clock_and_tag"] == [M530, "tag"]
+    assert [r["clock_and_tag"] for r in _send(handler, [{"ts": P2}, {"ts": M530}])] == [[P2, "tag"], [M530, "tag"]]
