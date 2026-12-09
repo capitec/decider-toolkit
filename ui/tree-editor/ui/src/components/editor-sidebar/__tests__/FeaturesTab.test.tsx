@@ -42,6 +42,33 @@ describe('FeaturesTab schema edits', () => {
     expect(data('c').feature).toEqual({ type: 'computed', expression: 'a + b' });
   });
 
+  it('renames a feature in cases, unary and composite nodes', () => {
+    open([cases('c', 'age'), unary('u', 'age'), composite('k', 'age'), unary('o', 'other')], [['age', 'Float64'], ['other', 'Float64']]);
+    rename(0, 'years');
+    expect(data('c').feature).toBe('years');
+    expect(data('u').condition.feature).toBe('years');
+    expect(data('k').conditions[0].feature).toBe('years');
+    expect(data('k').conditions[1].conditions[0].feature).toBe('years');
+    expect(data('o').condition.feature).toBe('other');
+    expect(state().input_schema).toEqual([['years', 'Float64'], ['other', 'Float64']]);
+  });
+
+  it('leaves the nodes as they were after a name is edited and edited back', () => {
+    open([cases('c', 'age'), unary('u', 'age')], [['age', 'Float64']]);
+    rename(0, 'ages');
+    rename(0, 'age');
+    expect(data('c').feature).toBe('age');
+    expect(data('u').condition.feature).toBe('age');
+  });
+
+  it('does not rename when a field is moved', () => {
+    open([cases('c', 'a'), unary('u', 'b')], [['a', 'Float64'], ['b', 'Float64']]);
+    fireEvent.click(screen.getAllByRole('button').find((b) => b.querySelector('.lucide-chevron-down'))!);
+    expect(state().input_schema.map(([n]) => n)).toEqual(['b', 'a']);
+    expect(data('c').feature).toBe('a');
+    expect(data('u').condition.feature).toBe('b');
+  });
+
   it('still blanks a cases node whose field is removed', () => {
     open([cases('c', 'a')], [['a', 'Float64'], ['b', 'Float64']]);
     fireEvent.click(screen.getAllByRole('button').find((b) => b.querySelector('.lucide-trash-2, .lucide-trash, .lucide-x'))!);
