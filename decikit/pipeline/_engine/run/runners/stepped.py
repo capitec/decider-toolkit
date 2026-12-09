@@ -18,8 +18,8 @@ from decikit.pipeline._engine.ir.decls import Input, NullPolicy, base_annotation
 from decikit.pipeline._engine.run.params import RunParams
 from decikit.pipeline._engine.run.representations import spans
 from decikit.pipeline._engine.run.runners.base import Checkpoint
-from decikit.pipeline._engine.run.runners.interpreted import (InterpretedRunner, _absent, _Context, _encoded, _note,
-                                                              _Scope, _texts)
+from decikit.pipeline._engine.run.runners.interpreted import (InterpretedRunner, _absent, _Context, _encoded, _Scope,
+                                                              _texts)
 from decikit.pipeline._engine.run.state import State, all_set, fill_missing
 from decikit.pipeline._engine.trace.envelope import Kind
 from decikit.exceptions import FallbackWarning, NotIntegralError, StrictCompileError
@@ -227,7 +227,7 @@ class SteppedRunner(InterpretedRunner):
             if isinstance(e, NotIntegralError) and e.message == NOT_WHOLE:
                 # The kernel is shared by content, so its message can't name the step.
                 raise NotIntegralError(f"in {where}: {e.message}") from None
-            _note(e, f"in {where}")
+            e.add_note(f"in {where}")
             raise
         for v, _ in unit.writes:
             state.write(v, values[v.id], rows, valid.get(v.id))

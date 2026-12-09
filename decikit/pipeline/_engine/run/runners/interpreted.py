@@ -166,7 +166,7 @@ class InterpretedRunner:
                         append(node.fn(row, bundle, consts))
         except Exception as e:
             k = len(results)
-            _note(e, f"in step {node.origin.path}, row {k if scope.rows is None else int(scope.rows[k])}")
+            e.add_note(f"in step {node.origin.path}, row {k if scope.rows is None else int(scope.rows[k])}")
             raise
         if node.kind == "scalar" and len(node.outputs) == 1:
             results = [(r,) for r in results]
@@ -368,12 +368,6 @@ def _forward_params(params: RunParams, node_path: str, hoist: tuple[tuple[str, s
     return RunParams(params.nodes, doc, params.cache, params.lazy)
 
 
-def _note(e: BaseException, text: str) -> None:
-    # The error keeps its type for `except`; the note shows under its traceback (Python 3.11+ only).
-    if hasattr(e, "add_note"):
-        e.add_note(text)
-
-
 def _argument(state: State, version: NodeVersion, decl: Input, rows: np.ndarray | None, path: str,
               node_kind: str = "scalar") -> np.ndarray:
     values, valid = state.read(version, None)
@@ -462,7 +456,7 @@ def _frame(call: Call, state: State, scope: _Scope, bundle: tuple, trace=None) -
     try:
         out = node.fn(df, **{d.arg: b for d, b in zip(node.params, bundle)})
     except Exception as e:
-        _note(e, f"in frame step {path}")
+        e.add_note(f"in frame step {path}")
         raise
     if not isinstance(out, pl.DataFrame):
         raise TypeError(f"frame step {path} returned {type(out).__name__}, not a polars DataFrame")
