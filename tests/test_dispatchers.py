@@ -1,5 +1,6 @@
 # Overloads under one name are the point of decikit_function.
 # ruff: noqa: F811
+import threading
 from dataclasses import dataclass
 from typing import NamedTuple
 
@@ -249,3 +250,48 @@ def test_a_step_binds_to_its_own_arguments():
     assert s.run(pl.DataFrame({"value": [1.0]}))["scaled"].to_list() == [3.0]
     assert (card.name, card.output_name) == ("card", "points")
     assert "points" in card.run(pl.DataFrame({"age": [31.0]})).columns
+
+
+def test_a_concurrent_first_call_sees_every_overload():
+    # Resolving compares overload keys; the metaclass runs a call from another thread in the middle of it.
+    hook = []
+
+    class Meta(type):
+        def __eq__(cls, other):
+            while hook:
+                hook.pop()()
+            return type.__eq__(cls, other)
+
+        __hash__ = type.__hash__
+
+    class A(metaclass=Meta): ...
+
+    class B(metaclass=Meta): ...
+
+    @decikit_function
+    def pick(x: A) -> str:
+        return "A"
+
+    @decikit_function
+    def pick(x: B) -> str:
+        return "B"
+
+    seen = []
+
+    def other_thread():
+        try:
+            seen.append(pick(B()))
+        except Exception as e:  # noqa: BLE001
+            seen.append(e)
+
+    thread = threading.Thread(target=other_thread)
+
+    def call_from_other_thread():
+        # Once the overloads are published the call waits for the lock, so don't wait for it here.
+        thread.start()
+        thread.join(timeout=0.5)
+
+    hook.append(call_from_other_thread)
+    assert pick(B()) == "B"
+    thread.join(timeout=5)
+    assert seen == ["B"]

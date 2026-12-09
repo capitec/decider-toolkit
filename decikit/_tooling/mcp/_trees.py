@@ -108,7 +108,10 @@ def tree_add_node(path: str, parent: str | None, branch: int, data: dict, id: st
                 return _refuse(path, f"branch {branch} ({labels[branch]}) of {parent!r} already leads to {e['target']!r}; "
                                      f"call tree_remove_node(path, {e['target']!r}) first to replace it, or "
                                      f"tree_set_node(path, {e['target']!r}, data) to change that node in place")
-    nid = id or _new_id(data, set(nodes))
+    try:
+        nid = id or _new_id(data, set(nodes))
+    except (KeyError, TypeError):
+        return _refuse(path, _BAD_DATA)
     tree["nodes"].append({"id": nid, "data": data})
     if parent is not None:
         tree["edges"].append({"source": parent, "target": nid, "data": {"sourceIndex": branch}})
