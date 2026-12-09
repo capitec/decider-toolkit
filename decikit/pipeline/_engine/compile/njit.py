@@ -23,7 +23,7 @@ from decikit.pipeline._engine.compile.declared import tuple_mismatch
 from decikit.pipeline._engine.compile.fingerprint import fingerprint
 from decikit.pipeline._engine.compile.rows import rows_probe
 from decikit.types.text._numba import SPAN
-from decikit.pipeline._engine.compile.structs import bad_field, struct_dtype, struct_schema
+from decikit.pipeline._engine.compile.structs import bad_field, struct_dtype
 from decikit.pipeline._engine.ir.decls import (KIND_DTYPES, TYPED, FeatureKind, Input, NullPolicy, Output,
                                                base_annotation, feature_kind, nullable)
 from decikit.pipeline._engine.ir.nodes import CallNode
@@ -281,7 +281,7 @@ def _ragged_reason(output: Output, item: Any, dispatcher: Dispatcher, sig: tuple
     if nullable(output.annotation):
         return (f"writes '{output.name}' as Columnar[...] | None, which no kernel stores; "
                 "return a plain Columnar[...] instead")
-    schema = struct_schema(item)
+    schema = item_schema(item)
     bad = bad_field(schema)
     if bad is not None:
         return (f"writes '{output.name}' item field '{bad[0]}' as {bad[1]}, which no kernel stores; "
@@ -313,7 +313,7 @@ def _struct_reason(node: CallNode, inputs: list[Input]) -> str | None:
     # A record has no per-field validity and no variable-length field, so a fill, an
     # Optional or a field of another type keeps the step on the Python path it has today.
     for inp in inputs:
-        schema = struct_schema(struct_item(inp.annotation))
+        schema = item_schema(struct_item(inp.annotation))
         bad = bad_field(schema)
         if bad is not None:
             return (f"reads field '{inp.name}.{bad[0]}' as {bad[1]}, which no kernel record holds; "
@@ -443,7 +443,7 @@ def _input_type(inp: Input) -> Any:
         return typeof(rows_probe(item_schema(item)))
     item = struct_item(inp.annotation)
     if item is not None:
-        return from_dtype(struct_dtype(struct_schema(item)))
+        return from_dtype(struct_dtype(item_schema(item)))
     if (lowered := _lower(inp.annotation, optional=inp.null_policy is NullPolicy.OPTIONAL)) is not None:
         return lowered
     # An OPTIONAL `T | None` arrives as T's array plus a mask, so it is typed `Optional(T)`.

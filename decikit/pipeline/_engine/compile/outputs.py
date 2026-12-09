@@ -10,9 +10,9 @@ import polars as pl
 
 from decikit.types.nested import struct_item
 from decikit.pipeline._engine.compile.njit import numpy_dtype
-from decikit.pipeline._engine.compile.structs import struct_dtype, struct_schema
+from decikit.pipeline._engine.compile.structs import struct_dtype
 from decikit.pipeline._engine.ir.decls import base_annotation
-from decikit.pipeline._engine.types import columnar_item
+from decikit.pipeline._engine.types import columnar_item, item_schema
 
 
 def output_dtype(annotation: Any) -> np.dtype:
@@ -30,7 +30,7 @@ def output_dtype(annotation: Any) -> np.dtype:
         return np.dtype(np.int64)
     item = struct_item(base_annotation(annotation))
     if item is not None:
-        return struct_dtype(struct_schema(item))
+        return struct_dtype(item_schema(item))
     if columnar_item(base_annotation(annotation)) is not None:
         return np.dtype(np.int64)
     return numpy_dtype(base_annotation(annotation))
