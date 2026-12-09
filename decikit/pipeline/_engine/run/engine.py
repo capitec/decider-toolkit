@@ -60,6 +60,8 @@ class Executable:
         self.engine = engine
         self.runner = runner
         self.lazy = lazy
+        # Off on a polars segment, which is handed the whole pipeline's document.
+        self.namespaces = True
         self.nodes = {c.id: NodeParams(c.node.origin.path, c.node.params) for c in plan.calls if c.node.params}
         sgs = [r for r in walk(plan.root) if isinstance(r, ScatterGather)]
         # A scatter-gather node's hoisted child params validate and bundle like a call's, under its path.
@@ -147,7 +149,8 @@ class Executable:
         return run
 
     def _check(self, run: RunParams, n: int) -> bool:
-        check_namespaces(run.doc, self.nodes)
+        if self.namespaces:
+            check_namespaces(run.doc, self.nodes)
         if not self.lazy:
             for call_id in self.nodes:
                 run.bundle(call_id, n)

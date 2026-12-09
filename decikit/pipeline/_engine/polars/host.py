@@ -25,8 +25,6 @@ class _Segment:
     writes: frozenset[str]
     # Values the sub-plan outputs that no later segment and not the final output takes.
     unneeded: tuple[str, ...]
-    params_paths: frozenset[str]
-    shared_keys: frozenset[str]
 
 
 class PolarsExecutable:
@@ -71,13 +69,12 @@ class PolarsExecutable:
             except WiringError as e:
                 raise EngineError(f"the polars engine runs {', '.join(paths)} as one segment, which does not wire on "
                                   f"its own: {e} Run the pipeline on the numba engine.") from e
+            # The whole pipeline checks the document's step paths; a segment holds only some of them.
+            exe.namespaces = False
             reads = frozenset(i.name for i in exe.plan.inputs)
             unneeded = () if needed is None else tuple(sorted(
                 k for k, v in exe.plan.outputs.items() if v.producer is not None and k not in needed))
-            segments.append(_Segment(
-                paths, streamable, exe, reads, writes, unneeded,
-                frozenset(n.path for n in exe.nodes.values()),
-                frozenset(d.shared_key for n in exe.nodes.values() for d in n.decls if d.shared_key is not None)))
+            segments.append(_Segment(paths, streamable, exe, reads, writes, unneeded))
             # A frame step of unknown inputs may read any column, so every earlier value travels to it.
             if needed is None or any(isinstance(n, CallNode) and n.kind == "frame" and n.inputs is None
                                      for node in nodes for n in iter_nodes(node)):
@@ -121,9 +118,8 @@ class PolarsExecutable:
             if stale:
                 lf = lf.drop(sorted(stale))
                 schema = pl.Schema({n: t for n, t in schema.items() if n not in stale})
-            doc = _params_for(params, seg)
-            out, nulls = _output_schema(seg, schema, doc)
-            lf = lf.map_batches(partial(_run_batch, seg.executable, doc, seg.unneeded, nulls), schema=out,
+            out, nulls = _output_schema(seg, schema, params)
+            lf = lf.map_batches(partial(_run_batch, seg.executable, params, seg.unneeded, nulls), schema=out,
                                 streamable=seg.streamable)
             schema = out
         return lf.select(final)
@@ -166,31 +162,6 @@ def _groups(ir: IRNode) -> list[tuple[tuple[IRNode, ...], bool]]:
             groups.append(((kid,), streamable))
             outside, written = set(reads), set(writes)
     return groups
-
-
-def _params_for(doc: Mapping[str, Any] | None, seg: _Segment) -> dict[str, Any] | None:
-    # A sub-plan rejects an entry for a step it does not hold; the whole document was validated already.
-    # ponytail: a fresh document per run defeats each segment's hash-once cache; cache pruned documents if
-    # small runs on many documents get slow.
-    if not doc:
-        return None
-    out = _subtree({k: v for k, v in doc.items() if k != "shared"}, "", seg.params_paths)
-    shared = doc.get("shared")
-    if isinstance(shared, Mapping) and (kept := {k: v for k, v in shared.items() if k in seg.shared_keys}):
-        out["shared"] = kept
-    return out or None
-
-
-def _subtree(level: Mapping[str, Any], prefix: str, paths: frozenset[str]) -> dict[str, Any]:
-    out = {}
-    for key, sub in level.items():
-        path = prefix + key
-        if path in paths:
-            out[key] = sub
-        elif isinstance(sub, Mapping) and any(p.startswith(path + "/") for p in paths):
-            if kept := _subtree(sub, path + "/", paths):
-                out[key] = kept
-    return out
 
 
 def _output_schema(seg: _Segment, schema: pl.Schema, doc: Mapping | None) -> tuple[pl.Schema, dict[str, Any]]:
