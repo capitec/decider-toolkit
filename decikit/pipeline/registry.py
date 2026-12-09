@@ -149,10 +149,12 @@ class BaseRegistryModule(BaseModel, ABC):
         Raises
         ------
         RegistryError
-            (a `LookupError`) unknown tag, with a did-you-mean when one is close.
+            (a `LookupError`) unknown or non-string tag, with a did-you-mean when one is close.
         """
         root = cls._root()
         registry = root._registry
+        if not isinstance(tag, str):
+            raise RegistryError(f"a type tag must be a string, got {tag!r}.")
         if tag not in registry and tag in root._lazy:
             importlib.import_module(root._lazy[tag])
         elif tag not in registry and ":" in tag:
