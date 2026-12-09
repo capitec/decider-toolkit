@@ -340,13 +340,13 @@ class Dispatcher(Generic[F, T]):
             with self._lock:
                 while self._pending:
                     overload = _Overload(self._pending[0])
-                    del self._pending[0]
                     # Redefining an overload, by re-running a notebook cell or
                     # reloading a module, replaces it rather than duplicating it.
                     self._overloads = [
                         *(o for o in self._overloads if o.key != overload.key),
                         overload,
                     ]
+                    del self._pending[0]
         return self._overloads
 
     def _error(
