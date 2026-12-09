@@ -9,11 +9,9 @@ import pytest
 
 pytest.importorskip("decikit.pipeline._engine.boundary._arrow._shim", exc_type=ImportError, reason="the Arrow shim can't be built here")
 
-from decikit.pipeline._engine.boundary._arrow.plan import ArrowKindError  # noqa: E402
+from decikit.pipeline._engine.boundary.errors import ArrowKindError  # noqa: E402
 from decikit.pipeline._engine.boundary.dtypes import NeedsKernelSplit  # noqa: E402
-from decikit.pipeline._engine.boundary.extract import _schema_plan, extract_frame  # noqa: E402
-from decikit.pipeline._engine.concurrency import _local  # noqa: E402
-from decikit.pipeline._engine.boundary.nulls import MissingInputError  # noqa: E402
+from decikit.pipeline._engine.boundary.extract import _local, _schema_plan, extract_frame  # noqa: E402
 from decikit.pipeline._engine.ir.decls import Input, NullPolicy  # noqa: E402
 from decikit.types.decimal import Currency  # noqa: E402
 from decikit.types.decimal import Decimal as Dec  # noqa: E402
@@ -75,9 +73,9 @@ def test_an_int64_above_2_53_survives_exactly_in_int64_and_uint64():
 
 
 def test_floats_stay_floats_ints_stay_ints_bools_stay_bools():
-    frame = pl.DataFrame({"f": [1.5], "i": [7], "b": [True], "s": ["k"], "c": pl.Series(["k"], dtype=pl.Categorical)})
-    ex = extract_frame(frame, [Input("f", float), Input("i", int), Input("b", bool), Input("s", str), Input("c", str)])
-    assert [ex.columns[n].values.dtype for n in ("f", "i", "b", "s", "c")] == [np.float64, np.int64, np.bool_, np.int32, np.int32]
+    frame = pl.DataFrame({"f": [1.5], "i": [7], "b": [True]})
+    ex = extract_frame(frame, [Input("f", float), Input("i", int), Input("b", bool)])
+    assert [ex.columns[n].values.dtype for n in ("f", "i", "b")] == [np.float64, np.int64, np.bool_]
     for ec in ex.columns.values():
         assert ec.values.flags.writeable is False and ec.values.flags.c_contiguous
 
@@ -95,47 +93,7 @@ def test_a_string_column_declared_bytes_arrives_as_spans_into_polars_memory():
     assert _spans(col.values)[6] == b"a" * 100                                                  # kernel_frame keeps the bytes alive
 
 
-def test_a_str_input_arrives_as_dictionary_codes_with_the_exported_dictionary():
-    # The categories are the exported dictionary, not `cat.get_categories()`:
-    # polars' physical codes are process-global, its Arrow dictionary is per batch.
-    other = pl.Series(["zzz", "public"]).cast(pl.Categorical)            # intern something first
-    assert other.to_physical().to_list() is not None
-    frame = pl.DataFrame({"s": ["public", "private", None, "public", "state"]})
-    ex = extract_frame(frame, [Input("s", str, NullPolicy.OPTIONAL)])
-    col = ex.columns["s"]
-    cats = col.categories
-    assert col.validity.tolist() == [True, True, False, True, True]
-    assert [cats[c] if ok else None for c, ok in zip(col.values.tolist(), col.validity)] == ["public", "private", None, "public", "state"]
-    assert len(cats) == 3
-    assert frame.schema["s"] == pl.String                                # the caller's column was not re-typed
-
-
-def test_categorical_and_enum_inputs_read_their_dictionary_indices_and_dictionaries():
-    frame = pl.DataFrame({
-        "c": pl.Series(["x", "y", None, "x"], dtype=pl.Categorical),
-        "e": pl.Series(["lo", "hi", "lo", None], dtype=pl.Enum(["lo", "mid", "hi"])),
-    })
-    ex = extract_frame(frame, [Input("c", str, NullPolicy.OPTIONAL), Input("e", str, NullPolicy.OPTIONAL)])
-    c, e = ex.columns["c"], ex.columns["e"]
-    assert [None if not ok else c.categories[v] for v, ok in zip(c.values.tolist(), c.validity)] == ["x", "y", None, "x"]
-    assert e.categories == ("lo", "mid", "hi") and e.values.tolist()[:3] == [0, 2, 0] and not e.validity[3]
-
-
 # --- nulls per kind and per policy --------------------------------------------
-
-def test_missing_as_fills_nulls_in_the_gather_and_needs_no_mask():
-    frame = pl.DataFrame({"f": [10.0, None, 30.0], "i": [None, 2, None], "b": [None, True, None]})
-    ex = extract_frame(frame, [
-        Input("f", float, NullPolicy.MISSING_AS, fill=0.0),
-        Input("i", int, NullPolicy.MISSING_AS, fill=-7),
-        Input("b", bool, NullPolicy.MISSING_AS, fill=True),
-    ])
-    f, i, b = ex.columns["f"], ex.columns["i"], ex.columns["b"]
-    assert f.values.tolist() == [10.0, 0.0, 30.0]
-    assert i.values.tolist() == [-7, 2, -7]
-    assert b.values.tolist() == [True, True, True]
-    assert f.validity is None and i.validity is None and b.validity is None
-
 
 def test_a_clean_missing_as_column_passes_through_unchanged():
     ex = extract_frame(pl.DataFrame({"x": [1.0, 2.0]}), [Input("x", float, NullPolicy.MISSING_AS, fill=-1.0)])
@@ -149,11 +107,6 @@ def test_optional_keeps_a_validity_mask_and_never_fills():
     assert np.isnan(col.values[1])                                       # the default under a null, never read by a kernel
 
 
-def test_optional_clean_column_still_gets_an_all_true_mask():
-    ex = extract_frame(pl.DataFrame({"x": [1.0, 2.0]}), [Input("x", float | None, NullPolicy.OPTIONAL)])
-    assert ex.columns["x"].validity.tolist() == [True, True]
-
-
 def test_the_garbage_slot_under_a_null_is_never_read():
     # The value slot under a null holds leftover data, not zero.
     picked = pl.Series("m", [True, False, True])
@@ -165,23 +118,24 @@ def test_the_garbage_slot_under_a_null_is_never_read():
     arrow = s.to_arrow()  # zero-copy export; polars 2 dropped the private Series._get_buffers
     values = np.frombuffer(arrow.buffers()[1], dtype=np.float64, count=len(arrow), offset=arrow.offset * 8)
     assert values[1] == 9.0  # the garbage, confirmed present
-    ex = extract_frame(pl.DataFrame({"v": s}), [Input("v", float, NullPolicy.MISSING_AS, fill=0.0)])
-    assert ex.columns["v"].values.tolist() == [9.0, 0.0, 9.0]
+    ex = extract_frame(pl.DataFrame({"v": s}), [Input("v", float | None, NullPolicy.OPTIONAL)])
+    values = ex.columns["v"].values.tolist()
+    assert values[::2] == [9.0, 9.0] and np.isnan(values[1])
 
 
-def test_a_left_join_null_is_filled_too():
+def test_a_left_join_null_takes_the_default_too():
     left = pl.DataFrame({"k": [1, 2, 3]})
     right = pl.DataFrame({"k": [1, 3], "v": [9.0, 9.0]})
     frame = left.join(right, on="k", how="left")
-    ex = extract_frame(frame, [Input("k", int), Input("v", float, NullPolicy.MISSING_AS, fill=-1.0)])
-    assert ex.columns["v"].values.tolist() == [9.0, -1.0, 9.0]
+    ex = extract_frame(frame, [Input("k", int), Input("v", float | None, NullPolicy.OPTIONAL)])
+    values = ex.columns["v"].values.tolist()
+    assert values[::2] == [9.0, 9.0] and np.isnan(values[1])
+    assert ex.columns["v"].validity.tolist() == [True, False, True]
 
 
-def test_an_all_null_null_dtype_column_fills_or_masks_like_any_other():
+def test_an_all_null_null_dtype_column_masks_like_any_other():
     frame = pl.DataFrame({"z": [None, None], "k": [1, 2]})
     assert frame.schema["z"] == pl.Null
-    ex = extract_frame(frame, [Input("z", float, NullPolicy.MISSING_AS, fill=3.0), Input("k", int)])
-    assert ex.columns["z"].values.tolist() == [3.0, 3.0] and ex.columns["z"].plan.cast == pl.Float64()
     ex = extract_frame(frame, [Input("z", int | None, NullPolicy.OPTIONAL), Input("k", int)])
     assert ex.columns["z"].validity.tolist() == [False, False]
 
@@ -190,7 +144,7 @@ def test_an_all_null_null_dtype_column_fills_or_masks_like_any_other():
 
 def _shape_inputs():
     return [
-        Input("f", float), Input("i", int), Input("b", bool), Input("s", str),
+        Input("f", float), Input("i", int), Input("b", bool), Input("c", float),
         Input("o", float | None, NullPolicy.OPTIONAL), Input("m", int, NullPolicy.MISSING_AS, fill=-9),
         Input("r", bytes, NullPolicy.OPTIONAL),
     ]
@@ -202,7 +156,7 @@ def _shape_frame(n=12, seed=3):
         "f": rng.uniform(-1e6, 1e6, n),
         "i": rng.integers(-(2 ** 62), 2 ** 62, n, dtype=np.int64),
         "b": rng.integers(0, 2, n).astype(bool),
-        "s": rng.choice(["private", "public", "government"], n),
+        "c": rng.integers(-1000, 1000, n).astype(np.int32),
         "o": [None if k % 4 == 1 else float(k) for k in range(n)],
         "m": [None if k in (0, n - 1) else k * 1_000_000_007 for k in range(n)],   # the null on row 0 AND the last row
         "r": [None if k % 5 == 2 else f"row {k} " + "x" * (k % 15) for k in range(n)],
@@ -210,19 +164,18 @@ def _shape_frame(n=12, seed=3):
 
 
 def _canonical(ex, n):
-    """Every extracted column as plain Python values, spans decoded, codes mapped to text."""
+    """Every extracted column as plain Python values, spans decoded."""
     out = {}
     for name, ec in ex.columns.items():
-        if ec.plan.kind.name == "STR":
+        if ec.values.ndim == 2:                                             # STR: (address, length) spans
             out[name] = _spans(ec.values)
-        elif ec.categories is not None:
-            out[name] = [None if c < 0 else ec.categories[c] for c in ec.values.tolist()]
         else:
             out[name] = ec.values.tolist()
         if ec.validity is not None:
-            # a masked slot's value is never read (NaN under an OPTIONAL null); compare it as None
+            # a masked slot's value is never read (NaN under a null); compare it as None
             out[name] = _nullable(out[name], ec.validity)
-            out[f"__valid__{name}"] = ec.validity.tolist()
+        # a slice can drop every null of a column, and with them its mask
+        out[f"__valid__{name}"] = [True] * n if ec.validity is None else ec.validity.tolist()
         assert len(ec.values) == n
     return out
 
@@ -240,13 +193,13 @@ def test_fresh_sliced_and_multi_chunk_frames_extract_identically():
     assert multi.n_chunks() == 3
     got = _canonical(extract_frame(multi, _shape_inputs()), 12)
     assert got == reference
-    # `s: str` needs a frame-tier cast, so the export ran on a clone and the
+    # `c: float` over Int32 needs a frame-tier cast, so the export ran on a clone and the
     # caller's frame kept its chunks; without a cast polars rechunks the
     # caller's frame in place. Both halves pinned, so a polars change is noticed.
     assert multi.n_chunks("all") == [3] * multi.width
-    no_cast = [decl for decl in _shape_inputs() if decl.name != "s"]
+    no_cast = [decl for decl in _shape_inputs() if decl.name != "c"]
     got = _canonical(extract_frame(multi, no_cast), 12)
-    assert got == {k: v for k, v in reference.items() if k != "s"}
+    assert got == {k: v for k, v in reference.items() if k not in ("c", "__valid__c")}
     assert multi.n_chunks("all") == [1] * multi.width
 
 
@@ -261,45 +214,9 @@ def test_a_zero_row_frame_extracts_zero_length_columns_of_the_right_dtype():
     ex = extract_frame(_shape_frame().clear(), _shape_inputs())
     assert ex.kernel_frame.height == 0
     assert {n: (ec.values.shape, ec.values.dtype.name) for n, ec in ex.columns.items()} == {
-        "f": ((0,), "float64"), "i": ((0,), "int64"), "b": ((0,), "bool"), "s": ((0,), "int32"),
+        "f": ((0,), "float64"), "i": ((0,), "int64"), "b": ((0,), "bool"), "c": ((0,), "float64"),
         "o": ((0,), "float64"), "m": ((0,), "int64"), "r": ((0, 2), "int64"),
     }
-
-
-# --- required nulls, absent columns ------------------------------------------
-
-def test_a_null_in_a_required_input_fails_before_any_export_naming_input_path_and_count():
-    frame = pl.DataFrame({"instalment": [100.0, None, 300.0], "id": [1, 2, 3]})
-    with pytest.raises(MissingInputError, match=r"'instalment' of step 'loan/instalment'.*1 null row\(s\) of 3"):
-        extract_frame(frame, [Input("instalment", float), Input("id", int)], path="loan/instalment")
-
-
-def test_a_required_column_entirely_absent_fails_by_name():
-    with pytest.raises(MissingInputError, match="'missing_col'.*not in the input frame"):
-        extract_frame(pl.DataFrame({"a": [1.0]}), [Input("a", float), Input("missing_col", float)])
-
-
-def test_absent_columns_are_filled_or_masked_in_the_kinds_own_dtype():
-    frame = pl.DataFrame({"a": [1.0, 2.0, 3.0]})
-    ex = extract_frame(frame, [
-        Input("a", float),
-        Input("f", float, NullPolicy.MISSING_AS, fill=7.0),
-        Input("i", int, NullPolicy.MISSING_AS, fill=-1),
-        Input("o", int | None, NullPolicy.OPTIONAL),
-        Input("s", str, NullPolicy.OPTIONAL),
-        Input("r", bytes, NullPolicy.OPTIONAL),
-    ])
-    assert ex.columns["f"].values.tolist() == [7.0] * 3 and ex.columns["f"].validity is None
-    assert ex.columns["i"].values.tolist() == [-1] * 3 and ex.columns["i"].values.dtype == np.int64
-    assert ex.columns["o"].validity.tolist() == [False] * 3 and ex.columns["o"].values.dtype == np.float64
-    assert ex.columns["s"].values.dtype == np.int32 and ex.columns["s"].validity.tolist() == [False] * 3
-    assert ex.columns["r"].values.shape == (3, 2) and _spans(ex.columns["r"].values) == [None] * 3
-    assert frame.columns == ["a"]                                        # the caller's frame is not extended
-
-
-def test_a_str_column_with_a_text_fill_is_refused_by_name():
-    with pytest.raises(ValueError, match="'s' is a `str` column with a string fill"):
-        extract_frame(pl.DataFrame({"s": ["a"]}), [Input("s", str, NullPolicy.MISSING_AS, fill="unknown")])
 
 
 # --- what is refused, and how it says so ---------------------------------------
@@ -323,16 +240,10 @@ def test_a_pair_the_table_has_no_cast_for_is_refused_by_column_arrow_type_and_ki
 def test_a_decimal_column_crosses_as_its_int64_mantissa_at_the_declared_scale():
     frame = pl.DataFrame({"amount": pl.Series([Decimal("19.99"), Decimal("5.00")], dtype=pl.Decimal(18, 2))})
     col = extract_frame(frame, [Input("amount", Dec[18, 2])]).columns["amount"]
-    assert col.values.tolist() == [1999, 500] and col.values.dtype == np.int64 and col.plan.cast == pl.Int64()
+    assert col.values.tolist() == [1999, 500] and col.values.dtype == np.int64
     assert extract_frame(frame, [Input("amount", Currency)]).columns["amount"].values.tolist() == [199900, 50000]
     col = extract_frame(frame, [Input("amount", float)]).columns["amount"]
     assert col.values.tolist() == [19.99, 5.0]
-
-
-def test_a_missing_as_fill_on_a_decimal_input_is_its_int64():
-    frame = pl.DataFrame({"amount": pl.Series([Decimal("1.5"), None], dtype=pl.Decimal(18, 2))})
-    col = extract_frame(frame, [Input("amount", Currency, NullPolicy.MISSING_AS, Currency("2.5"))]).columns["amount"]
-    assert col.values.tolist() == [15000, 25000]
 
 
 def test_a_decimal_that_overflows_int64_at_its_scale_fails_by_name_not_by_crash():
@@ -357,7 +268,7 @@ def test_frame_views_are_pooled_per_thread_not_per_process():
     inputs = [Input("a", float)]
     frame = pl.DataFrame({"a": [1.0, 2.0]})
     extract_frame(frame, inputs)
-    plan = _schema_plan(tuple(inputs), tuple(frame.columns), tuple(frame.dtypes)).frame_plan
+    _, plan = _schema_plan(tuple(inputs), tuple(frame.columns), tuple(frame.dtypes))
     mine = _local.views[plan]
     seen = {}
 

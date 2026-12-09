@@ -98,7 +98,7 @@ def _from_arrow(schema: Schema, source: pl.Series, out: np.ndarray, name: str, p
     whole = source.is_not_null().to_numpy() if source.null_count() else None
     for (f, _), decl in zip(schema, declared):
         col = extracted.columns[decl.name]
-        if col.has_nulls:
+        if col.validity is not None:
             missing = ~col.validity if whole is None else ~col.validity & whole
             if missing.any():
                 raise MissingInputError(decl.name, path, int(missing.sum()), len(out),

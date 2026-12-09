@@ -21,18 +21,6 @@ class Representation(Enum):
     RAW_BYTES = "raw_bytes"
 
 
-class RepresentationKey(NamedTuple):
-    base_type: type
-    raw_annotation: bool
-
-
-REPRESENTATIONS: dict[RepresentationKey, Representation] = {
-    RepresentationKey(str, False): Representation.SEMANTIC_STRING,
-    RepresentationKey(bytes, False): Representation.SEMANTIC_BYTES,
-    RepresentationKey(bytes, True): Representation.RAW_BYTES,
-}
-
-
 def plain_annotation(annotation: Any) -> Any:
     """`T` for an `Annotated[T, ...]`, else the annotation itself: what the engine runs.
 
@@ -121,20 +109,14 @@ def raw_base(annotation: Any) -> Any:
 
 
 @annotation_cache
-def representation_key(annotation: Any, *, row: bool = False) -> RepresentationKey:
+def representation_for(annotation: Any, *, row: bool = False) -> Representation:
     args = [arg for arg in get_args(annotation) if arg is not type(None)]
     base = raw_base(args[0]) if len(args) == 1 else raw_base(annotation)
-    raw = is_raw(annotation) or (row and base is bytes)
-    return RepresentationKey(base, raw)
-
-
-@annotation_cache
-def representation_for(annotation: Any, *, row: bool = False) -> Representation:
-    key = representation_key(annotation, row=row)
-    try:
-        return REPRESENTATIONS[key]
-    except KeyError:
-        raise TypeError(f"no representation for {key}") from None
+    if base is bytes:
+        return Representation.RAW_BYTES if row or is_raw(annotation) else Representation.SEMANTIC_BYTES
+    if base is str and not is_raw(annotation):
+        return Representation.SEMANTIC_STRING
+    raise TypeError(f"no representation for {annotation!r}")
 
 
 def cast_values(name: str, value: Any, dtype: np.dtype, n: int) -> tuple[np.ndarray, np.ndarray | None]:

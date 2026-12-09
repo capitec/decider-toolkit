@@ -1,13 +1,13 @@
 """Which polars dtypes each declared kind reads natively, which need one cast first, and which can't cross."""
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Sequence
 
 import polars as pl
 
 from decikit.pipeline._engine.boundary._arrow.plan import BOOL, CODE, F64, I64, STR
-from decikit.pipeline._engine.ir.decls import FeatureKind, Input, NullPolicy, feature_kind
+from decikit.pipeline._engine.ir.decls import FeatureKind
 from decikit.pipeline._engine.boundary.errors import ArrowKindError, NeedsKernelSplit
 from decikit.pipeline._engine.boundary.whole import check_series
 
@@ -18,25 +18,14 @@ class ColumnPlan:
 
     Parameters
     ----------
-    dtype : pl.DataType
-        the frame's own dtype.
     cast : pl.DataType | None
-        the polars dtype exported instead, or `None` when the kind reads `dtype` as is.
+        the polars dtype exported instead, or `None` when the kind reads the frame's dtype as is.
     scale : int | None
         for a Decimal input, its scale: the column reads as the int64 mantissa at that scale.
-    arrow_type : str | None
-        set by `explain_boundary` only: the Arrow type nanoarrow reported.
-    error : str | None
-        set by `explain_boundary` only: why the column can't cross.
     """
 
     name: str
-    dtype: pl.DataType
-    kind: FeatureKind
     cast: pl.DataType | None
-    note: str = ""
-    arrow_type: str | None = None
-    error: str | None = None
     scale: int | None = None
 
 
@@ -48,12 +37,9 @@ _NATIVE: dict[FeatureKind, tuple] = {
     # UInt64 is not native: its values above 2**63 - 1 would wrap negative, so it takes the strict Int64 cast.
     I64: tuple(t for t in _INTEGERS if t is not pl.UInt64) + _TEMPORAL,
     BOOL: (pl.Boolean,),
-    CODE: (pl.Categorical, pl.Enum),
     STR: (pl.String,),
 }
-_CANONICAL: dict[FeatureKind, pl.DataType] = {
-    F64: pl.Float64(), I64: pl.Int64(), BOOL: pl.Boolean(), CODE: pl.Categorical(), STR: pl.String(),
-}
+_CANONICAL: dict[FeatureKind, pl.DataType] = {F64: pl.Float64(), I64: pl.Int64(), BOOL: pl.Boolean(), STR: pl.String()}
 _NO_FLAT_FORM = (pl.Object, pl.Binary, pl.Unknown)
 
 
@@ -63,29 +49,26 @@ def plan_column(name: str, dtype: pl.DataType, kind: FeatureKind, scale: int | N
     A pair with no cast (a String declared `float`) is left for the import to
     refuse by Arrow type. Nested and object dtypes raise `NeedsKernelSplit`.
     A Decimal input (`scale` set) reads a polars Decimal or integer column as
-    its int64 mantissa at that scale.
+    its int64 mantissa at that scale. A `str` input is refused: its values
+    stay Python strings.
 
     >>> plan_column("amount", pl.Float64(), FeatureKind.I64).cast
     Int64
     """
+    if kind is CODE:
+        raise ArrowKindError(f"column {name!r} is declared str; the boundary reads float, int, bool, Decimal "
+                             "and bytes inputs")
     base = dtype.base_type()
     if dtype.is_nested() or base in _NO_FLAT_FORM:
         raise NeedsKernelSplit(name, dtype, reason="nested/object columns do not enter the kernel")
     if scale is not None and (base is pl.Decimal or base in _INTEGERS):
-        return ColumnPlan(name, dtype, kind, pl.Int64(), note=f"Decimal: {dtype} -> int64 mantissa at scale {scale}", scale=scale)
-    if scale is not None and base is not pl.Null:
-        return ColumnPlan(name, dtype, kind, None, note=f"{dtype} is not a Decimal column: cast it to pl.Decimal in the frame tier; the import refuses it")
-    if base in _NATIVE[kind]:
-        return ColumnPlan(name, dtype, kind, None, note="native: nanoarrow reads the frame's own buffers")
-    cast = _CANONICAL[kind]
-    if base is pl.Null:
-        return ColumnPlan(name, dtype, kind, cast, note="all-null column cast to the kind's dtype")
-    elif kind in (F64, I64, BOOL) and (dtype.is_numeric() or base is pl.Boolean or base in _TEMPORAL):
-        return ColumnPlan(name, dtype, kind, cast, note=f"frame-tier cast {dtype} -> {cast}")
-    elif (kind is CODE and base is pl.String) or (kind is STR and base in _NATIVE[CODE]):
-        return ColumnPlan(name, dtype, kind, cast, note=f"frame-tier cast {dtype} -> {cast}")
-    return ColumnPlan(name, dtype, kind, None,
-                      note=f"no frame-tier cast from {dtype} to {kind.name}; the import refuses it")
+        return ColumnPlan(name, pl.Int64(), scale)
+    if (scale is not None and base is not pl.Null) or base in _NATIVE[kind]:
+        return ColumnPlan(name, None)
+    castable = (base is pl.Null
+                or kind in (F64, I64, BOOL) and (dtype.is_numeric() or base is pl.Boolean or base in _TEMPORAL)
+                or kind is STR and base in (pl.Categorical, pl.Enum))
+    return ColumnPlan(name, _CANONICAL[kind] if castable else None)
 
 
 def decimal_mantissa(series: pl.Series, scale: int) -> pl.Series:
@@ -123,54 +106,4 @@ def cast_frame(frame: pl.DataFrame, casts: Sequence[tuple[int, ColumnPlan]]) -> 
     out = frame.clone()
     for pos, plan in casts:
         out.replace_column(pos, cast_series(frame.get_column(plan.name), plan))
-    return out
-
-
-_NATURAL = {STR: bytes, CODE: str, BOOL: bool, I64: int}
-
-
-def _natural(dtype: pl.DataType) -> type:
-    base = dtype.base_type()
-    for kind in (STR, CODE, BOOL, I64):
-        if base in _NATIVE[kind]:
-            return _NATURAL[kind]
-    return float
-
-
-def explain_boundary(frame: pl.DataFrame, inputs: Sequence[Input] | None = None) -> list[ColumnPlan]:
-    """One `ColumnPlan` per column: the kind it lands in, the cast inserted, and the Arrow type exported.
-
-    Diagnostics: a column that can't cross is reported with `error` set, never
-    raised. Without `inputs`, every column is read as its dtype's natural kind.
-
-    >>> [p.arrow_type for p in explain_boundary(pl.DataFrame({"x": [1.0]}))]  # doctest: +SKIP
-    ['double']
-    """
-    from decikit.pipeline._engine.boundary._arrow.view import FrameView
-    from decikit.pipeline._engine.boundary.extract import _schema_plan
-
-    schema = frame.schema
-    if inputs is None:
-        inputs = [Input(name, _natural(dtype)) for name, dtype in schema.items()]
-    columns, dtypes = tuple(schema), tuple(schema.values())
-    out: list[ColumnPlan] = []
-    # One column at a time, so a refused column doesn't hide the others' Arrow types.
-    for decl in inputs:
-        if decl.name not in schema:
-            continue
-        try:
-            sp = _schema_plan((Input(decl.name, decl.annotation, NullPolicy.OPTIONAL),), columns, dtypes)
-            plan = sp.plans[decl.name]
-            exported = cast_frame(frame, sp.casts)
-        except NeedsKernelSplit as exc:
-            out.append(ColumnPlan(decl.name, schema[decl.name], feature_kind(decl.annotation), None, error=str(exc)))
-            continue
-        view = FrameView(sp.frame_plan)
-        try:
-            view.bind(exported)
-            out.append(replace(plan, arrow_type=view.arrow_type(decl.name)))
-        except ArrowKindError as exc:
-            out.append(replace(plan, arrow_type=getattr(exc, "arrow_type", None), error=str(exc)))
-        finally:
-            view.release()
     return out

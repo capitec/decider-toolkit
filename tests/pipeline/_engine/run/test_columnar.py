@@ -248,7 +248,7 @@ def first_price(items: Columnar[Item]) -> float:
 
 
 def test_a_null_list_is_required_like_any_other_input():
-    from decikit.pipeline._engine.boundary.nulls import MissingInputError
+    from decikit.exceptions import MissingInputError
 
     exe = SteppedEngine().bind(flow(total, name="p"))
     with pytest.raises(MissingInputError, match="'items'"):

@@ -6,7 +6,7 @@ import pytest
 
 from decikit.pipeline.steps import flow
 from decikit.pipeline._engine.params import missing_as
-from decikit.pipeline._engine.boundary.nulls import MissingInputError
+from decikit.exceptions import MissingInputError
 
 
 def test_a_record_run_preserves_int_precision_above_2_53(bind):
