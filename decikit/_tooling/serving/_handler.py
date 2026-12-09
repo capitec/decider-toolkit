@@ -169,7 +169,7 @@ class RequestHandler:
             self.warm_fn(exe, params)
             dates = _dates(exe)
             self._staged = Live(versioned.version, exe, params, dates, _dates(exe, has_optional_key),
-                                row_steps_only(exe.plan), frozenset(n for n, a in dates.items() if has_nested_datetime(a)))
+                                row_steps_only(exe.plan), _nested(dates))
             return versioned.version
 
     def activate(self) -> Version:
@@ -301,7 +301,8 @@ class RequestHandler:
         try:
             if sample:
                 with open(sample) as f:
-                    record = coerce_record(json.load(f), _dates(executable))
+                    dates = _dates(executable)
+                    record = coerce_record(json.load(f), dates, _nested(dates))
             executable.run(record, params)
             executable.run(pl.DataFrame([record]), params)
         except (exc.ParamsError, exc.StrictCompileError):
@@ -326,6 +327,10 @@ def _inputs(exe: Executable) -> list:
 
 def _dates(exe: Executable, also: t.Callable[[t.Any], bool] = lambda _: False) -> dict[str, t.Any]:
     return {v.name: _as_sent(v.annotation) for v in _inputs(exe) if has_date(v.annotation) or also(v.annotation)}
+
+
+def _nested(dates: t.Mapping[str, t.Any]) -> frozenset[str]:
+    return frozenset(n for n, a in dates.items() if has_nested_datetime(a))
 
 
 def _as_sent(annotation: t.Any) -> t.Any:

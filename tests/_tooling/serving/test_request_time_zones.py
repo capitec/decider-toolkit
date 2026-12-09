@@ -281,3 +281,36 @@ def test_a_batch_whose_list_output_mixes_timestamps_with_and_without_a_zone_is_a
     handler = _handler(tmp_path, mixed_list, sample={"ts": NAIVE})
     with pytest.raises(DecikitError, match="time zone"):
         _send(handler, [{"ts": P2}, {"ts": M530}])
+
+
+def test_a_sample_request_mixing_timestamps_with_and_without_a_zone_fails_warm_up_clearly(tmp_path):
+    with pytest.raises(DecikitError, match="mixes timestamps with and without a time zone"):
+        _handler(tmp_path, event_clocks, sample={"events": [{"at": NAIVE}, {"at": P2}]})
+
+
+def untyped_mix(ts: dt.datetime) -> Any:
+    return [ts, ts.replace(tzinfo=None)]
+
+
+def untyped_text(ts: dt.datetime) -> Any:
+    return ts.isoformat()
+
+
+def untyped_dict(ts: dt.datetime) -> dict:
+    return {"hour": ts.hour, "when": ts.isoformat()}
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_an_untyped_output_holding_no_datetime_is_built_as_before(tmp_path, engine):
+    handler = _handler(tmp_path, untyped_text, untyped_dict, engine=engine, sample={"ts": NAIVE})
+    for stamp in (NAIVE, P2):
+        rows = _send(handler, [{"ts": stamp}] * 2)
+        assert [r["untyped_text"] for r in rows] == [stamp] * 2
+        assert [r["untyped_dict"] for r in rows] == [{"hour": 10, "when": stamp}] * 2
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_an_untyped_output_mixing_naive_and_aware_datetimes_is_an_error_in_a_batch(tmp_path, engine):
+    handler = _handler(tmp_path, untyped_mix, engine=engine, sample={"ts": NAIVE})
+    with pytest.raises(DecikitError, match="time zone"):
+        _send(handler, [{"ts": P2}, {"ts": M530}])

@@ -7,7 +7,10 @@ from functools import lru_cache
 from typing import Any
 from zoneinfo import ZoneInfo
 
+import polars as pl
 import typing_extensions as te
+
+from decikit.exceptions import EngineError
 
 from decikit.pipeline._engine.ir.decls import base_annotation
 from decikit.pipeline._engine.wiring.plan import Plan
@@ -74,3 +77,25 @@ def mixes_zones(value: Any) -> bool:
     # A naive and an aware `datetime` at one place: no one column holds both. The cheap walk finds whether the
     # value holds both kinds anywhere; only then are the places compared.
     return len(_kinds(value, set())) == 2 and any(None in z and len(z) > 1 for z in zone_paths(value).values())
+
+
+def has_datetime_dtype(dtype: pl.DataType) -> bool:
+    # A `Datetime` anywhere in a polars dtype: where a zone can be dropped or relabelled.
+    if isinstance(dtype, pl.Datetime):
+        return True
+    if isinstance(dtype, (pl.List, pl.Array)):
+        return has_datetime_dtype(dtype.inner)
+    return isinstance(dtype, pl.Struct) and any(has_datetime_dtype(f.dtype) for f in dtype.fields)
+
+
+def zoned_series(name: str, values: list, keep_zones: bool) -> pl.Series | None:
+    # Not left to polars, which takes a zone from the first row and drops an offset below the top level: a naive
+    # beside an aware time is refused, and aware ones polars cannot hold as they are (a fixed offset, or two zones)
+    # stay Python datetimes, which the reply writes as ISO text.
+    zones = zone_paths(values)
+    if any(None in z and len(z) > 1 for z in zones.values()):
+        raise EngineError(f"output {name!r} mixes timestamps with and without a time zone; return all of one kind")
+    aware = [z - {None} for z in zones.values() if z - {None}]
+    if keep_zones and aware and not all(len(z) == 1 and isinstance(next(iter(z)), str) for z in aware):
+        return pl.Series(name, values, dtype=pl.Object)
+    return None
