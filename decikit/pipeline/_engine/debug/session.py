@@ -16,7 +16,7 @@ from decikit.pipeline._engine.run.runners.base import Checkpoint
 from decikit.pipeline._engine.ir.decls import base_annotation
 from decikit.pipeline._engine.types import cast_values, raw_values
 from decikit.pipeline._engine.run.state import dtype_of
-from decikit.pipeline._engine.wiring.plan import NodeVersion
+from decikit.pipeline._engine.wiring.plan import Loop, NodeVersion, walk
 
 if TYPE_CHECKING:
     from decikit.pipeline._engine.run.engine import Executable
@@ -224,7 +224,13 @@ class Session(Edits):
             raise ValueError(f"no node at or under {path!r} runs")
         # Upstream nodes ran again on the original inputs; the current values win.
         # ponytail: branch routing in the replay comes from the original values; re-route once runners can seek.
-        self.state.restore(old, set(self.state.values) | {v.id for v in plan.versions if v.producer is None})
+        keep = set(self.state.values) | {v.id for v in plan.versions if v.producer is None}
+        # A loop the rewind lands inside starts over: its carries and its body's values are the replay's.
+        for r in walk(plan.root):
+            if isinstance(r, Loop) and cp.origin.path.startswith(inside := r.node.origin.path + "/"):
+                keep -= {c.version.id for c in r.carries}
+                keep -= {v.id for v in plan.versions if v.producer and v.producer.startswith(inside)}
+        self.state.restore(old, keep)
         self._visits.clear()
         self.current, self.finished = cp, False
         self.events.append(Paused(cp.origin, cp.when, "rewind", self._kernels.get(cp.origin.path, ()), cp.arm,
