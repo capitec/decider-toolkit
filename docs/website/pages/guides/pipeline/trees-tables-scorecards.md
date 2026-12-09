@@ -89,7 +89,7 @@ Each document loads from a dict, a JSON string or a `.json` path. Save the JSON 
 2. `name` is the step's name and the key of its params in the params document.
 3. A tree's leaf `result_idx` picks a row of `output.data`. A branch with no leaf, or `-1`, picks `output.default`.
 4. A table row is `[lo, hi)` by default. A null input matches no row, so it takes `default`.
-5. A scored variable's bins are `lower < x <= upper`. A null, or a value no bin holds, scores the variable's `default`.
+5. A scored variable's bins are `lower < x <= upper`. A null, or a value no bin holds, scores the variable's `default`. A literal bound of `0` counts as missing, so it is taken from the neighbouring bin, or is open at the ends; to keep a bound at zero, set it through a param whose default is `0`.
 
 ## Which one to use
 

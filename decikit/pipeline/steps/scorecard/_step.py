@@ -40,6 +40,9 @@ class DefaultBin(_Model):
 class BoundBin(DefaultBin):
     """Points for `lower_bound < x <= upper_bound`; a missing bound is taken from the neighbouring bin, or is open.
 
+    A literal bound of `0` counts as missing, so a first bin of `lower_bound: 0` is open below. Give
+    the bound as a param with a default of `0` to keep it.
+
     Examples
     --------
     ```python
