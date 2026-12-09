@@ -11,7 +11,7 @@ What is modelled, exactly:
 - string matches: exact, starts_with, ends_with and contains, case-sensitive and untrimmed.
 - tables: inline rows only; a null input never matches; the first matching row wins.
 What is not modelled makes the step unencodable, never a guess: params, `null_handling="error"`,
-`trace_output`, regex or case-insensitive matches, rows from params.
+`trace_output`, `path_columns`, regex or case-insensitive matches, rows from params.
 A counterexample is an input row for the step on its own; the flow around it may never produce that row.
 """
 from __future__ import annotations
@@ -227,8 +227,8 @@ def _select(tree: t.Any, tests: _Tests, root: str, leaf: t.Callable[[str], t.Any
 
 
 def _tree_tests(cfg: TreeConfig, env: Env) -> tuple[t.Any, _Tests]:
-    if cfg.null_handling != "otherwise" or cfg.trace_output is not None:
-        raise Unencodable("null_handling error or trace_output")
+    if cfg.null_handling != "otherwise" or cfg.trace_output is not None or cfg.path_columns is not None:
+        raise Unencodable("null_handling error, trace_output or path_columns")
     tree = cfg.tree.to_tree()
     if tree.required_params():
         raise Unencodable("the tree has params")
