@@ -1,6 +1,7 @@
 """Where a float meets a declared `int`: a whole number crosses, anything else is refused, never truncated."""
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Callable
 
 import numpy as np
@@ -34,13 +35,13 @@ def int64_array(values: list, subject: Callable[[int], str]) -> np.ndarray:
         raise
     if out.tolist() != values:
         for i, x in enumerate(values):
-            if isinstance(x, (float, np.floating)) and x != out[i]:
+            if isinstance(x, (float, np.floating, Decimal)) and x != out.item(i):
                 raise refuse(subject(i), x)
     return out
 
 
 def check_series(series: pl.Series) -> None:
-    """Refuse a float column's NaN, infinity or fractional value, before it is cast to an integer.
+    """Refuse a float or Decimal column's NaN, infinity or fractional value, before it is cast to an integer.
 
     Examples
     --------
@@ -48,7 +49,8 @@ def check_series(series: pl.Series) -> None:
     check_series(pl.Series("n", [7.0, 7.5]))   # NotIntegralError: input 'n' (row 1) ...
     ```
     """
-    bad = series.is_not_null() & ~(series.is_finite() & (series == series.floor()))
+    whole = series == series.round(0) if series.dtype == pl.Decimal else series.is_finite() & (series == series.floor())
+    bad = series.is_not_null() & ~whole
     if bad.any():
         row = bad.arg_true()[0]
         raise refuse(f"input '{series.name}'" + (f" (row {row})" if len(series) > 1 else ""), series[row])
