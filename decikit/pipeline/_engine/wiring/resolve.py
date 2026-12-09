@@ -270,12 +270,14 @@ class _Resolver:
             written = [v for v in finals if v is not None]
             if not written:
                 raise WiringError(f"branch {path}: modifies {name!r}, but no arm writes it")
-            # Rows of one merged column come from different arms, so they must agree on its type.
-            kinds = {v.producer: base_annotation(v.annotation) for v in written if v.annotation not in (None, Any)}
+            prior = self.lookup(name, cond, path) if None in finals else None
+            # Rows of one merged column come from different versions, so they must agree on its type and
+            # a Decimal's scale (it is stored as an int64 at the writer's scale).
+            kinds = {v.producer: _kind(v.annotation) for v in (*written, *([prior] if prior else ()))
+                     if v.annotation not in (None, Any)}
             if len(set(kinds.values())) > 1:
                 raise WiringError(f"branch {path}: the arms disagree on the type of {name!r}: "
-                                  + ", ".join(f"{p} writes {getattr(t, '__name__', t)}" for p, t in kinds.items()))
-            prior = self.lookup(name, cond, path) if None in finals else None
+                                  + ", ".join(f"{p or 'the input column'} writes {_type_name(t)}" for p, t in kinds.items()))
             merges.append(Merge(self.new(name, path, written[0].annotation), prior, finals))
         for s in (cond, *arm_scopes):
             scope.absorb(s)
@@ -466,6 +468,11 @@ def _same_words(name: str, near: str) -> bool:
     # A column with a word more or fewer, or a different unrelated word (`gross`/`net`), is another column, not a misspelling.
     a, b = name.split("_"), near.split("_")
     return len(a) == len(b) and all(difflib.SequenceMatcher(None, x, y).ratio() >= 0.35 for x, y in zip(a, b) if x != y)
+
+
+def _kind(annotation: Any) -> Any:
+    info = decimal_info(annotation)
+    return (base_annotation(annotation), info.scale) if info else base_annotation(annotation)
 
 
 def _type_name(t: Any) -> str:
