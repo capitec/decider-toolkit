@@ -89,10 +89,9 @@ async def basic_register(
 
     # Check email whitelist if configured
     if settings.auth.basic.email_whitelist:
-        email_domain = email.split("@")[1]
-        if not any(
-            email.endswith(pattern) or email_domain == pattern
-            for pattern in settings.auth.basic.email_whitelist
+        email_domain = email.rpartition("@")[2].lower()
+        if email_domain not in (
+            pattern.lower() for pattern in settings.auth.basic.email_whitelist
         ):
             raise UnauthorizedException("Email domain not allowed")
 
