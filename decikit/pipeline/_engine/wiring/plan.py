@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Union
+from typing import Any, Iterator, Union
 
 from decikit.pipeline._engine.ir.decls import Input
 from decikit.pipeline._engine.codec import Codec, codec_for
@@ -139,6 +139,26 @@ class FiniteStateMachine:
     node: FiniteStateMachineNode
 
 Resolved = Union[Call, Sequence, Branch, Loop, ScatterGather, FiniteStateMachine]
+
+
+def children(r: Resolved) -> tuple[Resolved, ...]:
+    """The resolved nodes directly under `r`, in execution order."""
+    if isinstance(r, Sequence):
+        return r.children
+    if isinstance(r, Branch):
+        return (r.condition, *r.arms)
+    if isinstance(r, Loop):
+        return (r.condition, r.body)
+    if isinstance(r, ScatterGather):
+        return (r.body,) if r.accumulate is None else (r.body, r.accumulate)
+    return ()
+
+
+def walk(r: Resolved) -> Iterator[Resolved]:
+    """`r` and every resolved node under it, parents first."""
+    yield r
+    for c in children(r):
+        yield from walk(c)
 
 
 @dataclass(frozen=True, slots=True, eq=False)
