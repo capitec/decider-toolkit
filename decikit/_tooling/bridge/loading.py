@@ -8,7 +8,7 @@ import types
 from pathlib import Path
 
 from decikit.pipeline.config import JsonFileStore
-from decikit._utils.project import project_root  # noqa: F401  (re-exported for bridge.py)
+from decikit._utils.project import project_root, src_paths  # noqa: F401  (project_root re-exported for bridge.py)
 
 
 def load_module(file):
@@ -61,7 +61,7 @@ def flow_components(file):
     root = project
     while (root / "__init__.py").exists():
         root = root.parent
-    for p in dict.fromkeys([str(root), str(project)]):
+    for p in dict.fromkeys([str(root), str(project), *src_paths(project)]):
         if p not in sys.path:
             sys.path.insert(0, p)
     name = read_flow(path).get("components")
