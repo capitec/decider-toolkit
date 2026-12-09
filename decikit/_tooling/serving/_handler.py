@@ -232,11 +232,11 @@ class RequestHandler:
         return live
 
     def input_fn(self, data: bytes, content_type: str) -> dict[str, t.Any] | pl.DataFrame:
-        header = media_type(content_type)
-        handler = DEFAULT_INPUT_HANDLERS.get(header.get_content_type())
+        kind, params = media_type(content_type)
+        handler = DEFAULT_INPUT_HANDLERS.get(kind)
         if handler is None:
             raise UnsupportedContentTypeError(f"Unsupported content type: {content_type!r}")
-        if header.get_content_charset() not in (None, "utf-8", "utf8"):
+        if params.get("charset", "utf-8").lower() not in ("utf-8", "utf8"):
             raise UnsupportedContentTypeError(f"Unsupported charset in content type {content_type!r}: send UTF-8")
         try:
             return handler(data)
