@@ -288,22 +288,13 @@ class InterpretedRunner:
         child_params = _forward_params(params, node.origin.path, node.hoist) if node.params else params
         yield from self._node(sg.body, elem_state, child_params, elem_scope)
         # Gather the body's writes back into a list column, one enriched list per row.
-        gathered = {v.name: (elem_state.read(v)[0].tolist(), elem_state.read(v)[1]) for v in sg.new_fields}
+        written = [(v.name, _item_values(elem_state, v)) for v in sg.new_fields]
         out_lists = np.empty(len(lists), object)
-        for r, row_list in enumerate(lists):
-            items = row_list or ()
-            lo = offsets[r]
-            out = []
-            for j, item in enumerate(items):
-                enriched = dict(item)
-                for v in sg.new_fields:
-                    values, valid = gathered[v.name]
-                    k = lo + j
-                    box = decimal_boxer(v.annotation)
-                    enriched[v.name] = (None if valid is not None and not valid[k]
-                                        else box(values[k]) if box else record_value(values[k], v.annotation))
-                out.append(enriched)
-            out_lists[r] = out
+        for r, row in enumerate(lists):
+            out_lists[r] = out = [dict(item) for item in row or ()]
+            for k, enriched in enumerate(out, offsets[r]):
+                for name, col in written:
+                    enriched[name] = col[k]
         state.write(sg.out, out_lists, scope.rows)
         scope.names[sg.out.name] = sg.out
 
@@ -335,10 +326,7 @@ class InterpretedRunner:
                    .agg(pl.col(col)))
         joined = idx.select(_PID).join(grouped, on=_PID, how="left")
         series = joined.get_column(col).fill_null([])
-        lists = series.to_list()
-        out_lists = np.empty(len(lists), object)
-        for i, row in enumerate(lists):
-            out_lists[i] = row
+        out_lists, _ = from_series(series)
         state.write(sg.out, out_lists, scope.rows)
         # Keep the gathered Series too, so downstream reads (the output frame, a `Columnar[Item]`
         # step) use its Arrow buffers instead of rebuilding them from the Python objects.
@@ -348,6 +336,13 @@ class InterpretedRunner:
 
 def _ignore(locator: str) -> None:
     pass
+
+
+def _item_values(state: State, v: NodeVersion) -> list:
+    # Each item's value of `v` as a step returns it: None where null, a Decimal boxed, a record a dict.
+    values, valid = state.read(v)
+    box = decimal_boxer(v.annotation) or (lambda x: record_value(x, v.annotation))
+    return [None if valid is not None and not valid[k] else box(x) for k, x in enumerate(values.tolist())]
 
 
 def _forward_params(params: RunParams, node_path: str, hoist: tuple[tuple[str, str], ...]) -> RunParams:
