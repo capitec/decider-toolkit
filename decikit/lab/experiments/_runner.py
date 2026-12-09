@@ -49,7 +49,7 @@ from decikit.lab.experiments._entry import infer_entry
 from decikit.pipeline.steps._entry import import_flow
 from decikit.lab.experiments._cost import estimate_cost
 from decikit.lab.experiments._handle import RunHandle
-from decikit.lab.experiments._manifest import Environment, ResultRef, Revision, RunManifest
+from decikit.lab.experiments._manifest import Environment, ResultRef, Revision, RunManifest, SourceState
 from decikit.lab._input import InputFingerprint
 from decikit.lab.experiments._jobs import JobHandle
 from decikit.lab.experiments._manifest import new_manifest_id
@@ -174,6 +174,8 @@ def _drive(def_, frame, scenarios, executors, shared, metrics, everyone, run_, e
                     nondeterministic = not out.equals(executors[BASELINE].run(index, offset, batch)[0])
             except Exception as e:  # noqa: BLE001  one failing scenario never stops the others
                 errors[sc.name] = f"{type(e).__name__}: {e}"
+                if sc.name == BASELINE:
+                    break
                 continue
             if sc.name == BASELINE:
                 baseline, baseline_nodes = out, {(n.path, n.iteration): n for n in nodes}
@@ -372,15 +374,26 @@ def _manifest(def_: ExperimentDef, step, frame: Frame, total: int, resolved: str
     else:
         data = InputFingerprint(row_count=total,
                                 columns=tuple((c, str(t)) for c, t in frame.collect_schema().items()))
+    source = _source_state()
     return RunManifest(
         manifest_id=new_manifest_id(),
         kind="experiment_run",
         flow=describe(step).flow,
-        revision=Revision(authored=def_.revision, resolved=resolved),
+        revision=Revision(authored=def_.revision, resolved=resolved if source.clean else None),
+        source=source,
         environment=Environment(python=platform.python_version(), decikit=_decikit_version()),
         input=data,
         outputs=tuple(r.output_ref for r in results if r.output_ref is not None),
     )
+
+
+def _source_state() -> SourceState:
+    try:
+        out = subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True)
+    except FileNotFoundError:
+        return SourceState()
+    paths = tuple(line[3:] for line in out.stdout.splitlines()) if out.returncode == 0 else ()
+    return SourceState(clean=not paths, dirty_paths=paths)
 
 
 def _decikit_version() -> str:
