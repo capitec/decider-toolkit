@@ -136,6 +136,7 @@ class Step(ABC):
 
         The paths are the ones a debug session breaks at and edits; branch arms,
         loop bodies and `each` items are included, anonymous flows are transparent.
+        A step that builds steps of its own (`optimise`, a scorecard) is one entry.
 
         Examples
         --------
