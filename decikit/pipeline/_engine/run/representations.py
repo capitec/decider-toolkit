@@ -33,9 +33,7 @@ def span_objects(values: np.ndarray, fill: str | None = None, missing: np.ndarra
     Filled element by element: a `Text` has `__len__` and `__getitem__`, so numpy
     would read a bare one as a sequence.
     """
-    out = np.empty(len(values), object)
-    for i, value in enumerate(values):
-        out[i] = Text(value)
+    out = np.fromiter(map(Text, values), object, len(values))
     if missing is not None:
         filled = Text(fill)
         for i in np.flatnonzero(missing):

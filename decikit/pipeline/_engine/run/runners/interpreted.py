@@ -441,11 +441,8 @@ def _array(values: tuple, dtype: np.dtype, subject: Callable[[int], str]) -> tup
         return int64_array(list(values), subject), valid
     if dtype != object:
         return np.array(values, dtype), valid
-    # Filled one by one so a tuple or list value stays one element.
-    out = np.empty(len(values), object)
-    for i, v in enumerate(values):
-        out[i] = v
-    return out, valid
+    # Element by element, so a tuple or list value stays one element.
+    return np.fromiter(values, object, len(values)), valid
 
 
 def _frame(call: Call, state: State, scope: _Scope, bundle: tuple, trace=None) -> None:

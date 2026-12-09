@@ -324,10 +324,7 @@ def _objects(values: np.ndarray) -> np.ndarray:
     # `astype(object)` makes a record a tuple, which no reader takes for a struct; spell it as the dict a step returns.
     if values.dtype.names is None:
         return values.astype(object)
-    out = np.empty(len(values), object)
-    for i, row in enumerate(values.tolist()):
-        out[i] = dict(zip(values.dtype.names, row))
-    return out
+    return np.fromiter((dict(zip(values.dtype.names, row)) for row in values.tolist()), object, len(values))
 
 
 def all_set(mask: np.ndarray) -> bool:
@@ -365,10 +362,8 @@ def load_record(state: State, record: Mapping[str, Any], versions: list[NodeVers
               for x, v in zip(xs, given)]
     nulls = [x is None for x in xs]
     if dtype == object:
-        block = np.empty(len(xs), object)
-        # One by one, so a list or tuple value stays one element.
-        for k, x in enumerate(xs):
-            block[k] = x
+        # Element by element, so a list or tuple value stays one element.
+        block = np.fromiter(xs, object, len(xs))
     else:
         for x, v in zip(xs, given):
             if x is not None and not isinstance(x, (Number, np.generic, Decimal)):
@@ -390,9 +385,7 @@ def from_series(s: pl.Series) -> tuple[np.ndarray, np.ndarray | None]:
     """A polars Series as `(values, valid)`; nulls hold a zero (or `None` for objects) and are masked."""
     if s.dtype.is_nested() or s.dtype.is_temporal():
         # numpy turns structs into float rows, dates into epoch ints and lists into arrays; keep Python objects.
-        values = np.empty(len(s), object)
-        for i, x in enumerate(s.to_list()):
-            values[i] = x
+        values = np.fromiter(s.to_list(), object, len(s))
         return values, (s.is_not_null().to_numpy() if s.null_count() else None)
     if not s.null_count():
         return s.to_numpy(), None
