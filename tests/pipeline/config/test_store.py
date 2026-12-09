@@ -118,3 +118,13 @@ def test_settings_build_the_store(tmp_path):
     assert isinstance(store, JsonFileStore) and store.basepath == str(tmp_path)
     with pytest.raises(LookupError, match="file:yaml"):
         DecikitConfigSettings(type="file:yaml").get()
+
+
+@pytest.mark.parametrize("bad", [{"../x": 1}, {"ok": {"a": object()}}])
+def test_rejected_create_version_leaves_the_store_untouched(tmp_path, bad):
+    store = JsonFileStore(basepath=str(tmp_path))
+    store.create_version({"params": {"cut": 0.7}})
+    with pytest.raises((ValueError, TypeError)):
+        store.create_version(bad)
+    assert [p.name for p in tmp_path.iterdir()] == ["0.0.0"]
+
