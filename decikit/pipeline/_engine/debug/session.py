@@ -6,10 +6,9 @@ from typing import TYPE_CHECKING, Any, Callable, Mapping
 
 import polars as pl
 
-from decikit.pipeline._engine.debug.edit import Edits
+from decikit.pipeline._engine.debug.edit import Edits, keys
 from decikit.pipeline._engine.debug.events import (ErrorEvent, Event, NodeFinished, NodeStarted, NodeVisited, Overridden,
                                          ParamsValidated, Paused, RunFinished, RunStarted, WarningEvent, summarize)
-from decikit.pipeline._engine.debug.hot import keys
 from decikit.pipeline._engine.ir.context import step_map
 from decikit.pipeline._engine.ir.nodes import CallNode, IRNode, SequenceNode, iter_nodes
 from decikit.pipeline._engine.ir.origin import Origin
