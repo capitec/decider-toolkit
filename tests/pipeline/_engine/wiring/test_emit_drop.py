@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pytest
 
-from decikit.pipeline.steps import flow, step
+from decikit.pipeline.steps import branch, flow, step
 from decikit.pipeline._engine.params import param
 from decikit.pipeline._engine.wiring import resolve
 
@@ -149,3 +149,28 @@ def test_a_bare_emit_does_not_replace_a_later_write_of_the_name():
 
     plan = resolve(flow(flow(first, name="inner").emit("x"), later, name="outer"))
     assert plan.outputs["x"] is plan.chains["x"][-1]
+
+
+def test_a_bare_emit_inside_a_branch_arm_outputs_the_arms_value_not_an_earlier_write():
+    @step(output="x")
+    def first(base: float) -> float:
+        return base + 1
+
+    @step(output="x")
+    def in_arm(base: float) -> float:
+        return base * 100
+
+    @step(output="y")
+    def arm_y(x: float) -> float:
+        return x
+
+    @step(output="y")
+    def other_y(base: float) -> float:
+        return 0.0
+
+    def flag(f: bool) -> bool:
+        return f
+
+    arm = flow(in_arm, arm_y, name="a").emit("x")
+    plan = resolve(flow(first, branch(flag, arm, other_y, modifies=["y"], name="b"), name="outer"))
+    assert plan.outputs["x"].producer == "outer/b/a/in_arm"
