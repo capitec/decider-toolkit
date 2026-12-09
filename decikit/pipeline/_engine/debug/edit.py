@@ -314,7 +314,7 @@ def _order(root: Resolved) -> tuple[dict[tuple[str, str], int], dict[Resolved, t
 
 
 # Fields holding a node's children, which get their own checkpoints and keys.
-_CHILDREN = ("origin", "children_", "condition", "arms", "body")
+_CHILDREN = ("origin", "children_", "condition", "arms", "body", "each", "accumulate")
 
 
 def keys(plan: Plan, steps: dict) -> list[tuple[str, str, Any]]:
