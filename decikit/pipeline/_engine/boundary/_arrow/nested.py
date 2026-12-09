@@ -17,6 +17,7 @@ from decikit.pipeline._engine.boundary._arrow.kernels import string_spans
 from decikit.pipeline._engine.boundary._arrow.plan import ArrowImportError, FramePlan
 from decikit.pipeline._engine.boundary._arrow.view import FrameView, _Borrowed
 from decikit.pipeline._engine.boundary.whole import refuse
+from decikit.pipeline._engine.compile.rows import NULL_STR, item_at, null_item
 from decikit.types.text._numba import SPAN_DTYPE, span_array
 
 # nanoarrow storage types (enum values are API): the list kinds, by offset width.
@@ -136,8 +137,6 @@ def _field(child, dtype: np.dtype, optional: bool, name: str, base: int, count: 
     if valid is not None and valid.all():
         valid = None   # every null the column has is in a row outside this slice
     if valid is not None and not optional:
-        from decikit.pipeline._engine.compile.rows import null_item
-
         raise null_item(name, int(np.argmin(valid)), starts)
     if storage == 2:
         x = _bits(child, 1, at, count, view).astype(dtype)
@@ -148,8 +147,6 @@ def _field(child, dtype: np.dtype, optional: bool, name: str, base: int, count: 
             if valid is not None:
                 bad &= valid
             if bad.any():
-                from decikit.pipeline._engine.compile.rows import item_at
-
                 k = int(bad.argmax())
                 raise refuse(f"field '{name}' in {item_at(k, starts)}", float(x[k]))
         if x.dtype != dtype:
@@ -164,8 +161,6 @@ def _spans(child, storage: int, optional: bool, name: str, base: int, count: int
     if not optional and lib.sm_view_null_count(child):
         valid = _validity(child, lib.sm_view_offset(child) + base, count, view)
         if not valid.all():
-            from decikit.pipeline._engine.compile.rows import NULL_STR, null_item
-
             raise null_item(name, int(np.argmin(valid)), starts, NULL_STR)
     pairs = np.empty((count, 2), np.int64)
     # The strings stay where Arrow put them; only the addresses are gathered. nanoarrow's
