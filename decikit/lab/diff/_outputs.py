@@ -101,14 +101,21 @@ def compare_frames(old: pl.DataFrame, new: pl.DataFrame, key: str | None = None,
         columns[name] = ColumnDiff(
             changed=int(mask.sum()), dtype_change=dtype_change, samples=_samples(labels.filter(mask), o, n),
             **_stats(o, delta))
-        tables.append(pl.DataFrame({label: labels.filter(mask), "column": name, "old": o.cast(pl.String),
-                                    "new": n.cast(pl.String), "delta": _as_float(delta, o.len())}))
+        tables.append(pl.DataFrame({label: labels.filter(mask), "column": name, "old": _text(o),
+                                    "new": _text(n), "delta": _as_float(delta, o.len())}))
     out = OutputDiff(rows_compared=old.height, rows_changed=int(any_changed.sum()), columns=columns,
                      added_columns=[c for c in new.columns if c not in old.columns],
                      removed_columns=[c for c in old.columns if c not in new.columns])
     out._table = pl.concat(tables) if tables else pl.DataFrame(
         schema={label: labels.dtype, "column": pl.String, "old": pl.String, "new": pl.String, "delta": pl.Float64})
     return out
+
+
+def _text(s: pl.Series) -> pl.Series:
+    try:
+        return s.cast(pl.String)
+    except pl.exceptions.PolarsError:  # List and similar types have no String cast
+        return pl.Series(s.name, [None if v is None else str(v) for v in s.to_list()], dtype=pl.String)
 
 
 def _as_float(delta: pl.Series | None, n: int) -> pl.Series:
