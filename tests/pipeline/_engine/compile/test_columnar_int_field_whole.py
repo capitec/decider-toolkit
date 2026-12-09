@@ -30,14 +30,14 @@ def items_of(qty, rows):
 @pytest.mark.parametrize("rows", [1, 300])
 @pytest.mark.parametrize("bad", [2.7, float("nan"), float("inf")])
 def test_frame_refuses_a_float_that_is_not_whole(engine, rows, bad):
-    with pytest.raises(NotIntegralError, match="qty"):
+    with pytest.raises(NotIntegralError, match="field 'qty' in item 0 of row 1 "):
         flow(step(total_qty)).run(items_of([3.0, bad], rows), engine=engine)
 
 
 @pytest.mark.parametrize("engine", ENGINES)
 def test_record_refuses_a_float_that_is_not_whole(engine):
-    with pytest.raises(NotIntegralError, match="qty"):
-        flow(step(total_qty)).run({"items": [{"qty": 2.7}]}, engine=engine)
+    with pytest.raises(NotIntegralError, match="field 'qty' in item 1 of row 0 "):
+        flow(step(total_qty)).run({"items": [{"qty": 2.0}, {"qty": 2.7}]}, engine=engine)
 
 
 @pytest.mark.parametrize("engine", ENGINES)

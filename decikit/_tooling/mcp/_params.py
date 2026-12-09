@@ -18,7 +18,8 @@ from decikit._tooling.mcp._configs import Refusal, json_safe, read, refusing, sa
 def _pipeline(path: str, entry: str) -> t.Any:
     """The flow `entry` builds for the config version holding `path`, the way `decikit build` stages it.
 
-    `entry` is `module:attr` (a flow, or a `build(...)` taking config documents by argument) or a flow file.
+    `entry` is `module:attr` or `/path/to/file.py:attr` (a flow, or a `build(...)` taking config documents by
+    argument) or a flow file.
     """
     version = Path(path).resolve().parent
     root = version.parent.parent
@@ -29,13 +30,12 @@ def _pipeline(path: str, entry: str) -> t.Any:
         raise Refusal(f"{path} is not under configs/<version>/ ({e})") from None
     if entry.endswith((".yaml", ".yml", ".json")):
         return RequestHandler(store, str(root / entry)).pipeline_fn(config)
-    module, _, attr = entry.partition(":")
+    module, _, attr = entry.rpartition(":")
     stem = module.replace(".", "/")
-    for base in (root.parent, root):
-        file = next((f for f in (base / f"{stem}.py", base / stem / "__init__.py") if f.exists()), None)
-        if file:
-            break
-    else:
+    files = [Path(module)] if module.endswith(".py") else [
+        f for base in (root.parent, root) for f in (base / f"{stem}.py", base / stem / "__init__.py") if stem]
+    file = next((f for f in files if f.is_file()), None)
+    if file is None:
         raise Refusal(f"module '{module}' of entry '{entry}' not found under {root} or {root.parent}")
     target = load_module(str(file))
     for part in attr.split("."):
