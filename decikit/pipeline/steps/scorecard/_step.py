@@ -125,19 +125,20 @@ class ScoredVariable(_Model):
             if lo is not None and hi is not None and lo >= hi:
                 raise ValueError(f"BoundBin at index {i} has lower_bound >= upper_bound")
             for label, bound in (("lower_bound", lo), ("upper_bound", hi)):
-                if bound is not None:
-                    if bound < highest:
-                        raise ValueError(
-                            f"BoundBin at index {i} has {label} {bound} which is less than previous highest_bound "
-                            f"{highest}. Bound bins must be in order and non-overlapping."
-                        )
-                    highest = bound
-            if last is not None:
-                prev = _num(last.upper_bound)
-                if prev is not None and lo is not None and ((self.strict and lo != prev) or lo < prev):
+                if bound is None:
+                    continue
+                if bound < highest:
                     raise ValueError(
-                        f"BoundBin at index {i} lower_bound ({lo}) must be "
-                        f"{'equal to (in strict mode)' if self.strict else 'greater than or equal to'} previous "
+                        f"BoundBin at index {i} has {label} {bound} which is less than previous highest_bound "
+                        f"{highest}. Bound bins must be in order and non-overlapping."
+                    )
+                highest = bound
+            if last is not None:
+                # A lower bound below the previous upper one already failed the highest_bound check above.
+                prev = _num(last.upper_bound)
+                if self.strict and prev is not None and lo is not None and lo != prev:
+                    raise ValueError(
+                        f"BoundBin at index {i} lower_bound ({lo}) must be equal to (in strict mode) previous "
                         f"upper_bound ({prev}) defined in BoundBin at index {last_i}. "
                         "Bound bins must be in order and non-overlapping."
                     )
