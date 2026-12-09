@@ -22,10 +22,16 @@ class Response(t.NamedTuple):
 
 
 def printable(result: pl.DataFrame) -> pl.DataFrame:
-    # An echoed time-zone-aware input is a column of Python objects, which no writer takes: it goes out as ISO text,
-    # as a record's reply writes it.
-    objects = [c for c, d in result.schema.items() if d == pl.Object]
-    text = [typed_column(c, to_jsonable_python(result.get_column(c).to_list())) for c in objects]
+    # A time-zone-aware timestamp (an echoed input or an output) is a column of Python datetimes, which no writer
+    # takes: it goes out as ISO text in every format, as a record's reply writes it.
+    text = []
+    for name, dtype in result.schema.items():
+        if dtype == pl.Object:
+            values = to_jsonable_python(result.get_column(name).to_list())
+            if all(v is None or isinstance(v, str) for v in values):
+                text.append(pl.Series(name, values, dtype=pl.String))
+            else:
+                text.append(typed_column(name, values, zones=False))
     return result.with_columns(text) if text else result
 
 

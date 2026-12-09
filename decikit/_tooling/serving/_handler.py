@@ -38,6 +38,9 @@ class Live(t.NamedTuple):
     dates: t.Mapping[str, t.Any] = MappingProxyType({})
     # Also the inputs with `NotRequired` keys, which a frame needs validated and a record does not.
     frame_inputs: t.Mapping[str, t.Any] = MappingProxyType({})
+    # Whether a zone-aware timestamp keeps its offset. A pipeline with a frame step runs a record through a polars
+    # frame, which turns every offset into UTC, so a frame of the request is given the same.
+    zones: bool = True
 
 
 def _json_fallback(value: t.Any) -> str:
@@ -161,7 +164,8 @@ class RequestHandler:
             if get_settings().build.warn_shadowed_tables:
                 exe.warn_shadowed_tables(params)
             self.warm_fn(exe, params)
-            self._staged = Live(versioned.version, exe, params, _dates(exe), _dates(exe, has_optional_key))
+            self._staged = Live(versioned.version, exe, params, _dates(exe), _dates(exe, has_optional_key),
+                                not any(c.node.kind == "frame" for c in exe.plan.calls))
             return versioned.version
 
     def activate(self) -> Version:
@@ -273,7 +277,7 @@ class RequestHandler:
         live = self.module_fn()
         if isinstance(request, dict):
             return live.executable.run(coerce_record(request, live.dates), live.params)
-        return live.executable.run(coerce_frame(request, live.frame_inputs), live.params)
+        return live.executable.run(coerce_frame(request, live.frame_inputs, live.zones), live.params)
 
     def process_fn(self, data: bytes, accept: str, content_type: str) -> Response:
         # Not `self.run`: `run` is no hook, and a subclass's own `run` must not change what a request does.

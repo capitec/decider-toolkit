@@ -75,8 +75,9 @@ def coerce_record(record: t.Dict[str, t.Any], dates: t.Dict[str, t.Any]) -> t.Di
     return out
 
 
-def coerce_frame(df: pl.DataFrame, dates: t.Dict[str, t.Any]) -> pl.DataFrame:
+def coerce_frame(df: pl.DataFrame, dates: t.Dict[str, t.Any], zones: bool = True) -> pl.DataFrame:
     # Every date column goes through the same validation as a single record, once per column.
+    # `zones` keeps each zone-aware value's own offset (a column of Python datetimes); without it they become UTC.
     casts = []
     for name, annotation in dates.items():
         if name not in df.columns:
@@ -84,12 +85,12 @@ def coerce_frame(df: pl.DataFrame, dates: t.Dict[str, t.Any]) -> pl.DataFrame:
         base = base_annotation(annotation)
         column = df.get_column(name)
         if column.dtype == pl.String and base in (dt.date, dt.datetime):
-            col = _iso_column(column, annotation, base)
+            col = _iso_column(column, annotation, base, zones)
             if col is None:
-                col = _coerce_nested(column, annotation)
+                col = _coerce_nested(column, annotation, zones)
             casts.append(col.cast(pl.Date if base is dt.date else pl.Datetime) if col.dtype == pl.Null else col)
         elif isinstance(column.dtype, (pl.List, pl.Struct)):
-            casts.append(_coerce_nested(column, annotation))
+            casts.append(_coerce_nested(column, annotation, zones))
     return df.with_columns(casts) if casts else df
 
 
@@ -97,7 +98,7 @@ def _date_hint(e: ValidationError) -> str:
     return '; send dates as ISO strings like "2026-01-31".' if "date" in e.errors()[0]["type"] else "."
 
 
-def _coerce_nested(column: pl.Series, annotation: t.Any) -> pl.Series:
+def _coerce_nested(column: pl.Series, annotation: t.Any, zones: bool = True) -> pl.Series:
     rows = column.to_list()
     present = [i for i, row in enumerate(rows) if row is not None]
     try:
@@ -111,17 +112,18 @@ def _coerce_nested(column: pl.Series, annotation: t.Any) -> pl.Series:
             f"{_date_hint(e)} ({err['msg']})") from None
     for i, value in zip(present, coerced):
         rows[i] = value
-    return typed_column(column.name, rows)
+    return typed_column(column.name, rows, zones)
 
 
-def typed_column(name: str, rows: list) -> pl.Series:
+def typed_column(name: str, rows: list, zones: bool = True) -> pl.Series:
     # Not `pl.Series`, which takes the struct's keys and types from the first row alone.
     try:
         typed = pl.from_dicts([{name: row} for row in rows], infer_schema_length=None).get_column(name)
-    except (pl.exceptions.PolarsError, TypeError):
-        typed = None
+    except (pl.exceptions.PolarsError, TypeError) as e:
+        raise InputParsingError(f"input {name!r} holds values one column can't, such as timestamps with and "
+                                f"without a time zone: {e}") from None
     # A polars column holds one zone and turns every offset into it; Python objects keep each value's own offset.
-    return typed if typed is not None and not _zoned(typed.dtype) else pl.Series(name, rows, dtype=pl.Object)
+    return pl.Series(name, rows, dtype=pl.Object) if zones and _zoned(typed.dtype) else typed
 
 
 def _zoned(dtype: pl.DataType) -> bool:
@@ -138,7 +140,7 @@ _ISO_STAMP = (f"^({_DAY}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.[0-9]{{
               r"(Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])?$")
 
 
-def _iso_column(column: pl.Series, annotation: t.Any, base: t.Any) -> t.Optional[pl.Series]:
+def _iso_column(column: pl.Series, annotation: t.Any, base: t.Any, zones: bool = True) -> t.Optional[pl.Series]:
     # One vectorised parse when every value is plain ISO (`2026-01-31`, `2026-01-31T10:00:00[.ffffff][Z|+02:00]`),
     # the shapes callers send. Anything else returns None for the per-value parse, which decides what
     # a record would decide; the grammar is a subset of what that parse accepts.
@@ -149,14 +151,19 @@ def _iso_column(column: pl.Series, annotation: t.Any, base: t.Any) -> t.Optional
         text, zone = groups.struct.field("1"), groups.struct.field("2")
         if text.null_count() != column.null_count():
             return None
-        naive = text.alias(column.name).str.to_datetime(
-            "%Y-%m-%dT%H:%M:%S%.f" if text.str.contains(".", literal=True).any() else "%Y-%m-%dT%H:%M:%S")
-        if zone.null_count() == len(zone):
-            return naive
+        fraction = "%.f" if text.str.contains(".", literal=True).any() else ""
+        zoned = len(zone) - zone.null_count()
+        if zoned == 0:
+            return text.alias(column.name).str.to_datetime(f"%Y-%m-%dT%H:%M:%S{fraction}")
+        if zoned != len(text) - text.null_count():
+            raise InputParsingError(f"input {column.name!r} mixes timestamps with and without a time zone; "
+                                    f"send all of one kind")
+        if not zones:
+            return column.str.to_datetime(f"%Y-%m-%dT%H:%M:%S{fraction}%#z", time_zone="UTC")
+        naive = text.alias(column.name).str.to_datetime(f"%Y-%m-%dT%H:%M:%S{fraction}")
         adapter = _adapter(annotation)
         tzinfo = {z: adapter.validate_python([f"2000-01-01T00:00:00{z}"])[0].tzinfo
                   for z in zone.drop_nulls().unique().to_list()}
-        # polars would turn each offset into one zone for the column; each value keeps the tzinfo a record gets.
         values = [v and v.replace(tzinfo=tzinfo.get(z)) for v, z in zip(naive.to_list(), zone.to_list())]
         return pl.Series(column.name, values, dtype=pl.Object)
     except (pl.exceptions.PolarsError, ValidationError):

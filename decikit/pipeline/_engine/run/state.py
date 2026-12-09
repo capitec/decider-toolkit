@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import datetime as dt
 import typing
 from functools import lru_cache
 from numbers import Number
@@ -10,6 +11,7 @@ import numpy as np
 import polars as pl
 
 from decikit.pipeline._engine.boundary.errors import ArrowKindError
+from decikit.exceptions import EngineError
 from decikit.pipeline._engine.boundary.whole import int64_array
 from decikit.pipeline._engine.compile.declared import is_untyped_container, schema_of
 from decikit.pipeline._engine.compile.outputs import Coded, coded_values
@@ -234,7 +236,7 @@ class State:
         values = self.values.get(v.id)
         if isinstance(values, Coded):
             return values.series(spec)
-        return _series(spec, *self.read(v), v.annotation)
+        return _series(spec, *self.read(v), v.annotation, _row_steps_only(self.plan))
 
     def frame_of(self, base: pl.DataFrame, names: dict[str, NodeVersion], rows: np.ndarray | None) -> pl.DataFrame:
         """`base` with the current value of every name in `names` on `rows`, for a frame step."""
@@ -256,12 +258,28 @@ def _typed(plan: Plan) -> tuple[Input, ...]:
                  for i in plan.inputs if is_typed(t := base_annotation(i.annotation)))
 
 
-def _series(name: str, values: np.ndarray, valid: np.ndarray | None, annotation: Any = None) -> pl.Series:
+# Keyed by the plan's identity.
+@lru_cache(maxsize=64)
+def _row_steps_only(plan: Plan) -> bool:
+    return not any(c.node.kind == "frame" for c in plan.calls)
+
+
+def _series(name: str, values: np.ndarray, valid: np.ndarray | None, annotation: Any = None,
+            keep_zones: bool = False) -> pl.Series:
     if values.dtype == object:
         rows = (values if valid is None else np.where(valid, values, None))
         # A struct output read back into Python is a numpy record or a tuple; polars reads dicts (not
         # tuples) for a Struct with nulls, so spell it as the dict a step returns.
         values = [record_value(x, annotation) for x in rows.tolist()]
+        if base_annotation(annotation) is dt.datetime:
+            # Not left to polars, which takes the zone from the first row: a mix would drop an offset or relabel
+            # a naive time as UTC.
+            aware = {x.tzinfo is not None for x in values if isinstance(x, dt.datetime)}
+            if len(aware) == 2:
+                raise EngineError(f"output {name!r} mixes timestamps with and without a time zone; "
+                                  f"return all of one kind")
+            if aware == {True} and keep_zones:
+                return pl.Series(name, values, dtype=pl.Object)
         # Polars infers a list's element type from its first row: `[[1, 2], [1.5]]` would become ints,
         # and an all-null `Literal` column `Null`.
         dtype = declared_dtype(annotation)

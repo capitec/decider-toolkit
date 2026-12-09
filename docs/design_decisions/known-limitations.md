@@ -142,8 +142,11 @@ Workaround: set `serve.workers` explicitly in restricted containers.
 **Arrow request bodies reach the kernels without a full validation pass.** `serving/_parse.py` reads Arrow IPC with polars, and the boundary shim reads string views with nanoarrow's unchecked accessor, so a malformed view that polars accepts could crash the worker. Whether polars rejects such views was not tested.
 Workaround: accept Arrow bodies only from trusted callers, or serve JSON.
 
-**A request column of time-zone-aware timestamps is a column of Python objects.** `coerce_frame` keeps each offset a JSON, JSONL or CSV array was sent with, which no polars column can hold (one zone per column, and no `-05:30`), so such a `datetime` input is a `pl.Object` column; naive timestamps and dates stay typed. A step reading it gets exactly what a record gives, but a frame step reading it with `pl.col("ts").dt...` meets the object dtype, and the column cannot be written by any polars writer (the reply converts it to ISO text; a custom `output_fn` that writes the frame itself must do the same).
-Workaround: read the timestamp in a row step, or convert in the pipeline's first step (`ts.astimezone(...)`) to one zone.
+**A zone-aware timestamp in a request is a column of Python objects, unless the pipeline has a frame step.** `coerce_frame` keeps each offset a JSON, JSONL or CSV array was sent with, which no polars column can hold (one zone per column, and no `-05:30`), so in a pipeline of row steps such a `datetime` input, and a zone-aware `datetime` output, is a `pl.Object` column; naive timestamps and dates stay typed. A step gets exactly what a record gives. The reply writes the column as ISO text in every format (a `String` in Arrow and parquet, where a naive batch's is a `Datetime`), and a custom `output_fn` that writes the frame itself must do the same. `exe.run(frame)` returns such an output as an object column too, not `Datetime(tz)`.
+Impact: in a pipeline with a frame step, a record's offsets are already turned into UTC (the engine builds a polars frame from it), so an array gets UTC too and the two agree; a record in a row-step pipeline keeps its offset. Making a record keep its offset beside a frame step is not done.
+Workaround: convert in the first step (`ts.astimezone(...)`) to one zone, or read the timestamp in a row step.
+
+**Zone-aware and naive timestamps cannot share a column.** A request column or a `datetime` output that mixes them is refused (a 400 for an input, an `EngineError` for an output), because a polars column has one zone or none.
 
 ## Tree editor dataset stores
 
