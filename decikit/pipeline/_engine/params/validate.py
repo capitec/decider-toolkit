@@ -222,7 +222,9 @@ def check_namespaces(doc: Mapping[str, Any], nodes: Mapping[Any, NodeParams]) ->
     paths = {n.path for n in nodes.values()}
     shared = {d.shared_key for n in nodes.values() for d in n.decls if d.shared_key is not None}
     given = doc.get("shared", {})
-    for key in given if isinstance(given, Mapping) else ():
+    if not isinstance(given, Mapping):
+        raise ParamsError(f"params document: 'shared' is a mapping of shared param names to values, got {given!r}")
+    for key in given:
         if key not in shared:
             raise ParamsError(f"params document: no step uses shared param '{key}'.{hint(key, shared)}"
                               f" Shared params: {sorted(shared)}.")
