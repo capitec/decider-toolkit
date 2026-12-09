@@ -16,7 +16,7 @@ The code is split between two packages:
 | `decikit/_engine/params/tables.py` | `param_table()`, `table_type(schema)` |
 | `decikit/_engine/params/models.py` | `NodeParams`: one node's pydantic model, bundle class and defaults; `record_shared_type` |
 | `decikit/_engine/params/bundles.py` | `bundle_class(fields)`: one namedtuple class per field tuple, picklable by reference |
-| `decikit/_engine/params/validate.py` | `validate_node`, `Validation`, `Status`, `ParamsCache`, `document_key`, `check_namespaces`, `merge` |
+| `decikit/_engine/params/validate.py` | `validate_node`, `Validation`, `ParamsCache`, `document_key`, `check_namespaces`, `merge`, `warn_shadowed_tables` |
 | `decikit/_engine/params/schema.py` | `parameters(ir)` and `ParamsSchema`: what `Step.parameters()` returns |
 | `decikit/_engine/run/params.py` | `RunParams` (one run's view of a document) and `RunReport` |
 
@@ -105,7 +105,7 @@ Schema for forms, and `validate(doc)` checks a whole document without running an
 ```text
 >>> doc = {"credit": {"by_employment": {"salaried_limit": {"multiple": 9.0}}}}
 >>> credit.parameters().validate(doc)
-Validation(status=<Status.INVALID: 'invalid'>, bundle=None,
+Validation(bundle=None,
   errors=("credit/by_employment/salaried_limit: param 'multiple': Input
   should be less than or equal to 6 (got 9.0)",), warnings=())
 ```
@@ -230,12 +230,12 @@ sequenceDiagram
     participant P as RunParams
     participant C as ParamsCache
     R->>P: bundle(call.id, rows)
-    P->>C: status(key, path)
-    alt UNKNOWN
+    P->>C: get(key, path)
+    alt not cached
         P->>C: validate(key, doc, node)
         C-->>P: Validation (stored)
         P->>P: report.validated += path
-    else OK or INVALID
+    else cached
         C-->>P: cached Validation
     end
     alt INVALID

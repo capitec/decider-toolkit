@@ -33,7 +33,7 @@ builds, and what happens on each call.
 | Sub-package | Files | What it holds | Page |
 |---|---|---|---|
 | `ir/` | `context.py`, `nodes.py`, `decls.py`, `origin.py` | `to_ir`, `IRContext`, the node classes, `Input`/`Output`/`ParamDecl`, `Origin` | [IR](ir.md) |
-| `wiring/` | `resolve.py`, `plan.py`, `interface.py` | `resolve(ir) -> Plan`: every read bound to a `NodeVersion` | [Wiring](wiring.md) |
+| `wiring/` | `resolve.py`, `plan.py` | `resolve(ir) -> Plan`: every read bound to a `NodeVersion` | [Wiring](wiring.md) |
 | `params/` | `declare.py`, `harvest.py`, `models.py`, `bundles.py`, `validate.py`, `schema.py`, `tables.py` | `param()`, `missing_as()`, `param_table()`, per-node pydantic models, bundles, the validation cache | [Params](params.md) |
 | `run/` | `engine.py`, `params.py`, `state.py`, `representations.py`, `runners/` | `Engine`, `Executable`, `RunParams`, `State`, the three runners | [Runners](runners.md) |
 | `compile/` | `kernel.py`, `units.py`, `njit.py`, `fingerprint.py`, ... | numba compilation of calls into `Kernel` and `Fallback` units | [Compile](compile.md), [Kernels](kernels.md), [Cache](cache.md) |
