@@ -417,6 +417,7 @@ class _Resolver:
         return Plan(
             root, tuple(self.calls), tuple(self.versions), tuple(self.inputs.values()), outputs, drops,
             {name: tuple(chain) for name, chain in self.chains.items()},
+            tuple(n for n, v in self.emitted.items() if v.producer is None and v.id not in self.read and n in outputs),
         )
 
 

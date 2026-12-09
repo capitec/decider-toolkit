@@ -180,6 +180,8 @@ class Plan:
         names to leave out of the output, frame columns included.
     chains : dict[str, tuple[NodeVersion, ...]]
         every produced version of each name, in production order.
+    emitted_inputs : tuple[str, ...]
+        input columns no node reads that an emit names; the data must have them.
 
     Examples
     --------
@@ -196,3 +198,4 @@ class Plan:
     outputs: dict[str, NodeVersion]
     drops: tuple[str, ...]
     chains: dict[str, tuple[NodeVersion, ...]]
+    emitted_inputs: tuple[str, ...] = ()

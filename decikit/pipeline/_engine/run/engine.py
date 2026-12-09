@@ -24,7 +24,7 @@ from decikit.pipeline._engine.run.state import State, declared_dtype, dtype_of, 
 from decikit.pipeline._engine.types import decimal_boxer, decimal_info
 from decikit.pipeline._engine.wiring import Plan
 from decikit.pipeline._engine.wiring.plan import NodeVersion, ScatterGather, walk
-from decikit.exceptions import EngineError
+from decikit.exceptions import EngineError, MissingInputError
 from decikit.types.nested import struct_item
 
 if TYPE_CHECKING:
@@ -77,6 +77,7 @@ class Executable:
         # One set test on the hot path covers both checks; nothing else happens unless it hits.
         self._watched = self._produced | self._params_at.keys()
         self._warned = Cache()
+        self._emitted = frozenset(plan.emitted_inputs)
         self._declared = {i.name: _declared(i.annotation) for i in plan.inputs}
         inputs: dict[np.dtype, list[NodeVersion]] = {}
         for v in plan.versions:
@@ -108,7 +109,7 @@ class Executable:
             ...
         ```
         """
-        self._check_shadowing(df.columns)
+        self._check_columns(df.columns)
         # A column that is all null, or all empty lists, infers a `Null` dtype, which the Arrow import rejects.
         fix = {c: self._declared.get(c) or k for c, t in df.schema.items() if (k := _concrete(t)) != t}
         if fix:
@@ -116,7 +117,10 @@ class Executable:
         state = State.from_frame(self.plan, df, n)
         return state, self._params(params, state.n)
 
-    def _check_shadowing(self, columns) -> None:
+    def _check_columns(self, columns) -> None:
+        if self._emitted and (missing := sorted(self._emitted.difference(columns))):
+            raise MissingInputError(missing[0], "", 0, 0, absent=True,
+                                    fix=f"emit({missing[0]!r}) names it and no step produces it.")
         hit = self._watched.intersection(columns)
         if not hit:
             return
@@ -199,7 +203,7 @@ class Executable:
             return self._output(state, typed=False).row(0, named=True)
         # A pipeline without frame steps never needs a frame: the record goes
         # straight into one-row arrays and the result straight into a dict.
-        self._check_shadowing(record.keys())
+        self._check_columns(record.keys())
         state = State(self.plan, _NO_FRAME, 1)
         for dtype, versions in self._inputs:
             load_record(state, record, versions, dtype)

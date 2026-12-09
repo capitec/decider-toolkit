@@ -144,6 +144,20 @@ def test_emit_of_an_input_column_nothing_reads_is_accepted_and_required():
     assert "client_id" in [i.name for i in plan.inputs]
 
 
+@pytest.mark.parametrize("engine", ["interpreted", "stepped", "fused"])
+def test_an_emitted_input_column_the_data_lacks_is_a_missing_input(engine):
+    import polars as pl
+
+    from decikit.exceptions import MissingInputError
+
+    bound = flow(a, b, name="p").emit("client_id").compile(engine)
+    assert bound.run({"x": 1.0, "client_id": 7})["client_id"] == 7
+    assert bound.run(pl.DataFrame({"x": [1.0], "client_id": [7]})).columns == ["x", "client_id", "b"]
+    for data in ({"x": 1.0}, pl.DataFrame({"x": [1.0]})):
+        with pytest.raises(MissingInputError, match=r"'client_id'.*emit\('client_id'\) names it"):
+            bound.run(data)
+
+
 def test_a_bare_emit_does_not_replace_a_later_write_of_the_name():
     @step(output="x")
     def first(base: float) -> float:
