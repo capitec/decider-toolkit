@@ -185,10 +185,16 @@ def _is_library(filename: str) -> bool:
     return filename.startswith(_LIBRARY_ROOTS) and not filename.startswith(_OWN_CODE)
 
 
+_distributions = functools.cache(importlib.metadata.packages_distributions)
+
+
 @functools.lru_cache(maxsize=None)
 def _version(module: str | None) -> str:
+    # By distribution: `yaml` is installed as PyYAML, and a namespace package can span several.
+    top = str(module).partition(".")[0]
     try:
-        return importlib.metadata.version(str(module).partition(".")[0])
+        dists = [top] if top in sys.stdlib_module_names else sorted(set(_distributions().get(top, [top])))
+        return ",".join(map(importlib.metadata.version, dists))
     except Exception:  # the standard library has no distribution, and a broken one is no reason to fail a build
         return sys.version.partition(" ")[0]
 
