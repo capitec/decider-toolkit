@@ -102,11 +102,45 @@ def test_edit_rule_is_limited_to_its_table_pattern(tmp_path):
         manager.check("a", "hr_a")
 
 
-def test_sql_file_readers_are_refused_for_restricted_users(tmp_path):
+@pytest.mark.parametrize("sql", [
+    "select * from read_csv('/etc/passwd')",
+    "SELECT * FROM read_parquet/**/('/etc/x')",
+    "SELECT * FROM \"read_parquet\"('/etc/x')",
+    "SELECT * FROM READ_PARQUET --c\n ('/etc/x')",
+    "select * from 'x.csv'",
+    "select * from t, read_csv('/x')",
+    "select * from t join (select * from read_csv('/x')) q on 1=1",
+    "with c as (select * from read_csv('/x')) select * from c",
+    "select * from t where a in (select a from read_csv('/x'))",
+    "select * from t union select * from read_csv('/x')",
+    "select * from other",
+    "select * from main.t",
+    "select * from unnest([1])",
+    "select * from t, lateral read_csv('/x')",
+    "drop table t",
+    "select 1; select * from t",
+])
+def test_restricted_users_can_only_query_the_source_table(tmp_path, sql):
     from dsp_decikit.dataset_stores.core import AccessDeniedError
 
     with pytest.raises(AccessDeniedError):
-        _guarded_manager(tmp_path, ["risk"]).check_sql("select * from read_csv('/etc/passwd')")
+        _guarded_manager(tmp_path, ["risk"]).check_sql(sql, "t")
+
+
+@pytest.mark.parametrize("sql", [
+    "select * from t",
+    'SELECT "a" FROM "t" AS x WHERE a IN (SELECT a FROM t)',
+    "with c as (select * from t) select * from c union all select * from t",
+    "select 1",
+])
+def test_restricted_users_may_query_the_source_table(tmp_path, sql):
+    _guarded_manager(tmp_path, ["risk"]).check_sql(sql, "t")
+
+
+def test_unrestricted_users_may_read_files_in_sql(tmp_path):
+    from dsp_decikit.dataset_stores import DatasetStoreManager
+
+    DatasetStoreManager(DatasetStoresSettings.model_validate({"sources": {}})).check_sql("select * from read_csv('/x')", "t")
 
 
 def test_a_dataset_is_only_handed_out_for_tables_the_user_can_read(tmp_path):
