@@ -103,8 +103,8 @@ decikit diff v1 HEAD lending.pipeline:build --data applications.parquet --key ap
 
 ## Common mistakes
 
-!!! warning "Trees and decision tables always look changed"
-    A tree or table step hashes differently on every build, so `structure` reports it as changed even against itself. Use `--data` or `diff.prove`, which compare the documents themselves.
+!!! warning "A tree or table with params cannot be proven"
+    The z3 check does not model params, so a tree with a `{"param": ...}` threshold or a table whose rows come from params, `trace_output`, `path_columns` or a regex match comes back from `prove` as `identical=None` unless the IR hashes are equal. Compare outputs over a population with `--data` or `diff.outputs` instead.
 
 !!! warning "Both versions must return the same number of rows"
     `diff.outputs` aligns rows by position. A frame step that filters rows differently in each version raises a `ValueError`.

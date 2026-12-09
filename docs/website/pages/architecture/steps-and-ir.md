@@ -63,9 +63,9 @@ copies through `_replace`, which is `dataclasses.replace` for dataclasses and `m
 `ConfigurableStep`. Each class sets `__module__ = "decikit.steps"` so that an origin names the public import path
 (`decikit.steps:SequentialStep`) rather than the private file.
 
-Most steps share four optional fields: `name`, `id` (a durable 12-hex token), `suppress_checks` (check aliases or codes
-the checks package skips for this step) and the `reads` / `writes` pairs a `relabel` stores. `EachStep` and
-`OptimiseStep` have no `reads` or `writes` fields; see [relabelling](#relabelling-a-step) for what that means.
+Steps share four optional fields: `name`, `id` (a durable 12-hex token), `suppress_checks` (check aliases or codes
+the checks package skips for this step) and the `reads` / `writes` pairs a `relabel` stores. See
+[relabelling](#relabelling-a-step) for what a relabel can and cannot do.
 
 A plain function becomes a step wherever one is expected. `as_step` in `steps/_base.py` passes a `Step` through,
 wraps a callable in `step(fn)`, and raises `TypeError` for anything else. Python has no `|` between two functions, so
@@ -455,11 +455,12 @@ step with both `reads=` and `writes=` declared, the function is wrapped to copy 
 CallNode[scalar] 'dti'  (disposable_income, monthly_instalment<-instalment) -> (dti_ratio)  source=__main__:dti
 ```
 
-!!! warning "Three relabel gaps"
-    `EachStep` and `OptimiseStep` have no `reads` / `writes` fields, so `each(...).relabel(...)` raises
-    `AttributeError: 'EachStep' object has no attribute 'reads'`. A flow that contains an `each` accepts `relabel`, but
-    building its IR raises `TypeError: can't relabel ScatterGatherNode`. And a frame step without declared `reads=` and
-    `writes=` accepts any relabel and ignores it: `add.relabel(writes={"b": "c"})` still writes `b`.
+!!! warning "Two relabel gaps"
+    `each(...)`, and a flow that contains an `each`, accepts `reads=` in `relabel`, but building its IR raises
+    `TypeError: can't relabel ScatterGatherNode`. A `writes=` key naming the `each` output is refused with
+    `WiringError: ... it writes no 'out'; it writes ['w']`, which lists an item field the body writes. And a frame step
+    without declared `reads=` and `writes=` accepts any relabel and ignores it: `add.relabel(writes={"b": "c"})` still
+    writes `b`.
 
 ## Paths, origins and the two maps
 
