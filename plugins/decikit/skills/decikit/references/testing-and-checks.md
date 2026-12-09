@@ -80,7 +80,8 @@ the gate fails.
 ## Run over data
 
 `run_summary(entry, data)` runs the flow over a data file and returns the row
-count and a value tally per output column, with no per-record data.
+count and a value tally per output column, with no per-record data. An output
+with more than 20 distinct values comes back as one `{distinct, count, min, max}` entry.
 `run_flow(entry, data)` returns the same summary with `ran: true` and asks the
 client for confirmation first.
 
