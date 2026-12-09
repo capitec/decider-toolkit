@@ -67,3 +67,33 @@ The parent, tip and E columns time `coerce_frame` on the `date` and the `datetim
 
 ## Decision
 Design E, with the fast path: the one design that gives the step the same object on every path, keeps every offset (including `-05:30` and mixed batches), needs no new annotation and breaks no record caller. Its price is an Object column for aware batches, serialised as ISO text on output, and 2.3 to 2.6x the parent's time on aware batches (naive and date columns are 0.9 to 1.2x). A declared zone (C) is the right next step for pipelines that want wall time defined by the pipeline rather than the caller; it composes with E (convert after parse) and is not built here. Design A is cheaper (1.2 to 1.4x) but discards the offset the owner wants kept. See [serving](../decisions/serving.md).
+
+## Review and decision
+An adversarial review of design E as first built (`34b3361f`) found it kept the zone in an array but not the agreement with a record in every pipeline:
+- A pipeline with any frame step runs a record through a polars frame, which turns every offset into UTC, so the same record gave `ts.hour == 8` as a record and 10 as an array.
+- A frame step reading an aware column, or nested aware fields, met a `pl.Object` column and raised a polars error (a 500) where the original code gave a typed `Datetime(UTC)`.
+- `State._series` took a datetime output's type from its first row: a naive and aware batch dropped an offset or relabelled a naive time as UTC, and an all-aware output came back as UTC in an array reply but with its offset in a record's.
+- The reply's echo changed type with the batch (`Datetime` or `String` in Arrow and parquet; `T` or space in JSON), the reply step cost 125 to 148 ms per 100k rows (a direct `String` series is about 90 ms), and the commit overstated "every engine" (only the three numba engines serve) and "12x faster" (against the unreleased intermediate state, not the original).
+
+The owner chose option A for the frame-step pipelines and kept E for row-step pipelines:
+- The array path does what the record path does for the same pipeline. Row steps only: each offset kept (E). Any frame step: one vectorised parse to a typed `Datetime(UTC)` column, nested fields typed as before.
+- Zone-aware and naive timestamps in one column are refused (400) at any depth; different offsets that are all aware stay allowed in row-step pipelines.
+- A datetime output is never typed from its first row: aware outputs of a row-step plan are kept as objects, naive ones typed, a mix is an error. The reply writes aware echoes and outputs as ISO text in every format.
+- Not done, a follow-up: making a record keep its offset beside a frame step (F21 in `FEATURES.md`); until then a frame-step pipeline sees UTC from both paths.
+
+Cost of the shipped parse, `coerce_frame` on a `date` and a `datetime` column, median ms (original code `2344d9c6`, row-step pipeline, frame-step pipeline):
+
+| Rows | Values | original | row steps | frame step |
+|---|---|---|---|---|
+| 10k | naive | 5.8 | 5.7 | 5.7 |
+| 10k | with `.123456` | 4.9 | 9.8 | 9.6 |
+| 10k | all `Z` | refused | 12.5 | 9.9 |
+| 10k | all `+02:00` | refused | 13.0 | 10.7 |
+| 10k | mixed offsets | refused | 13.5 | 10.0 |
+| 100k | naive | 42.0 | 37.6 | 37.3 |
+| 100k | with `.123456` | 44.1 | 79.3 | 79.1 |
+| 100k | all `Z` | refused | 104.4 | 77.5 |
+| 100k | all `+02:00` | refused | 114.6 | 81.7 |
+| 100k | mixed offsets | refused | 116.9 | 83.2 |
+
+Script: `.scratch/tz/bench3.py`; the reply step, `bench_print.py` (8 ms at 10k rows, 89 ms at 100k).
