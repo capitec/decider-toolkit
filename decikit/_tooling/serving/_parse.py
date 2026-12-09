@@ -68,16 +68,15 @@ def coerce_record(record: t.Dict[str, t.Any], dates: t.Dict[str, t.Any]) -> t.Di
 
 
 def coerce_frame(df: pl.DataFrame, dates: t.Dict[str, t.Any]) -> pl.DataFrame:
-    # Plain date columns cast in polars; dates nested in lists or structs go through the same
-    # validation as a single record, once per column.
+    # Every date column goes through the same validation as a single record, once per column.
     casts = []
     for name, annotation in dates.items():
         if name not in df.columns:
             continue
         base = base_annotation(annotation)
         if df.schema[name] == pl.String and base in (dt.date, dt.datetime):
-            col = pl.col(name).str
-            casts.append(col.to_datetime() if base is dt.datetime else col.to_date())
+            col = _coerce_nested(df.get_column(name), annotation)
+            casts.append(col.cast(pl.Date if base is dt.date else pl.Datetime) if col.dtype == pl.Null else col)
         elif isinstance(df.schema[name], (pl.List, pl.Struct)):
             casts.append(_coerce_nested(df.get_column(name), annotation))
     if not casts:

@@ -242,7 +242,7 @@ class RequestHandler:
     def output_fn(self, output: dict[str, t.Any] | pl.DataFrame, accept: str) -> Response:
         if isinstance(output, dict):
             if accept in ("*/*", "application/json"):
-                return Response(to_json(output, fallback=_json_fallback), "application/json")
+                return Response(to_json(output, fallback=_json_fallback, inf_nan_mode="null"), "application/json")
             output = pl.DataFrame([output])
         formatter = DEFAULT_OUTPUT_FORMATTERS.get(accept)
         if formatter is None:
