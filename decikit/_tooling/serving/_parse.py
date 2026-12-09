@@ -1,6 +1,7 @@
 import datetime as dt
 import functools
 import typing as t
+from email.message import Message
 
 import polars as pl
 import typing_extensions as te
@@ -33,6 +34,13 @@ DEFAULT_INPUT_HANDLERS = {
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": pl.read_excel,
     "application/vnd.ms-excel": pl.read_excel,
 }
+
+
+def media_type(value: str) -> Message:
+    """A header value as a `Message`: `get_content_type()` is its lower-cased type, `get_param` its parameters."""
+    message = Message()
+    message["content-type"] = value
+    return message
 
 
 def has_date(annotation: t.Any) -> bool:

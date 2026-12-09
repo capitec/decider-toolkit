@@ -3,6 +3,8 @@ from io import BytesIO
 
 import polars as pl
 
+from ._parse import media_type
+
 
 class Response(t.NamedTuple):
     """What `RequestHandler.output_fn` returns: the body and its media type.
@@ -45,3 +47,22 @@ DEFAULT_OUTPUT_FORMATTERS: dict[str, tuple[str, t.Callable[[pl.DataFrame], bytes
     "application/vnd.apache.arrow.stream": ("application/vnd.apache.arrow.stream", _arrow),
     "text/csv": ("text/csv", lambda r: r.write_csv().encode()),
 }
+
+
+def negotiate(accept: str) -> str | None:
+    """The key of `DEFAULT_OUTPUT_FORMATTERS` an `Accept` list asks for first, or `None` if it asks for none we write."""
+    entries = []
+    for item in accept.split(","):
+        entry = media_type(item)
+        try:
+            q = float(entry.get_param("q", "1"))
+        except ValueError:
+            q = 1.0
+        if q > 0:
+            entries.append((q, entry.get_content_type()))
+    for _, wanted in sorted(entries, key=lambda e: -e[0]):
+        kind, _, subtype = wanted.partition("/")
+        for key in (k for k in DEFAULT_OUTPUT_FORMATTERS if k != "*/*"):
+            if wanted in ("*/*", key) or subtype == "*" and key.startswith(kind + "/"):
+                return key
+    return None
