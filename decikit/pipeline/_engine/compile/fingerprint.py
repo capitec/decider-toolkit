@@ -361,7 +361,7 @@ def _value(w: _Walk, value: Any, names: frozenset | set = frozenset()) -> None:
     elif isinstance(value, np.ndarray) and value.dtype != object:
         # Data by value: a re-imported module's equal constant is the same step, and an in-place edit is not.
         h.update(f"ndarray:{value.dtype.str}:{value.shape}".encode())
-        h.update(np.ascontiguousarray(value).data)
+        h.update(np.ascontiguousarray(value).view(np.uint8).data)
     elif isinstance(value, pl.DataFrame):
         _frame(w, value)
     else:

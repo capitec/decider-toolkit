@@ -38,9 +38,10 @@ FALLBACK_ERRORS = (NumbaError, UnsupportedBytecodeError)
 
 # Compiling runs no step code, so any of these is numba's own refusal: a NotImplementedError from its
 # bytecode reader meeting an opcode it lacks, a bare assert from its lowering (a list of int and
-# float), or a TypeError from boxing a literal it can't hash (dicts of mixed value types in a list).
+# float), a TypeError from boxing a literal it can't hash (dicts of mixed value types in a list), or a
+# ValueError from freezing a global it can't (a datetime64 array).
 # Runtime failures keep the narrower FALLBACK_ERRORS, which never swallows a step's own error.
-_COMPILE_ERRORS = (*FALLBACK_ERRORS, NotImplementedError, AssertionError, TypeError)
+_COMPILE_ERRORS = (*FALLBACK_ERRORS, NotImplementedError, AssertionError, TypeError, ValueError)
 
 _DECLARED_CALLEE = "calls the @allow_fallback function"
 
