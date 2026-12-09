@@ -1,7 +1,11 @@
 from __future__ import annotations
 
 import enum
+import re
 import typing as t
+
+
+_CANONICAL = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 
 
 class VersionPart(enum.Enum):
@@ -39,10 +43,9 @@ class Version(t.NamedTuple):
         """`Version.parse("1.2.0") == Version(1, 2, 0)`; a `Version` passes through."""
         if isinstance(version, Version):
             return version
-        parts = version.split(".")
-        if len(parts) != 3:
-            raise ValueError(f"invalid version {version!r}; expected 'major.minor.patch'")
-        return cls(*(int(p) for p in parts))
+        if not (match := _CANONICAL.fullmatch(version)):
+            raise ValueError(f"invalid version {version!r}; expected 'major.minor.patch' without signs or leading zeros")
+        return cls(*map(int, match.groups()))
 
     def bump(self, part: VersionPart) -> Version:
         if part is VersionPart.MAJOR:

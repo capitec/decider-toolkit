@@ -8,6 +8,7 @@ from abc import ABC, abstractmethod
 import pytest
 from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError
 
+from decikit.exceptions import RegistryError
 from decikit.pipeline.steps import ConfigurableStep
 from decikit.pipeline.registry import BaseRegistryModule, import_path, ref
 
@@ -98,6 +99,14 @@ def test_import_path_to_a_non_registered_class_is_rejected(tag):
         Root.resolve(tag)
     with pytest.raises(ValidationError, match="not a registered"):
         Holder.model_validate({"step": {"type": tag, "name": "n"}})
+
+
+@pytest.mark.parametrize("tag", [5, ["tree"], {"a": 1}])
+def test_non_string_tag_is_a_registry_error(tag):
+    with pytest.raises(RegistryError, match="must be a string"):
+        Root.resolve(tag)
+    with pytest.raises(RegistryError, match="must be a string"):
+        ConfigurableStep.load({"type": tag, "name": "x"})
 
 
 def test_independent_roots_never_share_entries():

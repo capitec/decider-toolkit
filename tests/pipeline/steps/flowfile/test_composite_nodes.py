@@ -53,3 +53,11 @@ def test_composite_nodes_take_suppress_checks(tmp_path):
 
 def test_every_composite_constructor_has_a_node_kind():
     assert set(Node.registered()) == {"step", "flow", "dag", "branch", "loop", "each", "optimise"}
+
+
+def test_optimise_node_treats_an_empty_disqualify_as_absent(tmp_path):
+    node = {"optimise": "best", "count": [{"step": "three"}], "evaluate": [{"step": "closeness"}],
+            "max_candidates": 4}
+    empty = _load_doc(tmp_path, [{**node, "disqualify": []}])
+    plain = _load_doc(tmp_path, [node])
+    assert assert_equivalent(empty, pl.DataFrame([{}])).equals(assert_equivalent(plain, pl.DataFrame([{}])))

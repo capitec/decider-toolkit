@@ -179,7 +179,7 @@ class OptimiseNode(Node):
     suppress_checks: list[str] = []
 
     def build(self, loc: str, ctx: _Context) -> Step:
-        disqualify = self.disqualify and ctx.flow_or_single(self.disqualify, f"{loc}.disqualify")
+        disqualify = ctx.flow_or_single(self.disqualify, f"{loc}.disqualify") if self.disqualify else None
         return optimise(
             ctx.flow_or_single(self.count, f"{loc}.count"), ctx.flow_or_single(self.evaluate, f"{loc}.evaluate"),
             score=self.score, disqualify=disqualify, max_candidates=self.max_candidates, name=self.optimise,

@@ -174,3 +174,9 @@ def test_inline_flow_matches_the_file(tmp_path):
     assert _is_inline_flow(json.dumps(CREDIT_DOC)) and not _is_inline_flow("flow.json")
     inline = load_flow(CREDIT_DOC, project_dir=tmp_path)
     assert set(step_map(inline)) == set(step_map(load_flow(path)))
+
+
+def test_inline_flow_without_project_dir_resolves_from_the_working_directory(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    path = _write(tmp_path, "flow.json", CREDIT_DOC)
+    assert set(step_map(load_flow(CREDIT_DOC))) == set(step_map(load_flow(path)))
