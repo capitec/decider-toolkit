@@ -388,6 +388,12 @@ def generate(path: str | Path = ".", *, fix: bool = False, check: bool = False) 
                 edits.append(_insert_kwarg(src, offs, d.node, f'id="{id_}"'))
         if edits:
             new_contents[f] = _apply(src, edits)
+    for f, new in new_contents.items():
+        try:
+            ast.parse(new)
+        except SyntaxError as e:
+            raise IdError(f"{f}:{e.lineno}: inserting ids would break this file ({e.msg}); nothing was written",
+                          "add the id to this call by hand and re-run") from e
     if not check:
         for f, new in new_contents.items():
             _atomic_write(f, new)

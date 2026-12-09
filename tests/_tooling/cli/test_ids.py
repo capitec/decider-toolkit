@@ -228,6 +228,16 @@ def test_generate_aborts_on_a_syntax_error_without_writing(repo: Path):
     assert good.read_text() == before
 
 
+def test_generate_writes_nothing_when_an_insertion_would_not_parse(repo: Path, monkeypatch):
+    from decikit._tooling.cli import ids
+    (repo / "pipeline.py").write_text(PIPELINE)
+    _commit(repo)
+    monkeypatch.setattr(ids, "_insert_kwarg", lambda source, offs, call, fragment: (0, 0, "("))
+    with pytest.raises(IdError, match="would break"):
+        generate(repo)
+    assert (repo / "pipeline.py").read_text() == PIPELINE
+
+
 def test_generate_rejects_a_duplicate_id(repo: Path):
     (repo / "pipeline.py").write_text(
         '@step(output="x", id="aaaaaaaaaaaa")\ndef a(x: float) -> float:\n    return x\n\n'
