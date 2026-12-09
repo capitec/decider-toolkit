@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from itertools import groupby
 from typing import Any, Iterator, Mapping, Union
 
 import numpy as np
@@ -274,16 +275,12 @@ def compile_plan(plan: Plan, *, fuse: bool = True, python: Mapping[int, str] = {
     for run in (part for whole in _runs(plan.root, fuse) for part in _split_at_nulls(whole)):
         compiled = [(call, None, getattr(call.node.fn, "py_func", call.node.fn), python[call.id], False)
                     if call.id in python else (call, *compile_call(call.node)) for call in run]
-        start = 0
-        for k, (call, _, fn, reason, declared) in enumerate(compiled + [(None, None, None, "end", False)]):
-            if reason is None:
-                continue
-            if start < k:
-                unit = _kernel(compiled[start:k], keep)
+        for compiles, group in groupby(compiled, lambda c: c[3] is None):
+            if compiles:
+                unit = _kernel(list(group), keep)
                 units.update((c.id, unit) for c in unit.calls)
-            if call is not None:
-                units[call.id] = Fallback(call, fn, reason, declared)
-            start = k + 1
+            else:
+                units.update((c.id, Fallback(c, fn, reason, declared)) for c, _, fn, reason, declared in group)
     return units
 
 
@@ -292,17 +289,12 @@ def _runs(r: Resolved, fuse: bool) -> Iterator[list[Call]]:
         if r.node.kind != "frame":
             yield [r]
     elif isinstance(r, Sequence):
-        run: list[Call] = []
-        for child in r.children:
-            if fuse and isinstance(child, Call) and child.node.kind == "scalar":
-                run.append(child)
-                continue
-            if run:
-                yield run
-                run = []
-            yield from _runs(child, fuse)
-        if run:
-            yield run
+        for fused, group in groupby(r.children, lambda c: fuse and isinstance(c, Call) and c.node.kind == "scalar"):
+            if fused:
+                yield list(group)
+            else:
+                for child in group:
+                    yield from _runs(child, fuse)
     else:
         for child in children(r):
             yield from _runs(child, fuse)
