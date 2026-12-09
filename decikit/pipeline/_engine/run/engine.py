@@ -24,7 +24,7 @@ from decikit.pipeline._engine.run.state import State, declared_dtype, dtype_of, 
 from decikit.pipeline._engine.trace.envelope import StepTable
 from decikit.pipeline._engine.types import decimal_boxer, decimal_info
 from decikit.pipeline._engine.wiring import Plan
-from decikit.pipeline._engine.wiring.plan import Branch, Loop, ScatterGather, Sequence, NodeVersion
+from decikit.pipeline._engine.wiring.plan import NodeVersion, ScatterGather, walk
 from decikit.exceptions import EngineError
 from decikit.types.nested import struct_item
 
@@ -61,10 +61,10 @@ class Executable:
         self.runner = runner
         self.lazy = lazy
         self.nodes = {c.id: NodeParams(c.node.origin.path, c.node.params) for c in plan.calls if c.node.params}
+        sgs = [r for r in walk(plan.root) if isinstance(r, ScatterGather)]
         # A scatter-gather node's hoisted child params validate and bundle like a call's, under its path.
-        for sg in _scatter_gathers(plan.root):
-            if sg.node.params:
-                self.nodes[sg.node.origin.path] = NodeParams(sg.node.origin.path, sg.node.params)
+        self.nodes |= {sg.node.origin.path: NodeParams(sg.node.origin.path, sg.node.params)
+                       for sg in sgs if sg.node.params}
         self.cache = ParamsCache()
         self._checked = Cache()
         self._latest = threading.local()
@@ -88,7 +88,7 @@ class Executable:
         # Only a struct output's annotation shapes its record; looking up any other per call hashes it,
         # and hashing a `Literal` of thousands of choices cost more than the rest of a record's run.
         self._structs = {k: v.annotation for k, v in self._results if struct_item(base_annotation(v.annotation))}
-        self._gathers = {sg.out.id: sg for sg in _scatter_gathers(plan.root)}
+        self._gathers = {sg.out.id: sg for sg in sgs}
         self._gathered = {k: self._gathers[v.id] for k, v in self._results if v.id in self._gathers}
         self._hidden = set(plan.drops) | {k for k, _ in self._results}
         self._record_path = row_steps_only(plan)
@@ -302,24 +302,6 @@ class Executable:
 def _declared(annotation: Any) -> pl.DataType | None:
     info = decimal_info(annotation)
     return pl.Decimal(38, info.scale) if info is not None else declared_dtype(annotation)
-
-
-def _scatter_gathers(r) -> Any:
-    if isinstance(r, ScatterGather):
-        yield r
-        yield from _scatter_gathers(r.body)
-        if r.accumulate is not None:
-            yield from _scatter_gathers(r.accumulate)
-    elif isinstance(r, Sequence):
-        for c in r.children:
-            yield from _scatter_gathers(c)
-    elif isinstance(r, Branch):
-        yield from _scatter_gathers(r.condition)
-        for a in r.arms:
-            yield from _scatter_gathers(a)
-    elif isinstance(r, Loop):
-        yield from _scatter_gathers(r.condition)
-        yield from _scatter_gathers(r.body)
 
 
 def _where(path: str, decl: ParamDecl) -> str:
