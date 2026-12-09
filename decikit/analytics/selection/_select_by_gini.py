@@ -23,7 +23,7 @@ def select_by_gini(
     weight: ColumnLike | None = None,
 ) -> PolarsLazyFrame:
     """
-    Keep the features that carry enough signal about the target, by Information Value.
+    Keep the features that carry enough signal about the target, by Gini.
 
     Drops the features whose ranking power against the target is too low to help a model.
     The Gini is the absolute value, so a feature that ranks in reverse counts as much as
@@ -38,10 +38,10 @@ def select_by_gini(
     target : str | PolarsSeries | PandasSeries
         The 0/1 target, where 1 = event (bad/default) and 0 = non-event (good/non-default).
         A name refers to a column of ``data``; a Series needs one value per row.
-    min_gini : float, default=0.02
-        Lowest IV a feature may have and be kept (inclusive).
+    min_gini : float, default=0.05
+        Lowest absolute Gini a feature may have and be kept (inclusive).
     max_gini : float | None, default=None
-        Highest IV a feature may have and be kept (inclusive). ``None`` for no upper bound.
+        Highest absolute Gini a feature may have and be kept (inclusive). ``None`` for no upper bound.
     keep : list[str] | None, default=None
         Columns never dropped and never scored (identifiers, dates).
     weight : str | PolarsSeries | PandasSeries | None, default=None
