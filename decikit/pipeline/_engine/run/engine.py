@@ -10,10 +10,10 @@ import numpy as np
 import polars as pl
 
 from decikit.pipeline._engine.concurrency import Cache, once
-from decikit.pipeline._engine.params import NodeParams, ParamsCache
+from decikit.pipeline._engine.params import NodeParams, ParamsCache, check_namespaces
 from decikit.pipeline._engine.params.shadow import warn_shadowed_tables
 from decikit.pipeline._engine.run.gathered import fitted, gathered_dtype
-from decikit.pipeline._engine.run.params import RunParams, RunReport, check_namespaces
+from decikit.pipeline._engine.run.params import RunParams, RunReport
 from decikit.pipeline._engine.run.representations import despan
 from decikit.pipeline._engine.run.runners.base import Runner
 from decikit.pipeline._engine.run.runners.interpreted import InterpretedRunner
@@ -143,11 +143,8 @@ class Executable:
         run = RunParams(self.nodes, {} if params is None else params, self.cache, self.lazy)
         self._latest.report = run.report
         if run.key not in self._checked:
-            self._check_once(run, n)
+            once(self._checked, run.key, lambda: self._check(run, n))
         return run
-
-    def _check_once(self, run: RunParams, n: int) -> None:
-        once(self._checked, run.key, lambda: self._check(run, n))
 
     def _check(self, run: RunParams, n: int) -> bool:
         check_namespaces(run.doc, self.nodes)

@@ -3,8 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
-# check_namespaces is re-exported: it lives with the rest of params validation.
-from decikit.pipeline._engine.params import NodeParams, ParamsCache, Status, bundle_class, check_namespaces, document_key  # noqa: F401
+from decikit.pipeline._engine.params import NodeParams, ParamsCache, Status, bundle_class, document_key
 
 _NO_PARAMS = bundle_class(())()
 _EMPTY_KEY = document_key({})
