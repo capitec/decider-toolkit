@@ -148,8 +148,10 @@ def _field(child, dtype: np.dtype, optional: bool, name: str, base: int, count: 
             if valid is not None:
                 bad &= valid
             if bad.any():
+                from decikit.pipeline._engine.compile.rows import item_at
+
                 k = int(bad.argmax())
-                raise refuse(f"item {k} field '{name}'", float(x[k]))
+                raise refuse(f"field '{name}' in {item_at(k, starts)}", float(x[k]))
         if x.dtype != dtype:
             x = x.astype(dtype)
     return x if valid is None else np.where(valid, x, np.nan)
