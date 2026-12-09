@@ -39,8 +39,9 @@ class Revision(BaseModel):
 class SourceState(BaseModel):
     """The state of the source the run read from.
 
-    `clean` says the tree had no uncommitted changes; a saved reproducible run
-    requires a clean committed revision. `fingerprint` is a content hash over
+    `clean` says the tree had no uncommitted changes, and `dirty_paths` lists the
+    ones it had; untracked files count, so git-ignore a run's output folder. A
+    saved reproducible run requires a clean committed revision. `fingerprint` is a content hash over
     the scope `fingerprint_scope` names, so a live graph can detect that its
     source moved on while a manifest keeps the fingerprint it was captured with.
 

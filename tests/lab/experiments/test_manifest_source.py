@@ -4,6 +4,7 @@ import polars as pl
 import pytest
 
 from decikit.lab.experiments import Experiment
+from decikit.lab.experiments.report import Overview
 from decikit.pipeline.steps import flow, step
 
 
@@ -49,3 +50,19 @@ def test_a_run_writing_into_the_repository_is_still_reproducible(repo):
     manifest = Experiment("e", flow(dbl, name="p")).run(pl.DataFrame({"x": [1.0]}), out_dir="results").manifest
 
     assert manifest.source.clean and manifest.reproducible
+
+
+def test_the_report_names_the_files_that_make_a_run_not_reproducible(repo):
+    for name in "abcde":
+        (repo / f"{name}.txt").write_text("x")
+    result = Experiment("e", flow(dbl, name="p")).run(pl.DataFrame({"x": [1.0]}))
+
+    html = Overview().html(result)
+
+    assert "not reproducible" in html and "untracked" in html and "a.txt, b.txt, c.txt and 2 more" in html
+
+
+def test_the_report_has_no_source_warning_for_a_clean_tree(repo):
+    result = Experiment("e", flow(dbl, name="p")).run(pl.DataFrame({"x": [1.0]}))
+
+    assert "not reproducible" not in Overview().html(result)

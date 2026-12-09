@@ -77,6 +77,13 @@ class Overview(Block):
                  f"{len(result.scenarios) - 1} scenario(s) next to the baseline"]
         warning = ('<p class="warning">A rerun of the baseline differed: this flow is not reproducible.</p>'
                    if result.nondeterministic else "")
+        source = result.manifest.source
+        if not source.clean:
+            paths = ", ".join(source.dirty_paths[:3]) + (
+                f" and {len(source.dirty_paths) - 3} more" if len(source.dirty_paths) > 3 else "")
+            warning += ('<p class="warning">The source tree had uncommitted or untracked files '
+                        f'({escape(paths)}), so this run is not reproducible. Commit them, or git-ignore '
+                        "output folders such as the results directory, and run again.</p>")
         rows = [{"scenario": s.name, "status": s.status.value, "records": s.records,
                  "revision": s.revision.resolved[:12] if s.revision and s.revision.resolved else "",
                  "changes": _changes(s), "error": s.error or ""} for s in result.scenarios]

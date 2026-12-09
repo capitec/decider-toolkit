@@ -65,6 +65,10 @@ def run(def_: ExperimentDef | str | Path, frame: Frame, *, out_dir: str | None =
     each scenario's output as parquet plus `result.json`. A failing scenario never stops
     the others; a failing baseline stops the run.
 
+    Run from a clean commit: a git tree with uncommitted or untracked files marks the
+    run's manifest not reproducible, and the report lists those files. Git-ignore an
+    `out_dir` inside the repository, or the next run starts dirty.
+
     Examples
     --------
     ```python
