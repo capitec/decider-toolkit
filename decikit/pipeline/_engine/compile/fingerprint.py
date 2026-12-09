@@ -191,13 +191,18 @@ _distributions = functools.cache(importlib.metadata.packages_distributions)
 
 @functools.lru_cache(maxsize=None)
 def _version(module: str | None) -> str:
-    # By distribution: `yaml` is installed as PyYAML, and a namespace package can span several.
     top = str(module).partition(".")[0]
     try:
-        dists = [top] if top in sys.stdlib_module_names else sorted(set(_distributions().get(top, [top])))
-        return ",".join(map(importlib.metadata.version, dists))
+        if top not in sys.stdlib_module_names:
+            try:
+                return importlib.metadata.version(top)
+            except importlib.metadata.PackageNotFoundError:
+                # Installed under another name (`yaml` is PyYAML), or a namespace package spanning several: only
+                # these pay the one scan of every installed distribution (about 0.5 s).
+                return ",".join(map(importlib.metadata.version, sorted(set(_distributions()[top]))))
     except Exception:  # the standard library has no distribution, and a broken one is no reason to fail a build
-        return sys.version.partition(" ")[0]
+        pass
+    return sys.version.partition(" ")[0]
 
 
 def _code(h: Any, code: types.CodeType) -> None:
