@@ -1,6 +1,7 @@
 """A walked function's default arguments and a jitted helper's numba options are part of its key."""
 from numba import njit
 
+from decikit.pipeline import missing_as, param
 from decikit.pipeline._engine.compile import fingerprint
 
 
@@ -45,3 +46,14 @@ def test_numba_options_of_a_called_dispatcher_change_the_key():
     python_model = step_calling(njit(error_model="python")(divide))
     assert fingerprint(numpy_model) != fingerprint(python_model)
     assert fingerprint(numpy_model) == fingerprint(step_calling(njit(error_model="numpy")(divide)))
+
+
+def test_a_param_or_missing_as_default_of_a_called_function_is_keyed_by_its_value():
+    def marked(flag):
+        def run(x, twice=param(flag), keep=missing_as(flag)):
+            return x * 2 if twice and keep else x
+
+        return run
+
+    assert fingerprint(step_calling(marked(True)), strict=True) == fingerprint(step_calling(marked(True)))
+    assert fingerprint(step_calling(marked(True))) != fingerprint(step_calling(marked(False)))
