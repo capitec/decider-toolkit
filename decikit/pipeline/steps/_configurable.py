@@ -81,7 +81,7 @@ class ConfigurableStep(Step, BaseRegistryModule, root=True, group="steps"):
 
     @classmethod
     def load(cls, source: str | Path | Mapping[str, Any]) -> Any:
-        """A config from a file path (`.json`, else YAML), JSON text or a dict, loaded as the class its `type` names.
+        """A config from a file path (`.yaml`/`.yml`, else JSON), JSON text or a dict, loaded as the class its `type` names.
 
         On a subclass the tag may be left out, and must name that subclass (or one of its own) if given.
 

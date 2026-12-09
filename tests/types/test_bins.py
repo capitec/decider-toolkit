@@ -87,3 +87,11 @@ def test_non_finite_woe_survives_json_and_yaml_round_trips(tmp_path):
     assert Bins.load(bins.to_json()) == bins
     bins.save(tmp_path / "b.yaml")
     assert Bins.load(tmp_path / "b.yaml") == bins
+
+
+@pytest.mark.parametrize("name", ["b.json", "b.bins", "b"])
+def test_a_file_saved_under_any_other_suffix_loads_back_as_saved(tmp_path, name):
+    bins = Bins.from_categories([[1e20, 2], ["x"]], feature="code").with_woe([-math.inf, 0.5, 0.0])
+
+    bins.save(tmp_path / name)
+    assert Bins.load(tmp_path / name) == bins
