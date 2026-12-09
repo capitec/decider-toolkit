@@ -10,12 +10,12 @@ import numpy as np
 import polars as pl
 
 from decikit.pipeline._engine.concurrency import Cache, once
-from decikit.pipeline._engine.params import NodeParams, ParamsCache
+from decikit.pipeline._engine.params import NodeParams, ParamsCache, check_namespaces
 from decikit.pipeline._engine.params.validate import warn_shadowed_tables
 from decikit.pipeline._engine.run.gathered import fitted, gathered_dtype
-from decikit.pipeline._engine.run.params import RunParams, RunReport, check_namespaces
+from decikit.pipeline._engine.run.params import RunParams, RunReport
 from decikit.pipeline._engine.run.representations import despan
-from decikit.pipeline._engine.run.runners.base import CompiledRunner, Runner
+from decikit.pipeline._engine.run.runners.base import Runner
 from decikit.pipeline._engine.run.runners.interpreted import InterpretedRunner
 from decikit.pipeline._engine.run.runners.stepped import SteppedRunner
 from decikit.pipeline._engine.ir.decls import ParamDecl, base_annotation
@@ -23,7 +23,7 @@ from decikit.pipeline._engine.run.zones import row_steps_only
 from decikit.pipeline._engine.run.state import State, declared_dtype, dtype_of, load_record, record_value
 from decikit.pipeline._engine.types import decimal_boxer, decimal_info
 from decikit.pipeline._engine.wiring import Plan
-from decikit.pipeline._engine.wiring.plan import Branch, Loop, ScatterGather, Sequence, NodeVersion
+from decikit.pipeline._engine.wiring.plan import NodeVersion, ScatterGather, walk
 from decikit.exceptions import EngineError
 from decikit.types.nested import struct_item
 
@@ -59,11 +59,13 @@ class Executable:
         self.engine = engine
         self.runner = runner
         self.lazy = lazy
+        # Off on a polars segment, which is handed the whole pipeline's document.
+        self.namespaces = True
         self.nodes = {c.id: NodeParams(c.node.origin.path, c.node.params) for c in plan.calls if c.node.params}
+        sgs = [r for r in walk(plan.root) if isinstance(r, ScatterGather)]
         # A scatter-gather node's hoisted child params validate and bundle like a call's, under its path.
-        for sg in _scatter_gathers(plan.root):
-            if sg.node.params:
-                self.nodes[sg.node.origin.path] = NodeParams(sg.node.origin.path, sg.node.params)
+        self.nodes |= {sg.node.origin.path: NodeParams(sg.node.origin.path, sg.node.params)
+                       for sg in sgs if sg.node.params}
         self.cache = ParamsCache()
         self._checked = Cache()
         self._latest = threading.local()
@@ -87,7 +89,7 @@ class Executable:
         # Only a struct output's annotation shapes its record; looking up any other per call hashes it,
         # and hashing a `Literal` of thousands of choices cost more than the rest of a record's run.
         self._structs = {k: v.annotation for k, v in self._results if struct_item(base_annotation(v.annotation))}
-        self._gathers = {sg.out.id: sg for sg in _scatter_gathers(plan.root)}
+        self._gathers = {sg.out.id: sg for sg in sgs}
         self._gathered = {k: self._gathers[v.id] for k, v in self._results if v.id in self._gathers}
         self._hidden = set(plan.drops) | {k for k, _ in self._results}
         self._record_path = row_steps_only(plan)
@@ -142,14 +144,12 @@ class Executable:
         run = RunParams(self.nodes, {} if params is None else params, self.cache, self.lazy)
         self._latest.report = run.report
         if run.key not in self._checked:
-            self._check_once(run, n)
+            once(self._checked, run.key, lambda: self._check(run, n))
         return run
 
-    def _check_once(self, run: RunParams, n: int) -> None:
-        once(self._checked, run.key, lambda: self._check(run, n))
-
     def _check(self, run: RunParams, n: int) -> bool:
-        check_namespaces(run.doc, self.nodes)
+        if self.namespaces:
+            check_namespaces(run.doc, self.nodes)
         if not self.lazy:
             for call_id in self.nodes:
                 run.bundle(call_id, n)
@@ -242,10 +242,9 @@ class Executable:
         exe.fallbacks()   # {"order/order_total": "reads 'items' as list[dict], which no kernel takes"}
         ```
         """
-        if not isinstance(self.runner, CompiledRunner):
+        if not isinstance(self.runner, SteppedRunner):
             return {}
-        if self.runner._plan is not self.plan:
-            self.runner._compile(self.plan, self.lazy)
+        self.runner._compile(self.plan, self.lazy)
         return self.runner.fallbacks()
 
     def warn_shadowed_tables(self, params: Mapping[str, Any] | None) -> None:
@@ -298,30 +297,13 @@ class Executable:
             dtype = gathered_dtype(self._gathered[name], self._gathers, {}, state.frame.schema)
         except EngineError:
             return s
-        return fitted(s, dtype)
+        cast = fitted(s, dtype)
+        return s if cast is None else cast
 
 
 def _declared(annotation: Any) -> pl.DataType | None:
     info = decimal_info(annotation)
     return pl.Decimal(38, info.scale) if info is not None else declared_dtype(annotation)
-
-
-def _scatter_gathers(r) -> Any:
-    if isinstance(r, ScatterGather):
-        yield r
-        yield from _scatter_gathers(r.body)
-        if r.accumulate is not None:
-            yield from _scatter_gathers(r.accumulate)
-    elif isinstance(r, Sequence):
-        for c in r.children:
-            yield from _scatter_gathers(c)
-    elif isinstance(r, Branch):
-        yield from _scatter_gathers(r.condition)
-        for a in r.arms:
-            yield from _scatter_gathers(a)
-    elif isinstance(r, Loop):
-        yield from _scatter_gathers(r.condition)
-        yield from _scatter_gathers(r.body)
 
 
 def _where(path: str, decl: ParamDecl) -> str:

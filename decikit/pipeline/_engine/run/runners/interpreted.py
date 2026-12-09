@@ -13,6 +13,7 @@ from decikit.exceptions import MissingInputError
 from decikit.pipeline._engine.compile.declared import check_output
 from decikit.pipeline._engine.compile.rows import build_rows, rows_needs_no_fill
 from decikit.pipeline._engine.ir.decls import Input, NullPolicy, base_annotation, stored_fill
+from decikit.pipeline._engine.params.validate import _local_view
 from decikit.pipeline._engine.run.params import RunParams
 from decikit.pipeline._engine.run.representations import span_objects
 from decikit.pipeline._engine.run.runners.base import Checkpoint
@@ -166,7 +167,7 @@ class InterpretedRunner:
                         append(node.fn(row, bundle, consts))
         except Exception as e:
             k = len(results)
-            _note(e, f"in step {node.origin.path}, row {k if scope.rows is None else int(scope.rows[k])}")
+            e.add_note(f"in step {node.origin.path}, row {k if scope.rows is None else int(scope.rows[k])}")
             raise
         if node.kind == "scalar" and len(node.outputs) == 1:
             results = [(r,) for r in results]
@@ -277,22 +278,13 @@ class InterpretedRunner:
         child_params = _forward_params(params, node.origin.path, node.hoist) if node.params else params
         yield from self._node(sg.body, elem_state, child_params, elem_scope)
         # Gather the body's writes back into a list column, one enriched list per row.
-        gathered = {v.name: (elem_state.read(v)[0].tolist(), elem_state.read(v)[1]) for v in sg.new_fields}
+        written = [(v.name, _item_values(elem_state, v)) for v in sg.new_fields]
         out_lists = np.empty(len(lists), object)
-        for r, row_list in enumerate(lists):
-            items = row_list or ()
-            lo = offsets[r]
-            out = []
-            for j, item in enumerate(items):
-                enriched = dict(item)
-                for v in sg.new_fields:
-                    values, valid = gathered[v.name]
-                    k = lo + j
-                    box = decimal_boxer(v.annotation)
-                    enriched[v.name] = (None if valid is not None and not valid[k]
-                                        else box(values[k]) if box else record_value(values[k], v.annotation))
-                out.append(enriched)
-            out_lists[r] = out
+        for r, row in enumerate(lists):
+            out_lists[r] = out = [dict(item) for item in row or ()]
+            for k, enriched in enumerate(out, offsets[r]):
+                for name, col in written:
+                    enriched[name] = col[k]
         state.write(sg.out, out_lists, scope.rows)
         scope.names[sg.out.name] = sg.out
 
@@ -324,10 +316,7 @@ class InterpretedRunner:
                    .agg(pl.col(col)))
         joined = idx.select(_PID).join(grouped, on=_PID, how="left")
         series = joined.get_column(col).fill_null([])
-        lists = series.to_list()
-        out_lists = np.empty(len(lists), object)
-        for i, row in enumerate(lists):
-            out_lists[i] = row
+        out_lists, _ = from_series(series)
         state.write(sg.out, out_lists, scope.rows)
         # Keep the gathered Series too, so downstream reads (the output frame, a `Columnar[Item]`
         # step) use its Arrow buffers instead of rebuilding them from the Python objects.
@@ -339,12 +328,17 @@ def _ignore(locator: str) -> None:
     pass
 
 
+def _item_values(state: State, v: NodeVersion) -> list:
+    # Each item's value of `v` as a step returns it: None where null, a Decimal boxed, a record a dict.
+    values, valid = state.read(v)
+    box = decimal_boxer(v.annotation) or (lambda x: record_value(x, v.annotation))
+    return [None if valid is not None and not valid[k] else box(x) for k, x in enumerate(values.tolist())]
+
+
 def _forward_params(params: RunParams, node_path: str, hoist: tuple[tuple[str, str], ...]) -> RunParams:
     # A child body's steps read params at their own nested paths; hoisting surfaces them at the
     # node's path in the document, so forward each hoisted value down into the child path it feeds.
-    local: Any = params.doc
-    for part in node_path.split("/"):
-        local = local.get(part, {}) if isinstance(local, Mapping) else {}
+    local = _local_view(params.doc, node_path)
     if not isinstance(local, Mapping) or not local:
         return params
     doc = copy.deepcopy(dict(params.doc))
@@ -358,16 +352,10 @@ def _forward_params(params: RunParams, node_path: str, hoist: tuple[tuple[str, s
     return RunParams(params.nodes, doc, params.cache, params.lazy)
 
 
-def _note(e: BaseException, text: str) -> None:
-    # The error keeps its type for `except`; the note shows under its traceback (Python 3.11+ only).
-    if hasattr(e, "add_note"):
-        e.add_note(text)
-
-
 def _argument(state: State, version: NodeVersion, decl: Input, rows: np.ndarray | None, path: str,
               node_kind: str = "scalar") -> np.ndarray:
     values, valid = state.read(version, None)
-    span = False
+    span = encoded = False
     item = columnar_item(decl.annotation) if values.dtype == object else None
     if values.dtype == object:
         if item is not None:
@@ -381,12 +369,13 @@ def _argument(state: State, version: NodeVersion, decl: Input, rows: np.ndarray 
             span = kind is Representation.RAW_BYTES
             if span:
                 values = state.representation(version, (kind, "objects"),
-                                              lambda v, s, a: _spans(decl.name, v))
+                                              lambda v, s, a: _string_input(decl.name, span_objects, v))
             elif kind is Representation.SEMANTIC_BYTES and node_kind == "scalar":
                 # `bytes` declares how a step reads a string column: as its UTF-8 bytes. A tree
                 # matches on the strings themselves, so only a scalar step is given the bytes.
+                encoded = True
                 values = state.representation(version, (kind, "encoded"),
-                                              lambda v, s, a: _encoded(decl.name, v))
+                                              lambda v, s, a: _string_input(decl.name, _encoded, v))
     if rows is not None:
         values = values[rows]
         valid = None if valid is None else valid[rows]
@@ -401,25 +390,25 @@ def _argument(state: State, version: NodeVersion, decl: Input, rows: np.ndarray 
         # A null span carries its own -1 length, which None would lose.
         return values
     if decl.null_policy is NullPolicy.MISSING_AS:
-        # A null row of a `Columnar[...]` input already reads as a row with no items.
-        return values if rows_needs_no_fill(decl, item is not None) else fill_missing(values, valid, stored_fill(decl))
+        # A null row of a `Columnar[...]` input already reads as a row with no items. A `bytes` input's
+        # fill is read as bytes too, as the compiled engines read it.
+        fill = _string_input(decl.name, _encoded, [stored_fill(decl)])[0] if encoded else stored_fill(decl)
+        return values if rows_needs_no_fill(decl, item is not None) else fill_missing(values, valid, fill)
     values = values.astype(object)
     values[missing] = None
     return values
 
 
-def _encoded(name: str, values: np.ndarray) -> np.ndarray:
+def _string_input(name: str, convert: Callable[..., np.ndarray], *args: Any) -> np.ndarray:
+    # A value a string read cannot take (bytes where text is read, a number) names the input it came from.
     try:
-        return np.array([v if v is None or isinstance(v, bytes) else str.encode(v) for v in values], object)
+        return convert(*args)
     except TypeError as e:
         raise TypeError(f"'{name}' is a string input: {e}") from None
 
 
-def _spans(name: str, values: np.ndarray) -> np.ndarray:
-    try:
-        return span_objects(values)
-    except TypeError as e:
-        raise TypeError(f"'{name}' is a string input: {e}") from None
+def _encoded(values: np.ndarray) -> np.ndarray:
+    return np.array([v if v is None or isinstance(v, bytes) else str.encode(v) for v in values], object)
 
 
 def _absent(state: State, version: NodeVersion) -> bool:
@@ -438,11 +427,8 @@ def _array(values: tuple, dtype: np.dtype, subject: Callable[[int], str]) -> tup
         return int64_array(list(values), subject), valid
     if dtype != object:
         return np.array(values, dtype), valid
-    # Filled one by one so a tuple or list value stays one element.
-    out = np.empty(len(values), object)
-    for i, v in enumerate(values):
-        out[i] = v
-    return out, valid
+    # Element by element, so a tuple or list value stays one element.
+    return np.fromiter(values, object, len(values)), valid
 
 
 def _emit_rows(kind: Kind, origin, scope: _Scope, m: int, *, step: int = 0) -> None:
@@ -462,7 +448,7 @@ def _frame(call: Call, state: State, scope: _Scope, bundle: tuple) -> None:
     try:
         out = node.fn(df, **{d.arg: b for d, b in zip(node.params, bundle)})
     except Exception as e:
-        _note(e, f"in frame step {path}")
+        e.add_note(f"in frame step {path}")
         raise
     if not isinstance(out, pl.DataFrame):
         raise TypeError(f"frame step {path} returned {type(out).__name__}, not a polars DataFrame")

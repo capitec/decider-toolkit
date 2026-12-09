@@ -6,20 +6,19 @@ from functools import partial
 from typing import Any, Iterable, Iterator, NamedTuple
 
 import numpy as np
-import polars as pl
 from numba.core.dispatcher import Dispatcher
 
 from decikit.exceptions import MissingInputError
 from decikit.pipeline._engine.compile import Fallback, Kernel, Packed, Unit, compile_plan, numpy_dtype
 from decikit.pipeline._engine.compile.kernel import NOT_WHOLE
 from decikit.pipeline._engine.compile.rows import build_ragged, build_rows, rows_needs_no_fill
-from decikit.pipeline._engine.compile.structs import build_struct, struct_schema
+from decikit.pipeline._engine.compile.structs import build_struct
 from decikit.pipeline._engine.ir.decls import Input, NullPolicy, base_annotation, is_typed, read_key, stored_fill
 from decikit.pipeline._engine.run.params import RunParams
 from decikit.pipeline._engine.run.representations import span_objects, spans
 from decikit.pipeline._engine.run.runners.base import Checkpoint
-from decikit.pipeline._engine.run.runners.interpreted import (InterpretedRunner, _absent, _Context, _emit_rows, _encoded, _note,
-                                                              _Scope)
+from decikit.pipeline._engine.run.runners.interpreted import (InterpretedRunner, _absent, _Context, _emit_rows, _encoded, _Scope,
+                                                              _string_input)
 from decikit.pipeline._engine.run.state import State, all_set, fill_missing
 from decikit.pipeline._engine.trace.envelope import Kind
 from decikit.exceptions import FallbackWarning, NotIntegralError, StrictCompileError
@@ -79,10 +78,6 @@ class SteppedRunner(InterpretedRunner):
         self._compiled = Compiled(None, {}, {}, {}, {}, {}, {}, {})
 
     @property
-    def _plan(self) -> Plan | None:
-        return self._compiled.plan
-
-    @property
     def units(self) -> dict[int, Unit]:
         return self._compiled.units
 
@@ -129,13 +124,9 @@ class SteppedRunner(InterpretedRunner):
                 fallbacks[path] = f"@allow_fallback: {unit.reason}" if unit.declared else unit.reason
                 if unit.declared:
                     continue
-                if compiled:
-                    if self.loud:
-                        warnings.warn(f"{path} runs compiled, one call per row outside the shared "
-                                      f"kernel: {unit.reason}", FallbackWarning, stacklevel=6)
-                    continue
-                message = f"{path} runs in Python, row by row: {unit.reason}"
-                if self.strict:
+                message = (f"{path} runs compiled, one call per row outside the shared kernel: {unit.reason}"
+                           if compiled else f"{path} runs in Python, row by row: {unit.reason}")
+                if self.strict and not compiled:
                     raise StrictCompileError(f"{message}; accept it with @allow_fallback, or run engine='interpreted'")
                 if self.loud:
                     warnings.warn(message, FallbackWarning, stacklevel=6)
@@ -227,7 +218,7 @@ class SteppedRunner(InterpretedRunner):
             if isinstance(e, NotIntegralError) and e.message == NOT_WHOLE:
                 # The kernel is shared by content, so its message can't name the step.
                 raise NotIntegralError(f"in {where}: {e.message}") from None
-            _note(e, f"in {where}")
+            e.add_note(f"in {where}")
             raise
         for v, _ in unit.writes:
             state.write(v, values[v.id], rows, valid.get(v.id))
@@ -274,7 +265,7 @@ def _boxed(decl: Input, row: bool, path: str, kernel: bool = False,
     # `(None, dtype)` for a boxed number, which is only ever cast.
     item = struct_item(decl.annotation)
     if item is not None:
-        fields = struct_schema(item)
+        fields = item_schema(item)
         return ("struct", fields), lambda values, source, alive: build_struct(fields, values, source, decl.name, path)
     item = columnar_item(decl.annotation)
     if item is not None:
@@ -291,22 +282,15 @@ def _boxed(decl: Input, row: bool, path: str, kernel: bool = False,
     if kind is Representation.RAW_BYTES:
         # The same key interpreted uses, so both share one built representation.
         if python:
-            return (kind, "objects"), lambda values, source, alive: span_objects(values)
-        return kind, partial(_spans, decl.name)
+            return (kind, "objects"), lambda values, source, alive: _string_input(decl.name, span_objects, values)
+        return kind, lambda values, source, alive: _string_input(decl.name, spans, values, alive, source)
     if annotation is bytes:
         # A semantic `bytes` step runs in Python and compares whole values, so give it real bytes:
         # the column is strings, and `bytes` declares how this step reads them.
-        return kind, lambda values, source, alive: _encoded(decl.name, values)
+        return kind, lambda values, source, alive: _string_input(decl.name, _encoded, values)
     # A step reading semantic strings runs one compiled call per row, which takes the Python
     # values as they are: numba types them as its own unicode.
     return kind, lambda values, source, alive: values
-
-
-def _spans(name: str, values: np.ndarray, source: pl.Series | None, alive: list) -> np.ndarray:
-    try:
-        return spans(values, None, alive, source)
-    except TypeError as e:
-        raise TypeError(f"'{name}' is a string input: {e}") from None
 
 
 def _declared(annotation: Any, row: bool) -> bool:
