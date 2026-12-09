@@ -8,6 +8,7 @@ bool and a nulled field cost a vectorised pass.
 from __future__ import annotations
 
 from functools import lru_cache
+from typing import NamedTuple
 
 import numpy as np
 import polars as pl
@@ -30,7 +31,7 @@ _FIELD_DTYPE = {13: np.dtype(np.float64), 12: np.dtype(np.float32),
 _STRING = (14, 35, 41)
 
 
-class Nested:
+class Nested(NamedTuple):
     """One `list<struct<...>>` column's flat field arrays and per-row bounds.
 
     `fields[k]` is field `k` of the whole column; row `i` owns
@@ -38,13 +39,10 @@ class Nested:
     view, so it must outlive them.
     """
 
-    __slots__ = ("fields", "starts", "stops", "view")
-
-    def __init__(self, fields: list[np.ndarray], starts: list[int], stops: list[int], view: FrameView):
-        self.fields = fields
-        self.starts = starts
-        self.stops = stops
-        self.view = view
+    fields: list[np.ndarray]
+    starts: list[int]
+    stops: list[int]
+    view: FrameView
 
 
 @lru_cache(maxsize=64)
