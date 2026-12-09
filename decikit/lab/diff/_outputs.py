@@ -101,14 +101,21 @@ def compare_frames(old: pl.DataFrame, new: pl.DataFrame, key: str | None = None,
         columns[name] = ColumnDiff(
             changed=int(mask.sum()), dtype_change=dtype_change, samples=_samples(labels.filter(mask), o, n),
             **_stats(o, delta))
-        tables.append(pl.DataFrame({label: labels.filter(mask), "column": name, "old": o.cast(pl.String),
-                                    "new": n.cast(pl.String), "delta": _as_float(delta, o.len())}))
+        tables.append(pl.DataFrame({label: labels.filter(mask), "column": name, "old": _text(o),
+                                    "new": _text(n), "delta": _as_float(delta, o.len())}))
     out = OutputDiff(rows_compared=old.height, rows_changed=int(any_changed.sum()), columns=columns,
                      added_columns=[c for c in new.columns if c not in old.columns],
                      removed_columns=[c for c in old.columns if c not in new.columns])
     out._table = pl.concat(tables) if tables else pl.DataFrame(
         schema={label: labels.dtype, "column": pl.String, "old": pl.String, "new": pl.String, "delta": pl.Float64})
     return out
+
+
+def _text(s: pl.Series) -> pl.Series:
+    try:
+        return s.cast(pl.String)
+    except pl.exceptions.PolarsError:  # List and similar types have no String cast
+        return pl.Series(s.name, [None if v is None else str(v) for v in s.to_list()], dtype=pl.String)
 
 
 def _as_float(delta: pl.Series | None, n: int) -> pl.Series:
@@ -123,7 +130,11 @@ def _mask(old: pl.Series, new: pl.Series, rtol: float, atol: float) -> pl.Series
 
 
 def _delta(old: pl.Series, new: pl.Series) -> pl.Series | None:
-    return new - old if old.dtype.is_numeric() and new.dtype.is_numeric() else None
+    if not (old.dtype.is_numeric() and new.dtype.is_numeric()):
+        return None
+    if old.dtype.is_integer() and new.dtype.is_integer():  # unsigned and narrow ints would wrap
+        old, new = old.cast(pl.Int64), new.cast(pl.Int64)
+    return new - old
 
 
 def _stats(old: pl.Series, delta: pl.Series | None) -> dict[str, Any]:
@@ -133,7 +144,7 @@ def _stats(old: pl.Series, delta: pl.Series | None) -> dict[str, Any]:
     d, base = delta.filter(ok), old.filter(ok)
     if d.is_empty():
         return {}
-    rel = (d.abs() / base.abs()).filter(base != 0)
+    rel = (d.cast(pl.Float64).abs() / base.cast(pl.Float64).abs()).filter(base != 0)
     return {"max_abs": d.abs().max(), "mean_delta": float(d.mean()),
             "max_rel": float(rel.max()) if not rel.is_empty() else None}
 
