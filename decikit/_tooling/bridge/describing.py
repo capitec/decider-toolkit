@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ast
+import dataclasses
 import hashlib
 import inspect
 import re
@@ -19,6 +20,16 @@ def assignment_lines(file):
             for t in n.targets if isinstance(t, ast.Name)}
 
 
+def _inside(step):
+    # Every step held in a member field (flow steps, branch arms, loop bodies, each items, optimise parts).
+    for f in dataclasses.fields(step) if dataclasses.is_dataclass(step) else ():
+        value = getattr(step, f.name)
+        for m in value if isinstance(value, tuple) else (value,):
+            if isinstance(m, Step):
+                yield m
+                yield from _inside(m)
+
+
 def find_pipelines(mod, file):
     """Pipeline candidates in `file`: module-level steps and zero-arg factories.
 
@@ -32,7 +43,7 @@ def find_pipelines(mod, file):
               for t in n.targets if isinstance(t, ast.Name)}
     defs = {n.name: n.lineno for n in tree.body if isinstance(n, ast.FunctionDef)}
     steps = {k: v for k, v in vars(mod).items() if isinstance(v, Step) and not k.startswith("_")}
-    contained = {id(s) for top in steps.values() for _, s in top.walk() if s is not top}
+    contained = {id(s) for top in steps.values() for s in _inside(top)}
     candidates = []
     for k, v in steps.items():
         if id(v) in contained:
