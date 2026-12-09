@@ -372,10 +372,10 @@ A separate web application for editing decision trees: a FastAPI backend (`backe
 
 ## Guarantees and how they are tested
 
-- A run in the bridge matches compiled runs exactly. `tests/bridge/test_parity.py` debugs a flow through the bridge and compares it with `run()` on the frame and on each record in interpreted, stepped and fused modes using `decikit.testing.equivalence.assert_equivalent` (NaN equals NaN, nothing else is approximate). See [Diff and equivalence](../guides/pipeline/diff-and-equivalence.md).
-- The protocol round-trips over real stdio (`test_the_stdio_protocol_round_trips`), and the one-shot form answers datasets from the project's working directory (`test_the_json_lines_protocol_answers_datasets_from_the_project_cwd`).
-- A failing step is reported, not fatal: the reply carries `error` and the events hold the `Error` (`test_a_failing_step_is_reported_not_fatal`).
-- The bridge lives inside `decikit`, launched as `python -m decikit._tooling.bridge`, with no separate distribution (`tests/bridge/test_relocation.py`).
+- The bridge runs flows on the interpreted engine, and an untouched interpreted `Session` outputs what `run()` does (`tests/lab/debug/test_session.py::test_an_untouched_session_outputs_what_run_does`).
+- A reply holding NaN or an infinity is valid JSON (`tests/_tooling/bridge/test_bridge_serve.py::test_a_reply_holding_nan_or_infinity_is_valid_json`), and a bad line is answered while the next request is still served (`test_a_bad_line_is_answered_and_the_next_request_still_served` in the same file).
+- A failing step is reported, not fatal: the reply carries `error` and the events hold the `Error`.
+- The bridge lives inside `decikit`, launched as `python -m decikit._tooling.bridge`, with no separate distribution.
 
 The extension is tested at four levels: pytest for the bridge, a DAP test client for the old adapter, `@vscode/test-electron` with mocha inside the editor for activation and commands, and Playwright driving the editor binary headless (`--ozone-platform=headless`) for what a person sees, with screenshots. `pnpm test` in `ui/vscode` runs the TypeScript unit tests (YAML outline and edits, breakpoint and pause mapping); `pnpm test:vscode` runs inside VS Code.
 

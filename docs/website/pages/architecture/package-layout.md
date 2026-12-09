@@ -31,7 +31,7 @@ There are no compatibility shims. When a name moves, its callers change in the s
 *A thin public package. `decikit.lab.checks` exports eleven names; six private files hold the code.*
 </div>
 
-Rule 2 has a few deliberate exceptions where a module is itself the public unit. `decikit.ops` is a package of public
+Rule 2 has a few deliberate exceptions where a module is itself the public unit. `decikit.types` is a package of public
 modules (`text`, `decimal`, `nested`, `measures`), because a function is reached through its module
 (`decimal.round(...)`). The document grammars are public too: `decikit.steps.trees.schema` (a package) and
 `decikit.steps.tables.schema` (a module) hold the classes you build a tree or table from in Python. And
@@ -47,7 +47,7 @@ Each top-level unit (a package or a top-level module) has a layer, written as `L
 | L3 libraries | `lab`, `credit` | everything done to a flow away from serving; `credit` is mapped but not built yet |
 | L2 | none | the numbering skips it |
 | L1 core | `__init__`, `steps`, `ir`, `trace`, `debug`, `config`, `_engine` | write, run and debug a pipeline; the versioned config store |
-| L0 foundation | `exceptions`, `_registry`, `_serde`, `ops`, `_settings`, `_suggest` | what every layer above may use |
+| L0 foundation | `exceptions`, `_registry`, `_serde`, `types`, `_settings`, `_suggest` | what every layer above may use |
 
 The real import graph, counted from the source with the test's own AST walker, looks like this. Each number is the
 count of import statements from one unit into another, lazy imports inside functions included:
@@ -55,13 +55,13 @@ count of import statements from one unit into another, lazy imports inside funct
 | From | Imports (statements) |
 |---|---|
 | `__init__` | `steps` 20, `_engine` 6, `exceptions` 2, `_serde` 1, `lab` 1 |
-| `steps` | `_engine` 77, `exceptions` 12, `_serde` 6, `_registry` 2, `_suggest` 2, `ops` 1 |
-| `_engine` | `ops` 24, `exceptions` 14, `steps` 10, `_suggest` 5, `_registry` 1, `_serde` 1 |
+| `steps` | `_engine` 77, `exceptions` 12, `_serde` 6, `_registry` 2, `_suggest` 2, `types` 1 |
+| `_engine` | `types` 24, `exceptions` 14, `steps` 10, `_suggest` 5, `_registry` 1, `_serde` 1 |
 | `ir`, `trace`, `debug` | `_engine` 41 |
 | `config` | `_registry` 1 |
-| `lab` | `ir` 45, `steps` 39, `_engine` 19, `exceptions` 13, `_registry` 9, `__init__` 4, `ops` 3, `_settings` 2, `_suggest` 1, `debug` 1 |
-| `serving` | `exceptions` 7, `ops` 3, `steps` 3, `__init__` 2, `config` 2, `_settings` 1, `ir` 1 |
-| `_tooling` | `lab` 47, `_engine` 14, `steps` 10, `ir` 8, `__init__` 6, `serving` 5, `exceptions` 4, `config` 2, `ops` 2, `_settings` 1, `trace` 1 |
+| `lab` | `ir` 45, `steps` 39, `_engine` 19, `exceptions` 13, `_registry` 9, `__init__` 4, `types` 3, `_settings` 2, `_suggest` 1, `debug` 1 |
+| `serving` | `exceptions` 7, `types` 3, `steps` 3, `__init__` 2, `config` 2, `_settings` 1, `ir` 1 |
+| `_tooling` | `lab` 47, `_engine` 14, `steps` 10, `ir` 8, `__init__` 6, `serving` 5, `exceptions` 4, `config` 2, `types` 2, `_settings` 1, `trace` 1 |
 | `_registry` | `_suggest` 1, `exceptions` 1 |
 | `_settings` | `config` 1 |
 | `__main__` | `_tooling` 1 |
@@ -79,7 +79,7 @@ flowchart TB
     facades --> engine["L1 · _engine"]:::engine
     steps --> engine
     serving --> config["L1 · config"]:::data
-    engine --> found["L0 · exceptions · ops · _registry<br/>_serde · _settings · _suggest"]:::neutral
+    engine --> found["L0 · exceptions · types · _registry<br/>_serde · _settings · _suggest"]:::neutral
     config --> found
     classDef authoring fill:#fff1e0,stroke:#f57c00,color:#7c2d00,stroke-width:1.5px;
     classDef ir fill:#dbeafe,stroke:#2563eb,color:#1e3a8a,stroke-width:1.5px;
@@ -109,7 +109,7 @@ import); the rest holds today but no test checks it.
 | The authoring namespace | `decikit` (31 names) | what you write in a pipeline file; one canonical path per name |
 | Companion packages, one per task | `decikit.lab.checks`, `decikit.lab.diff`, `decikit.serving`, `decikit.config` | small `__all__` (at most 25 names unless allowlisted) |
 | Facades over the engine | `decikit.ir`, `decikit.trace`, `decikit.debug` | the engine's types for step authors and tools, without importing `_engine` |
-| Public modules | `decikit.ops.decimal`, `decikit.steps.tables.schema`, `decikit.lab.experiments.callbacks` | the module is the unit users import |
+| Public modules | `decikit.types.decimal`, `decikit.steps.tables.schema`, `decikit.lab.experiments.callbacks` | the module is the unit users import |
 | Private | `decikit.pipeline._engine`, `decikit._registry`, `decikit._tooling`, any `_file.py` | no stability promise; tests may import it |
 
 `__all__` alone hides nothing: `dir()` and deep imports still work. The underscore is what IDEs, `help()` and the docs
@@ -119,7 +119,7 @@ public by design").
 
 `import decikit.pipeline` stays light. `decikit/pipeline/__init__.py` resolves `Engine`, `Executable`, `TreeConfig`,
 `DecisionTableConfig` and `ScorecardConfig` through a module `__getattr__` on first use, because their modules import
-numba; `decikit.ops` does the same for `Currency` and `Decimal`.
+numba; `decikit.types` does the same for `Currency` and `Decimal`.
 
 ## Every package and file
 
@@ -140,19 +140,24 @@ Directories that hold no Python file are left out, except the non-Python assets 
 | `_settings.py` | L0 | `DECIKIT_*` environment settings, read lazily by `get_settings()` |
 | `_suggest.py` | L0 | did-you-mean suggestions for error messages |
 
-[Foundation packages](foundation.md) covers the L0 files and `ops/` and `_serde/` in depth.
+[Foundation packages](foundation.md) covers the L0 files and `types/` and `types/_serde/` in depth.
 
-### `ops/` (L0, public)
+### `types/` (L0, public)
 
 | File | Purpose |
 |---|---|
 | `__init__.py` | re-exports each domain's type: `Text`, `Currency`, `Decimal`, `Columnar`, `Struct`, `Percent`, `Duration`, `FieldMetadata` |
-| `text.py` | `Text`, a string a compiled step reads in place as UTF-8 bytes |
-| `decimal.py` | `Decimal`, `Currency`, `Rounding`, `round`, `round_float` |
+| `text/__init__.py` | `Text`, a string a compiled step reads in place as UTF-8 bytes |
+| `decimal/__init__.py` | `Decimal`, `Currency`, `Rounding`, `round`, `round_float` |
 | `nested.py` | `Columnar[Item]` and `Struct[Item]` markers for list and struct columns |
 | `measures.py` | `FieldMetadata`, `Percent`, `Duration`, `DecimalSpec`, `metadata_of` |
+| `bins.py`, `variables.py`, `data_frame.py` | `Bins`, `Bin`, `ScoredBin`; `SpecialValue`; aliases for the polars, pandas and Spark frame types |
+| `_numba.py` | imports the three `_operators` modules for their registrations and computes `SALT` |
+| `_operators.py`, `decimal/_operators.py`, `text/_operators.py` | the numba overloads that make kernels answer as Python does |
+| `decimal/_numba.py`, `text/_numba.py` | the numba `DecimalType` and `SpanType` |
+| `numba_intrinsics.py` | intrinsics that load from, and call through, raw addresses |
 
-### `_serde/` (L0, private)
+### `types/_serde/` (L0, private)
 
 | File | Purpose |
 |---|---|
@@ -250,8 +255,6 @@ See [Config store](config-store.md).
 | `compile/packed.py` | `compile_packed`: a branch or loop as one kernel |
 | `compile/fingerprint.py` | content fingerprints of functions, `cpu_target` |
 | `compile/outputs.py`, `rows.py`, `structs.py`, `sink.py` | output storage, `Columnar[Item]`, `Struct[Item]`, growable output buffers |
-| `compile/span.py`, `decimal_type.py` | the numba `SpanType` and `DecimalType` |
-| `compile/semantics/` | `numbers.py`, `strings.py`, `decimals.py`: overloads that make kernels answer as Python does; `SALT` |
 | `boundary/extract.py`, `dtypes.py`, `errors.py` | frame extraction, dtype rules, Arrow errors |
 | `boundary/_arrow/` | the nanoarrow shim: `_build.py` (compile with `cc`), `_shim.py` (ctypes), `view.py`, `plan.py`, `kernels.py`, `intrinsics.py`, `nested.py`, `doctor.py`; `c/shim.c` and `vendor/nanoarrow/` |
 | `debug/session.py` | `Session` |
@@ -292,8 +295,7 @@ See [Serving](serving.md), [Tooling](tooling.md) and [Editor bridge](editor-brid
 
 ## How the tests enforce it
 
-`uv run pytest tests/test_conventions.py -q` runs eleven tests. All of them read source with `ast`; none imports the
-package except the salt test.
+`uv run pytest tests/test_conventions.py -q` runs nine tests. All of them read source with `ast`.
 
 | Test | Checks | Allowlist |
 |---|---|---|
@@ -306,8 +308,6 @@ package except the salt test.
 | `test_imports_only_go_down_the_layer_map` | no import from a lower layer into a higher one | `UPWARD_IMPORT` (2) |
 | `test_no_import_cycles_between_packages_in_a_layer` | no cycle between units of one layer | `LAYER_CYCLE` (2) |
 | `test_runners_and_executable_keep_no_per_call_state` | runner and `Executable` methods never write `self` outside `__init__` and the locked compile | `SHARED_STATE` (1) |
-| `test_kernel_decorators_live_in_the_kernel_library` | `@overload` and `@intrinsic` only in `_engine/compile/semantics/`; `@register_jitable` there or in `ops/` | `KERNEL_DECORATOR` (5) |
-| `test_cache_salt_covers_every_semantics_span_decimal_type_and_ops_file` | `SALT` hashes every file it must | none |
 
 Every allowlist test also fails on a stale entry, so an allowlist can only shrink. Each import is classified like this:
 
@@ -388,7 +388,7 @@ Engines are a registry root (`Engine`), so a package can add one; the IR node ty
 ```mermaid
 flowchart TB
     q["new code"]:::neutral --> a{"needed by every layer,<br/>imports nothing above L0?"}:::ir
-    a -->|yes| l0["L0: exceptions, ops,<br/>or a private _module"]:::neutral
+    a -->|yes| l0["L0: exceptions, types,<br/>or a private _module"]:::neutral
     a -->|no| b{"part of writing or<br/>running a pipeline?"}:::ir
     b -->|"a step type"| st["steps/ (built-in) or a<br/>ConfigurableStep plugin"]:::authoring
     b -->|"how the IR runs"| en["_engine/"]:::engine
@@ -406,8 +406,8 @@ flowchart TB
 
 | Feature | Goes in | Because |
 |---|---|---|
-| a function users call inside a step, compiled too | `decikit/ops/<domain>.py`, written once with `@register_jitable` | the kernel-decorator test allows it there, and the salt covers the file |
-| an operator or builtin that must answer as Python does in a kernel | `_engine/compile/semantics/` | the only place `@overload` and `@intrinsic` may live |
+| a function users call inside a step, compiled too | `decikit/types/<domain>/__init__.py`, written once with `@register_jitable` | one source for the Python and the kernel side |
+| an operator or builtin that must answer as Python does in a kernel | `decikit/types/<domain>/_operators.py` | the overloads sit beside their type, and the salt covers every `_operators.py` |
 | a new kind of configurable step | `steps/<name>/` with a thin `__init__.py` and a lazy alias in `_configurable.py` | the built-ins use the same extension point as a plugin |
 | a new check | `lab/checks/_builtin/<family>.py` and an alias in the lazy table in `_base.py` | checks are registry modules with stable codes |
 | a new experiment metric, plot or report block | `lab/experiments/metrics/`, `plots/` or `report/` | each is a registry root that experiment JSON names |

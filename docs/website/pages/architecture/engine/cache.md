@@ -131,7 +131,7 @@ The two additions close gaps in numba's own key:
   HIT returning the pre-edit answer (49.39775 instead of 49.29765). `fingerprint` hashes the
   constants.
 - numba's key covers the step's own bytecode and none of the overloads its code calls. `SALT` covers
-  every file under `compile/semantics/`, `span.py`, `decimal_type.py` and `decikit/ops/`, so an
+  every `_numba.py` and `_operators.py` under `decikit/types/` and `numba_intrinsics.py`, so an
   edit to how `round` or a `Decimal` compiles misses every step once
   ([kernel semantics](kernels.md) lists the files).
 

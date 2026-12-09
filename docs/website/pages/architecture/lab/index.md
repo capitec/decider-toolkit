@@ -31,7 +31,7 @@ imports run one way, so they share a parent that also owns the refs and `describ
 
 In the layer map that `tests/test_conventions.py` enforces, `lab` sits in layer 3 (libraries). It may import the
 core (layer 1: `decikit`, `steps`, `ir`, `debug`, `_engine`) and the foundation (layer 0: `exceptions`,
-`_registry`, `_settings`, `ops`, `_suggest`). It may not import `serving` or `_tooling` (layer 4), which are the
+`_registry`, `_settings`, `types`, `_suggest`). It may not import `serving` or `_tooling` (layer 4), which are the
 consumers. Inside the layer, imports only have to be acyclic.
 
 <div class="diagram" markdown>

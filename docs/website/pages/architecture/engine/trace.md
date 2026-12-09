@@ -113,7 +113,7 @@ flowchart TB
     class K,L,M tooling
 ```
 
-The sink and its table travel in `_Context`, built per call and handed down through every `_Scope`. They used to be stored on the runner, set at the start of `iterate` and cleared at the end; two overlapping calls on one executable then sent events to the wrong sink. That was one of the races found in the thread-safety audit (see [Concurrency](concurrency.md)), and `tests/serving/test_concurrency.py` now checks that each traced call gets exactly its own events.
+The sink and its table travel in `_Context`, built per call and handed down through every `_Scope`. They used to be stored on the runner, set at the start of `iterate` and cleared at the end; two overlapping calls on one executable then sent events to the wrong sink. That was one of the races found in the thread-safety audit (see [Concurrency](concurrency.md)).
 
 Driver-side events come from `_emit_rows(kind, origin, scope, m, step=...)`, which calls `trace.emit` once per row in scope and maps the scope's local row index to the record index through `scope.rows`. In-kernel events are written only at a plain top-level scope: no row subset, no arm, no iteration. A packed branch or loop carries its own arm and iteration inside the kernel. A single-call kernel inside an arm has neither, and its buffer's row-major offsets would label the wrong records, so the stepped runner emits its `STEP` events from Python instead.
 

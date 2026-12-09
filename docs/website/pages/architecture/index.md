@@ -387,7 +387,7 @@ flowchart LR
 | Page | What it covers |
 |---|---|
 | [Package layout](package-layout.md) | every package and file in `decikit/`, the layer rule and how the tests enforce it |
-| [Foundation packages](foundation.md) | `ops`, `_serde`, `_registry`, `_settings`, `_suggest` and the exception hierarchy |
+| [Foundation packages](foundation.md) | `types`, `_serde`, `_registry`, `_settings`, `_suggest` and the exception hierarchy |
 | [Steps and the IR](steps-and-ir.md) | the Step classes, how each one lowers to IR, `step_map` and origins |
 | [The engine](engine/index.md) | how the engine's parts fit, from IR to `Executable` |
 | [IR internals](engine/ir.md) | the node classes, declarations, ids, origins and validation |

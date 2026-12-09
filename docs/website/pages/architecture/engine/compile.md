@@ -550,6 +550,6 @@ A new value type for kernels touches several places at once, which the money inv
 for `Decimal`: a numba type with a data model and casts, a source tag or wrap in `kernel.py` so
 every source kind (column, optional column, result, variable, param) carries it, the probe type in
 `njit.py`, `Layout.spec` for scalar sources and params, the Python side in `Fallback.run`, and the
-overloads under `semantics/`, whose files feed the cache `SALT`. Add a packed test asserting that a
+overloads in the type's `_operators.py` under `decikit/types/`, whose files feed the cache `SALT`. Add a packed test asserting that a
 branch and a loop over the new type land in `exe.runner.packed`: a type error inside a packed
 kernel only drops the packing, and answers stay right, so nothing else shows it.

@@ -5,47 +5,43 @@ frame or a record. Plain numba does not guarantee that: it rounds halves differe
 `x ** n` by repeated squaring, has no fixed-point decimal and types a string as its own unicode
 object. Kernel semantics is the set of numba types and overloads that close those gaps, plus the
 rules for nulls that every runner applies the same way. It lives in
-`decikit/_engine/compile/semantics/`, `compile/decimal_type.py`, `compile/span.py` and the user
-types in `decikit/ops/`.
+`decikit/types/`: the `_numba.py` and `_operators.py` files of each value type, and `numba_intrinsics.py`.
 
 How steps become kernels is on [compilation](compile.md). How cached machine code is invalidated
 when these overloads change is on [the compile cache](cache.md). The user side of the same
 material, with runnable examples, is in [types and money](../../guides/pipeline/types-and-money.md).
 
-## The semantics registry
+## The overload registry
 
-`compile/semantics/__init__.py` imports three modules for their side effects. Each registers numba
+`decikit/types/_numba.py` imports three `_operators` modules for their side effects. Each registers numba
 overloads with `target="cpu"`, which outrank numba's generic builtins for the same operator:
 
 | Module | Registers |
 |---|---|
-| `types/decimal/_operators.py` | `round(x, ndigits)` on a float and an int; `x ** n` and `x **= n` on a float and an int |
-| `semantics/decimals.py` | every operator, `abs`, `min`, `max`, `float`, `int`, `bool`, the `Decimal(...)` and `Currency(...)` constructors, `.raw`, and `decimal.round` on `DecimalType` |
-| `semantics/strings.py` | `==`, `!=`, `len`, `in`, `startswith`, `endswith` and `[]` on `SpanType` |
+| `types/_operators.py` | `int`, `math.floor`, `math.ceil`, `math.trunc` and one-argument `round` on a float, which raise where CPython does; `n ** k` and `n **= k` on two ints |
+| `types/decimal/_operators.py` | every operator, `abs`, `min`, `max`, `float`, `int`, `bool`, the `Decimal(...)` and `Currency(...)` constructors, `.raw`, and `decimal.round` on `DecimalType`; also `round(x, n)` and `x ** n` on a float |
+| `types/text/_operators.py` | `==`, `!=`, `len`, `in`, `startswith`, `endswith` and `[]` on `SpanType` |
 
-`compile/njit.py` imports the package before it compiles anything, so the overloads are in place
+`compile/njit.py` imports `decikit.types._numba` before it compiles anything, so the overloads are in place
 for the first step. They are global to the process: once `decikit.pipeline._engine.compile` is imported, a
 plain `@njit` function written outside any pipeline gets them too. Every overload is keyed on its
 own type (`DecimalType`, `SpanType`) or on float operands, so plain int arithmetic, tuples and
 arrays keep numba's own behaviour.
 
-The same import computes `SALT`, a sha256 over the bytes of every file whose code can change what a
-step compiles to. The file list is found by walking, so a new file under `semantics/` or `ops/` is
-covered without anyone listing it:
+The same import computes `SALT`, a sha256 over the bytes of every file that registers overloads or
+intrinsics: every `_numba.py` and `_operators.py` under `decikit/types/`, plus `numba_intrinsics.py`.
+The file list is found by walking, so a new type's files are covered without anyone listing them. `SALT`
+is the package version, a dash and that sha256. A sample (the hash changes with the code):
 
 ```text
-6c966223198695dd5fc65fcf4f55149d4a6e64cc5e88de7143fe85af3b604a6a
-decikit/_engine/compile/decimal_type.py
-decikit/_engine/compile/semantics/__init__.py
-decikit/_engine/compile/semantics/decimals.py
-decikit/_engine/compile/semantics/numbers.py
-decikit/_engine/compile/semantics/strings.py
-decikit/_engine/compile/span.py
-decikit/ops/__init__.py
-decikit/ops/decimal.py
-decikit/ops/measures.py
-decikit/ops/nested.py
-decikit/ops/text.py
+0.3.2-d2e6d87356cbcef0c1a7f5e0e7f48017735649d57d93fed827b50dd61fca7995
+decikit/types/_numba.py
+decikit/types/_operators.py
+decikit/types/decimal/_numba.py
+decikit/types/decimal/_operators.py
+decikit/types/numba_intrinsics.py
+decikit/types/text/_numba.py
+decikit/types/text/_operators.py
 ```
 
 numba's disk cache keys a step by the step's own bytecode, so an edit to an overload would
@@ -54,7 +50,7 @@ cache index key, and [the cache page](cache.md) shows where.
 
 ```mermaid
 flowchart TD
-    files["semantics/*.py, span.py,<br/>decimal_type.py, ops/*.py"]:::foundation --> imp["import decikit.pipeline._engine.compile"]:::engine
+    files["types/**/_numba.py, _operators.py,<br/>numba_intrinsics.py"]:::foundation --> imp["import decikit.types._numba"]:::engine
     imp --> reg["@overload(..., target='cpu')<br/>registered process-wide"]:::engine
     imp --> salt["SALT = sha256(file bytes)"]:::engine
     reg --> step["every njit step and kernel<br/>compiled afterwards"]:::engine
@@ -81,8 +77,8 @@ plain numba round(2.675, 2) = 2.68   CPython: 2.67
 plain numba round(0.125, 2) = 0.12   CPython: 0.12
 ```
 
-With `decikit.pipeline._engine.compile` imported, the same `@njit` function prints `2.67`. The overload calls
-`decimal.round(x, n, Rounding.HALF_EVEN)`, which is `round_float` in `decikit/ops/decimal.py`, one
+With `decikit.types._numba` imported (`compile/njit.py` does it), the same `@njit` function prints `2.67`. The overload calls
+`decimal.round(x, n, Rounding.HALF_EVEN)`, which is `round_float` in `decikit/types/decimal/__init__.py`, one
 `@register_jitable` body that runs in Python and in a kernel. It splits `x * 10**n` into a double
 and its exact error with Dekker's two-product (no fused multiply-add needed), then decides the
 rounding from both parts. Negative `n` rounds to tens and hundreds; NaN and infinities pass
@@ -92,7 +88,7 @@ that limit).
 
 `decimal.round(x, n, mode)` exposes the same function with `HALF_UP` (the default),
 `HALF_EVEN` and `DOWN`. The mode is an int, so one compiled step serves every mode.
-`tests/pipeline/_engine/compile/test_cpython_math.py` and `tests/ops/test_decimal.py` compare it against the
+`tests/pipeline/_engine/compile/test_cpython_math.py` and `tests/types/test_decimal.py` compare it against the
 standard library `decimal` on the exact double, for ties, random values and values near 2**53.
 
 ### `x ** n`
@@ -234,12 +230,12 @@ allowed`) in the middle of it.
 
 A `Text` input is a string read in place. In a kernel its value is a `SpanType`: the
 `(address, byte length)` of its UTF-8 bytes in Arrow memory, 16 bytes, with length -1 for a null.
-It has its own numba type for two reasons, both written down in `span.py`. Overloading `==` on the
+It has its own numba type for two reasons, both written down in `decikit/types/text/_numba.py`. Overloading `==` on the
 bare `UniTuple(int64, 2)` would capture every unrelated pair of ints in a step, so `(1, 2) == (1, 2)`
 would answer False. And numba rewrites `len(t)` on a tuple argument to the constant 2 before type
 inference, where no overload can reach it.
 
-The overloads in `semantics/strings.py`:
+The overloads in `decikit/types/text/_operators.py`:
 
 - `==` and `!=` compare byte for byte with `load_u8`. A literal is lowered as one constant byte
   array; a span compares against another span, a module-level `str` constant or a `str` param.
@@ -253,7 +249,7 @@ The overloads in `semantics/strings.py`:
   feature does.
 
 Outside a kernel the same column is a `SpanArray` (a numpy view with the `SPAN_DTYPE` record
-`(address, length)`), whose elements read back as `decikit.ops.Text` objects. `Text` answers the same
+`(address, length)`), whose elements read back as `decikit.types.Text` objects. `Text` answers the same
 operations in Python, so the Python fallback and interpreted mode agree with the kernel:
 
 ```python
@@ -282,7 +278,7 @@ a string and numbered values differently per worker.
 
 ## Nested values
 
-`Struct[Item]` and `Columnar[Item]` (in `decikit/ops/nested.py`) carry list and struct columns into
+`Struct[Item]` and `Columnar[Item]` (in `decikit/types/nested.py`) carry list and struct columns into
 a kernel in shapes numba reads without Python objects.
 
 <div class="diagram" markdown>
@@ -390,9 +386,8 @@ copies has no validity, so a null in it sends that launch down the unpacked path
 
 ## Extending
 
-A new overload goes in a module under `semantics/`, keyed on its own numba type so it captures
-nothing else, with a `@register_jitable` body shared with the Python side where possible. Being
-under `semantics/` puts it in `SALT` without further work (`tests/test_conventions.py` checks that every semantics, span, decimal type and ops file is
-covered). Add a test that runs the operation in every mode and compares
+A new overload goes in the `_operators.py` of its type under `decikit/types/`, keyed on its own numba type so it captures
+nothing else, with a `@register_jitable` body shared with the Python side where possible. Any `_numba.py`
+or `_operators.py` under `decikit/types/` is in `SALT` without further work. Add a test that runs the operation in every mode and compares
 with the Python answer over an edge corpus, as `tests/pipeline/_engine/compile/test_decimal_kernels.py` does for
 decimals.

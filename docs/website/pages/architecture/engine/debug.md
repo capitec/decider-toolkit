@@ -520,7 +520,7 @@ The editor bridge (`decikit/_tooling/bridge/bridge.py`) speaks its own JSON-line
 
 ## Thread safety
 
-`Session` is not thread-safe: one session per thread. `pause()` is the one exception and only sets a flag. A session may be opened from an `Executable` that is serving other threads: it shallow-copies the runner, the shared part of the copy is the runner's immutable compiled snapshot, and `visit` and `skip` are only ever set on the copy. `tests/serving/test_concurrency.py` opens a session on a shared executable under load and checks that neither side disturbs the other. [Concurrency](concurrency.md) has the full contract.
+`Session` is not thread-safe: one session per thread. `pause()` is the one exception and only sets a flag. A session may be opened from an `Executable` that is serving other threads: it shallow-copies the runner, the shared part of the copy is the runner's immutable compiled snapshot, and `visit` and `skip` are only ever set on the copy. [Concurrency](concurrency.md) has the full contract.
 
 ## Debugging the debugger
 
@@ -530,7 +530,7 @@ The editor bridge (`decikit/_tooling/bridge/bridge.py`) speaks its own JSON-line
 - `session.state.versions("name@*")` lists every version of a name, overrides included, with its producer.
 - `session._keys` is the snapshot reload compares against; `keys(resolve(new), step_map(new))` gives the other side, and the first differing tuple is where a reload will restart.
 
-The tests are in `tests/lab/debug/`: `test_session.py` (interpreted stepping, breakpoints, `set`, rewind, row-node visits), `test_session_modes.py` (stepped and fused), `test_session_edit.py` (`replace` and `delete`), `test_session_reload.py` (reload, `watch` in an IPython shell, `ModuleWatcher` on real files) and `test_session_wire.py` (JSON round trips). `Controls` is tested in `tests/bridge/test_controls.py`.
+The tests are in `tests/lab/debug/`: `test_session.py` (interpreted stepping, breakpoints, `set`, rewind, row-node visits), `test_session_modes.py` (stepped and fused), `test_session_edit.py` (`replace` and `delete`), `test_session_reload.py` (reload, `watch` in an IPython shell, `ModuleWatcher` on real files) and `test_session_wire.py` (JSON round trips).
 
 ## Why it is shaped this way
 
