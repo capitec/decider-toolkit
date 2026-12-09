@@ -300,7 +300,7 @@ def _boxed(decl: Input, row: bool, path: str, kernel: bool = False,
 
 def _spans(name: str, values: np.ndarray, source: pl.Series | None, alive: list) -> np.ndarray:
     try:
-        return spans(values, None, alive, source)
+        return spans(values, alive, source)
     except TypeError as e:
         raise TypeError(f"'{name}' is a string input: {e}") from None
 
