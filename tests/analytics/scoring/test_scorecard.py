@@ -103,6 +103,31 @@ def test_a_missing_value_scores_the_missing_bin_and_an_unseen_level_the_default(
     assert points(card, {"tier": "platinum"}) == pytest.approx(card["tier"].default_points)
 
 
+def test_a_nan_scores_the_missing_bins_points_in_every_form(card):
+    missing = {f: b.bins[-1].points for f, b in card.items()}
+    assert card["age"].bins[-1].special is not None
+    frame = pl.DataFrame({"age": [math.nan, None], "income": [math.nan, None]})
+
+    out = apply_scorecard(frame, card)
+
+    assert out["age_points"].to_list() == pytest.approx([missing["age"]] * 2)
+    assert points(card, {"age": math.nan, "income": math.nan}) == pytest.approx(sum(missing.values()))
+    assert points(card["age"], math.nan) == pytest.approx(missing["age"])
+    assert PointsStep.from_bins(card).run(frame)["score"].to_list() == pytest.approx(out["score"].to_list())
+
+
+def test_nan_handling_error_raises_in_every_form(card):
+    frame = pl.DataFrame({"age": [30.0, math.nan], "income": [1.0, 2.0]})
+
+    with pytest.raises(Exception, match="'age' holds a NaN"):
+        apply_scorecard(frame, card, nan_handling="error")
+    with pytest.raises(ValueError, match="NaN"):
+        points(card, {"age": math.nan}, nan_handling="error")
+    with pytest.raises(ValueError, match="input 'age' is NaN"):
+        points.bind(scorecard=card, nan_handling="error").run(frame)
+    assert points(card, {"age": None}, nan_handling="error") == pytest.approx(points(card, {"age": None}))
+
+
 def test_points_scores_one_record_as_apply_scorecard_does(sample, card):
     out = apply_scorecard(sample, card)
 
@@ -114,6 +139,8 @@ def test_points_scores_one_record_as_apply_scorecard_does(sample, card):
 def test_the_points_step_gives_apply_scorecards_points(sample, card):
     step = points.bind("card", scorecard=card)
     data = sample.with_columns(pl.col("age").cast(pl.Float64)).head(200)
+    data = data.with_columns(pl.when(pl.int_range(pl.len()) % 10 == 0).then(math.nan).otherwise(pl.col("age")).alias("age"),
+                             pl.when(pl.int_range(pl.len()) % 7 == 0).then(None).otherwise(pl.col("income")).alias("income"))
 
     out = step.run(data.select("age", "income"))
     expected = apply_scorecard(data, card)

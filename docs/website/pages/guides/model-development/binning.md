@@ -49,7 +49,7 @@ shape: (6, 5)
 
 1. `fit_bins(feature, target, method)` learns the cuts and, because a target is given, the WOE of each bin. It takes a single Series.
 2. `QuantileBinning(4)` makes four bins with about the same number of rows each.
-3. Missing values always get their own `missing` bin. Each entry in `special_values` also gets its own bin, so a sentinel like `-1` is never mixed into a real range.
+3. Missing values (null or NaN) always get their own `missing` bin; `apply_bins(..., nan_handling="error")` raises on a NaN instead. Each entry in `special_values` also gets its own bin, so a sentinel like `-1` is never mixed into a real range.
 4. `bin_table` shows count, bad rate, WOE and IV per bin. Positive WOE means fewer bads than average.
 5. `apply_bins` swaps each value for its bin's WOE. Use `to="bin"` for the label or `to="index"` for the position.
 

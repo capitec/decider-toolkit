@@ -6,7 +6,7 @@ import polars as pl
 from decikit._utils.function_dispatch import decikit_function
 from decikit.analytics._pandas import series_from_pandas
 from decikit.pipeline.steps.scorecard import BinsStep
-from decikit.types.bins import Bin, Bins
+from decikit.types.bins import Bin, Bins, NanHandling
 from decikit.types.data_frame import Expr, PandasSeries, PolarsSeries
 
 To = Literal["woe", "bin", "index"]
@@ -22,6 +22,7 @@ def apply_bins(
     feature: float | int | str | None,
     bins: Bins,
     to: To = "woe",
+    nan_handling: NanHandling = "missing",
 ) -> float | int | str | None:
     """
     Map a feature to the WOE, label or index of its bin, using fitted bins.
@@ -44,6 +45,9 @@ def apply_bins(
         What each value is mapped to: the WOE of its bin (float), the bin's label
         (an Enum of the labels in bin order), or the bin's position in ``bins``
         (int, from 0).
+    nan_handling : {"missing", "error"}, default="missing"
+        What a NaN does: go to the missing bin like a null, or raise a ``ValueError`` naming the
+        feature. A pandas NaN is a null, so it never raises.
 
     Returns
     -------
@@ -91,7 +95,7 @@ def apply_bins(
     >>> apply_bins(None, bins, to="index")
     5
     """
-    index = _match(feature, bins)
+    index = _match(feature, bins, nan_handling)
     if index is None:
         return None
     return _values(bins, to)[index]
@@ -102,8 +106,9 @@ def _apply_bins_expr(
     feature: Expr,
     bins: Bins,
     to: To = "woe",
+    nan_handling: NanHandling = "missing",
 ) -> Expr:
-    index = _index_expr(feature, bins)
+    index = _index_expr(feature, bins, nan_handling)
     if to == "index":
         return index.name.keep()
     dtype = pl.Enum(bins.labels) if to == "bin" else pl.Float64
@@ -115,8 +120,9 @@ def _apply_bins_polars(
     feature: PolarsSeries,
     bins: Bins,
     to: To = "woe",
+    nan_handling: NanHandling = "missing",
 ) -> PolarsSeries:
-    return feature.to_frame().select(_apply_bins_expr(pl.col(feature.name), bins, to)).to_series()
+    return feature.to_frame().select(_apply_bins_expr(pl.col(feature.name), bins, to, nan_handling)).to_series()
 
 
 @apply_bins.register
@@ -124,8 +130,9 @@ def _apply_bins_pandas(
     feature: PandasSeries,
     bins: Bins,
     to: To = "woe",
+    nan_handling: NanHandling = "missing",
 ) -> PandasSeries:
-    result = _apply_bins_polars(series_from_pandas(feature, "__series__"), bins, to).to_pandas()
+    result = _apply_bins_polars(series_from_pandas(feature, "__series__"), bins, to, nan_handling).to_pandas()
     result.name = feature.name
     result.index = feature.index
     return result
@@ -166,10 +173,14 @@ def _in_interval(x: float, b: Bin, closed: str) -> bool:
     return (lo is None or x >= lo) and (hi is None or x < hi)
 
 
-def _match(value: Any, bins: Bins) -> int | None:
+def _match(value: Any, bins: Bins, nan_handling: NanHandling = "missing") -> int | None:
     """The position of the bin `value` falls in: special codes first, then categories, then intervals."""
     missing = _missing_index(bins)
-    if value is None or (isinstance(value, float) and math.isnan(value)):
+    if value is None:
+        return missing
+    if isinstance(value, float) and math.isnan(value):
+        if nan_handling == "error":
+            raise ValueError("the feature is NaN and nan_handling is 'error'")
         return missing
     for i, b in enumerate(bins.bins):
         code = None if b.special is None else b.special.code
@@ -185,17 +196,24 @@ def _match(value: Any, bins: Bins) -> int | None:
     return missing
 
 
-def _index_expr(feature: pl.Expr, bins: Bins) -> pl.Expr:
+def _reject_nan(s: pl.Series) -> pl.Series:
+    if s.is_nan().any():
+        raise ValueError(f"'{s.name}' holds a NaN and nan_handling is 'error'")
+    return s
+
+
+def _index_expr(feature: pl.Expr, bins: Bins, nan_handling: NanHandling) -> pl.Expr:
     """The bin position of every value, as one `when` chain in the order `_match` checks."""
     numeric = _numeric(bins)
     categories = [c for b in bins.bins for c in b.categories or ()]
     # A categorical feature compares as text, so Categorical, Enum and Boolean columns match string levels.
     value = feature.cast(pl.String) if categories and all(isinstance(c, str) for c in categories) else feature
-    missing = feature.is_null() | feature.cast(pl.Float64, strict=False).is_nan() if numeric else feature.is_null()
-    branches: list[tuple[pl.Expr, int]] = []
+    missing = feature.is_null()
+    if numeric:
+        nan = feature.cast(pl.Float64, strict=False)
+        missing = missing | (nan.map_batches(_reject_nan) if nan_handling == "error" else nan).is_nan()
     missing_index = _missing_index(bins)
-    if missing_index is not None:
-        branches.append((missing, missing_index))
+    branches: list[tuple[pl.Expr, int | None]] = [(missing, missing_index)]
     for i, b in enumerate(bins.bins):
         code = None if b.special is None else b.special.code
         # A numeric feature only compares with numeric codes, a text feature only with text codes.
@@ -213,8 +231,6 @@ def _index_expr(feature: pl.Expr, bins: Bins) -> pl.Expr:
             if hi is not None:
                 conditions.append(feature <= hi if bins.closed == "right" else feature < hi)
             branches.append((pl.all_horizontal(conditions) if conditions else pl.lit(True), i))
-    if not branches:
-        return pl.lit(None, dtype=pl.UInt32)
     chain: Any = pl
     for condition, i in branches:
         chain = chain.when(condition).then(pl.lit(i, dtype=pl.UInt32))

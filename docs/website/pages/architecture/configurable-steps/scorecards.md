@@ -34,7 +34,7 @@ All of these are frozen pydantic models with `extra="forbid"`. The three variabl
 
 | Model | Writes | Notes |
 |---|---|---|
-| `ScoredVariable` | `value_output_name`, default `"{variable_name}_score"` | bins are checked in order, values bins first; the default scores a null input or a value no bin takes |
+| `ScoredVariable` | `value_output_name`, default `"{variable_name}_score"` | bins are checked in order, values bins first; the default scores a value no bin takes, and a null or NaN input without a `missing` bin; `nan_handling` (`"missing"` or `"error"`) sets what a NaN does |
 | `AdjustedVariable` | `variable_output_name`, default `"{variable_name}_adjusted_score"`, plus the inner variable's own output | `score * scale + offset`; the template may use `{variable_name}` and `{score_value_output_name}` |
 | `ConstantScore` | `output_name`, default `"constant_score"` | the same points on every row |
 | `ScorecardConfig` | `output_name`, default `"score"` | the sum of every variable's output |
@@ -161,7 +161,7 @@ The total reads the adjusted output, not the unadjusted one, which is why `segme
 
 ### The `vals` array
 
-`vals` packs every number a scored variable needs into one float64 array: `nb` lower bounds, `nb` upper bounds, `nb` bound-bin points, one points value per values bin, and the default points last. A missing bound is taken from the neighbouring bin (a lower from the previous bin's upper, an upper from the next bin's lower) and is NaN when there is none. A param's position holds NaN as a placeholder, and `slots` maps each position to its param's index in the params tuple, or -1.
+`vals` packs every number a scored variable needs into one float64 array: `nb` lower bounds, `nb` upper bounds, `nb` bound-bin points, one points value per values bin, the points for a null or NaN, and the default points last. A missing bound is taken from the neighbouring bin (a lower from the previous bin's upper, an upper from the next bin's lower) and is NaN when there is none. A param's position holds NaN as a placeholder, and `slots` maps each position to its param's index in the params tuple, or -1.
 
 <div class="diagram" markdown>
 ![The age variable's bins on a number line (5 points up to the param young, 15 points up to 60, 10 points above 60, -10 for a null age) and its vals array: three lower bounds, three upper bounds, three points values and the default, with the two param positions marked and the slots array mapping them to params[0]](../../../assets/diagrams/configurable-scorecard-bins.svg)
@@ -173,27 +173,29 @@ Neighbour filling uses `or`, not `is None`: `b.lower_bound or bound[i - 1].upper
 
 ## The kernels
 
-`_points(x, nb, vals, items, item_bin)` is decorated `@register_jitable`, so the same function runs as plain Python in interpreted mode and is compiled by numba when a kernel calls it.
+`_points(x, nb, vals, items, item_bin, on_nan)` is decorated `@register_jitable`, so the same function runs as plain Python in interpreted mode and is compiled by numba when a kernel calls it.
 
 ```mermaid
 flowchart LR
-    x["x"] --> isnull["x is None?"]
-    isnull -- yes --> dflt["vals[-1]<br/>the default"]
-    isnull -- no --> items["x equals item k?<br/>(NaN matches a NaN item)"]
+    x["x"] --> isnull["x is None or NaN?"]
+    isnull -- yes --> dflt["vals[-2]<br/>the missing bin's points,<br/>else the default"]
+    isnull -- no --> items["x equals item k?"]
     items -- yes --> vbin["vals[3 * nb + item_bin[k]]<br/>that values bin's points"]
     items -- no --> bounds["first bound bin i with<br/>not x <= lo, and<br/>hi is NaN or x <= hi"]
     bounds -- found --> bbin["vals[2 * nb + i]"]
-    bounds -- none --> dflt
+    bounds -- none --> last["vals[-1]<br/>the default"]
     classDef data fill:#dcfce7,stroke:#16a34a,color:#14532d,stroke-width:1.5px;
     classDef ir fill:#dbeafe,stroke:#2563eb,color:#1e3a8a,stroke-width:1.5px;
     classDef neutral fill:#f3f4f6,stroke:#6b7280,color:#1f2937,stroke-width:1.5px;
     class x data
     class isnull,items,bounds ir
-    class dflt neutral
+    class dflt,last neutral
     class vbin,bbin data
 ```
 
-The lower test is written `not x <= lo` instead of `x > lo`. With a NaN `lo` (no bound) both forms are true for a number; for a NaN input the first form is true for every lower bound, so a NaN clears every lower edge, as polars does. A NaN input therefore scores the first bin whose upper edge is open, or the default if there is none (`test_a_null_input_scores_the_default_and_nan_clears_every_lower_bound`: a null scores 0.0, a NaN scores 20.0). A null (`None`) always scores the default.
+A NaN input is a null: it scores the missing bin's points, or the default if the variable has no missing bin (`test_a_null_and_a_nan_input_score_the_default`). Set `nan_handling: "error"` on the variable and a NaN raises a `ValueError` naming the input instead; `on_nan` is that message, or `""` when a NaN scores as a null. Before this, a NaN cleared every lower edge, as the polars scorecard did, and scored the first bin whose upper edge was open, so served scores for NaN inputs changed.
+
+The lower test is written `not x <= lo` instead of `x > lo`; with a NaN `lo` (no bound) both forms are true for a number.
 
 The row functions around it:
 

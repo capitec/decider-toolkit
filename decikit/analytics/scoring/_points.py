@@ -3,7 +3,7 @@ from typing import Any
 
 from decikit._utils.function_dispatch import decikit_function
 from decikit.pipeline.steps.scorecard import PointsStep, points_of
-from decikit.types.bins import ScoredBins
+from decikit.types.bins import NanHandling, ScoredBins
 
 
 # ----------------------------------------------------------------------------
@@ -15,6 +15,7 @@ from decikit.types.bins import ScoredBins
 def points(
     scorecard: Mapping[str, ScoredBins],
     record: Mapping[str, Any],
+    nan_handling: NanHandling = "missing",
 ) -> float:
     """
     Total points of one record from a scorecard: the per-record form of
@@ -31,6 +32,8 @@ def points(
     record : dict[str, Any] | float | int | str | None
         The record's value per variable (a missing key is a missing value); or, with
         one ScoredBins, the variable's value.
+    nan_handling : {"missing", "error"}, default="missing"
+        What a NaN value does: score as a null does, or raise a ``ValueError`` naming the variable.
 
     Returns
     -------
@@ -39,7 +42,7 @@ def points(
 
     Notes
     -----
-    A missing value scores the missing bin's points, and a value in no bin the
+    A missing value (null or NaN) scores the missing bin's points, and a value in no bin the
     variable's ``default_points``. In a pipeline, ``points.bind(scorecard=card,
     output_name="card_score")`` renames the total.
 
@@ -52,12 +55,13 @@ def points(
     >>> step = points.bind("card", scorecard=card)    # a PointsStep
     >>> step.run(df)["score"]
     """
-    return sum(points_of(bins, record.get(name)) for name, bins in scorecard.items())
+    return sum(points_of(bins, record.get(name), nan_handling) for name, bins in scorecard.items())
 
 
 @points.register
 def _points_one(
     scorecard: ScoredBins,
     record: float | int | str | None,
+    nan_handling: NanHandling = "missing",
 ) -> float:
-    return points_of(scorecard, record)
+    return points_of(scorecard, record, nan_handling)
