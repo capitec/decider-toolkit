@@ -29,7 +29,8 @@ def node(identity_provider, tmp_path_factory):
     oidc = {"enabled": True, "providers": {"fake": {"client_id": CLIENT_ID, "client_secret": "client-secret",
                                                     "authority": ISSUER}}}
     env = {**os.environ, "DSP_AUTH__COOKIE__SECURE": "false", "DSP_AUTH__STATUS_COOKIE__SECURE": "false",
-           "DSP_AUTH__OIDC": json.dumps(oidc)}
+           "DSP_AUTH__OIDC": json.dumps(oidc),
+           "DSP_AUTH__BASIC": json.dumps({"enabled": True, "registration_enabled": True})}
     log = open(tmp_path_factory.mktemp("node") / "node.log", "w")
     proc = subprocess.Popen([sys.executable, "-m", "uvicorn", "dsp_decikit.asgi:app", "--host", "127.0.0.1",
                              "--port", str(PORT)], cwd=BACKEND, env=env, stdout=log, stderr=subprocess.STDOUT)
@@ -58,3 +59,24 @@ def test_a_provider_without_remapping_rules_uses_the_group_names_as_teams(node):
     assert (response.status_code, response.headers.get("location")) == (307, "/")
     teams = httpx.get(node + "/api/v1/teams", cookies={"session_id": response.cookies["session_id"]}).json()
     assert "oidc-team" in json.dumps(teams)
+
+
+def test_an_oidc_sign_in_to_an_account_made_with_a_password_removes_that_access(node):
+    code = uuid.uuid4().hex[:12]
+    signed_up = httpx.post(node + "/api/auth/basic/register",
+                           data={"email": f"{code}@example.com", "password": "attacker-pw", "name": "N"})
+    old_session = signed_up.cookies["session_id"]
+    made = httpx.post(node + "/api/v1/auth/tokens", json={"name": "t", "scopes": ["read"]},
+                      cookies={"session_id": old_session})
+    token = {"Authorization": f"Bearer {made.json()['token']}"}
+    assert httpx.get(node + PROBE, headers=token).status_code == 200
+
+    login, state = start_oidc_login(node)
+    signed_in = finish_oidc_login(node, login, state, code=code)
+
+    assert signed_in.status_code == 307
+    assert httpx.get(node + PROBE, cookies={"session_id": signed_in.cookies["session_id"]}).status_code == 200
+    assert httpx.get(node + PROBE, cookies={"session_id": old_session}).status_code == 401
+    assert httpx.get(node + PROBE, headers=token).status_code == 401
+    password = httpx.post(node + "/api/auth/basic/login", data={"email": f"{code}@example.com", "password": "attacker-pw"})
+    assert "unauthorized" in password.headers["location"]

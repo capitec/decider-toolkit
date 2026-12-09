@@ -14,6 +14,7 @@ async def api():
     from dsp_decikit.asgi import app
     from dsp_decikit.db.session import engine
 
+    await engine.dispose()  # connections left by a test that ran on another event loop
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
         yield client
     await engine.dispose()

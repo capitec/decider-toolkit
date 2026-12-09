@@ -1,10 +1,10 @@
 import typing as t
 from uuid import UUID
-from sqlalchemy import select
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from dsp_decikit.db.models.users import User, Team, TeamMembership
+from dsp_decikit.db.models.users import ApiToken, User, Team, TeamMembership
 from dsp_decikit.auth.models import TeamRole
 from dsp_decikit.db.session import db_session, async_session_maker
 from .models import UserInfo, RoleInfo
@@ -64,6 +64,14 @@ async def update_user(user_id: UUID, user_info: UserInfo) -> User:
         await session.commit()
         await session.refresh(user)
         return user
+
+
+async def clear_local_credentials(user_id: UUID) -> None:
+    """Remove the password and API tokens of an account, so only its identity provider opens it."""
+    async with db_session() as session:
+        await session.execute(update(User).where(User.id == user_id).values(password_hash=None))
+        await session.execute(delete(ApiToken).where(ApiToken.user_id == user_id))
+        await session.commit()
 
 
 async def get_user_teams(user_id: UUID) -> t.List[str]:

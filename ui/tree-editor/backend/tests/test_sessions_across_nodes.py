@@ -91,7 +91,8 @@ def node_env(cache) -> dict:
     }}}
     env = {**os.environ, "DSP_AUTH__COOKIE__SECURE": "false", "DSP_AUTH__STATUS_COOKIE__SECURE": "false",
            "DSP_AUTH__SESSION_ROLLING_DURATION_S": str(ROLLING_S),
-           "DSP_AUTH__SESSION_RENEWAL_THRESHOLD_S": str(ROLLING_S - 1), "DSP_AUTH__OIDC": json.dumps(oidc)}
+           "DSP_AUTH__SESSION_RENEWAL_THRESHOLD_S": str(ROLLING_S - 1), "DSP_AUTH__OIDC": json.dumps(oidc),
+           "DSP_AUTH__BASIC": json.dumps({"enabled": True, "registration_enabled": True})}
     env.pop("DSP_CACHE", None)
     if cache:
         env["DSP_CACHE"] = json.dumps(cache)
