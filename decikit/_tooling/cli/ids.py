@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import ast
 import os
+import re
 import secrets
 import subprocess
 import tempfile
@@ -153,19 +154,24 @@ def _last_arg_end(source: str, offs: list[int], call: ast.Call) -> int:
 
 def _insert_kwarg(source: str, offs: list[int], call: ast.Call, fragment: str) -> tuple[int, int, str]:
     close = _pos(source, offs, call.end_lineno, call.end_col_offset) - 1
-    if call.lineno == call.end_lineno:
-        sep = "" if not (call.args or call.keywords) else ", "
-        return close, close, sep + fragment
     if not (call.args or call.keywords):
+        if call.lineno == call.end_lineno:
+            return close, close, fragment
         pos = _pos(source, offs, call.lineno, call.func.end_col_offset) + 1  # right after the opening paren
         return pos, pos, fragment + ","
     arg_end = _last_arg_end(source, offs, call)
+    if call.lineno == call.end_lineno:
+        return arg_end, arg_end, ", " + fragment
     arg_indent = _line_indent(source, offs, _last_arg(call).lineno)
-    if "\n" in source[arg_end:close]:
-        paren_indent = _line_indent(source, offs, call.end_lineno)
-    else:
+    comma = re.match(r"(?:\s|#[^\n]*)*,", source[arg_end:close])
+    end = arg_end + comma.end() if comma else arg_end
+    sep = "" if comma else ","
+    nl = source.find("\n", end, close)
+    if nl == -1:
         paren_indent = _line_indent(source, offs, call.lineno)
-    return arg_end, close, ",\n" + arg_indent + fragment + ",\n" + paren_indent
+        return end, close, sep + "\n" + arg_indent + fragment + ",\n" + paren_indent
+    nl -= source[nl - 1] == "\r"
+    return arg_end, nl, sep + source[arg_end:nl] + "\n" + arg_indent + fragment + ","
 
 
 def _apply(source: str, edits: Iterable[tuple[int, int, str]]) -> str:

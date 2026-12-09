@@ -79,6 +79,23 @@ def test_add_ids_inserts_correctly_after_non_ascii_text():
         'name="é")', 'name="é", id="0123abcdef45")')
 
 
+@pytest.mark.parametrize("src, expected", [
+    ('@step(\n    output="a",  # why\n)\ndef f(): ...\n',
+     '@step(\n    output="a",  # why\n    id="I",\n)\ndef f(): ...\n'),
+    ('@step(\n    output="a"  # why\n)\ndef f(): ...\n',
+     '@step(\n    output="a",  # why\n    id="I",\n)\ndef f(): ...\n'),
+    ('p = flow(\n    f,\n    name="p",\n    # TODO more\n)\n',
+     'p = flow(\n    f,\n    name="p",\n    id="I",\n    # TODO more\n)\n'),
+    ('p = flow(\n    f,\n    name="p",)\n', 'p = flow(\n    f,\n    name="p",\n    id="I",\n)\n'),
+    ('p = flow(f, name="p",)\n', 'p = flow(f, name="p", id="I",)\n'),
+    ('p = flow(f, name="p" )\n', 'p = flow(f, name="p", id="I" )\n'),
+])
+def test_add_ids_keeps_comments_and_trailing_commas(src, expected):
+    text, changes = add_ids(src, lambda _d: "I")
+    assert text == expected and len(changes) == 1
+    ast.parse(text.replace('"I"', '"0123abcdef45"'))
+
+
 def test_add_ids_handles_a_bare_decorator_and_a_trailing_paren():
     src = '@step\ndef a(x: float) -> float:\n    return x\n\nterm = flow(\n    a,\n    name="t")'
     text, changes = add_ids(src)
