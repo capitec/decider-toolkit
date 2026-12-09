@@ -18,7 +18,7 @@ def import_flow(entry: str, tree: Path | None = None):
         obj = importlib.import_module(module)
     finally:
         if tree is not None:
-            sys.path.pop(0)
+            sys.path.remove(str(tree))
     for part in qualname.split("."):
         obj = getattr(obj, part)
     # A step is callable too (a function step runs its function), so only a non-step is a factory.
