@@ -55,6 +55,12 @@ Measured by the part-size sweep, median over ten rule shapes (`run(record)` agai
 - Why: `T | None` cost a mask array per feature per launch (`run(record)` p50 63 -> 102 us; 58-61 us with fills).
 - See: [tree walker costs](../experiments/tree-walker-costs.md), `docs/architecture/configurable-steps/trees.md`
 
+## A scorecard or bins input that is NaN is missing
+
+- `PointsStep`, `BinsStep`, `points`, `apply_bins` and `apply_scorecard` score a NaN as a null: the missing bin's points, else the default. `nan_handling="error"` raises instead.
+- Why: one rule offline and served (owner, 2026-12-09). The kernel used to copy the polars scorecard, where NaN cleared every lower bound and scored the top open bin; no option keeps that.
+- See: `decikit/pipeline/steps/scorecard/_kernels.py`, `docs/architecture/configurable-steps/scorecards.md`
+
 ## Strings are matched as bytes; regex, case folding and trimming run in Python
 
 - A string feature is a `bytes | None` span input; string outputs are `Literal` indices decoded after the kernel; nothing is dictionary-encoded.
