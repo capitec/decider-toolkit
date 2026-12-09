@@ -23,7 +23,10 @@ PRIVATE_IMPORT: dict[str, str] = {  # {"importer -> imported": reason}
     "lab.debug -> pipeline._engine.debug.hot": "permanent: decikit.lab.debug is the public home of ModuleWatcher",
     "lab.trace -> pipeline._engine.trace": "permanent: decikit.lab.trace is the public home of the trace sink and events",
     # the compiler and the numba forms of the value types
-    "pipeline._engine.compile.njit -> types._numba": "SALT keys the disk cache and has no public home",
+    "pipeline._engine.compile.njit -> types._numba": "importing it registers the overloads before anything compiles",
+    "pipeline._engine.compile.disk_cache -> types._numba": "SALT keys the disk cache and has no public home",
+    "analytics.tables._matcher -> pipeline._engine.compile.disk_cache": "cached_njit has no public home",
+    "analytics.trees._walker -> pipeline._engine.compile.disk_cache": "cached_njit has no public home",
     "pipeline._engine.compile.njit -> types.decimal._numba": "the compiler types a Decimal value as DecimalType",
     "pipeline._engine.compile.njit -> types.text._numba": "the compiler types a Text value as SPAN",
     "pipeline._engine.compile.kernel -> types.decimal._numba": "the kernel body types a Decimal value as DecimalType",
@@ -112,7 +115,6 @@ SHARED_STATE: dict[str, str] = {  # {"path::Class.method": reason}
 KERNEL_DECORATOR: dict[str, str] = {  # {path relative to decikit/: reason}
     "pipeline/_engine/compile/kernel.py": "the fused kernel body is an intrinsic built per process; fused kernels are never disk-cached",
     "pipeline/steps/scorecard/_kernels.py": "_points is reached from the row functions' globals, so their cache key covers its code",
-    "analytics/tables/_matcher.py": "its overloads inline only into match, in this file, and numba keys match's cache on this file",
-    "analytics/trees/_walker.py": "known gap: split, _compare and _matches also compile into tables' match, whose numba cache "
-                                  "is keyed on _matcher.py only, so an edit here serves stale table code until that file changes",
+    "analytics/tables/_matcher.py": "match's cache is keyed by every file of analytics/tables, analytics/trees and pipeline/steps/expr",
+    "analytics/trees/_walker.py": "walk's and match's caches are keyed by every file of analytics/trees",
 }

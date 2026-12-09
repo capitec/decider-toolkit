@@ -3,7 +3,6 @@ from __future__ import annotations
 import datetime as dt
 import dis
 import inspect
-import os
 import types as py_types
 from typing import Any, Callable, Literal, get_args, get_origin
 
@@ -11,15 +10,16 @@ import numpy as np
 import typing_extensions as te
 from numba import from_dtype, njit, typeof
 from numba.core import types
-from numba.core.caching import FunctionCache, IndexDataCacheFile, NullCache
+from numba.core.caching import NullCache
 from numba.core.dispatcher import Dispatcher
 from numba.core.errors import NumbaError, UnsupportedBytecodeError
 
 # Importing `types._numba` registers the overloads that make kernel arithmetic and span operations answer
-# as CPython does; its SALT keys numba's disk cache.
-from decikit.types._numba import SALT
+# as CPython does.
+import decikit.types._numba  # noqa: F401
 from decikit.pipeline._engine.concurrency import Cache, once
 from decikit.pipeline._engine.compile.declared import tuple_mismatch
+from decikit.pipeline._engine.compile.disk_cache import attach_cache
 from decikit.pipeline._engine.compile.fingerprint import fingerprint
 from decikit.pipeline._engine.compile.rows import rows_probe
 from decikit.types.text._numba import SPAN
@@ -50,26 +50,6 @@ _DISPATCHERS = Cache()
 _REASONS = Cache()
 
 
-class _TolerantIndexFile(IndexDataCacheFile):
-    def _load_index(self):
-        # An index from another decikit version can name a type that has since moved; numba
-        # unpickles the whole index before it compares keys, so treat any failure as empty.
-        try:
-            return super()._load_index()
-        except Exception:
-            return {}
-
-
-class _SaltedCache(FunctionCache):
-    def __init__(self, py_func):
-        super().__init__(py_func)
-        f = self._cache_file
-        self._cache_file = _TolerantIndexFile(f._cache_path, self._impl.filename_base, f._source_stamp)
-
-    def _index_key(self, sig, codegen):
-        return (*super()._index_key(sig, codegen), SALT, fingerprint(self._py_func))
-
-
 def numpy_dtype(annotation: Any) -> np.dtype:
     """The numpy dtype a value declared `annotation` is stored as between nodes.
 
@@ -97,22 +77,14 @@ def jit(fn: Callable) -> tuple[str, Dispatcher]:
     key = fingerprint(fn)
     if isinstance(fn, Dispatcher):
         return key, _DISPATCHERS.setdefault(key, fn)
-    dispatcher = once(_DISPATCHERS, key, lambda: _attach_cache(njit(fn), fn))
+    dispatcher = once(_DISPATCHERS, key, lambda: attach_cache(njit(fn), fn))
     # Dispatchers are shared by content, so the first sight of this code may have been a notebook
     # cell or an exec'd block: attach the cache as soon as any copy of it does have a file, or a
     # step stays uncacheable for the life of the process and `decikit build` warms nothing for it.
     if isinstance(dispatcher._cache, NullCache):
         with _DISPATCHERS.lock:
-            _attach_cache(dispatcher, fn)
+            attach_cache(dispatcher, fn)
     return key, dispatcher
-
-
-def _attach_cache(dispatcher: Dispatcher, fn: Callable) -> Dispatcher:
-    # numba's disk cache needs a real source file and never hits for a closure. Attached before the
-    # dispatcher is shared, so no thread compiles through it half set up.
-    if isinstance(dispatcher._cache, NullCache) and fn.__closure__ is None and os.path.isfile(fn.__code__.co_filename):
-        dispatcher._cache = _SaltedCache(fn)
-    return dispatcher
 
 
 def _refused(compile: Callable, *args: Any) -> str | None:

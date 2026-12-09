@@ -5,6 +5,7 @@ from numba import njit, types
 from numba.extending import intrinsic, overload
 
 from decikit.types.numba_intrinsics import load_f64, load_i64, load_u8
+from decikit.pipeline._engine.compile.disk_cache import cached_njit
 from decikit.pipeline.steps.expr._postfix import evaluate
 from decikit.analytics.trees._ops import EQ, GE, GT, LE, LT
 
@@ -241,7 +242,7 @@ def pick(typingctx, outs, ctx, rule, hit):
 
 
 # Only kernels call it; a Python entry point for hundreds of outputs takes a minute to compile.
-@njit(cache=True, no_cpython_wrapper=True)
+@cached_njit("analytics/trees", "pipeline/steps/expr", no_cpython_wrapper=True)
 def walk(row, params, consts):
     """Walk a tree for one row: `row` and `params` laid out floats, ints, bools, spans; `consts` a `Program`'s.
 
