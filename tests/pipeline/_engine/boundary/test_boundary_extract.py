@@ -11,8 +11,7 @@ pytest.importorskip("decikit.pipeline._engine.boundary._arrow._shim", exc_type=I
 
 from decikit.pipeline._engine.boundary._arrow.plan import ArrowKindError  # noqa: E402
 from decikit.pipeline._engine.boundary.dtypes import NeedsKernelSplit  # noqa: E402
-from decikit.pipeline._engine.boundary.extract import _schema_plan, extract_frame  # noqa: E402
-from decikit.pipeline._engine.concurrency import _local  # noqa: E402
+from decikit.pipeline._engine.boundary.extract import _local, _schema_plan, extract_frame  # noqa: E402
 from decikit.pipeline._engine.ir.decls import Input, NullPolicy  # noqa: E402
 from decikit.types.decimal import Currency  # noqa: E402
 from decikit.types.decimal import Decimal as Dec  # noqa: E402

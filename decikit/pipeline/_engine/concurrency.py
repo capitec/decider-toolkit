@@ -29,17 +29,3 @@ def once(cache: Cache, key: Any, build: Callable[[], Any]) -> Any:
             if value is _MISSING:
                 value = cache[key] = build()
     return value
-
-
-# Reusable scratch lives per thread, so concurrent calls never share a buffer.
-_local = threading.local()
-
-
-def checkout(pool: str, key: Any, make: Callable[[Any], Any]) -> Any:
-    # Popped while in use, so a re-entrant call on the same thread gets its own.
-    item = _local.__dict__.setdefault(pool, {}).pop(key, None)
-    return make(key) if item is None else item
-
-
-def checkin(pool: str, key: Any, item: Any) -> None:
-    _local.__dict__.setdefault(pool, {})[key] = item

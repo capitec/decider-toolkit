@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import NamedTuple, Sequence
@@ -10,7 +11,6 @@ import polars as pl
 from decikit.pipeline._engine.boundary._arrow.plan import FramePlan
 from decikit.pipeline._engine.boundary._arrow.view import FrameView
 from decikit.pipeline._engine.boundary.dtypes import ColumnPlan, cast_frame, plan_column
-from decikit.pipeline._engine.concurrency import checkin, checkout
 from decikit.pipeline._engine.ir.decls import FeatureKind, Input, feature_kind
 from decikit.pipeline._engine.types import decimal_scale
 
@@ -64,14 +64,8 @@ def _schema_plan(inputs: tuple[Input, ...], columns: tuple[str, ...], dtypes: tu
     return tuple(casts), FramePlan(specs, columns) if specs else None
 
 
-def _checkout(plan: FramePlan) -> FrameView:
-    # FrameViews hold row buffers, so they're pooled per thread: serving runs concurrent calls on one pipeline.
-    return checkout("views", plan, FrameView)
-
-
-def _checkin(plan: FramePlan, view: FrameView) -> None:
-    view.release()
-    checkin("views", plan, view)
+# FrameViews hold row buffers, so they're pooled per thread: serving runs concurrent calls on one pipeline.
+_local = threading.local()
 
 
 def extract_frame(frame: pl.DataFrame, inputs: Sequence[Input], *, path: str = "") -> ExtractedFrame:
@@ -97,7 +91,9 @@ def extract_frame(frame: pl.DataFrame, inputs: Sequence[Input], *, path: str = "
     columns: dict[str, ExtractedColumn] = {}
     if fp is None:
         return ExtractedFrame(columns, kernel_frame)
-    view = _checkout(fp)
+    views = _local.__dict__.setdefault("views", {})
+    # Popped while in use, so a re-entrant call on the same thread gets its own.
+    view = views.pop(fp, None) or FrameView(fp)
     try:
         view.bind(kernel_frame)
         values, masks = view.columns()
@@ -105,5 +101,6 @@ def extract_frame(frame: pl.DataFrame, inputs: Sequence[Input], *, path: str = "
             cats = view.dictionary(decl.name) if kind == FeatureKind.CODE else None
             columns[decl.name] = ExtractedColumn(x, mask, cats)
     finally:
-        _checkin(fp, view)
+        view.release()
+        views[fp] = view
     return ExtractedFrame(columns, kernel_frame)
