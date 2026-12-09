@@ -18,6 +18,7 @@ from decikit.pipeline._engine.run.representations import span_objects
 from decikit.pipeline._engine.run.runners.base import Checkpoint
 from decikit.pipeline._engine.run.state import State, all_set, dtype_of, fill_missing, from_series, record_value
 from decikit.pipeline._engine.trace.envelope import Kind
+from decikit.pipeline._engine.trace.sink import ByRecord
 from decikit.pipeline._engine.types import (Representation, columnar_item, decimal_boxer, decimal_scale, item_schema,
                                    raw_values, representation_for)
 from decikit.pipeline._engine.wiring.plan import Branch, Call, Loop, Plan, Resolved, ScatterGather, Sequence, NodeVersion
@@ -39,6 +40,13 @@ class _Context:
         self.table = table
         self.compiled = compiled
         self.quiet = quiet
+
+
+def _item_scope(scope: _Scope, elem_state: State, fields: list, record_of: np.ndarray) -> _Scope:
+    ctx = scope.ctx
+    if ctx.trace is not None:
+        ctx = _Context(ByRecord(ctx.trace, record_of), ctx.table, ctx.compiled, ctx.quiet)
+    return _Scope(None, elem_state.frame, {name: v for name, v in fields}, ctx)
 
 
 class _Scope:
@@ -267,7 +275,8 @@ class InterpretedRunner:
             values, valid = _array(tuple(raw_values(v.annotation, flat[name])), dtype_of(base_annotation(v.annotation)),
                                    lambda k: f"item field '{name}' of {node.origin.path}")
             elem_state.write(v, values, valid=valid)
-        elem_scope = _Scope(None, elem_state.frame, {name: v for name, v in sg.fields}, scope.ctx)
+        parents = np.arange(state.n) if scope.rows is None else scope.rows
+        elem_scope = _item_scope(scope, elem_state, sg.fields, np.repeat(parents, np.diff(offsets)))
         # A child doc forwards the hoisted params from this node's path into the body's nested paths.
         child_params = _forward_params(params, node.origin.path, node.hoist) if node.params else params
         yield from self._node(sg.body, elem_state, child_params, elem_scope)
@@ -309,7 +318,7 @@ class InterpretedRunner:
                     check_series(exploded.get_column(name))
                 values = values.astype(dtype)
             elem_state.write(v, values, valid=valid)
-        elem_scope = _Scope(None, elem_state.frame, {name: v for name, v in sg.fields}, scope.ctx)
+        elem_scope = _item_scope(scope, elem_state, sg.fields, exploded.get_column(_PID).to_numpy())
         child_params = _forward_params(params, node.origin.path, node.hoist) if node.params else params
         yield from self._node(sg.body, elem_state, child_params, elem_scope)
         # Gather: one enriched struct per element, grouped back into a list per parent row.

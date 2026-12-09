@@ -6,8 +6,8 @@ import polars as pl
 import pytest
 from numba.core.errors import TypingError
 
-from decikit.pipeline.steps import branch, dag, flow, frame_step, loop, step
-from decikit.pipeline._engine.params import param
+from decikit.pipeline.steps import branch, dag, each, flow, frame_step, loop, step
+from decikit.pipeline._engine.params import missing_as, param
 from decikit.pipeline._engine import Engine, FusedEngine, InterpretedEngine
 from decikit.pipeline._engine.ir.origin import Origin
 from decikit.pipeline._engine.trace import (Kind, PassThroughAdapter, StepTable, TraceEvent, TraceLossError, TraceSink,
@@ -168,6 +168,25 @@ def test_a_record_run_captures_one_records_evidence():
         "affordability/disposable_income", "affordability/ratio", "affordability/affordable",
     ]
     assert all(e.record == 0 for e in steps)
+
+
+def heavy(weight: float = missing_as(0.0)) -> bool:
+    return weight > 20.0
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("orders", [1, 700], ids=["python-path", "vectorised-path"])
+def test_events_inside_each_carry_the_run_record_not_the_item(mode, orders):
+    # 2 items per order; the second order of a pair is empty, so item and record numbers drift apart.
+    frame = pl.DataFrame({"items": [[{"weight": 1.0}, {"weight": 30.0}], [], [{"weight": 5.0}]] * orders})
+    exe = Engine.resolve(mode)().bind(flow(each("items", flow(heavy, name="item"), name="items"), name="order"))
+    sink = TraceSink()
+    exe.run(frame, trace=sink)
+    inner = [e.record for e in sink.events() if e.kind is Kind.STEP and e.origin.path.endswith("heavy")]
+    assert sorted(inner) == sorted([r for k in range(orders) for r in (3 * k, 3 * k, 3 * k + 2)])
+    sink = TraceSink()
+    exe.run({"items": [{"weight": 1.0}, {"weight": 30.0}]}, trace=sink)
+    assert [e.record for e in sink.events() if e.origin.path.endswith("heavy")] == [0, 0]
 
 
 def test_conservation_raises_when_a_trace_point_is_dropped():
