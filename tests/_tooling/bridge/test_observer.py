@@ -1,6 +1,7 @@
 """The stateless observer: a record's per-column state read from a paused runner's `State`."""
 import json
 
+import pytest
 import polars as pl
 
 from decikit._tooling.bridge.observer import observe, snapshot
@@ -95,10 +96,9 @@ def test_non_finite_values_stay_valid_json():
     neg_inf = next(v for v in state.plan.versions if v.name == "disposable_income")
     state.write(neg_inf, np.array([-np.inf, 0.0, 0.0]))
     col = columns(snapshot(state, row=0))["disposable_income"]
-    assert col["value"] == "-inf"
+    assert col["value"] == "-Infinity"
     text = json.dumps(snapshot(state, row=0), default=str)
-    assert "Infinity" not in text and "NaN" not in text
-    assert json.loads(text)["row"] == 0
+    assert json.loads(text, parse_constant=lambda t: pytest.fail(f"bare {t}"))["row"] == 0
 
 
 def test_observe_inside_a_step_names_the_running_node_and_sees_its_inputs():

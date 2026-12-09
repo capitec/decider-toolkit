@@ -340,6 +340,7 @@ _CSS = """
   background: #fde68a; color: #713f12; }
 .decikit-report .status.completed { background: #bbf7d0; color: #14532d; }
 .decikit-report .status.failed { background: #fecaca; color: #7f1d1d; }
+.decikit-report .status.skipped { background: #e5e7eb; color: #374151; }
 .decikit-report .warning { background: #fef3c7; padding: 0.4em 0.8em; border-left: 4px solid #f59e0b; }
 .decikit-report .table { overflow-x: auto; margin: 0.4em 0; }
 .decikit-report table { border-collapse: collapse; font-size: 0.85em; }

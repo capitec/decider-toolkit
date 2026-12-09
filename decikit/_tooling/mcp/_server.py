@@ -23,7 +23,7 @@ from decikit._tooling.mcp import _tables as tables
 from decikit._tooling.mcp import _tools as tools
 from decikit._tooling.mcp import _trees as trees
 from decikit._tooling.mcp._editor import EditorBridge
-from decikit._tooling.mcp._nonfinite import spelled
+from decikit._tooling._nonfinite import spelled
 from decikit._tooling.mcp._policy import REDACTED, Policy
 
 with wrap_import_errors("mcp"):
