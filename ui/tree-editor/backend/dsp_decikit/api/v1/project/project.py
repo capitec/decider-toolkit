@@ -690,30 +690,6 @@ async def remove_project_share(
 # ================================
 
 
-@router.get("/users/search")
-async def search_users(q: str, _: SessionInfo = Depends(get_current_user_session)):
-    """Search users by email for sharing projects"""
-    if len(q) < 2:
-        return {"users": []}
-
-    async with db_session() as session:
-        query = (
-            select(User.id, User.email, User.full_name)
-            .where(User.email.icontains(q, autoescape=True))
-            .where(User.is_active == True)
-            .limit(10)
-        )
-        result = await session.execute(query)
-        users = result.all()
-
-        return {
-            "users": [
-                {"id": str(user.id), "email": user.email, "full_name": user.full_name}
-                for user in users
-            ]
-        }
-
-
 @router.get("/teams/search")
 async def search_teams(q: str, _: SessionInfo = Depends(get_current_user_session)):
     """Search teams by name for sharing projects"""
