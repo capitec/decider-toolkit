@@ -388,7 +388,7 @@ Inside one worker, `process_fn` is a plain method: `run()` runs on the event loo
 
 - `process_fn` takes no lock. It reads `self._active` once, a single reference read, and uses that `Live` for the whole request.
 - `stage`, `activate` and `rollback` serialise on `self._lock`. A long `stage()` blocks another `stage()` or `activate()`, never a request.
-- An `Executable` is shared by every request of a version. The engine side of concurrent first calls, per-thread frame views and `nogil=True` kernels is covered in [Concurrency](engine/concurrency.md). `tests/pipeline/_engine/run/test_concurrent_record_runs.py` runs record calls from four threads on one executable, and `tests/_tooling/serving/test_serving.py::test_concurrent_requests_during_swaps_each_see_one_version` scores from four clients while versions swap.
+- An `Executable` is shared by every request of a version. The engine side of concurrent first calls, per-thread frame views and `nogil=True` kernels is covered in [Concurrency](engine/concurrency.md). `tests/_tooling/serving/test_concurrency.py` calls one executable from sixteen threads, cold and warm, in every mode, and compares every answer with one thread's; `tests/pipeline/_engine/run/test_concurrent_record_runs.py` runs record calls from four threads on one executable, and `tests/_tooling/serving/test_serving.py::test_concurrent_requests_during_swaps_each_see_one_version` scores from four clients while versions swap.
 
 The shipped apps call `stage()` and `activate()` only at startup, through `init_fn`. There is no route for swapping versions in a running server: deploy a new version by restarting, or add a route to your `Handler` subclass that calls `stage()` and `activate()`.
 

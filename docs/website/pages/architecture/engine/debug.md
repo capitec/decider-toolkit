@@ -520,7 +520,7 @@ The editor bridge (`decikit/_tooling/bridge/bridge.py`) speaks its own JSON-line
 
 ## Thread safety
 
-`Session` is not thread-safe: one session per thread. `pause()` is the one exception and only sets a flag. A session may be opened from an `Executable` that is serving other threads: it shallow-copies the runner, the shared part of the copy is the runner's immutable compiled snapshot, and `visit` and `skip` are only ever set on the copy. [Concurrency](concurrency.md) has the full contract.
+`Session` is not thread-safe: one session per thread. `pause()` is the one exception and only sets a flag. A session may be opened from an `Executable` that is serving other threads: it shallow-copies the runner, the shared part of the copy is the runner's immutable compiled snapshot, and `visit` and `skip` are only ever set on the copy. `tests/_tooling/serving/test_concurrency.py::test_a_session_opened_on_a_shared_executable_neither_disturbs_nor_is_disturbed` opens sessions on cold executables while fifteen threads serve from them. [Concurrency](concurrency.md) has the full contract.
 
 ## Debugging the debugger
 
