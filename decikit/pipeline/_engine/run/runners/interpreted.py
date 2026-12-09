@@ -13,6 +13,7 @@ from decikit.exceptions import MissingInputError
 from decikit.pipeline._engine.compile.declared import check_output
 from decikit.pipeline._engine.compile.rows import build_rows, rows_needs_no_fill
 from decikit.pipeline._engine.ir.decls import Input, NullPolicy, base_annotation, stored_fill
+from decikit.pipeline._engine.params.validate import _local_view
 from decikit.pipeline._engine.run.params import RunParams
 from decikit.pipeline._engine.run.representations import span_objects
 from decikit.pipeline._engine.run.runners.base import Checkpoint
@@ -352,9 +353,7 @@ def _ignore(locator: str) -> None:
 def _forward_params(params: RunParams, node_path: str, hoist: tuple[tuple[str, str], ...]) -> RunParams:
     # A child body's steps read params at their own nested paths; hoisting surfaces them at the
     # node's path in the document, so forward each hoisted value down into the child path it feeds.
-    local: Any = params.doc
-    for part in node_path.split("/"):
-        local = local.get(part, {}) if isinstance(local, Mapping) else {}
+    local = _local_view(params.doc, node_path)
     if not isinstance(local, Mapping) or not local:
         return params
     doc = copy.deepcopy(dict(params.doc))
