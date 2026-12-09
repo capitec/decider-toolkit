@@ -160,7 +160,7 @@ class Edits:
             if new is not None:
                 self.reload(new)
         except Exception as e:
-            self._emit(ReloadFailed(f"{type(e).__name__}: {e}"))
+            self.events.append(ReloadFailed(f"{type(e).__name__}: {e}"))
             raise
 
     def _edit(self, action: str, path: str, new: Step | None) -> Checkpoint | None:
@@ -228,8 +228,7 @@ class Edits:
         self._visits.clear()
         self._index()
         self._keys = new_keys or keys(plan, step_map(root))
-        for e in edits:
-            self._emit(e)
+        self.events += edits
         if stop is None:
             return None
         if cp is None:
@@ -237,7 +236,7 @@ class Edits:
             self._next()
             return None
         self.current, self.finished = cp, False
-        self._emit(Paused(cp.origin, cp.when, "edit", self._kernels.get(cp.origin.path, ())))
+        self.events.append(Paused(cp.origin, cp.when, "edit", self._kernels.get(cp.origin.path, ())))
         return cp
 
 
