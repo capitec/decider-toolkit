@@ -15,7 +15,7 @@ from decikit.pipeline._engine.params.shadow import warn_shadowed_tables
 from decikit.pipeline._engine.run.gathered import fitted, gathered_dtype
 from decikit.pipeline._engine.run.params import RunParams, RunReport, check_namespaces
 from decikit.pipeline._engine.run.representations import despan
-from decikit.pipeline._engine.run.runners.base import CompiledRunner, Runner
+from decikit.pipeline._engine.run.runners.base import Runner
 from decikit.pipeline._engine.run.runners.interpreted import InterpretedRunner
 from decikit.pipeline._engine.run.runners.stepped import SteppedRunner
 from decikit.pipeline._engine.ir.decls import ParamDecl, base_annotation
@@ -243,10 +243,9 @@ class Executable:
         exe.fallbacks()   # {"order/order_total": "reads 'items' as list[dict], which no kernel takes"}
         ```
         """
-        if not isinstance(self.runner, CompiledRunner):
+        if not isinstance(self.runner, SteppedRunner):
             return {}
-        if self.runner._plan is not self.plan:
-            self.runner._compile(self.plan, self.lazy)
+        self.runner._compile(self.plan, self.lazy)
         return self.runner.fallbacks()
 
     def warn_shadowed_tables(self, params: Mapping[str, Any] | None) -> None:

@@ -79,10 +79,6 @@ class SteppedRunner(InterpretedRunner):
         self._compiled = Compiled(None, {}, {}, {}, {}, {}, {}, {})
 
     @property
-    def _plan(self) -> Plan | None:
-        return self._compiled.plan
-
-    @property
     def units(self) -> dict[int, Unit]:
         return self._compiled.units
 

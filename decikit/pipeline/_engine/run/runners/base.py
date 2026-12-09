@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Iterator, Literal, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Iterator, Literal, Protocol
 
 import numpy as np
 
@@ -54,12 +54,3 @@ class Runner(Protocol):
     """
 
     def iterate(self, plan: Plan, state: State, params: RunParams, trace=None, table=None) -> Iterator[Checkpoint]: ...
-
-
-@runtime_checkable
-class CompiledRunner(Runner, Protocol):
-    _plan: Plan | None
-
-    def _compile(self, plan: Plan, lazy: bool) -> None: ...
-
-    def fallbacks(self) -> dict[str, str]: ...
