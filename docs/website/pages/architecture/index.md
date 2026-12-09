@@ -93,7 +93,7 @@ Six stages sit between that code and that frame.
 
 ### The authoring layer
 
-A step is anything that can sit in a pipeline. `Step` is the abstract base in `decikit/steps/_base.py`, and every
+A step is anything that can sit in a pipeline. `Step` is the abstract base in `decikit/pipeline/steps/_base.py`, and every
 constructor (`step`, `frame_step`, `flow`, `dag`, `branch`, `loop`, `each`, `optimise`) returns a frozen, slotted
 dataclass subclass of it. `ConfigurableStep` is the one pydantic subclass: it loads from JSON, so trees, decision
 tables and scorecards are documents. A plain function converts to a `FunctionStep` wherever a step is expected.
@@ -380,7 +380,7 @@ flowchart LR
 | Diff | `decikit/lab/diff/` | an IR content hash per node (the function's fingerprint, consts, inputs, outputs, params); trees and tables as z3 terms |
 | Testing | `decikit/lab/testing/` | `Engine.bind` in every mode, then `run` on the frame, `run` per record and a session must agree |
 | Experiments | `decikit/lab/experiments/` | an `Executable` in fused or stepped mode per scenario, fed in batches |
-| Serving | `decikit/serving/` | `engine.bind(...)` per config version, `run(record, params)` per request |
+| Serving | `decikit/_tooling/serving/` | `engine.bind(...)` per config version, `run(record, params)` per request |
 | Editor bridge | `decikit/_tooling/bridge/` | `to_ir` and `step_map` for the flow panel, a `Session` for stepping, `session.replace` for hot edits |
 | MCP | `decikit/_tooling/mcp/` | `InterpretedEngine().bind(step)` for runs, traces and sessions an agent asks for |
 

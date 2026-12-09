@@ -382,9 +382,6 @@ in depth.
   `uv run python -m decikit._tooling.bridge.protocol` so the editors see it.
 - Renaming or removing a field, or changing its meaning, needs a `CONTRACT_VERSION` bump, after which older
   readers refuse new documents through `check_version`.
-- `tests/contract/test_contract.py` pins the behaviour: node, edge and slot shapes, data edges carrying the value
-  read, the `spec` syntax, `RecordRef.durable`, path fallback, the warning on an unresolved durable ref,
-  `check_version`, and that the generated schema and TypeScript cover every ref.
 
 ## Where to go next
 
