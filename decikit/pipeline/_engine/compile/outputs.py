@@ -74,10 +74,8 @@ class CodeTable:
     __slots__ = ("objects", "series", "mutable")
 
     def __init__(self, values: tuple, dtype: pl.DataType):
-        # Filled one by one: `np.array` would turn a tuple of lists into a 2-d array.
-        self.objects = np.empty(len(values) + 1, object)
-        for k, v in enumerate(values):
-            self.objects[k] = v
+        # `np.array` would turn a tuple of lists into a 2-d array.
+        self.objects = np.fromiter((*values, None), object, len(values) + 1)
         self.series = pl.Series((*values, None), dtype=dtype)
         self.mutable = any(isinstance(v, (list, dict)) for v in values)
 
