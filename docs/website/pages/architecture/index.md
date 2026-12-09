@@ -197,12 +197,14 @@ boundary](engine/boundary.md) covers both.
 *Imports only go down. A dashed border marks a private package (a leading underscore in its path).*
 </div>
 
-`decikit/` is one package with four populated layers, and `tests/test_conventions.py` fails when an import
-points up, when two packages in one layer import each other, or when a package outside the core reaches into
-`decikit.pipeline._engine`. The core (layer 1) is what you need to write and run a pipeline. The libraries (layer 3, all
-under `decikit.lab`) are what you do to a flow away from serving. The tooling (layer 4) is the HTTP server and the
-programs `decikit` launches: the CLI, the MCP server and the editor bridge. [Package layout](package-layout.md) walks
-every file; [Foundation packages](foundation.md) covers layer 0.
+`decikit/` is one package with five layers, and `tests/test_conventions.py` fails when an import points up, when two
+packages in one layer import each other, or when a package reaches into another package's private modules, such as
+`decikit.pipeline._engine`; each accepted exception is listed with its reason in `tests/conventions_allowlists.py`. The
+foundation (layer 0) is the value types, the errors and shared helpers. The core (layer 1, `decikit.pipeline`) is what
+you need to write and run a pipeline. Layer 2 is `decikit.analytics`, the model-development functions and the tree and
+table step types. The lab (layer 3, `decikit.lab`) is what you do to a flow away from serving. The tooling (layer 4,
+`decikit/_tooling/`) is the HTTP server and the programs `decikit` launches: the CLI, the MCP server and the editor
+bridge. [Package layout](package-layout.md) walks every package; [Foundation packages](foundation.md) covers layer 0.
 
 ## Lifecycle of a build
 
@@ -371,8 +373,8 @@ flowchart LR
 
 | Tool | Where | What it reads |
 |---|---|---|
-| Debug sessions | `decikit/pipeline/_engine/debug/`, public as `decikit.debug.Session` | the runner generator: one `Checkpoint` per node; overrides become new versions in `State` |
-| Decision tracing | `decikit/pipeline/_engine/trace/`, public as `decikit.trace` | `run(df, trace=sink)`; events keyed by call index, joined with each call's `Origin` |
+| Debug sessions | `decikit/pipeline/_engine/debug/`, public as `decikit.lab.debug.Session` | the runner generator: one `Checkpoint` per node; overrides become new versions in `State` |
+| Decision tracing | `decikit/pipeline/_engine/trace/`, public as `decikit.lab.trace` | `run(df, trace=sink)`; events keyed by call index, joined with each call's `Origin` |
 | Describe | `decikit/lab/_describe.py` | `to_ir` for nodes and `resolve` for the data edges between them |
 | Checks | `decikit/lab/checks/` | `CheckContext` exposes the IR, the resolved plan, the `step_map` and, for runtime checks, an interpreted run |
 | Diff | `decikit/lab/diff/` | an IR content hash per node (the function's fingerprint, consts, inputs, outputs, params); trees and tables as z3 terms |
@@ -386,8 +388,8 @@ flowchart LR
 
 | Page | What it covers |
 |---|---|
-| [Package layout](package-layout.md) | every package and file in `decikit/`, the layer rule and how the tests enforce it |
-| [Foundation packages](foundation.md) | `types`, `_serde`, `_registry`, `_settings`, `_suggest` and the exception hierarchy |
+| [Package layout](package-layout.md) | every package in `decikit/`, the layer rule and how the tests enforce it |
+| [Foundation packages](foundation.md) | `types`, `types/_serde`, `_utils/suggest.py`, the type-tag registry, `_settings` and the exception hierarchy |
 | [Steps and the IR](steps-and-ir.md) | the Step classes, how each one lowers to IR, `step_map` and origins |
 | [The engine](engine/index.md) | how the engine's parts fit, from IR to `Executable` |
 | [IR internals](engine/ir.md) | the node classes, declarations, ids, origins and validation |
