@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import datetime as dt
 import decimal
 from typing import Any
 
@@ -17,8 +18,9 @@ TIES = (0.125, 0.5, 1.005, 1.5, 2.5, 2.675, -2.5)
 # Large but realistic amounts, as the int64 a Decimal stores, up to the largest whose product with 1000 still fits.
 LARGE_RAW = {"10**11": 10**11, "10**13": 10**13, "2**62//1000": 2**62 // 1000}
 
-_BASELINE = {bool: True, str: "corpus"}
-_ZERO = {bool: False, str: "", int: 0}
+_EPOCH = dt.datetime(1970, 1, 1)
+_BASELINE = {bool: True, str: "corpus", dt.date: dt.date(2020, 1, 1), dt.datetime: dt.datetime(2020, 1, 1)}
+_ZERO = {bool: False, str: "", int: 0, dt.date: _EPOCH.date(), dt.datetime: _EPOCH}
 
 
 def corpus(step: Any, baseline: float = 1.0) -> dict[str, pl.DataFrame]:
@@ -35,6 +37,9 @@ def corpus(step: Any, baseline: float = 1.0) -> dict[str, pl.DataFrame]:
     `case` column names each row, e.g. `"zero:net_income"`. `"single"` is its
     first row, `"chunked"` the same rows in two chunks, `"empty"` no rows.
     A step with no inputs gets a one-row `"boundary"` holding only `case`.
+    A `date` or `datetime` input gets 2020-01-01 as its baseline and the
+    epoch as its zero. An input of any other type (a list, a record...)
+    raises `TypeError`, since values of another type would crash the step.
 
     Examples
     --------
@@ -47,12 +52,12 @@ def corpus(step: Any, baseline: float = 1.0) -> dict[str, pl.DataFrame]:
     required = {v.name for c in plan.calls for i, v in zip(c.node.inputs or (), c.reads or ())
                 if v.producer is None and i.null_policy is NullPolicy.REQUIRED}
     decimals = {i.name: info.scale for i in plan.inputs if (info := decimal_info(i.annotation))}
-    types = {i.name: Decimal if i.name in decimals else _scalar(i.annotation) for i in plan.inputs}
+    types = {i.name: Decimal if i.name in decimals else _scalar(i.name, i.annotation) for i in plan.inputs}
 
     def cell(name: str, raw: int) -> decimal.Decimal:
         return decimal.Decimal(raw).scaleb(-decimals[name])
 
-    base = {name: cell(name, Decimal(baseline, decimals[name]).raw) if t is Decimal else _BASELINE.get(t, t(baseline))
+    base = {name: cell(name, Decimal(baseline, decimals[name]).raw) if t is Decimal else _BASELINE[t] if t in _BASELINE else t(baseline)
             for name, t in types.items()}
     rows = [base | {"case": "baseline"}]
     for name, t in types.items():
@@ -81,9 +86,12 @@ def corpus(step: Any, baseline: float = 1.0) -> dict[str, pl.DataFrame]:
     }
 
 
-_DTYPES = {bool: pl.Boolean, int: pl.Int64, float: pl.Float64, str: pl.String}
+_DTYPES = {bool: pl.Boolean, int: pl.Int64, float: pl.Float64, str: pl.String, dt.date: pl.Date,
+           dt.datetime: pl.Datetime}
 
 
-def _scalar(annotation: Any) -> type:
+def _scalar(name: str, annotation: Any) -> type:
     t = base_annotation(annotation)
-    return t if t in _DTYPES else float
+    if t not in _DTYPES:
+        raise TypeError(f"no boundary values for input {name!r} of type {t!r}: only bool, int, float, str, date, datetime and Decimal")
+    return t
