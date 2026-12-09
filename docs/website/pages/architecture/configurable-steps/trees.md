@@ -2,7 +2,7 @@
 
 `TreeConfig` runs a decision tree as one step. The tree arrives as a JSON document saved by the tree editor or written by hand, it is validated into a graph, encoded into three flat arrays, and walked per row by a single numba function that every tree in the process shares. A second walker, written in plain Python over the same graph, runs in interpreted mode, reports each node it passes, and is the reference the compiled walker is tested against.
 
-Using trees (writing documents, retuning thresholds, reading `path_output`) is covered in the [trees, tables and scorecards guide](../../guides/pipeline/trees-tables-scorecards.md). The [configurable steps overview](index.md) explains the registry and lowering pattern this page builds on.
+Using trees (writing documents, retuning thresholds, reading `path_output`, `trace_output` and `path_columns`) is covered in the [trees, tables and scorecards guide](../../guides/pipeline/trees-tables-scorecards.md#reading-the-path-a-record-took). The [configurable steps overview](index.md) explains the registry and lowering pattern this page builds on.
 
 ## Where the code lives
 
