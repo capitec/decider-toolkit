@@ -108,10 +108,9 @@ class TraceSink:
         self._errors = 0
 
     def emit(self, kind: Kind, origin, *, step: int = 0, arm: int | None = None,
-             iteration: int | None = None, record: int | None = None,
-             value: int | float | None = None) -> None:
-        """Record one driver-emitted event (a Python step, a frame step, an override)."""
-        self._append(TraceEvent(SCHEMA_VERSION, kind, step, origin, arm, iteration, record, value))
+             iteration: int | None = None, record: int | None = None) -> None:
+        """Record one driver-emitted event (a Python step, a branch arm, a loop iteration, a frame step)."""
+        self._append(TraceEvent(SCHEMA_VERSION, kind, step, origin, arm, iteration, record))
 
     def drain_kernel(self, headers: np.ndarray, offsets: np.ndarray, table: StepTable,
                      written: int, expected: int | None = None, record_of: np.ndarray | None = None) -> None:

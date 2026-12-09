@@ -133,10 +133,10 @@ class InterpretedRunner:
 
     def _call(self, call: Call, state: State, params: RunParams, scope: _Scope) -> None:
         node = call.node
-        if node.kind == "frame":
-            return _frame(call, state, scope, params.bundle(call.id, scope.count(state.n)), scope.ctx.trace)
         m = scope.count(state.n)
         bundle = params.bundle(call.id, m)
+        if node.kind == "frame":
+            return _frame(call, state, scope, bundle)
         # Plain Python scalars, not numpy ones: `x / 0.0` must raise here as it does in a kernel.
         cols = [_argument(state, v, i, scope.rows, node.origin.path, node.kind).tolist()
                 for i, v in zip(node.inputs, call.reads)]
@@ -184,17 +184,7 @@ class InterpretedRunner:
                                   + (f" (row {k if row is None else int(row[k])})" if m > 1 else ""))
             state.write(v, array, scope.rows, valid)
             scope.names[v.name] = v
-        self._emit_rows(Kind.STEP, node.origin, scope, m, step=call.id + 1)
-
-    def _emit_rows(self, kind: Kind, origin, scope: _Scope, m: int, *, step: int = 0,
-                   value: int | float | None = None) -> None:
-        trace = scope.ctx.trace
-        if trace is None:
-            return
-        rows = scope.rows
-        for r in range(m):
-            trace.emit(kind, origin, step=step, arm=scope.arm, iteration=scope.iteration,
-                       record=r if rows is None else int(rows[r]), value=value)
+        _emit_rows(Kind.STEP, node.origin, scope, m, step=call.id + 1)
 
     def _branch(self, branch: Branch, state: State, params: RunParams, scope: _Scope) -> Iterator[Checkpoint]:
         cond = scope.child()
@@ -219,7 +209,7 @@ class InterpretedRunner:
                 continue
             inner = cond.child(keep)
             inner.arm = k
-            self._emit_rows(Kind.BRANCH_ARM, branch.node.origin, inner, len(inner.rows))
+            _emit_rows(Kind.BRANCH_ARM, branch.node.origin, inner, len(inner.rows))
             yield from self._node(resolved, state, params, inner)
             taken.append((k, inner.rows))
         for merge in branch.merges:
@@ -239,7 +229,7 @@ class InterpretedRunner:
         # ponytail: rows still looping at max_iterations stop silently; raise or flag them if that hides bugs.
         for i in range(1, loop.node.max_iterations + 1):
             active.iteration = i
-            self._emit_rows(Kind.LOOP_ITERATION, loop.node.origin, active, active.count(state.n))
+            _emit_rows(Kind.LOOP_ITERATION, loop.node.origin, active, active.count(state.n))
             cond = active.child()
             yield from self._node(loop.condition, state, params, cond)
             going, _ = state.read(loop.condition.writes[0], active.rows)
@@ -455,7 +445,17 @@ def _array(values: tuple, dtype: np.dtype, subject: Callable[[int], str]) -> tup
     return out, valid
 
 
-def _frame(call: Call, state: State, scope: _Scope, bundle: tuple, trace=None) -> None:
+def _emit_rows(kind: Kind, origin, scope: _Scope, m: int, *, step: int = 0) -> None:
+    trace = scope.ctx.trace
+    if trace is None:
+        return
+    rows = scope.rows
+    for r in range(m):
+        trace.emit(kind, origin, step=step, arm=scope.arm, iteration=scope.iteration,
+                   record=r if rows is None else int(rows[r]))
+
+
+def _frame(call: Call, state: State, scope: _Scope, bundle: tuple) -> None:
     node = call.node
     path = node.origin.path
     df = state.frame_of(scope.base, scope.names, scope.rows)
@@ -486,9 +486,4 @@ def _frame(call: Call, state: State, scope: _Scope, bundle: tuple, trace=None) -
         scope.base, scope.names = out, {}
     else:
         scope.names.update((v.name, v) for v in call.writes)
-    if trace is not None:
-        rows = scope.rows
-        m = len(rows) if rows is not None else state.n
-        for r in range(m):
-            trace.emit(Kind.FRAME, node.origin, step=call.id + 1,
-                       record=r if rows is None else int(rows[r]))
+    _emit_rows(Kind.FRAME, node.origin, scope, scope.count(state.n), step=call.id + 1)

@@ -3,16 +3,12 @@
 A kernel captures only fixed-width integers; names, sources and other
 metadata are joined here in the driver. The one-int64 envelope carries the
 event kind, a step reference into the run's constant table, and the
-branch-arm / loop-iteration flow context. A fixed-width numeric payload (a
-matched row, a path number, a band, a rounded value) rides `TraceEvent.value`
-and is attached by the driver, never written by the kernel.
+branch-arm / loop-iteration flow context.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import IntEnum
-from typing import Any
-
 import numpy as np
 
 from decikit.pipeline._engine.ir.origin import Origin
@@ -37,25 +33,19 @@ _ITER_MASK = (1 << ITER_BITS) - 1
 
 
 class Kind(IntEnum):
-    """What one trace event records.
+    """What one trace event records: a step ran, a record entered a branch arm or a loop iteration, a frame step ran.
 
-    STEP, BRANCH_ARM, LOOP_ITERATION and FRAME are structural: they say what
-    ran, in what flow context. TABLE_ROW, TREE_PATH, BAND, ROUNDING, REASON
-    and VALUE carry a fixed-width numeric payload in `TraceEvent.value`, and
-    OVERRIDE records a value replaced mid-run by a debug session.
+    Examples
+    --------
+    ```python
+    [e.origin.path for e in sink.events() if e.kind is Kind.STEP]
+    ```
     """
 
     STEP = 0
     BRANCH_ARM = 1
     LOOP_ITERATION = 2
     FRAME = 3
-    TABLE_ROW = 4
-    TREE_PATH = 5
-    BAND = 6
-    ROUNDING = 7
-    REASON = 8
-    VALUE = 9
-    OVERRIDE = 10
 
 
 def pack(kind: Kind | int, step: int = 0, arm: int = 0, iteration: int = 0) -> int:
@@ -97,8 +87,6 @@ class TraceEvent:
     record : int | None
         the row index within the run the event belongs to; `None` for a
         frame-scope event.
-    value : int | float | None
-        a fixed-width numeric payload for the kinds that carry one.
     """
 
     schema_version: int
@@ -108,7 +96,6 @@ class TraceEvent:
     arm: int | None
     iteration: int | None
     record: int | None
-    value: int | float | None = None
 
 
 class StepTable:
@@ -167,14 +154,3 @@ def _unpack(headers: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, np
     iters = (v >> ITER_SHIFT) & _ITER_MASK
     return kinds, steps, arms, iters
 
-
-def bitcast(value: Any) -> int:
-    """A float64 as its int64 bits, losslessly, so a numeric value rides an int64 payload.
-
-    Examples
-    --------
-    ```python
-    bitcast(42.125)  # 4631125384006467584
-    ```
-    """
-    return int(np.float64(value).view(np.int64))

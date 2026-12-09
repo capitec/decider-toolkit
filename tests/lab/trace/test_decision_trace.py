@@ -159,6 +159,19 @@ def test_frame_steps_emit_a_frame_event_per_row():
     assert all(e.origin.path.endswith("join_bureau") for e in frames)
 
 
+@step(output="bureau_score")
+def no_bureau(sector_code: int) -> int:
+    return 0
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_frame_events_inside_a_branch_arm_carry_the_arm(mode):
+    pipeline = flow(branch(is_private, join_bureau, no_bureau, modifies=["bureau_score"], name="by_sector"), name="p")
+    sink = TraceSink()
+    Engine.resolve(mode)().bind(pipeline).run(FRAME, trace=sink)
+    assert [(e.record, e.arm) for e in sink.events() if e.kind is Kind.FRAME] == [(0, 0), (2, 0)]
+
+
 def test_a_record_run_captures_one_records_evidence():
     exe = FusedEngine().bind(AFFORDABILITY)
     sink = TraceSink()

@@ -256,7 +256,7 @@ def _event(e) -> dict:
     origin = e.origin
     return {"kind": e.kind.name, "path": origin.path if origin else None,
             "id": origin.id if origin else None, "source": origin.source if origin else None,
-            "arm": e.arm, "iteration": e.iteration, "record": e.record, "value": e.value}
+            "arm": e.arm, "iteration": e.iteration, "record": e.record}
 
 
 def _pipeline_files(root: str):
