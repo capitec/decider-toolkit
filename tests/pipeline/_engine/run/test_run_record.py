@@ -3,6 +3,7 @@ import gc
 import threading
 import time
 
+import polars as pl
 import pytest
 
 from decikit.pipeline.steps import flow
@@ -109,3 +110,15 @@ def test_fused_flagship_record_p50_is_within_60_microseconds():
         if p50s[-1] <= 60.0:
             return
     pytest.fail(f"fused flagship run(record) p50 over 60 µs in every round: {[round(x, 1) for x in p50s]}")
+
+
+@pytest.mark.parametrize("declared, text", [(bool, "false"), (float, "5000"), (int, "5")])
+def test_a_record_refuses_text_where_a_number_is_declared(bind, declared, text):
+    def echo(x: declared) -> declared:
+        return x
+
+    exe = bind(flow(echo))
+    with pytest.raises(TypeError, match="'x'"):
+        exe.run({"x": text})
+    with pytest.raises(TypeError):
+        exe.run(pl.DataFrame({"x": [text]}))

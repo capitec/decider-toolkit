@@ -14,7 +14,7 @@ PII-bearing capture on.
 from __future__ import annotations
 
 from math import floor
-from typing import Protocol, Sequence
+from typing import Any, Protocol, Sequence
 
 import numpy as np
 
@@ -113,14 +113,14 @@ class TraceSink:
         self._append(TraceEvent(SCHEMA_VERSION, kind, step, origin, arm, iteration, record, value))
 
     def drain_kernel(self, headers: np.ndarray, offsets: np.ndarray, table: StepTable,
-                     written: int, expected: int | None = None) -> None:
+                     written: int, expected: int | None = None, record_of: np.ndarray | None = None) -> None:
         """Decode a kernel's raw events, verify conservation, and hand them to the adapter.
 
         `headers` is the kernel's int64 buffer; `offsets[i]` is the cursor at
         the end of row `i`, so each event resolves to the record it belongs to.
         Conservation runs before the adapter: if `expected` is set and `written`
         falls short, evidence was dropped and (when `strict`) this raises rather
-        than let redaction downstream hide it.
+        than let redaction downstream hide it. `record_of[i]`, when given, is the record row `i` stands for.
         """
         if expected is not None and written != expected:
             self._dropped += max(0, expected - written)
@@ -137,6 +137,8 @@ class TraceSink:
             hi = int(hi)
             records[prev:hi] = i
             prev = hi
+        if record_of is not None:
+            records = record_of[records]
         for event in decode(headers[:written], table, records):
             self._append(event)
 
@@ -167,3 +169,18 @@ class TraceSink:
         except Exception:
             self._failed += 1
             self._errors += 1
+
+
+class ByRecord:
+    # A sink seen from inside an `each` body: its rows are items, and an event belongs to the item's record.
+    __slots__ = ("sink", "record_of")
+
+    def __init__(self, sink: Any, record_of: np.ndarray):
+        self.sink = sink
+        self.record_of = record_of
+
+    def emit(self, *args: Any, record: int, **kwargs: Any) -> None:
+        self.sink.emit(*args, record=int(self.record_of[record]), **kwargs)
+
+    def drain_kernel(self, headers, offsets, table, written, expected=None) -> None:
+        self.sink.drain_kernel(headers, offsets, table, written, expected, self.record_of)

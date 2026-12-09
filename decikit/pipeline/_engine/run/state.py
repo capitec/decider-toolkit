@@ -3,11 +3,13 @@ from __future__ import annotations
 import copy
 import typing
 from functools import lru_cache
+from numbers import Number
 from typing import Any, Hashable, Mapping
 
 import numpy as np
 import polars as pl
 
+from decikit.pipeline._engine.boundary.errors import ArrowKindError
 from decikit.pipeline._engine.boundary.whole import int64_array
 from decikit.pipeline._engine.compile.declared import is_untyped_container, schema_of
 from decikit.pipeline._engine.compile.outputs import Coded, coded_values
@@ -350,6 +352,9 @@ def load_record(state: State, record: Mapping[str, Any], versions: list[NodeVers
         for k, x in enumerate(xs):
             block[k] = x
     else:
+        for x, v in zip(xs, given):
+            if x is not None and not isinstance(x, (Number, np.generic)):
+                raise ArrowKindError(f"input '{v.name}' is declared {dtype.name} but got {type(x).__name__} {x!r}")
         xs = [0 if null else x for x, null in zip(xs, nulls)] if any(nulls) else xs
         # Ints are the common case and numpy already types them int64; anything else (a float, a bool,
         # a string) goes through the check, which refuses a float that is not whole.

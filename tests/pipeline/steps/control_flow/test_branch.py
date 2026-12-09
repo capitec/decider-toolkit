@@ -122,6 +122,34 @@ def test_an_int_condition_out_of_range_is_an_error_naming_the_branch(mode):
         Engine.resolve(mode)().bind(rules).run(BANDS)
 
 
+def optional_band(score: float | None) -> int | None:
+    return None if score is None else int(score < 700)
+
+
+def optional_flag(score: float | None) -> bool | None:
+    return None if score is None else score >= 700
+
+
+@step(output="rate")
+def low_rate(base: float) -> float:
+    return 0.1
+
+
+@step(output="rate")
+def high_rate(base: float) -> float:
+    return 0.2
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("condition", [optional_band, optional_flag])
+def test_a_null_condition_is_an_error_naming_the_branch(mode, condition):
+    exe = Engine.resolve(mode)().bind(flow(branch(condition, low_rate, high_rate, modifies=["rate"], name="rules")))
+    with pytest.raises(ValueError, match="branch rules: the condition was null on 1 row"):
+        exe.run(pl.DataFrame({"score": [800.0, None], "base": [1.0, 1.0]}))
+    with pytest.raises(ValueError, match="branch rules: the condition was null on 1 row"):
+        exe.run({"score": None, "base": 1.0})
+
+
 def test_a_branch_needs_modifies():
     with pytest.raises(WiringError, match="needs modifies"):
         branch(is_private, cap_for_private, cap_for_public, modifies=[], name="x")
