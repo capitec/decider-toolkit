@@ -168,7 +168,7 @@ connection, ignores a stray node silently, binds only Backspace (not Delete), ha
 Workspace dialog that promises an undo it lacks and a canvas 80px taller than the page; a 150-character rule name
 widens the page; the folder and project move
 dialogs, Create Subfolder's parent, folder-create and team-create messages, Delete all contents (it moves subfolders
-to the root), folder shares not listing the folder's projects and subfolders and the refresh popup closed without a
+to the root) and the refresh popup closed without a
 reason; with live editing on, opening a flat-rule project whose rules have no ids draws every rule card twice.
 The 521-rule sets are `xfail(run=False)` in the editor round trips: the flat-rule editor renders every rule and exceeds 3 GB.
 
