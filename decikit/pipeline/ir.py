@@ -14,10 +14,10 @@ from decikit.pipeline._engine.ir.absent import has_optional_key, without_absent
 from decikit.pipeline._engine.ir.decls import base_annotation
 from decikit.pipeline._engine.ir.nodes import ScatterGatherNode, iter_nodes
 from decikit.pipeline._engine.ir.origin import check_id, check_name
-from decikit.pipeline._engine.types import decimal_info, pydantic_ready
+from decikit.pipeline._engine.types import decimal_info
 
 __all__ = [
     "BranchNode", "CallNode", "IRContext", "IRNode", "Input", "LoopNode", "NullPolicy",
     "Origin", "Output", "ParamDecl", "ScatterGatherNode", "SequenceNode", "base_annotation", "check_id", "check_name",
-    "decimal_info", "has_optional_key", "iter_nodes", "pydantic_ready", "step_map", "to_ir", "without_absent",
+    "decimal_info", "has_optional_key", "iter_nodes", "step_map", "to_ir", "without_absent",
 ]
