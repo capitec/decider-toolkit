@@ -81,6 +81,17 @@ test.add_test(
 
 
 test.add_test(
+    name="missing_fees_count_as_zero",
+    description="Verifies a missing monthly fee or capitalised fee in a column counts as 0, in every form.",
+    parameters=Parameters(
+        instalment={"instalment": [100.0, 109.17]}, annual_rate=0.0, term=12,
+        monthly_fee={"monthly_fee": [None, 10.0]}, capitalised_fee={"capitalised_fee": [None, 0.0]},
+    ),
+    expected={"instalment": [1200.0, 1200.04]},
+)
+
+
+test.add_test(
     name="pandas_series_keeps_its_name",
     description="Verifies a named pandas Series of instalments gives principals under the same name.",
     parameters=Parameters(instalment=PandasSeries([3000.0], name="limit"), annual_rate=0.2275, term=36,
