@@ -57,7 +57,7 @@ class CompileProperties:
     >>> SAFE = CompileProperties(nogil=True, suppress_checks=("int64_overflow",))
     >>> @decikit_function(compile=SAFE)
     ... def ratio(a: float, b: float) -> float: ...
-    >>> ratio.bind().with_compile(nogil=False)      # a step of its own, overriding one field
+    >>> dataclasses.replace(ratio.bind(), nogil=False)      # a step of its own, overriding one field
     """
 
     nogil: bool = False
@@ -128,7 +128,7 @@ def decikit_function(
         leave it out.
     compile : CompileProperties, optional
         ``nogil`` and ``suppress_checks`` for every step made from the function;
-        ``FunctionStep.with_compile`` overrides them on one step.
+        ``dataclasses.replace(step, nogil=...)`` overrides them on one step.
 
     Returns
     -------
