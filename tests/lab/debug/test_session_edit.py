@@ -158,6 +158,20 @@ def test_deleting_the_last_step_of_a_finished_run_finishes_again():
     assert s.finished and "instalment_months" not in s.output().columns
 
 
+@step(output="instalment")
+def with_fee(instalment: float) -> float:
+    return instalment + 50.0
+
+
+def test_a_pipeline_that_overwrites_an_input_column_can_be_edited():
+    s = flow(with_fee, disposable_income, affordability_ratio, headroom).session(FRAME)
+    s.resume()
+    s.replace("affordability_ratio", halved_ratio)
+    s.resume()
+    assert s.output().equals(flow(with_fee, disposable_income, halved_ratio.named("affordability_ratio"),
+                                  headroom).run(FRAME))
+
+
 def test_a_missing_path_is_a_key_error():
     with pytest.raises(KeyError, match="no step at 'nope'"):
         pipeline.session(FRAME).delete("nope")

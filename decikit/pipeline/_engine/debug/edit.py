@@ -284,13 +284,15 @@ def _swap(step: Step, here: str, path: str, new: Step | None) -> Step:
 
 def _check_producers(plan: Plan, old: Plan, path: str) -> None:
     # A name nothing produces any more reads as an input column, which would fail (or worse, not) at run time.
-    orphans = sorted({i.name for i in plan.inputs} & set(old.chains))
-    if orphans:
-        name = orphans[0]
-        reader = next((c.node.origin.path for c in plan.calls for v in c.reads or ()
-                       if v.producer is None and v.name == name), "a later step")
-        raise WiringError(f"after editing {path} nothing produces {name!r}, which {reader!r} reads; "
-                          "keep a step that writes it, or edit the reader too")
+    # An input column a step overwrites was an input before the edit too.
+    orphans = sorted(({i.name for i in plan.inputs} - {i.name for i in old.inputs}) & set(old.chains))
+    if not orphans:
+        return
+    name = orphans[0]
+    reader = next((c.node.origin.path for c in plan.calls for v in c.reads or ()
+                   if v.producer is None and v.name == name), "a later step")
+    raise WiringError(f"after editing {path} nothing produces {name!r}, which {reader!r} reads; "
+                      "keep a step that writes it, or edit the reader too")
 
 
 def _children(r: Resolved) -> tuple[Resolved, ...]:
