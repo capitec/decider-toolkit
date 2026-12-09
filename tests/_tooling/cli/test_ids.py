@@ -154,6 +154,19 @@ def test_generate_finds_files_under_a_hidden_or_relative_path(repo: Path, monkey
     assert len(generate("../.work/build/proj", check=True).changes) == 5
 
 
+def test_generate_changes_only_the_ids_in_a_file_with_exotic_characters(repo: Path):
+    original = ("\ufeff# note\u2028 \x0c \x85 \x0b é\nfrom decikit.pipeline import step\n\n"
+                "@step\ndef f(x: int) -> int:\n    return x\n\n\x0c\n"
+                "@step(output='é')  # \x85\ndef g(x: int) -> int:\n    return x\r\n").encode()
+    (repo / "pipeline.py").write_bytes(original)
+    _commit(repo)
+    assert len(generate(repo).changes) == 2
+    rewritten = (repo / "pipeline.py").read_bytes()
+    assert rewritten != original
+    stripped = re.sub(rb'(?:, )?id="[0-9a-f]{12}"|\(id="[0-9a-f]{12}"\)', b"", rewritten)
+    assert stripped == original
+
+
 def test_generate_refuses_a_dirty_tree(repo: Path):
     (repo / "pipeline.py").write_text(PIPELINE)
     _commit(repo)

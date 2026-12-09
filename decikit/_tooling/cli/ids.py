@@ -12,6 +12,7 @@ Pure helpers (`add_ids`, `_find_decls`) are separated from the git-orchestrated
 from __future__ import annotations
 
 import ast
+import codecs
 import os
 import re
 import secrets
@@ -54,10 +55,10 @@ def gen_id() -> str:
 
 
 def _offsets(source: str) -> list[int]:
-    offs = [0]
-    for line in source.splitlines(keepends=True):
-        offs.append(offs[-1] + len(line))
-    return offs
+    ends = [m.end() for m in re.finditer(r"\r\n|\r|\n", source)]
+    if not ends or ends[-1] != len(source):
+        ends.append(len(source))
+    return [0, *ends]
 
 
 def _pos(source: str, offs: list[int], lineno: int, col: int) -> int:
@@ -208,7 +209,7 @@ def add_ids(source: str, id_for: Callable[[_Decl], str] | None = None) -> tuple[
 
 
 def _read(path: Path) -> str:
-    with open(path, encoding="utf-8", newline="") as f:
+    with open(path, encoding="utf-8-sig", newline="") as f:
         return f.read()
 
 
@@ -283,9 +284,11 @@ def _fresh_id(used: set[str]) -> str:
 
 
 def _atomic_write(path: Path, content: str) -> None:
+    with open(path, "rb") as f:
+        encoding = "utf-8-sig" if f.read(3) == codecs.BOM_UTF8 else "utf-8"
     fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=path.name, suffix=".tmp")
     try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
+        with os.fdopen(fd, "w", encoding=encoding, newline="") as f:
             f.write(content)
         os.replace(tmp, path)
     except BaseException:
