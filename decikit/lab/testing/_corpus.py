@@ -44,7 +44,7 @@ def corpus(step: Any, baseline: float = 1.0) -> dict[str, pl.DataFrame]:
     ```
     """
     plan = resolve(step)
-    required = {v.name for c in plan.calls for i, v in zip(c.node.inputs, c.reads)
+    required = {v.name for c in plan.calls for i, v in zip(c.node.inputs or (), c.reads or ())
                 if v.producer is None and i.null_policy is NullPolicy.REQUIRED}
     decimals = {i.name: info.scale for i in plan.inputs if (info := decimal_info(i.annotation))}
     types = {i.name: Decimal if i.name in decimals else _scalar(i.annotation) for i in plan.inputs}
