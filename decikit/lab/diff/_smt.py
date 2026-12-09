@@ -419,7 +419,8 @@ def table_structure(cfg: DecisionTableConfig, max_pairs_rows: int = 40) -> dict[
     # ponytail: one solve per pair of rows, so big tables are skipped; a sweep per variable if they matter
     overlaps = None
     if len(matched) <= max_pairs_rows:
-        overlaps = [(i, j, row) for i in live for j in live if i < j and (row := example(matched[i], matched[j]))]
+        overlaps = [(i, j, row) for i in live for j in live if i < j
+                    and (row := example(matched[i], matched[j], *[z3.Not(m) for m in matched[:i]]))]
     # A null never matches, so a gap only counts for inputs that are present.
     present = [z3.Not(null) for _, null, _ in env.vars.values()]
     gap = example(*present, *[z3.Not(m) for m in matched]) if matched else None
