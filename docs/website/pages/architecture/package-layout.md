@@ -133,7 +133,7 @@ Directories that hold no Python file are left out, except the non-Python assets 
 | `__main__.py` | L4 | `python -m decikit` runs the CLI |
 | `GUIDE.md` | | the getting-started guide `decikit guide` prints; `tests/test_guide.py` runs every example in it |
 | `ir.py` | L1 | facade: node and declaration classes, `to_ir`, `step_map`, `iter_nodes`, `check_name`, `check_id` |
-| `trace.py` | L1 | facade: `TraceSink`, `TraceEvent`, `Kind`, `Adapter`, `PassThroughAdapter`, `TraceLossError` |
+| `trace.py` | L1 | facade: `TraceSink`, `TraceEvent`, `Kind`, `Adapter`, `TraceLossError` |
 | `debug.py` | L1 | facade: `Session` and the events it yields |
 | `exceptions.py` | L0 | `DecikitError` and its subclasses, `FallbackWarning` |
 | `_registry.py` | L0 | type-tag registry for pydantic plugin roots, with entry-point lookup |

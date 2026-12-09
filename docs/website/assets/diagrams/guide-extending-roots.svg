@@ -49,7 +49,7 @@
 
   <rect x="10" y="372" width="880" height="106" rx="10" fill="#f3f4f6" stroke="#6b7280" stroke-width="1.5"/>
   <text x="26" y="398" font-size="15" font-weight="600" fill="#1f2937">Not registries (plain Python hooks)</text>
-  <text x="26" y="424" font-size="14" fill="#1f2937">Adapter: any object with accept(events), passed as TraceSink(adapter)</text>
+  <text x="26" y="424" font-size="14" fill="#1f2937">Adapter: any callable taking events, passed as TraceSink(adapter)</text>
   <text x="26" y="446" font-size="14" fill="#1f2937">Callback (experiments) and RequestHandler (serving): subclass and pass the instance or import path</text>
   <text x="26" y="468" font-size="14" fill="#1f2937">FieldMetadata (decikit.ops): subclass for a display kind the debugger shows</text>
 </svg>
