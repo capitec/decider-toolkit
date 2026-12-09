@@ -261,6 +261,9 @@ class InterpretedRunner:
             return
         lists, _ = state.read(sg.column, scope.rows)
         names = [name for name, _ in sg.fields]
+        # A null element is an item whose fields are all null, as the vectorised explode reads it.
+        lists = [None if row is None else [dict.fromkeys(names) if item is None else item for item in row]
+                 for row in lists]
         # Explode the lists (one per row in scope) into flat per-field element arrays.
         offsets = [0]
         flat = {name: [] for name in names}

@@ -145,3 +145,14 @@ def test_an_each_inside_a_branch_runs_on_every_engine():
     df = FRAME.with_columns(n=pl.Series([2, 0, 5]))
     out = assert_equivalent(pipe, df)
     assert [[i.get("heavy") for i in row] for row in out["items"].to_list()] == [[False, True], [], [True]]
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("copies", [1, 700], ids=["python-path", "vectorised-path"])
+def test_a_null_element_is_an_item_with_null_fields(mode, copies):
+    rows = [[{"weight": 5.0}, None], [{"weight": 25.0}]]
+    schema = {"items": pl.List(pl.Struct({"weight": pl.Float64}))}
+    exe = Engine.resolve(mode)().bind(pipeline())
+    expected = [[{"weight": 5.0, "heavy": False}, {"weight": None, "heavy": False}], [{"weight": 25.0, "heavy": True}]]
+    assert exe.run(pl.DataFrame({"items": rows * copies}, schema=schema))["items"].to_list()[:2] == expected
+    assert exe.run({"items": rows[0]})["items"] == expected[0]
