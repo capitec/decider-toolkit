@@ -1,5 +1,6 @@
 import React, { useState, useCallback } from 'react';
 import { useEditorStore } from '../editor/useEditorStore';
+import { remapNodeFeatures } from '../editor/FeatureActions';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -51,7 +52,7 @@ export function FeaturesTab() {
 
   const handleSchemaLoaded = (newSchema: InputSchemaField[]) => {
     if (inputSchema.length > 0) {
-      remapNodeFeatures(inputSchema, newSchema);
+      setNodes(remapNodeFeatures(nodes, [], newSchema));
     }
     setInputSchema(newSchema);
     setShowLoadDialog(false);
@@ -65,41 +66,9 @@ export function FeaturesTab() {
   const handleSchemaChange = (newSchema: InputSchemaField[]) => {
     // Remap features in nodes if names changed
     if (inputSchema.length > 0) {
-      remapNodeFeatures(inputSchema, newSchema);
+      setNodes(remapNodeFeatures(nodes, inputSchema, newSchema));
     }
     setInputSchema(newSchema);
-  };
-
-  const remapNodeFeatures = (oldSchema: InputSchemaField[], newSchema: InputSchemaField[]) => {
-    const oldFieldNames = oldSchema.map(([name]) => name);
-    const newFieldNames = newSchema.map(([name]) => name);
-
-    const fieldNameMap = new Map<string, string>();
-    oldFieldNames.forEach(oldName => {
-      if (newFieldNames.includes(oldName)) {
-        fieldNameMap.set(oldName, oldName);
-      }
-    });
-
-    // Update all nodes that have feature references
-    const updatedNodes = nodes.map(node => {
-      if (node.data && 'feature' in node.data) {
-        const currentFeature = (node.data as any).feature;
-        if (currentFeature && !newFieldNames.includes(currentFeature)) {
-          // Feature no longer exists in schema, reset to empty
-          return {
-            ...node,
-            data: {
-              ...node.data,
-              feature: '',
-            },
-          };
-        }
-      }
-      return node;
-    });
-
-    setNodes(updatedNodes);
   };
 
   return (

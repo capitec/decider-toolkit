@@ -33,44 +33,49 @@ export function withNodeFeatures(schema: [string, any][], nodes: Node[]): [strin
   return found.size ? [...schema, ...found] : schema;
 }
 
+/** `nodes` with every plain-string feature they read (cases, unary and nested composite conditions) passed through `fn`. */
+function mapFeatures(nodes: Node[], fn: (feature: string) => string): Node[] {
+  const one = (feature: unknown) => (typeof feature === 'string' ? fn(feature) : feature);
+  const condition = (c: any): any => (c?.conditions ? { ...c, conditions: c.conditions.map(condition) } : c && 'feature' in c ? { ...c, feature: one(c.feature) } : c);
+  return nodes.map((node) => {
+    const data: any = node.data;
+    if (data.type === 'unary') return { ...node, data: { ...data, condition: condition(data.condition) } } as Node;
+    if (data.type === 'cases') return { ...node, data: { ...data, feature: one(data.feature) } } as Node;
+    if (data.type === 'composite') return { ...node, data: { ...data, conditions: data.conditions?.map(condition) } } as Node;
+    return node;
+  });
+}
+
 /**
- * Rename a feature across all nodes (v3).
+ * Rename a feature across all nodes (v3). A computed feature is left alone.
  */
 export function renameFeature(
   nodes: Node[],
   oldName: string,
   newName: string
 ): Node[] {
-  return nodes.map(node => {
-    if ('feature' in node.data) {
-      const featureName = getFeatureName(node.data.feature);
-      if (featureName === oldName) {
-        return {
-          ...node,
-          data: {
-            ...node.data,
-            feature: newName,
-          },
-        };
-      }
-    }
-    // For unary nodes, check condition.feature
-    if (node.data.type === 'unary' && 'condition' in node.data) {
-      const featureName = getFeatureName(node.data.condition.feature);
-      if (featureName === oldName) {
-        return {
-          ...node,
-          data: {
-            ...node.data,
-            condition: {
-              ...node.data.condition,
-              feature: newName,
-            },
-          },
-        };
-      }
-    }
-    return node;
+  return mapFeatures(nodes, (f) => (f === oldName ? newName : f));
+}
+
+/**
+ * The nodes after the input schema changed from `oldSchema` to `newSchema`. Renaming one field (same position, a name
+ * neither schema had) renames it in every node; afterwards a cases node whose plain feature is not a field is reset
+ * to blank. A computed feature is kept.
+ */
+export function remapNodeFeatures(nodes: Node[], oldSchema: [string, any][], newSchema: [string, any][]): Node[] {
+  const oldNames = oldSchema.map(([name]) => name);
+  const newNames = newSchema.map(([name]) => name);
+  const changed = newNames.flatMap((name, i) => (oldNames.length === newNames.length && name !== oldNames[i] ? [i] : []));
+  let out = nodes;
+  if (changed.length === 1) {
+    const [from, to] = [oldNames[changed[0]], newNames[changed[0]]];
+    if (from && !newNames.includes(from) && !oldNames.includes(to)) out = renameFeature(out, from, to);
+  }
+  return out.map((node) => {
+    const data: any = node.data;
+    return data.type === 'cases' && typeof data.feature === 'string' && data.feature && !newNames.includes(data.feature)
+      ? ({ ...node, data: { ...data, feature: '' } } as Node)
+      : node;
   });
 }
 

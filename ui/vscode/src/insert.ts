@@ -45,10 +45,11 @@ export async function promptNode(kind: NodeType["kind"], flowFile: string, names
   return body ? { loop: name, while: cond, carries: list, max: Number(max), steps: [{ step: body }] } : undefined;
 }
 
-async function ask(prompt: string, list = false): Promise<string | undefined> {
+async function ask(prompt: string, list = false, taken: string[] = []): Promise<string | undefined> {
   return vscode.window.showInputBox({
     prompt,
-    validateInput: (v) => (list ? (v.trim() ? null : "Name at least one column") : NAME.test(v) ? null : "Letters, digits and underscores"),
+    validateInput: (v) =>
+      list ? (v.trim() ? null : "Name at least one column") : !NAME.test(v) ? "Letters, digits and underscores" : taken.includes(v) ? `flows/${v} already exists` : null,
   });
 }
 
@@ -103,7 +104,7 @@ async function pickSubflow(flowFile: string, names: () => Promise<string[]>): Pr
   );
   if (!picked) return undefined;
   if (picked.value) return { flow: picked.value };
-  const name = await ask("Name of the new subflow (flows/<name>.yaml)");
+  const name = await ask("Name of the new subflow (flows/<name>.yaml)", false, existing);
   const first = name && (await pickStep(names, `First step in ${name}`));
   if (!name || !first) return undefined;
   fs.mkdirSync(flows, { recursive: true });
