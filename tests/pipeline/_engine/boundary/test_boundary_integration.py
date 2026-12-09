@@ -94,13 +94,13 @@ def test_a_column_the_kernel_cannot_read_fails_by_name():
         extract_frame(pl.DataFrame({"x": pl.Series([Decimal("9" * 30)], dtype=pl.Decimal(38, 0))}), [Input("x", Currency)])
 
 
-def test_a_nullable_int64_at_100k_rows_stays_int64_with_its_fill_and_no_float_round_trip():
+def test_a_nullable_int64_at_100k_rows_stays_int64_with_no_float_round_trip():
     n = 100_000
     rng = np.random.default_rng(9)
     raw = rng.integers(2 ** 53, 2 ** 62, n, dtype=np.int64)
     nulls = rng.random(n) < 0.1
     frame = pl.DataFrame({"v": pl.Series(np.where(nulls, 0, raw)).set(pl.Series(nulls), None)})
     assert frame["v"].null_count() == int(nulls.sum())
-    col = extract_frame(frame, [Input("v", int, NullPolicy.MISSING_AS, fill=-1)]).columns["v"]
+    col = extract_frame(frame, [Input("v", int, NullPolicy.OPTIONAL)]).columns["v"]
     assert col.values.dtype == np.int64
-    assert np.array_equal(col.values, np.where(nulls, -1, raw))
+    assert np.array_equal(col.validity, ~nulls) and np.array_equal(col.values[~nulls], raw[~nulls])

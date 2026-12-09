@@ -26,7 +26,7 @@ from decikit.pipeline._engine.boundary._arrow import _build  # noqa: E402
 from decikit.pipeline._engine.boundary._arrow._shim import GET_STRING_ADDR  # noqa: E402
 from decikit.types.numba_intrinsics import load_f64, load_i64, load_u8  # noqa: E402
 from decikit.pipeline._engine.boundary._arrow.kernels import string_lengths, string_spans  # noqa: E402
-from decikit.pipeline._engine.boundary._arrow.plan import ArrowKindError, ColumnSpec, FramePlan  # noqa: E402
+from decikit.pipeline._engine.boundary._arrow.plan import ArrowKindError, FramePlan  # noqa: E402
 from decikit.pipeline._engine.boundary._arrow.view import FrameView  # noqa: E402
 from decikit.pipeline._engine.ir.decls import FeatureKind as K  # noqa: E402
 
@@ -58,12 +58,8 @@ def _encoded(values):
     return [None if v is None else v.encode("utf-8") for v in values]
 
 
-def _plan(df, kinds: dict, fills: dict | None = None) -> FramePlan:
-    return FramePlan([ColumnSpec(n, k, (fills or {}).get(n)) for n, k in kinds.items()], df.columns)
-
-
-def _view(df, kinds: dict, fills: dict | None = None) -> FrameView:
-    return FrameView(_plan(df, kinds, fills)).bind(df)
+def _view(df, kinds: dict) -> FrameView:
+    return FrameView(FramePlan(kinds.items(), df.columns)).bind(df)
 
 
 def _nullable(values, valid):
@@ -239,7 +235,7 @@ def test_every_dtype_of_the_ladder_lands_in_its_kind_without_a_cast():
         assert [int(by[c][0][1]) for c in i64_cols] == [0] * len(i64_cols) and not by["bool"][0][1]
 
 
-def test_nulls_per_kind_take_the_default_or_the_declared_fill():
+def test_nulls_per_kind_take_the_default():
     df = pl.DataFrame({
         "f": [None, 1.0], "i": [None, 2], "b": [None, True],
         "c": pl.Series([None, "k"], dtype=pl.Categorical), "s": [None, "s"],
@@ -250,12 +246,6 @@ def test_nulls_per_kind_take_the_default_or_the_declared_fill():
         assert np.isnan(f[0]) and i[0] == 0 and b[0] == False and c[0] == -1  # noqa: E712
         assert st[0].tolist() == [0, -1] and [m[0] for m in masks] == [False] * 5
         assert [m[1] for m in masks] == [True] * 5 and _strings(st)[1] == b"s"
-    with _view(df, kinds, fills={"f": -1.0, "i": 7, "b": True, "c": 99}) as fv:
-        (f, i, b, c, _), masks = fv.columns()
-        assert (f[0], i[0], b[0], c[0]) == (-1.0, 7, True, 99)
-        assert [m[0] for m in masks] == [False] * 5                   # the fill does not fake validity
-    with pytest.raises(ValueError, match="STR feature has no fill"):
-        _plan(df, kinds, fills={"s": "x"})
 
 
 def test_categorical_and_enum_expose_a_dictionary_view_of_the_right_length_and_index_type():

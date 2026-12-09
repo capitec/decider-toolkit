@@ -9,7 +9,7 @@ import numpy as np
 import polars as pl
 from numba.core.dispatcher import Dispatcher
 
-from decikit.pipeline._engine.boundary.nulls import MissingInputError
+from decikit.exceptions import MissingInputError
 from decikit.pipeline._engine.compile import Fallback, Kernel, Packed, Unit, compile_plan, numpy_dtype
 from decikit.pipeline._engine.compile.kernel import NOT_WHOLE
 from decikit.pipeline._engine.compile.rows import build_ragged, build_rows, rows_needs_no_fill

@@ -75,7 +75,7 @@ class State:
                 continue
             col = extracted.get(v.name)
             if col is not None:
-                state.write(v, col.values, valid=col.validity if col.has_nulls else None)
+                state.write(v, col.values, valid=col.validity)
             elif v.name in names:
                 # ponytail: a string column becomes Python objects even when only kernels read it
                 # (as spans, from `source`); convert on first Python read if big string batches matter.
