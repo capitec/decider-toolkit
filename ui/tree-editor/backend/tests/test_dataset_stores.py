@@ -1,4 +1,5 @@
 import asyncio
+import datetime
 
 import polars as pl
 import pytest
@@ -128,3 +129,20 @@ def test_static_credentials_are_read_from_the_environment_when_the_storage_is_us
     options = storage.options()
     assert (options["aws_access_key_id"], options["aws_secret_access_key"]) == ("key", "secret")
     assert options["aws_endpoint_url"] == "http://minio:9000" and options["aws_allow_http"] == "true"
+
+
+def test_a_storage_assumes_its_role_once_and_reuses_the_credentials(monkeypatch):
+    from dsp_decikit.dataset_stores import datasets
+
+    calls = []
+
+    class Sts:
+        def assume_role(self, **kwargs):
+            calls.append(kwargs)
+            expires = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=1)
+            return {"Credentials": {"AccessKeyId": "k", "SecretAccessKey": "s", "SessionToken": "t", "Expiration": expires}}
+
+    monkeypatch.setattr(datasets.boto3.Session, "client", lambda self, name, **kw: Sts() if name == "sts" else None)
+    storage = datasets.S3Storage(auth={"method": "assume_role", "role_arn": "arn:aws:iam::1:role/r"})
+    assert storage.options()["aws_session_token"] == storage.options()["aws_session_token"] == "t"
+    assert len(calls) == 1
