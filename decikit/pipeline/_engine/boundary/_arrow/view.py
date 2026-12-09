@@ -176,7 +176,7 @@ class FrameView:
         masks = [np.frombuffer(buf, np.bool_, n, valid_at + c * n) if header[c] else None for c in range(nc)]
         buf.flags.writeable = False
         values = []
-        for c, (kind, _) in enumerate(plan.places):
+        for c, kind in enumerate(plan.kind_ids):
             dtype = KIND_DTYPES[kind]
             if header[2 * nc + c]:
                 # One owner per bind, held by the view too, so every read stays valid until release().

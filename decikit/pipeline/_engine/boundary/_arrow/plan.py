@@ -25,12 +25,11 @@ class FramePlan:
     ```
     """
 
-    __slots__ = ("specs", "columns", "ncols", "names", "kinds", "slots", "child_idx",
-                 "fill_f64", "fill_i64", "counts", "places", "addresses", "row_bytes")
+    __slots__ = ("columns", "ncols", "names", "kinds", "kind_ids", "slots", "child_idx",
+                 "fill_f64", "fill_i64", "addresses", "row_bytes")
 
     def __init__(self, inputs: Iterable[tuple[str, FeatureKind]], columns: Sequence[str]) -> None:
         specs = tuple((name, FeatureKind(kind)) for name, kind in inputs)
-        self.specs = specs
         self.columns = tuple(columns)
         position = {name: k for k, name in enumerate(self.columns)}
         missing = [name for name, _ in specs if name not in position]
@@ -39,7 +38,8 @@ class FramePlan:
         n = len(specs)
         self.ncols = n
         self.names = tuple(name for name, _ in specs)
-        self.kinds = np.array([int(kind) for _, kind in specs], dtype=np.int32)
+        self.kind_ids = tuple(int(kind) for _, kind in specs)
+        self.kinds = np.array(self.kind_ids, dtype=np.int32)
         self.child_idx = np.array([position[name] for name, _ in specs], dtype=np.int32)
         counts = [0] * len(FeatureKind)
         self.slots = np.zeros(n, dtype=np.int32)
@@ -51,13 +51,8 @@ class FramePlan:
             counts[kind] += 1
             if kind is CODE:
                 self.fill_i64[c] = -1
-        self.counts = tuple(counts)
         # The bytes a row takes in `FrameView.columns()`' buffer: values, then validity.
         self.row_bytes = 8 * counts[F64] + 8 * counts[I64] + 16 * counts[STR] + 4 * counts[CODE] + counts[BOOL] + n
-        self.places = tuple((int(kind), int(self.slots[c])) for c, (_, kind) in enumerate(specs))
         # Taken once: `.ctypes.data` costs about a microsecond a call.
         self.addresses = tuple(a.ctypes.data for a in (self.kinds, self.slots, self.child_idx,
                                                       self.fill_f64, self.fill_i64))
-
-    def __repr__(self) -> str:
-        return f"FramePlan({list(zip(self.names, [FeatureKind(k).name for k in self.kinds]))})"
