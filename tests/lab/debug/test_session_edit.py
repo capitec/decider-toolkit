@@ -7,7 +7,7 @@ import pytest
 
 from decikit.pipeline.steps import ConfigurableStep, Value, allow_fallback, branch, each, flow, step
 from decikit.pipeline._engine.run import SteppedEngine
-from decikit.pipeline._engine.debug import COMMAND, EVENT_LOG, Delete, Edited, Paused, Replace
+from decikit.pipeline._engine.debug import EVENT_LOG, Edited, Paused
 from decikit.exceptions import WiringError
 from decikit.lab.testing import no_recompile
 
@@ -299,14 +299,13 @@ def test_an_edit_recompiles_only_what_changed():
     assert s.output().equals(edited.run(FRAME))
 
 
-def test_edit_events_and_commands_round_trip_as_json():
+def test_edit_events_round_trip_as_json():
     s = pipeline.session(FRAME)
     s.resume()
-    s.apply(Replace("affordability_ratio", halved_ratio))
-    s.apply(COMMAND.validate_json('{"kind": "delete", "path": "headroom"}'))
+    s.replace("affordability_ratio", halved_ratio)
+    s.delete("headroom")
     s.resume()
     assert Edited("delete", "headroom") in s.events
     assert EVENT_LOG.validate_json(EVENT_LOG.dump_json(s.events)) == s.events
-    assert COMMAND.validate_json(COMMAND.dump_json(Delete("a/b"))) == Delete("a/b")
     assert "headroom" not in s.output().columns
 

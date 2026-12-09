@@ -4,7 +4,6 @@ from typing import Annotated
 
 from pydantic import Field, TypeAdapter
 
-from decikit.pipeline._engine.debug.commands import Command
 from decikit.pipeline._engine.debug.events import Event
 
 EVENT = TypeAdapter(Annotated[Event, Field(discriminator="kind")])
@@ -24,15 +23,5 @@ Examples
 --------
 ```python
 EVENT_LOG.validate_json(EVENT_LOG.dump_json(session.events)) == session.events
-```
-"""
-
-COMMAND = TypeAdapter(Annotated[Command, Field(discriminator="kind")])
-"""JSON for one command.
-
-Examples
---------
-```python
-session.apply(COMMAND.validate_json('{"kind": "set", "name": "x", "value": 1.0}'))
 ```
 """

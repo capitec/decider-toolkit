@@ -5,8 +5,7 @@ import pytest
 from decikit.pipeline.steps import branch, flow, step
 from decikit.pipeline._engine.params import param
 from decikit.pipeline._engine import InterpretedEngine
-from decikit.pipeline._engine.debug import (NodeFinished, NodeVisited, Overridden, ParamsValidated, Paused, RunFinished,
-                                  SetValue)
+from decikit.pipeline._engine.debug import NodeFinished, NodeVisited, Overridden, ParamsValidated, Paused, RunFinished
 from decikit.pipeline._engine.run.runners import InterpretedRunner
 from decikit.analytics.trees import TreeConfig
 
@@ -271,12 +270,6 @@ def test_an_error_is_logged_and_ends_the_run():
     assert s.events[-1].path == "boom"
     with pytest.raises(RuntimeError, match="error"):
         s.resume()
-
-
-def test_apply_dispatches_a_command():
-    s = pipeline.session(FRAME)
-    s.apply(SetValue("net_income", 5000.0))
-    assert s.value("net_income").to_list() == [5000.0] * 3
 
 
 class OnlyCalls:

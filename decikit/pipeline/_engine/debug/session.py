@@ -2,12 +2,10 @@ from __future__ import annotations
 
 import copy
 from collections import Counter
-from dataclasses import fields
 from typing import TYPE_CHECKING, Any, Callable, Mapping
 
 import polars as pl
 
-from decikit.pipeline._engine.debug.commands import Command
 from decikit.pipeline._engine.debug.edit import Edits
 from decikit.pipeline._engine.debug.events import (ErrorEvent, Event, NodeFinished, NodeStarted, NodeVisited, Overridden,
                                          ParamsValidated, Paused, RunFinished, RunStarted, WarningEvent, summarize)
@@ -232,17 +230,6 @@ class Session(Edits):
         self.current, self.finished = cp, False
         self._emit(Paused(cp.origin, cp.when, "rewind", self._kernels.get(cp.origin.path, ()), cp.arm, cp.iteration))
         return cp
-
-    def apply(self, command: Command) -> Any:
-        """Run a command object (e.g. one decoded from JSON); returns what the matching method returns.
-
-        Examples
-        --------
-        ```python
-        session.apply(SetValue("disposable_income", 1200.0))
-        ```
-        """
-        return getattr(self, command.kind)(*(getattr(command, f.name) for f in fields(command) if f.name != "kind"))
 
     def value(self, spec: str) -> pl.Series:
         """The full current value of `name`, or of `name@path` (the version that node produced).
