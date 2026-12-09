@@ -11,6 +11,7 @@ from typing import Annotated, NotRequired, TypedDict
 import numpy as np
 import polars as pl
 import pytest
+import typing_extensions
 from pydantic import Field
 
 from decikit.pipeline._engine.run import Engine, FusedEngine
@@ -296,6 +297,20 @@ def test_an_int_in_a_nested_float_field_is_a_float_in_the_frame(mode, fn, row):
     assert out[fn.__name__].to_list() == [row, row]
     if mode != "polars":
         assert exe.run({"x": 1.0})[fn.__name__] == fn(1.0)
+
+
+class ExtLine(typing_extensions.TypedDict):
+    amount: float
+
+
+def ext_lines(x: float) -> list[ExtLine]:
+    return [{"amount": 6}]
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_typing_extensions_typeddict_list_output_keeps_its_declared_float(mode):
+    out = bound(ext_lines, mode).run(pl.DataFrame({"x": [1.0]}))
+    assert out.schema["ext_lines"] == pl.List(pl.Struct({"amount": pl.Float64}))
 
 
 class Flagged(TypedDict):

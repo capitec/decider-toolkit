@@ -4,7 +4,9 @@ import difflib
 import re
 import warnings
 from dataclasses import dataclass, field
-from typing import Any, get_origin, is_typeddict
+from typing import Any, get_origin
+
+from typing_extensions import is_typeddict
 
 from decikit.pipeline._engine.ir.decls import Input, base_annotation
 from decikit.types.nested import struct_item

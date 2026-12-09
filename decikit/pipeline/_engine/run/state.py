@@ -8,6 +8,7 @@ from typing import Any, Hashable, Mapping
 
 import numpy as np
 import polars as pl
+import typing_extensions
 
 from decikit.pipeline._engine.boundary.errors import ArrowKindError
 from decikit.exceptions import EngineError
@@ -447,7 +448,7 @@ def annotated_dtype(annotation: Any, leaf=declared_dtype) -> Any:
     if isinstance(annotation, pl.DataType) or (isinstance(annotation, type) and issubclass(annotation, pl.DataType)):
         return annotation
     t = base_annotation(annotation)
-    if typing.is_typeddict(t):
+    if typing_extensions.is_typeddict(t):
         fields = {name: annotated_dtype(ft, leaf) for name, ft in item_schema(t)}
         return None if None in fields.values() else pl.Struct(fields)
     if typing.get_origin(t) is list and (inner := annotated_dtype(typing.get_args(t)[0], leaf)) is not None:
