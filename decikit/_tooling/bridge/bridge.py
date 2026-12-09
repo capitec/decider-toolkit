@@ -27,7 +27,7 @@ import polars as pl
 
 from decikit._tooling.bridge.describing import (assignment_lines, field_metadata, find_pipelines, formula, key_column,
                                          node_json, values_file)
-from decikit.pipeline._engine.run import InterpretedEngine
+from decikit.pipeline import InterpretedEngine
 from decikit.pipeline._engine.debug import EVENT
 from decikit._tooling._nonfinite import spell
 from decikit._tooling.bridge.controls import Controls

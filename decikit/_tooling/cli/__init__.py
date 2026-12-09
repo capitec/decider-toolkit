@@ -122,7 +122,7 @@ def serve(host, port, workers, engine, server) -> None:
     engine's own settings come from DECIKIT_API__ENGINE__*, e.g.
     DECIKIT_API__ENGINE__STRICT_COMPILE=true.
     """
-    from decikit.pipeline._engine.run import Engine
+    from decikit.pipeline import Engine
     from decikit.pipeline._engine.compile import cpu_target
     from decikit._tooling.serving._handler import check_serving_engine
 

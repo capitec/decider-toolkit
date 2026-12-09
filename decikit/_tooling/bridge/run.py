@@ -8,7 +8,7 @@ import argparse
 import json
 import sys
 
-from decikit.pipeline._engine.run import InterpretedEngine
+from decikit.pipeline import InterpretedEngine
 from decikit.pipeline._engine.run.runners import interpreted
 
 from .bridge import Bridge

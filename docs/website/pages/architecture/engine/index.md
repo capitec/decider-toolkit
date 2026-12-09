@@ -48,10 +48,11 @@ builds, and what happens on each call.
 `__getattr__`. `Engine` pulls in numba, and `import decikit` must not, so the import waits until something asks
 for it. `decikit/pipeline/__init__.py` does the same for `Engine` and `Executable`.
 
-The engine sits in layer 1 of the package's layer map, next to `steps`, `ir`, `trace`, `debug` and `config`.
-`tests/test_conventions.py` checks that imports only go down that map and that no package outside the core
-(`decikit`, `steps`, `ir`, `trace`, `debug`) imports from `decikit.pipeline._engine`. The [package layout](../package-layout.md)
-page has the full map.
+The engine is part of `pipeline`, layer 1 of the package's layer map, beside `steps`, `ir` and `config`.
+`tests/test_conventions.py` checks that imports only go down that map and that nothing outside `decikit/pipeline/`
+imports from `decikit.pipeline._engine` unless `PRIVATE_IMPORT` in `tests/conventions_allowlists.py` lists the import
+with a reason. `decikit.pipeline.ir`, `decikit.lab.debug` and `decikit.lab.trace` are its public faces. The
+[package layout](../package-layout.md) page has the full map.
 
 ## Engine and bind
 
@@ -287,7 +288,7 @@ because matching keyword names against a 400-argument signature cost 1190 µs pe
 
 ## session and fallbacks
 
-`session(df, params=None)` returns a `decikit.debug.Session` over the frame, paused before anything runs. It calls
+`session(df, params=None)` returns a `decikit.lab.debug.Session` over the frame, paused before anything runs. It calls
 the same `prepare` and the same `runner.iterate`, and advances the generator only as far as the user asks. The
 [debug](debug.md) page covers it.
 

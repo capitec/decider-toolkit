@@ -7,7 +7,7 @@ import typing as t
 from dataclasses import dataclass
 
 from decikit.pipeline._engine.ir.decls import Input, NullPolicy, Output, ParamDecl, nullable
-from decikit.pipeline._engine.ir.nodes import CallNode
+from decikit.pipeline.ir import CallNode
 from decikit.pipeline._engine.params import InputRef, ParamSpec
 from decikit.pipeline.steps._base import Bindable, DataclassStep
 

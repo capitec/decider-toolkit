@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict
 
+__all__ = ["MISSING_VALUE", "SpecialValue"]
+
 
 class SpecialValue(BaseModel):
     """A code that marks a record apart from real values, such as "no bureau record".

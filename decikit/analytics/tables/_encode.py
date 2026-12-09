@@ -9,7 +9,7 @@ import numpy as np
 import polars as pl
 
 from decikit.pipeline._engine.params.tables import rows_like
-from decikit.types._serde import PolarsSchema
+from decikit.pipeline import PolarsSchema
 from decikit.analytics.tables.schema import (
     AndExpression,
     BetweenExpression,

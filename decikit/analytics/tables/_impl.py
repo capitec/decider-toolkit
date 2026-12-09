@@ -6,7 +6,7 @@ import typing as t
 
 import polars as pl
 
-from decikit.pipeline._engine.ir.decls import Input, NullPolicy
+from decikit.pipeline.ir import Input, NullPolicy
 from decikit.analytics.tables._encode import Shape, check_columns, check_int_rows, dtypes, kind, pack, program, typed, variables
 from decikit.analytics.tables._matcher import match
 from decikit.analytics.tables._reference import reference
