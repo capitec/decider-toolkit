@@ -309,3 +309,28 @@ def test_edit_events_round_trip_as_json():
     assert [EVENT.validate_json(EVENT.dump_json(e)) for e in s.events] == s.events
     assert "headroom" not in s.output().columns
 
+
+def test_an_edit_inside_optimise_names_the_step_to_replace_and_replacing_it_works():
+    from decikit.pipeline.steps import optimise
+
+    @step(output="count")
+    def bundles(n: int) -> int:
+        return n
+
+    @step(output="score")
+    def margin(index: int, n: int) -> float:
+        return float(index * (n - index))
+
+    @step(output="score")
+    def last(index: int, n: int) -> float:
+        return float(index)
+
+    order = flow(optimise(bundles, margin, max_candidates=8, name="best"), name="order")
+    df = pl.DataFrame({"n": [3, 5]})
+    s = order.session(df)
+    s.resume()
+    with pytest.raises(KeyError, match="'order/best' builds it, so replace 'order/best'"):
+        s.replace("order/best/search/body/margin", last)
+    s.replace("order/best", optimise(bundles, last, max_candidates=8, name="best"))
+    s.resume()
+    assert s.output()["best_index"].to_list() == [3, 5]

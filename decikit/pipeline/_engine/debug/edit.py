@@ -254,7 +254,10 @@ def swap(root: Step, path: str, new: Step | None) -> Step:
         return new if new.name == path else new.named(path)
     out = _swap(root, root.name or "", path, new)
     if out is root:
-        raise KeyError(f"no step at {path!r}")
+        # A step that builds its own members (`optimise`) has paths under it that are not steps to swap.
+        listed = {p for p, _ in root.walk()}
+        owner = next((path[:i] for i in range(len(path) - 1, 0, -1) if path[i] == "/" and path[:i] in listed), None)
+        raise KeyError(f"no step at {path!r}" + (f": {owner!r} builds it, so replace {owner!r}" if owner else ""))
     return out
 
 
