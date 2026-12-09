@@ -155,6 +155,8 @@ def test_a_dataset_is_only_handed_out_for_tables_the_user_can_read(tmp_path):
     assert asyncio.run(manager.get_dataset("a", "risk_a")).path.endswith("risk_a")
     with pytest.raises(TableNotFoundError):
         asyncio.run(manager.get_dataset("a", "hr_a"))
+    with pytest.raises(TableNotFoundError):
+        asyncio.run(manager.get_dataset("a", "risk_a/../hr_a"))
 
 
 def test_static_credentials_are_read_from_the_environment_when_the_storage_is_used(monkeypatch):

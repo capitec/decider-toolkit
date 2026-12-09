@@ -55,6 +55,8 @@ class DatasetStoreManager:
         """
         store = self.settings.sources.get(name)
         have = store.permission(self.teams, table) if store else Permission.NONE
+        if table is not None and ("/" in table or "\\" in table):
+            have = Permission.NONE
         if have == Permission.NONE:
             if table is None or not store:
                 raise DatasetStoreNotFoundError(f"Dataset store '{name}' is not configured")
