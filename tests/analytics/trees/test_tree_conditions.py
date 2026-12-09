@@ -87,6 +87,14 @@ def test_strict_range_validation_skips_param_bounds():
     )
 
 
+def test_strict_range_validation_does_not_join_literal_bands_across_a_param_band():
+    CasesRanges(
+        feature="x",
+        conditions=[RangeCondition(max=10.0), RangeCondition(min={"param": "lo"}, max={"param": "hi"}),
+                    RangeCondition(min=15.0)],
+    )
+
+
 def test_a_range_band_needs_a_bound():
     with pytest.raises(ValueError, match="min or max"):
         RangeCondition()

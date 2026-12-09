@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ast
+import math
 import operator
 import typing as t
 from dataclasses import dataclass, field
@@ -12,9 +13,18 @@ __all__ = ["Expr", "ExprError", "parse"]
 
 MAX_DEPTH = 200
 
+def _pow(a: t.Any, b: t.Any) -> t.Any:
+    # Float power as the compiled walker computes it: NaN for a non-real result, infinity on overflow.
+    try:
+        r = a ** b
+    except (OverflowError, ZeroDivisionError):
+        return math.copysign(math.inf, a) if b % 2 == 1 else math.inf
+    return math.nan if isinstance(r, complex) else r
+
+
 BINOPS = {
     ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv,
-    ast.FloorDiv: operator.floordiv, ast.Mod: operator.mod, ast.Pow: operator.pow,
+    ast.FloorDiv: operator.floordiv, ast.Mod: operator.mod, ast.Pow: _pow,
 }
 UNARYOPS = {ast.USub: operator.neg, ast.Not: operator.not_}
 CMPOPS = {

@@ -102,6 +102,15 @@ def test_case_folding_and_trimming_agree_with_python(run, match_type, kw):
         assert run(tree, pl.DataFrame({"s": values}))["hit"].to_list() == expected
 
 
+@pytest.mark.parametrize("pattern", [r"^\D+$", r"^\S+$", r"^(?P<w>[a-z]+)$"])
+def test_a_case_insensitive_regex_is_not_lowercased(run, pattern):
+    values = ["abc", "123", "ABC", "a b"]
+    expected = [int(re.search(pattern, v, re.IGNORECASE) is not None) for v in values]
+    with _walker(True):
+        got = run(_matcher("regex", [pattern], case_sensitive=False), pl.DataFrame({"s": values}))["hit"].to_list()
+    assert got == expected
+
+
 def test_values_sharing_a_twelve_byte_prefix_are_told_apart(run):
     frame = pl.DataFrame({"s": ["twelve charsA", "twelve charsB", "twelve chars", "thirteen char"]})
     assert run(_matcher("exact", ["twelve charsA"]), frame)["hit"].to_list() == [1, 0, 0, 0]

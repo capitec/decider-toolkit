@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import operator
 import typing as t
+from decimal import Decimal
 
 from decikit.analytics.tables.schema import (
     AndExpression,
@@ -40,6 +41,11 @@ def _nearest(rows: list[dict], r: int, step: int, keys: list[str]) -> t.Optional
     return q if 0 <= q < len(rows) else None
 
 
+def _num(v: t.Any) -> t.Any:
+    # The compiled matcher packs a Decimal as float64, so a number is compared as float64 here too.
+    return float(v) if isinstance(v, Decimal) else v
+
+
 def _holds(e: t.Any, rows: list[dict], r: int, values: dict[str, t.Any], keys: list[str]) -> bool:
     # A comparison with a null is null in decikit 0.3, which never matches.
     if isinstance(e, AndExpression):
@@ -51,14 +57,14 @@ def _holds(e: t.Any, rows: list[dict], r: int, values: dict[str, t.Any], keys: l
     if x is None or x != x or type(x) is int and x == NULL_INT:
         return False
     if isinstance(e, BetweenExpression):
-        lo, hi = _band(e, rows, r, keys)
+        lo, hi = map(_num, _band(e, rows, r, keys))
         low, high = ((operator.ge, operator.lt) if e.mode is BoundMode.lower_inclusive else (operator.gt, operator.le))
         return (lo is None or low(x, lo)) and (hi is None or high(x, hi))
     if isinstance(e, EqExpression):
-        v = rows[r][e.value_column]
+        v = _num(rows[r][e.value_column])
         return v is not None and x == v
     if isinstance(e, InExpression):
-        return x in [v for v in rows[r][e.values_column] or () if v is not None]
+        return x in [_num(v) for v in rows[r][e.values_column] or () if v is not None]
     return bool(x)
 
 

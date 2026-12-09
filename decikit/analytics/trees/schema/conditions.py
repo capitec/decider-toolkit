@@ -292,11 +292,14 @@ def validate_range_conditions(conditions: t.Sequence[RangeCondition], strict: bo
             if a >= b:
                 raise ValueError(f"Ranges must be in sorted order. Range {i} has max={a}, but range {j} has max={b}.")
         return
-    static = [
-        (i, rc.min, rc.max) for i, rc in enumerate(conditions)
-        if not isinstance(rc.min, ParamRef) and not isinstance(rc.max, ParamRef)
-    ]
-    for (i, lo, hi), (j, next_lo, _) in zip(static, static[1:]):
+
+    def literal(rc: RangeCondition) -> bool:
+        return not isinstance(rc.min, ParamRef) and not isinstance(rc.max, ParamRef)
+
+    for i, (a, b) in enumerate(zip(conditions, conditions[1:])):
+        if not (literal(a) and literal(b)):
+            continue
+        j, lo, hi, next_lo = i + 1, a.min, a.max, b.min
         if lo is not None and next_lo is not None and lo >= next_lo:
             raise ValueError(f"Ranges must be in sorted order. Range {i} has min={lo}, but range {j} has min={next_lo}.")
         if hi is not None and next_lo is not None and hi != next_lo:

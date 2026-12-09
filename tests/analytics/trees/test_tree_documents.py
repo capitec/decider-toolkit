@@ -469,6 +469,17 @@ def test_a_shared_node_is_repeated_under_its_id_and_a_dangling_branch_becomes_a_
     _flat_matches_v3(doc, run)
 
 
+def test_a_missing_cases_branch_converts_without_changing_the_trace(run):
+    cases = {"id": "c", "data": {"type": "cases", "op": "ranges", "feature": "x",
+                                 "conditions": [{"max": 10.0}, {"min": 10.0}]}}
+    doc = {"nodes": [cases, _leaf("lo", 0), _leaf("hi", 1)],
+           "edges": [_edge("c", "lo", 0), _edge("c", "hi", 1)], "output": OUTPUT}
+    flat = load_document(doc).to_flat_rules().model_dump(by_alias=True, mode="json")
+    df = pl.DataFrame({"x": [5.0, 20.0, None]})
+    traces = [run(TreeConfig(name="t", tree=tree, trace_output="trace"), df)["trace"].to_list() for tree in (doc, flat)]
+    assert traces[0] == traces[1] == ["c>lo", "c>hi", "c"]
+
+
 def test_several_roots_convert_from_the_root_the_v3_tree_runs(run):
     doc = {"nodes": [_leaf("first", 0), _leaf("second", 1)]}
     assert load_document(doc).to_flat_rules().rule.rule.id == "first"

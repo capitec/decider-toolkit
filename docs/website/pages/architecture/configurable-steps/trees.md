@@ -70,7 +70,7 @@ Two leniencies come from how the editor behaves. An edge whose `source` is not a
 
 ### Flat and prioritized flat rules
 
-A flat rule nests its branches: a unary or composite rule has `then` and `otherwise`, a cases rule has `conditions` (each `{when, then: <branch index>}`), `otherwise` (a branch index) and `branches`. Nodes without an `id` get one from their path: the root is `"0"`, its `then` branch `"0.0"`, a cases node's `branches[2]` is `"<id>.2"`. Path ids, not random ones, so the same document always gives the same ids for breakpoints and cache keys.
+A flat rule nests its branches: a unary or composite rule has `then` and `otherwise`, a cases rule has `conditions` (each `{when, then: <branch index>}`), `otherwise` (a branch index) and `branches`. Nodes without an `id` get one from their path: the root is `"0"`, its `then` branch `"0.0"`, a cases node's `branches[2]` is `"<id>.2"`. A `null` entry in `branches` selects the default row. Path ids, not random ones, so the same document always gives the same ids for breakpoints and cache keys.
 
 Two cases that point at the same `branches[j]` become one node, which keeps the graph small. This document routes scores below 600 to leaf 0 and everything else to an `is_true` check on `vip`, with the cases node's `otherwise` reusing branch 1:
 

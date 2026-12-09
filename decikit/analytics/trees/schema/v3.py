@@ -177,7 +177,7 @@ class V3TreeDocument(BaseTreeDocument):
                 return CompositeRule(id=nid, then=kids[0], otherwise=kids[1], conditions=node.conditions, **fields)
             cls = {CasesRanges: CasesRangesRule, CasesStringMatch: CasesStringMatchRule, CasesIsIn: CasesIsInRule}[type(node)]
             return cls(id=nid, conditions=[CasesBranch(when=c, then=i) for i, c in enumerate(node.conditions)],
-                       otherwise=len(node.conditions), branches=[k or LeafRule(result_idx=-1) for k in kids], **fields)
+                       otherwise=len(node.conditions), branches=kids, **fields)
 
         return FlatRuleDocument(name=self.name, output=self.output, parameters=self.parameters,
                                 input_schema=self.input_schema, rule=RuleRoot(rule=rule(self._tree.rules[0].root)))
