@@ -5,6 +5,7 @@ import pytest
 
 pytest.importorskip("decikit.pipeline._engine.boundary._arrow._shim", exc_type=ImportError, reason="the Arrow shim can't be built here")
 
+from decikit.exceptions import IRError  # noqa: E402
 from decikit.pipeline._engine.boundary.extract import extract_frame  # noqa: E402
 from decikit.pipeline._engine.boundary.nulls import MissingInputError  # noqa: E402
 from decikit.pipeline._engine.ir.decls import FeatureKind as K  # noqa: E402
@@ -15,16 +16,22 @@ _KIND_CASES = {
     K.F64: (float, pl.Series([1.5, None, 3.0]), -1.0, -1.0),
     K.I64: (int, pl.Series([2 ** 62 + 1, None, 3]), -7, -7),
     K.BOOL: (bool, pl.Series([False, None, True]), True, True),
-    K.CODE: (str, pl.Series(["a", None, "b"]), -1, -1),
+    K.CODE: (str, pl.Series(["a", None, "b"]), None, None),
 }
 
 
-@pytest.mark.parametrize("kind", list(_KIND_CASES))
+@pytest.mark.parametrize("kind", [k for k in _KIND_CASES if k is not K.CODE])
 def test_missing_as_fills_the_null_with_the_declared_value(kind):
     annotation, series, fill, filled = _KIND_CASES[kind]
     col = extract_frame(pl.DataFrame({"x": series}),
                         [Input("x", annotation, NullPolicy.MISSING_AS, fill=fill)]).columns["x"]
     assert col.values[1] == filled and col.plan.kind is kind and col.validity is None
+
+
+def test_a_str_input_takes_no_int_code_fill():
+    # A user's `x: str = missing_as("none")` is filled in the strings before they are coded.
+    with pytest.raises(IRError, match=r"missing_as\(-1\) does not fit its type str"):
+        Input("x", str, NullPolicy.MISSING_AS, fill=-1)
 
 
 @pytest.mark.parametrize("kind", list(_KIND_CASES))
