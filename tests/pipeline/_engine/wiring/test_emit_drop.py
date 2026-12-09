@@ -136,3 +136,16 @@ def test_emit_of_an_input_column_nothing_reads_is_accepted_and_required():
     plan = resolve(flow(a, b).emit("client_id"))
     assert plan.outputs["client_id"].producer is None
     assert "client_id" in [i.name for i in plan.inputs]
+
+
+def test_a_bare_emit_does_not_replace_a_later_write_of_the_name():
+    @step(output="x")
+    def first(base: float) -> float:
+        return base + 1
+
+    @step(output="x")
+    def later(base2: float) -> float:
+        return base2 * 100
+
+    plan = resolve(flow(flow(first, name="inner").emit("x"), later, name="outer"))
+    assert plan.outputs["x"] is plan.chains["x"][-1]
