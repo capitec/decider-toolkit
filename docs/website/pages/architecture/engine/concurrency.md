@@ -182,7 +182,7 @@ The call then carries `compiled` in its `_Context`, so every node of the call se
 
 A `FallbackWarning` from a launch-time split therefore fires at run time, once, from whichever request or polars thread launches the kernel first. On GIL builds `warnings.catch_warnings()` in another thread is process-wide and can swallow it, so serving sees it in the logs only.
 
-Nothing checks rule 1 mechanically: keep every class in `decikit/pipeline/_engine/run/engine.py` and `decikit/pipeline/_engine/run/runners/` from assigning to `self.<attr>`, assigning through a subscript of `self` or calling a mutating method (`update`, `pop`, `append`, `setdefault`, ...) on something reached from `self`, outside `__init__`, `_compile`, `_build` and `with self._lock:` blocks. The one exception is `Executable._params`, which writes a `threading.local`.
+`tests/test_conventions.py::test_runners_and_executable_keep_no_per_call_state` checks rule 1: no class in `decikit/pipeline/_engine/run/engine.py`, `run/engines.py`, `run/runners/` or `decikit/pipeline/_engine/polars/` may assign to `self.<attr>`, assign through a subscript of `self` or call a mutating method (`update`, `pop`, `append`, `setdefault`, ...) on something reached from `self`, outside `__init__`, `_compile`, `_build` and `with self._lock:` blocks. The one exception, listed in `SHARED_STATE` in `tests/conventions_allowlists.py`, is `Executable._params`, which writes a `threading.local`.
 
 ## Per-thread report
 
@@ -276,5 +276,5 @@ A separate audit on 2026-10-11 (scripts on branch `audit/thread-safety`; every s
 
 - A cache that is built once and read forever: a module-level `Cache()` filled with `once`.
 - Scratch a call reuses: a per-thread pool like `extract_frame`'s, popping the item while in use.
-- Anything that varies per call: pass it down (in the `State`, the `RunParams` or the `_Context`), never on `self`. Nothing checks it, so a deliberate exception needs a comment saying why it is safe.
+- Anything that varies per call: pass it down (in the `State`, the `RunParams` or the `_Context`), never on `self`. In the runner and executable files `test_runners_and_executable_keep_no_per_call_state` fails otherwise; a deliberate exception goes in `SHARED_STATE` with the reason it is safe.
 - Anything that hands an address to a kernel: keep the owning buffer in the same object as the address, so the address cannot outlive it.
