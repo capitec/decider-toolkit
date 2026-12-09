@@ -8,7 +8,7 @@ import numpy as np
 import polars as pl
 
 import decikit.pipeline
-from decikit._engine import Engine
+from decikit.pipeline._engine import Engine
 
 N_BRANCH = 1_000_000
 N_LOOP = 200_000

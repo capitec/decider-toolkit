@@ -11,8 +11,8 @@ import numpy as np
 import polars as pl
 
 from decikit.pipeline import flow, param
-from decikit.ops import decimal
-from decikit.ops.decimal import Decimal, Rounding
+from decikit.types import decimal
+from decikit.types.decimal import Decimal, Rounding
 
 sys.path.insert(0, "benchmarks")
 from serving_latency import stats  # noqa: E402

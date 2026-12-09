@@ -13,7 +13,7 @@ import numpy as np
 import polars as pl
 
 from decikit.pipeline import Engine, flow
-from decikit.ops import Struct
+from decikit.types import Struct
 
 N = 200_000
 CALLS = 3000

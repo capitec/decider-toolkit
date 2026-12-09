@@ -13,8 +13,8 @@ import time
 import numpy as np
 import polars as pl
 
-from decikit._engine import Engine
-from decikit.steps.trees import TreeConfig
+from decikit.pipeline._engine import Engine
+from decikit.pipeline import TreeConfig
 
 N = 1_000_000
 FLOATS = [f"f{i}" for i in range(16)]
