@@ -200,7 +200,7 @@ rounding ties, and large money amounts.
 ```mermaid
 flowchart TD
   A["resolve(step): the wiring plan"]:::engine --> B["plan.inputs: each pipeline input<br/>and its annotation"]:::engine
-  B --> C["type per input:<br/>Decimal (with scale), bool, int, float or str<br/>(anything else is treated as float)"]:::ir
+  B --> C["type per input:<br/>Decimal (with scale), bool, int, float, str, date or datetime<br/>(untyped is treated as float; any other type raises TypeError)"]:::ir
   A --> R["required: inputs some reader<br/>declares REQUIRED"]:::engine
   C --> D["baseline row: every input at baseline<br/>case = 'baseline'"]:::data
   D --> E["per input, one row per edge,<br/>moving only that column"]:::data
@@ -214,12 +214,12 @@ flowchart TD
   classDef data fill:#dcfce7,stroke:#16a34a,color:#14532d,stroke-width:1.5px;
 ```
 
-The baseline value per type is `baseline` (`1`, `1.0`, or a decimal at the input's scale), `True` for a `bool` and
-`"corpus"` for a `str`. Then, for each input, these edges, each a row that moves only that column:
+The baseline value per type is `baseline` (`1`, `1.0`, or a decimal at the input's scale), `True` for a `bool`,
+`"corpus"` for a `str` and 2020-01-01 for a `date` or `datetime`. Then, for each input, these edges, each a row that moves only that column:
 
 | Edge | Applies to | Value |
 |---|---|---|
-| `zero` | every type | `0`, `0.0`, `False`, `""`, or a zero decimal |
+| `zero` | every type | `0`, `0.0`, `False`, `""`, the epoch (1970-01-01), or a zero decimal |
 | `negative` | `int`, `float`, `Decimal` | minus the baseline |
 | `null` | inputs no reader declares required | `None` |
 | `int_near_2**53` | `int`, `Decimal` | `2**53 + 1`, the first integer float64 can't hold; for a decimal, that raw int64 at its scale |
@@ -228,7 +228,9 @@ The baseline value per type is `baseline` (`1`, `1.0`, or a decimal at the input
 
 A required input never gets a null row, because a required null is an error by contract rather than a divergence.
 The `case` column names each row as `{edge}:{column}`. Columns are typed from their declarations: `pl.Decimal(38,
-scale)` for a `Decimal` or `Currency`, `Boolean`, `Int64`, `Float64` or `String` otherwise.
+scale)` for a `Decimal` or `Currency`, `Boolean`, `Int64`, `Float64`, `String`, `Date` or `Datetime` otherwise, and
+`Float64` for an untyped input. An input of any other type (a list, a record) makes `corpus` raise `TypeError`;
+`crash_probe` and `mode_divergence` then list themselves in `report.skipped` with that message.
 
 The four frames:
 
