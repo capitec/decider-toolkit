@@ -7,8 +7,8 @@ from sqlalchemy import select, delete
 from sqlalchemy.dialects.postgresql import insert
 
 from decikit.pipeline import PolarsSchema
-from decikit._registry import ref
-from decikit.lab.data import Dataset
+from decikit.pipeline.registry import ref
+from .datasets import Dataset
 
 from .core import (
     DatasetStore,

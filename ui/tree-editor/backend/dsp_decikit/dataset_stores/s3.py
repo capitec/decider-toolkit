@@ -17,7 +17,7 @@ from .core import (
 )
 from dsp_decikit.cache.keys import CacheKeys
 from decikit.pipeline import PolarsSchema
-from decikit.lab.data import AWSAuth, DefaultAWSAuth, Dataset, FolderDataset, S3Storage
+from .datasets import AWSAuth, DefaultAWSAuth, Dataset, FolderDataset, S3Storage
 
 
 class S3Store(DatasetStore):

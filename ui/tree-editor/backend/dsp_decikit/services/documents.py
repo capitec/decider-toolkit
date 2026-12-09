@@ -3,8 +3,8 @@
 import json
 import typing as t
 
-from decikit.steps.trees import TreeConfig
-from decikit.steps.trees.schema import TreeDocument, detect_format, load_document
+from decikit.analytics.trees import TreeConfig
+from decikit.analytics.trees.schema import TreeDocument, detect_format, load_document
 from pydantic import TypeAdapter, ValidationError
 
 from dsp_decikit.db.models.projects import ProjectType
