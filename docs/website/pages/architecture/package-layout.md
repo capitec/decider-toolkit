@@ -172,7 +172,7 @@ Directories that hold no Python file are left out, except the non-Python assets 
 | `_dag.py` | `DagStep` and `dag()`, the dependency sort |
 | `_branch.py` | `BranchStep` and `branch()`, column-name conditions, one-arm branches |
 | `_loop.py` | `LoopStep` and `loop()` |
-| `_each.py` | `EachStep`, `EachMode` and `each()`, lowered to a `ScatterGatherNode` |
+| `_each.py` | `EachStep` and `each()`, lowered to a `ScatterGatherNode` |
 | `_optimise.py` | `OptimiseStep` and `optimise()`, lowered to a sequence around a loop |
 | `_configurable.py` | `ConfigurableStep` (registry root, group `steps`), `StepRef`, the lazy built-in tags |
 | `_values.py` | `ParamRef`, `TableRef`, `Value`, `TableValue` |

@@ -171,6 +171,6 @@ Why the engine (IR, wiring, runners, kernels, compile cache, fallback, `run`'s r
 
 ## `each` is one scatter-gather primitive; polars vectorises it above 1024 elements
 
-- `each` lowers to a `ScatterGatherNode` with a real IR child; `EachMode.PER_ROW` and `BATCH` are accepted but identical. The polars route is used only on a whole-frame `List(Struct)` column with at least 1024 elements. Not: `prange`, or threading over parent rows.
+- `each` lowers to a `ScatterGatherNode` with a real IR child. The polars route is used only on a whole-frame `List(Struct)` column with at least 1024 elements. Not: `prange`, or threading over parent rows.
 - Why: per-row cost a flat 170 to 960 us per record and batch about 4 ms fixed; the primitive is 219 to 473 us for one record and 8 us per record at 10k, level with batch. The batch cost is not a numba loop, and a shared child `Executable` raced.
 - See: [experiment](../experiments/each-scatter-gather.md), `decikit/_engine/run/runners/interpreted.py`

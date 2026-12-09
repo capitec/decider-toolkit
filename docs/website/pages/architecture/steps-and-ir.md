@@ -342,9 +342,6 @@ SequenceNode 'order'  source=decikit.steps:SequentialStep
       CallNode[scalar] 'order/items/item/heavy'  (weight [missing_as]) -> (heavy)  params=[heavy_kg]  source=__main__:heavy
 ```
 
-`each()` still takes an `execution_mode` (`EachMode.PER_ROW` or `BATCH`), kept for compatibility; its docstring says
-both now scatter, and `to_ir` does not read it.
-
 ### Optimise
 
 `optimise` has no node type of its own. `OptimiseStep.to_ir` assembles ordinary steps: the user's `count` step
