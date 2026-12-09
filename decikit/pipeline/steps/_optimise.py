@@ -103,12 +103,16 @@ class OptimiseStep(DataclassStep):
 
         seed_record.__annotations__ = {"return": Struct[item]}
 
-        def keep_record(best_record: Struct[item], score: float, best_score: float, reject: bool,
-                        record: Struct[item]) -> Struct[item]:
-            return record if not reject and score > best_score else best_record
+        def keep_record(best_record: Struct[item], best_index: int, score: float, best_score: float,
+                        reject: bool, record: Struct[item]) -> Struct[item]:
+            return record if not reject and (score > best_score or best_index == -1) else best_record
 
-        keep_record.__annotations__ = {"best_record": Struct[item], "score": float, "best_score": float,
-                                       "reject": bool, "record": Struct[item], "return": Struct[item]}
+        keep_record.__annotations__ = {"best_record": Struct[item], "best_index": int, "score": float,
+                                       "best_score": float, "reject": bool, "record": Struct[item],
+                                       "return": Struct[item]}
+        track = step(keep_record, output="best_record", name="keep_record")
+        if self.score != "score":
+            track = track.relabel(reads={"score": self.score})
 
         def found(best_index: int) -> bool:
             return best_index >= 0
@@ -121,8 +125,7 @@ class OptimiseStep(DataclassStep):
         def pass_index(best_index: int) -> int:
             return best_index
 
-        body = flow(self.evaluate, dq, step(keep_record, output="best_record", name="keep_record"),
-                    keep, _advance, name="body")
+        body = flow(self.evaluate, dq, track, keep, _advance, name="body")
         search = loop(_more, body, carries=(*_CARRIES, "best_record"),
                       max_iterations=self.max_candidates, name="search")
         return SequenceNode(ctx.origin(self), (inner.build(_write_as(self.count, "count")),

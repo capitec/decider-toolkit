@@ -185,3 +185,30 @@ def test_a_record_optimise_compiles_without_a_fallback():
     exe = FusedEngine(strict_compile=True).bind(record_pipeline())
     assert exe.fallbacks() == {}
     assert exe.run({"items": [{"price": 2.0, "weight": 1.0}]})["record"] == {"total": 2.0, "weight": 1.0}
+
+
+def test_a_renamed_score_composes_with_a_record():
+    evaluate = flow(total_with_offer.relabel(writes={"score": "margin"}), name="evaluate")
+    frame = pl.DataFrame({"items": [[{"price": 5.0, "weight": 1.0}, {"price": -2.0, "weight": 1.0}]],
+                          "score": [99.0]})
+    p = flow(optimise(bundles, evaluate, score="margin", max_candidates=1 << 8, name="best", record=Offer),
+             name="order")
+    out = assert_equivalent(p, frame)
+    assert out["best_index"].to_list() == [1]
+    assert out["record"].to_list() == [{"total": 5.0, "weight": 1.0}]
+
+
+def test_a_record_follows_a_winner_scoring_minus_infinity():
+    @step(output="count")
+    def _one() -> int:
+        return 1
+
+    @step(outputs=("score", "record"))
+    def _floor(index: int) -> tuple[float, Struct[Offer]]:
+        return float("-inf"), (42.0, 1.0)
+
+    p = flow(optimise(_one, flow(_floor, name="e"), max_candidates=1, name="best", record=Offer), name="p")
+    out = assert_equivalent(p, pl.DataFrame([{}]))
+    assert out["best_index"].to_list() == [1]
+    assert out["record"].to_list() == [{"total": 42.0, "weight": 1.0}]
+
