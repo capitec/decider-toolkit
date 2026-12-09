@@ -125,13 +125,9 @@ class SteppedRunner(InterpretedRunner):
                 fallbacks[path] = f"@allow_fallback: {unit.reason}" if unit.declared else unit.reason
                 if unit.declared:
                     continue
-                if compiled:
-                    if self.loud:
-                        warnings.warn(f"{path} runs compiled, one call per row outside the shared "
-                                      f"kernel: {unit.reason}", FallbackWarning, stacklevel=6)
-                    continue
-                message = f"{path} runs in Python, row by row: {unit.reason}"
-                if self.strict:
+                message = (f"{path} runs compiled, one call per row outside the shared kernel: {unit.reason}"
+                           if compiled else f"{path} runs in Python, row by row: {unit.reason}")
+                if self.strict and not compiled:
                     raise StrictCompileError(f"{message}; accept it with @allow_fallback, or run engine='interpreted'")
                 if self.loud:
                     warnings.warn(message, FallbackWarning, stacklevel=6)
