@@ -81,11 +81,13 @@ def read_nested(series: pl.Series, schema, dtypes, optional) -> Nested | None:
         view.bind(series.to_frame(series.name))
     except ArrowImportError:
         return None
+    nested = None
     try:
-        return _read(view, series.name, schema, dtypes, optional, index)
-    except Exception:
-        view.release()
-        raise
+        nested = _read(view, series.name, schema, dtypes, optional, index)
+    finally:
+        if nested is None:
+            view.release()
+    return nested
 
 
 def _read(view, name, schema, dtypes, optional, index) -> Nested | None:
@@ -93,7 +95,6 @@ def _read(view, name, schema, dtypes, optional, index) -> Nested | None:
     offset_dtype = _OFFSET_DTYPE.get(lib.sm_view_storage_type(top))
     struct = lib.sm_view_child(top, 0)
     if offset_dtype is None or not struct or lib.sm_view_storage_type(struct) != _STRUCT:
-        view.release()
         return None
     n, top_offset = lib.sm_view_length(top), lib.sm_view_offset(top)
     offsets = _buffer(top, 1, top_offset, n + 1, offset_dtype, view)
@@ -106,13 +107,11 @@ def _read(view, name, schema, dtypes, optional, index) -> Nested | None:
     if count and lib.sm_view_null_count(struct):
         valid = _validity(struct, lib.sm_view_offset(struct) + base, count, view)
         if not valid.all():
-            view.release()
             return None
     fields = []
     for (field, _), dtype, opt in zip(schema, dtypes, optional):
         x = _field(lib.sm_view_child(struct, index[field]), dtype, opt, field, base, count, starts, view)
         if x is None:
-            view.release()
             return None
         fields.append(x)
     if lib.sm_view_null_count(top):
