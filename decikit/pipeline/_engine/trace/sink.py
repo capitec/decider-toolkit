@@ -14,7 +14,7 @@ PII-bearing capture on.
 from __future__ import annotations
 
 from math import floor
-from typing import Any, Protocol, Sequence
+from typing import Any, Callable, Sequence
 
 import numpy as np
 
@@ -25,35 +25,20 @@ class TraceLossError(RuntimeError):
     """A kernel emitted fewer trace events than its program declares: evidence was dropped."""
 
 
-class Adapter(Protocol):
-    """What a `TraceSink` hands decoded events to.
+Adapter = Callable[[Sequence[TraceEvent]], None]
+"""What a `TraceSink` hands decoded events to: any callable taking a sequence of events.
 
-    Called synchronously on the request path (conservation runs there too),
-    but a client may enqueue the events and deliver them on another thread or
-    process. It must not raise for the run to go on; an exception is counted
-    in the sink's manifest and the run proceeds.
-    """
+Called synchronously on the request path; it may enqueue the events and deliver
+them from another thread or process. An exception is counted in `status()` as
+`failed` and the run goes on.
 
-    def accept(self, events: Sequence[TraceEvent]) -> None: ...
-
-
-class PassThroughAdapter:
-    """Collects every event it receives, for inspection; a named pass-through.
-
-    Examples
-    --------
-    ```python
-    adapter = PassThroughAdapter()
-    exe.run(df, trace=TraceSink(adapter))
-    adapter.events[0].kind
-    ```
-    """
-
-    def __init__(self) -> None:
-        self.events: list[TraceEvent] = []
-
-    def accept(self, events: Sequence[TraceEvent]) -> None:
-        self.events.extend(events)
+Examples
+--------
+```python
+exported = []
+exe.run(df, trace=TraceSink(exported.extend))
+```
+"""
 
 
 class TraceSink:
@@ -67,7 +52,7 @@ class TraceSink:
     Parameters
     ----------
     adapter : Adapter | None
-        an `Adapter` that also receives each event (to transform,
+        a callable that also receives each event (to transform,
         redact, enrich or export); the sink always retains events for
         inspection, so leaving it unset is a pass-through.
     max_events : int | None
@@ -163,7 +148,7 @@ class TraceSink:
             self._delivered += 1
             return
         try:
-            self.adapter.accept((event,))
+            self.adapter((event,))
             self._delivered += 1
         except Exception:
             self._failed += 1

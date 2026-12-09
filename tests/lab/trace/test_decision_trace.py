@@ -10,7 +10,7 @@ from decikit.pipeline.steps import branch, dag, each, flow, frame_step, loop, st
 from decikit.pipeline._engine.params import missing_as, param
 from decikit.pipeline._engine import Engine, FusedEngine, InterpretedEngine
 from decikit.pipeline._engine.ir.origin import Origin
-from decikit.pipeline._engine.trace import (Kind, PassThroughAdapter, StepTable, TraceEvent, TraceLossError, TraceSink,
+from decikit.pipeline._engine.trace import (Kind, StepTable, TraceEvent, TraceLossError, TraceSink,
                                   decode, pack, unpack)
 from decikit.pipeline._engine.trace.envelope import SCHEMA_VERSION
 
@@ -257,10 +257,10 @@ def test_the_default_adapter_collects_everything():
 
 
 def test_a_custom_adapter_receives_events_and_failure_is_reported():
-    adapter = PassThroughAdapter()
-    sink = TraceSink(adapter)
+    received = []
+    sink = TraceSink(received.extend)
     sink.emit(Kind.STEP, Origin("a", "m:1"), step=1, record=0)
-    assert len(adapter.events) == 1
+    assert len(received) == 1
 
     def boom(events):
         raise RuntimeError("nope")
