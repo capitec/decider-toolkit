@@ -69,6 +69,16 @@ def test_add_ids_preserves_comments_and_formatting():
     assert len(changes) == 5 and text.count('id="') == 5
 
 
+def test_add_ids_inserts_correctly_after_non_ascii_text():
+    src = ('@step(output="résumé")\ndef f(x: int) -> int:\n    return x\n\n'
+           'p = flow(\n    f,\n    name="crédit",\n)\nq = flow(f, name="é")\n')
+    text, changes = add_ids(src, lambda _d: "0123abcdef45")
+    assert len(changes) == 3
+    assert text == src.replace('"résumé")', '"résumé", id="0123abcdef45")').replace(
+        'name="crédit",\n', 'name="crédit",\n    id="0123abcdef45",\n').replace(
+        'name="é")', 'name="é", id="0123abcdef45")')
+
+
 def test_add_ids_handles_a_bare_decorator_and_a_trailing_paren():
     src = '@step\ndef a(x: float) -> float:\n    return x\n\nterm = flow(\n    a,\n    name="t")'
     text, changes = add_ids(src)

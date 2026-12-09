@@ -59,6 +59,12 @@ def _offsets(source: str) -> list[int]:
     return offs
 
 
+def _pos(source: str, offs: list[int], lineno: int, col: int) -> int:
+    """Character offset of an `ast` position, whose column counts UTF-8 bytes."""
+    start = offs[lineno - 1]
+    return start + len(source[start:offs[lineno]].encode()[:col].decode())
+
+
 def _line_indent(source: str, offs: list[int], lineno: int) -> str:
     start = offs[lineno - 1]
     end = start
@@ -140,20 +146,20 @@ def _last_arg(call: ast.Call) -> ast.expr:
     return max(nodes, key=lambda n: (n.lineno, n.col_offset))
 
 
-def _last_arg_end(offs: list[int], call: ast.Call) -> int:
+def _last_arg_end(source: str, offs: list[int], call: ast.Call) -> int:
     last = _last_arg(call)
-    return offs[last.end_lineno - 1] + last.end_col_offset
+    return _pos(source, offs, last.end_lineno, last.end_col_offset)
 
 
 def _insert_kwarg(source: str, offs: list[int], call: ast.Call, fragment: str) -> tuple[int, int, str]:
-    close = offs[call.end_lineno - 1] + call.end_col_offset - 1
+    close = _pos(source, offs, call.end_lineno, call.end_col_offset) - 1
     if call.lineno == call.end_lineno:
         sep = "" if not (call.args or call.keywords) else ", "
         return close, close, sep + fragment
     if not (call.args or call.keywords):
-        pos = offs[call.lineno - 1] + call.func.end_col_offset + 1  # right after the opening paren
+        pos = _pos(source, offs, call.lineno, call.func.end_col_offset) + 1  # right after the opening paren
         return pos, pos, fragment + ","
-    arg_end = _last_arg_end(offs, call)
+    arg_end = _last_arg_end(source, offs, call)
     arg_indent = _line_indent(source, offs, _last_arg(call).lineno)
     if "\n" in source[arg_end:close]:
         paren_indent = _line_indent(source, offs, call.end_lineno)
@@ -187,7 +193,7 @@ def add_ids(source: str, id_for: Callable[[_Decl], str] | None = None) -> tuple[
             continue
         id_ = id_for(decl)
         if decl.bare:
-            pos = offs[decl.node.lineno - 1] + decl.node.end_col_offset
+            pos = _pos(source, offs, decl.node.lineno, decl.node.end_col_offset)
             edits.append((pos, pos, f'(id="{id_}")'))
         else:
             edits.append(_insert_kwarg(source, offs, decl.node, f'id="{id_}"'))
@@ -342,11 +348,11 @@ def generate(path: str | Path = ".", *, fix: bool = False, check: bool = False) 
             id_ = assigned[id(d)]
             changes.append((f, d.lineno, d.name, id_))
             if d.bare:
-                pos = offs[d.node.lineno - 1] + d.node.end_col_offset
+                pos = _pos(src, offs, d.node.lineno, d.node.end_col_offset)
                 edits.append((pos, pos, f'(id="{id_}")'))
             elif d.id_node is not None:
-                start = offs[d.id_node.lineno - 1] + d.id_node.col_offset
-                end = offs[d.id_node.end_lineno - 1] + d.id_node.end_col_offset
+                start = _pos(src, offs, d.id_node.lineno, d.id_node.col_offset)
+                end = _pos(src, offs, d.id_node.end_lineno, d.id_node.end_col_offset)
                 edits.append((start, end, f'"{id_}"'))
             else:
                 edits.append(_insert_kwarg(src, offs, d.node, f'id="{id_}"'))
