@@ -9,6 +9,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from decikit._utils.optional_imports import read_document, wrap_import_errors
 from decikit.types.variables import MISSING_VALUE, SpecialValue
 
+__all__ = ["Bin", "Bins", "Category", "NanHandling", "ScoredBin", "ScoredBins", "SpecialCode"]
+
 Category = str | int | float
 SpecialCode = int | float | str | SpecialValue
 """A special value as `Bins.from_cuts` takes it: a raw code such as `-999`, or a `SpecialValue`."""

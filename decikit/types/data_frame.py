@@ -2,6 +2,13 @@ from typing import TYPE_CHECKING, Literal, ParamSpec, TypeVar
 
 import polars as pl
 
+__all__ = [
+    "AnyColumn", "AnyColumnName", "Column", "ColumnExpr", "ColumnT", "Environment", "Expr", "Frame", "FrameName",
+    "FrameT", "IntoColumn", "IntoColumnExpr", "IntoExpr", "Missing", "P", "PandasDataFrame", "PandasSeries",
+    "PolarsDataFrame", "PolarsExpr", "PolarsLazyFrame", "PolarsSeries", "PolarsStruct", "R", "Series", "SeriesT",
+    "SparkDataFrame",
+]
+
 class Missing:
     """Placeholder standing in for a type from an absent optional package.
 
