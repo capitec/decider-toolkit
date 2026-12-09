@@ -183,6 +183,8 @@ async def preview_table_data(
     manager: DatasetStoreManager = Depends(get_dataset_store_manager),
 ) -> TablePreviewResponse:
     """Preview data from a specific table"""
+    if refresh and current_user.read_only:
+        raise HTTPException(status_code=403, detail="This API token is read-only")
     try:
         result = await manager.preview_table_data(
             dataset_store_name, table_name, limit=limit, refresh=refresh
