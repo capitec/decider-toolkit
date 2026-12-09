@@ -98,9 +98,9 @@ sequenceDiagram
 
 Prints `decikit/GUIDE.md`, the single user guide that ships inside the wheel. Every Python block in it runs in `tests/test_guide.py`, so it cannot drift from the API.
 
-### `template NAME [DIRECTORY]`
+### `template NAME [DIRECTORY] [--src]`
 
-Copies every file under `decikit/_tooling/cli/templates/` into `DIRECTORY` (default `./NAME`), replacing `{{name}}` in paths and contents with the package name. With a `DIRECTORY` the package takes the directory's name, so the generated imports resolve from where the project sits. The name is sanitised first (`re.sub(r"\W+", "_", name).strip("_")`) and must then be a Python identifier, else `ClickException: 'NAME' can't name a Python package; start it with a letter, e.g. 'fraud_rules'`. A non-empty target directory is refused. The `.env` file is stored in the package as `env` and renamed on copy, because `.gitignore` (and so the wheel build) skips files named `.env`.
+Copies every file under `decikit/_tooling/cli/templates/` into `DIRECTORY` (default `./NAME`), replacing `{{name}}` in paths and contents with the package name. With a `DIRECTORY` the package takes the directory's name, so the generated imports resolve from where the project sits. The name is sanitised first (`re.sub(r"\W+", "_", name).strip("_")`) and must then be a Python identifier, else `ClickException: 'NAME' can't name a Python package; start it with a letter, e.g. 'fraud_rules'`. With `--src` the package files (`__init__.py`, `pipeline.py`, `inference.py`) go to `src/NAME/`, `conftest.py` is left out, and `pyproject.toml` is added (`uv_build` backend, `decikit[serve-starlette]` dependency, `pythonpath = ["src"]` for pytest); everything else stays in the project root, which is where the commands run. `build`, `serve` and `mcp` add `./src` to `sys.path` when it exists. A non-empty target directory is refused. The `.env` file is stored in the package as `env` and renamed on copy, because `.gitignore` (and so the wheel build) skips files named `.env`.
 
 ```text
 $ decikit template loan_check

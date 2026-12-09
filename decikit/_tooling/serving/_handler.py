@@ -20,6 +20,7 @@ import decikit.exceptions as exc
 from decikit._tooling.serving._errors import (InputParsingError, OutputFormattingError, UnsupportedAcceptError,
                                      UnsupportedContentTypeError)
 from decikit._settings import get_settings
+from decikit._utils.project import src_paths
 from decikit.pipeline.config import ConfigStore, Version
 from decikit.pipeline._engine.run import Engine, Executable, FusedEngine, NumbaEngine
 from decikit.pipeline.ir import base_annotation, has_optional_key
@@ -343,8 +344,9 @@ def construct_handler_from_settings() -> RequestHandler:
     code_path = os.path.abspath(settings.api.code_path)
     # First, even when PYTHONPATH already lists it behind another project with its own pipeline.py.
     # A project directory that is itself a package resolves from its parent, so put that on the
-    # path too (for the flattened `decikit template` layout, `code_path` is the package directory).
-    for path in (os.path.dirname(code_path), code_path):
+    # path too (for the flat `decikit template` layout, `code_path` is the package directory), and so
+    # does `code_path/src` for the `--src` layout.
+    for path in (*src_paths(code_path), os.path.dirname(code_path), code_path):
         if path in sys.path:
             sys.path.remove(path)
         sys.path.insert(0, path)
