@@ -49,7 +49,7 @@ async function ask(prompt: string, list = false, taken: string[] = []): Promise<
   return vscode.window.showInputBox({
     prompt,
     validateInput: (v) =>
-      list ? (v.trim() ? null : "Name at least one column") : !NAME.test(v) ? "Letters, digits and underscores" : taken.includes(v) ? `flows/${v} already exists` : null,
+      list ? (v.trim() ? null : "Name at least one column") : !NAME.test(v) ? "Letters, digits and underscores" : taken.some((t) => t.toLowerCase() === v.toLowerCase()) ? `flows/${v} already exists` : null,
   });
 }
 

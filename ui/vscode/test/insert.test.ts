@@ -23,15 +23,17 @@ vi.mock("vscode", () => {
   };
 });
 
-it.each(["yaml", "yml", "json"])("a new subflow named like an existing .%s file is refused and the file kept", async (ext) => {
+it.each([
+  ["shared", "yaml"], ["shared", "yml"], ["shared", "json"], ["Shared", "yaml"],
+])("a new subflow named like an existing %s.%s file is refused and the file kept", async (stem, ext) => {
   const { promptNode } = await import("../src/insert");
   const project = fs.mkdtempSync(path.join(os.tmpdir(), "insert-"));
   fs.mkdirSync(path.join(project, "flows"));
-  const file = path.join(project, "flows", `shared.${ext}`);
+  const file = path.join(project, "flows", `${stem}.${ext}`);
   fs.writeFileSync(file, "keep me");
   const node = await promptNode("subflow", path.join(project, "flow.yaml"), async () => ["step_a"]);
   expect(node).toBeUndefined();
   expect(fs.readFileSync(file, "utf8")).toBe("keep me");
-  expect(fs.readdirSync(path.join(project, "flows"))).toEqual([`shared.${ext}`]);
+  expect(fs.readdirSync(path.join(project, "flows"))).toEqual([`${stem}.${ext}`]);
   fs.rmSync(project, { recursive: true });
 });
