@@ -20,7 +20,7 @@ Step-type authors import the public names from `decikit.ir`.
 ## The node classes
 
 <div class="diagram" markdown>
-![IRNode at the top, with its six subclasses in a box below: CallNode, SequenceNode, BranchNode, LoopNode, ScatterGatherNode and the unwired FiniteStateMachineNode, each with its fields](../../../assets/diagrams/engine-ir-nodes.svg)
+![IRNode at the top, with its five subclasses in a box below: CallNode, SequenceNode, BranchNode, LoopNode and ScatterGatherNode, each with its fields](../../../assets/diagrams/engine-ir-nodes.svg)
 
 *The node classes in `decikit/_engine/ir/nodes.py` and their fields. The red one is declared but nothing builds or runs it.*
 </div>
@@ -36,13 +36,9 @@ condition then its body.
 | `BranchNode` | `branch` | the arm its condition picks, per row |
 | `LoopNode` | `loop` | its body while the condition holds, per row, at most `max_iterations` times |
 | `ScatterGatherNode` | `each` | its child on every element of a list column, gathering the results back |
-| `FiniteStateMachineNode` | nothing yet | declared only; see below |
 
 The set started as `CallNode`, `SequenceNode`, `BranchNode` and `LoopNode`. `ScatterGatherNode` came later, for
-`each`, and `FiniteStateMachineNode` is declared in `nodes.py` and exported from `decikit.ir` without anything building or
-running it: `resolve` raises `TypeError: can't resolve FiniteStateMachineNode`, the [wiring](wiring.md) `Plan`
-has a `FiniteStateMachine` class documented as "not yet wired", and relabelling raises for it. Only the checks in
-`decikit/lab/checks/_builtin/ids.py` walk into it.
+`each`.
 
 ### CallNode and its three kinds
 
@@ -394,7 +390,7 @@ The node set is fixed so that the engine implements each execution mode, the deb
 node type, and a new step type, written by anyone, only implements `to_ir()` and needs no engine change. A tree
 and a decision table are `row` CallNodes, a scorecard is a sequence of scalar and row calls, and `optimise` is a
 `SequenceNode` of ordinary calls.
-The two node types added after the first four (`ScatterGatherNode` for `each`, and the unwired `FiniteStateMachineNode`) are the
+The node type added after the first four (`ScatterGatherNode`, for `each`) is the
 cost of that rule: every runner, the resolver and `parameters()` had to learn `ScatterGatherNode`, and the
 compiled runners scatter and gather in the interpreted runner's Python code (only the calls inside run compiled).
 

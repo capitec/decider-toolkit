@@ -15,7 +15,7 @@ from numba.core import types
 from pydantic import PydanticSchemaGenerationError, PydanticUserError, TypeAdapter, ValidationError
 
 from decikit.pipeline._engine.ir.decls import Output, base_annotation
-from decikit.pipeline._engine.types import columnar_item, item_schema, pydantic_ready
+from decikit.pipeline._engine.types import columnar_item, item_schema
 from decikit.types.nested import struct_item
 from decikit.types.text import Text
 
@@ -60,7 +60,7 @@ def _prepared(annotation: Any) -> tuple[TypeAdapter, list[str] | None, bool] | N
     if t is None:
         return None
     try:
-        adapter = TypeAdapter(list[typing.Optional[pydantic_ready(t)]])
+        adapter = TypeAdapter(list[typing.Optional[t]])
     except (PydanticUserError, PydanticSchemaGenerationError):
         return None  # a type pydantic has no schema for is left unchecked
     # A `Struct` or `Columnar` step may return its records as tuples of the fields.

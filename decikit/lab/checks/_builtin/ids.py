@@ -5,7 +5,7 @@ from typing import Iterator, Literal
 from decikit.lab.checks._base import Check, CheckContext, registered
 from decikit.lab.checks._report import Finding, Severity
 from decikit._utils.suggest import hint
-from decikit.pipeline.ir import BranchNode, CallNode, FiniteStateMachineNode, IRNode, LoopNode, ScatterGatherNode
+from decikit.pipeline.ir import BranchNode, CallNode, IRNode, LoopNode, ScatterGatherNode
 
 __all__ = ["DuplicateIds", "DurableIds", "UnknownSuppression"]
 
@@ -13,7 +13,7 @@ __all__ = ["DuplicateIds", "DurableIds", "UnknownSuppression"]
 class DurableIds(Check):
     """Flows and steps missing a committed durable id.
 
-    A condition or transition call of a composite carries its parent's identity and is never flagged.
+    A condition or accumulate call of a composite carries its parent's identity and is never flagged.
     """
 
     type: Literal["durable_ids"] = "durable_ids"
@@ -68,13 +68,11 @@ class UnknownSuppression(Check):
 
 
 def _helper_calls(nodes: list[IRNode]) -> set[int]:
-    # The condition, transition or accumulate call of a composite is part of its parent's identity.
+    # The condition or accumulate call of a composite is part of its parent's identity.
     helpers: set[int] = set()
     for node in nodes:
         if isinstance(node, (BranchNode, LoopNode)):
             helpers.add(id(node.condition))
         elif isinstance(node, ScatterGatherNode) and node.accumulate is not None:
             helpers.add(id(node.accumulate))
-        elif isinstance(node, FiniteStateMachineNode):
-            helpers.add(id(node.transition_function))
     return helpers

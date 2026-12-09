@@ -9,7 +9,7 @@ import pytest
 from decikit.pipeline.steps import ConfigurableStep, Value
 from decikit.pipeline._engine.params import missing_as
 from decikit.pipeline._engine import to_ir
-from decikit.pipeline._engine.ir import CallNode, NullPolicy, ParamDecl
+from decikit.pipeline.ir import CallNode, NullPolicy, ParamDecl
 from decikit.exceptions import IRError
 
 

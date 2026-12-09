@@ -116,7 +116,6 @@ a closed set in `decikit/_engine/ir/nodes.py`:
 | `BranchNode` | `branch` | a condition `CallNode`, the arms, the names the arms may modify |
 | `LoopNode` | `loop`, `optimise` | a condition, a body, the carried names, a bound |
 | `ScatterGatherNode` | `each` | a list column, the child run once per element, the output column |
-| `FiniteStateMachineNode` | nothing yet; no runner executes it | a transition function and child sequences |
 
 Every node carries an `Origin`: its path (`loan/by_affordability/cap_limit`), the import path of the code that made it
 (`credit.rules:cap_limit`) and optional durable id and check suppressions. Origins feed events, traces and the

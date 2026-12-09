@@ -5,7 +5,7 @@ from typing import Any, Iterator, Union
 
 from decikit.pipeline._engine.ir.decls import Input
 from decikit.pipeline._engine.codec import Codec, codec_for
-from decikit.pipeline._engine.ir.nodes import BranchNode, CallNode, LoopNode, SequenceNode, FiniteStateMachineNode, ScatterGatherNode
+from decikit.pipeline._engine.ir.nodes import BranchNode, CallNode, LoopNode, SequenceNode, ScatterGatherNode
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -132,13 +132,7 @@ class ScatterGather:
     accumulate: Call | None
 
 
-@dataclass(frozen=True, slots=True, eq=False)
-class FiniteStateMachine:
-    """A `FiniteStateMachineNode` resolved (not yet wired)."""
-
-    node: FiniteStateMachineNode
-
-Resolved = Union[Call, Sequence, Branch, Loop, ScatterGather, FiniteStateMachine]
+Resolved = Union[Call, Sequence, Branch, Loop, ScatterGather]
 
 
 def children(r: Resolved) -> tuple[Resolved, ...]:

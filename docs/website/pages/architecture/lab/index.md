@@ -104,7 +104,7 @@ ValidationError: 1 validation error for StepRef
 | `name` | The last path segment |
 | `source` | The import path of the code behind the node (`loan:approved`) |
 | `locator` | A position inside a `row` node, for nodes that share a fused row kernel |
-| `node_type` | `call`, `sequence`, `branch`, `loop`, `scatter_gather` or `state_machine` |
+| `node_type` | `call`, `sequence`, `branch`, `loop` or `scatter_gather` |
 | `kind` | For a call node, `scalar`, `row` or `frame`; `None` otherwise |
 | `inputs`, `outputs` | For a call node, the value names it reads and writes |
 

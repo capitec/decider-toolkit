@@ -11,7 +11,7 @@ import polars as pl
 
 from decikit.pipeline._engine.concurrency import Cache, once
 from decikit.pipeline._engine.params import NodeParams, ParamsCache
-from decikit.pipeline._engine.params.shadow import warn_shadowed_tables
+from decikit.pipeline._engine.params.validate import warn_shadowed_tables
 from decikit.pipeline._engine.run.gathered import fitted, gathered_dtype
 from decikit.pipeline._engine.run.params import RunParams, RunReport, check_namespaces
 from decikit.pipeline._engine.run.representations import despan

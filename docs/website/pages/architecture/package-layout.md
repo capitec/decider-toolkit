@@ -222,7 +222,7 @@ See [Config store](config-store.md).
 | `__init__.py` | `Engine` (lazy), `IRContext`, `to_ir`, `step_map` |
 | `types.py` | annotation helpers: representations, `Decimal` info, item schemas, raw types |
 | `concurrency.py` | `Cache` and `once` for build-once caches, a per-thread pool for boundary views |
-| `ir/nodes.py` | `IRNode`, `CallNode`, `SequenceNode`, `BranchNode`, `LoopNode`, `ScatterGatherNode`, `FiniteStateMachineNode`, `iter_nodes` |
+| `ir/nodes.py` | `IRNode`, `CallNode`, `SequenceNode`, `BranchNode`, `LoopNode`, `ScatterGatherNode`, `iter_nodes` |
 | `ir/decls.py` | `Input`, `Output`, `ParamDecl`, `NullPolicy`, `FeatureKind` |
 | `ir/origin.py` | `Origin`, `check_name`, `check_id` |
 | `ir/context.py` | `IRContext`, `to_ir`, `step_map`, the build cache, relabelling, IR checks |
@@ -231,9 +231,8 @@ See [Config store](config-store.md).
 | `params/models.py` | `NodeParams`: one generated pydantic model per node; shared-type checks |
 | `params/bundles.py` | namedtuple bundle classes by field names, picklable by reference |
 | `params/tables.py` | `param_table()`, `ParamTable`, table validation types |
-| `params/validate.py` | `Status`, `Validation`, `ParamsCache`, `document_key`, `merge` |
+| `params/validate.py` | `Validation`, `ParamsCache`, `document_key`, `merge`, `warn_shadowed_tables` |
 | `params/schema.py` | `parameters()` and `ParamsSchema` (`defaults()`, `json_schema()`) |
-| `wiring/interface.py` | the names a node reads and writes |
 | `wiring/plan.py` | `NodeVersion`, `Call`, `Sequence`, `Branch`, `Loop`, `ScatterGather`, `Plan` |
 | `wiring/resolve.py` | `resolve()`: binding reads to versions, scope and typo checks |
 | `run/engine.py` | `Executable` |

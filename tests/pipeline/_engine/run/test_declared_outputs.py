@@ -6,11 +6,12 @@ import io
 import json
 import math
 import warnings
-from typing import NotRequired, TypedDict
+from typing import Annotated, NotRequired, TypedDict
 
 import numpy as np
 import polars as pl
 import pytest
+from pydantic import Field
 
 from decikit.pipeline._engine.run import Engine, FusedEngine
 from decikit.pipeline.steps import allow_fallback, flow
@@ -145,6 +146,22 @@ def test_an_int_is_a_valid_float_but_a_bool_is_not(mode):
 @pytest.mark.parametrize("mode", MODES)
 def test_a_missing_not_required_key_is_accepted(mode):
     assert bound(optional_note, mode).run({"x": 1.0})["optional_note"] == {"v": 1.0}
+
+
+class Scored(TypedDict):
+    score: Annotated[float, Field(gt=0)]
+    note: NotRequired[str]
+
+
+def scored(x: float) -> Scored:
+    return {"score": x}
+
+
+def test_a_typeddict_output_is_held_to_its_field_constraints():
+    exe = bound(scored, "interpreted")
+    assert exe.run({"x": 1.0})["scored"] == {"score": 1.0}
+    with pytest.raises(ValueError, match=r"step p/scored: output 'scored' row 0, field score"):
+        exe.run({"x": -1.0})
 
 
 def test_a_struct_output_is_held_to_its_fields():
