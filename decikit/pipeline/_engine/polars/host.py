@@ -201,10 +201,8 @@ def _output_schema(seg: _Segment, schema: pl.Schema, doc: Mapping | None) -> tup
         out = out.drop(seg.unneeded)
     # A column built from Python values (`str`, `date`) has no dtype until a row arrives; its annotation says it.
     # An each's list is checked on every batch too: one whose items do not fit their declaration keeps their fields.
-    nulls = {}
-    for name, dtype in out.schema.items():
-        if dtype == pl.Null or name in seg.executable._gathered:
-            nulls[name] = _declared(seg, name, schema)
+    gathered = seg.executable._gathered
+    nulls = {n: _declared(seg, n, schema) for n, t in out.schema.items() if t == pl.Null or n in gathered}
     return pl.Schema({n: nulls.get(n, t) for n, t in out.schema.items()}), nulls
 
 
