@@ -4,7 +4,7 @@ Examples
 --------
 ```python
 from decikit.pipeline.ir import iter_nodes, to_ir
-paths = [node.path for node in iter_nodes(to_ir(pipeline))]
+paths = [node.origin.path for node in iter_nodes(to_ir(pipeline))]
 ```
 """
 from decikit.pipeline._engine.ir.absent import has_optional_key, without_absent
