@@ -276,6 +276,31 @@ def test_an_unsupported_content_type_is_a_415(handler):
     assert _request(create_app(handler), "POST", "/invocations", b"x", content_type="text/plain")[0] == 415
 
 
+@pytest.mark.parametrize("content_type, accept, status, media_type", [
+    ("application/json; charset=utf-8", "*/*", 200, "application/json"),
+    ("application/json;charset=UTF-8", "application/json", 200, "application/json"),
+    ("Application/JSON", "Application/JSON", 200, "application/json"),
+    ("application/json", "application/json, text/plain, */*", 200, "application/json"),
+    ("application/json", "application/json;q=0.9", 200, "application/json"),
+    ("application/json", "application/*", 200, "application/json"),
+    ("application/json", "text/html, */*;q=0.8", 200, "application/json"),
+    ("application/json", "text/csv;q=0.5, application/json;q=0.9", 200, "application/json"),
+    ("application/json", "text/csv, application/json", 200, "text/csv"),
+    ("application/json", "text/*", 200, "text/csv"),
+    ("text/csv;charset=UTF-8", "*/*", 200, "application/json"),
+    ("application/json; charset=latin-1", "*/*", 415, "application/json"),
+    ("text/plain", "*/*", 415, "application/json"),
+    ("application/json", "text/html, image/png", 406, "application/json"),
+    ("application/json", "application/json;q=0", 406, "application/json"),
+])
+def test_standard_content_type_and_accept_headers(handler, content_type, accept, status, media_type):
+    body = b"net_income,expenses\n9000.0,3000.0\n" if content_type.startswith("text/csv") else json.dumps(RECORD).encode()
+    got, response = _request(create_app(handler), "POST", "/invocations", body, content_type, accept)
+    assert got == status
+    if status == 200:
+        assert (media_type == "text/csv") == response.startswith(b"net_income,")
+
+
 INFERENCE = '''
 from decikit._tooling.serving._format import Response
 from decikit._tooling.serving._handler import RequestHandler

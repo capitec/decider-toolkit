@@ -14,8 +14,8 @@ This page covers the internals: how a config version becomes a live executable, 
 |---|---|
 | `decikit/serving/__init__.py` | Exports `RequestHandler`, the only public name. |
 | `decikit/serving/_handler.py` | `RequestHandler`, `Live`, the JSON fallback for money values, `construct_handler_from_settings`. |
-| `decikit/serving/_parse.py` | `DEFAULT_INPUT_HANDLERS` (content type to parser), `coerce_record`, `coerce_frame` and the synthetic warm-up record (`dummy`). |
-| `decikit/serving/_format.py` | `Response` and `DEFAULT_OUTPUT_FORMATTERS` (Accept header to writer). |
+| `decikit/serving/_parse.py` | `DEFAULT_INPUT_HANDLERS` (content type to parser), `coerce_record`, `coerce_frame` and the synthetic warm-up record (`dummy`), and `media_type`, which reads a header value for its type and parameters. |
+| `decikit/serving/_format.py` | `Response`, `DEFAULT_OUTPUT_FORMATTERS` (Accept header to writer) and `negotiate`, which picks the writer for an `Accept` list. |
 | `decikit/serving/_errors.py` | The four HTTP-shaped errors: 415, 400, 406 and 500. |
 | `decikit/serving/_servers/core.py` | What both servers share: `ready`, `error_response`, `parse_content_headers`, the 503 body. |
 | `decikit/serving/_servers/starlette.py` | The default app: two routes, a lifespan that builds the handler, the `DecikitError` handler. |
@@ -173,9 +173,9 @@ sequenceDiagram
 
 `process_fn` is `output_fn(run(input_fn(data, content_type)), accept)`, and all of its hooks are plain synchronous methods; a subclass that overrides one with `async def` fails with a `TypeError` when the class is created. The steps:
 
-1. `input_fn` looks the `Content-Type` header up in `DEFAULT_INPUT_HANDLERS` by exact string. A missing parser is `UnsupportedContentTypeError` (415). Any exception the parser raises becomes `InputParsingError` (400) with the parser's message.
+1. `input_fn` looks the `Content-Type` media type up in `DEFAULT_INPUT_HANDLERS`, ignoring case and parameters. A missing parser is `UnsupportedContentTypeError` (415). Any exception the parser raises becomes `InputParsingError` (400) with the parser's message.
 2. `run(request)` starts with `module_fn()`, which returns `self._active` or raises `RuntimeError("no config version is active; call stage() then activate().")`. The HTTP routes never get that far without an active version because `ready()` answers 503 first. A `dict` then takes the single-record path and a `pl.DataFrame` the batch path, both through `Executable.run`. Code in the same process calls `run` directly with a parsed record or frame.
-3. `output_fn` writes the result for the `Accept` header (default `*/*` when the header is absent).
+3. `output_fn` writes the result for the best entry of the `Accept` header that a writer matches (default `*/*` when the header is absent).
 
 ### Input formats
 
@@ -189,14 +189,14 @@ sequenceDiagram
 | `application/vnd.apache.arrow.file` | `pl.read_ipc` | frame |
 | `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`, `application/vnd.ms-excel` | `pl.read_excel` | frame |
 
-The lookup is exact. `application/json; charset=utf-8` is not in the table, and a request carrying it gets a 415 (checked against a running server):
+The media type is compared case-insensitively and its parameters are ignored, so `application/json; charset=utf-8`, `application/json;charset=UTF-8` and `Application/JSON` all reach the JSON parser. The bodies are decoded as UTF-8, so a `charset` other than `utf-8` is a 415 rather than a silent mis-decode:
 
 ```text
 HTTP/1.1 415 Unsupported Media Type
-{"message": "Unsupported content type: 'application/json; charset=utf-8'"}
+{"message": "Unsupported charset in content type 'application/json; charset=latin-1': send UTF-8"}
 ```
 
-curl without `-H 'content-type: ...'` sends `application/x-www-form-urlencoded`, which is a 415 too. Override `input_fn` in your `Handler` to strip parameters if your callers send them.
+curl without `-H 'content-type: ...'` sends `application/x-www-form-urlencoded`, which is a 415 (`curl --json` sets the header).
 
 ### Dates from JSON
 
@@ -229,7 +229,7 @@ application/json {"income":9000.0,"expenses":3000.0,"bureau_score":640.0,"limit"
 
 `Decimal` and `Currency` values in a `dict` result go out as strings of their digits (`_json_fallback`), the way pydantic writes a `decimal.Decimal`. See [Types and money](../guides/pipeline/types-and-money.md).
 
-The Accept lookup is exact too. There is no content negotiation: `Accept: application/json, text/plain` is a 406.
+`Accept` is read as a list: entries are ordered by their `q` value (ties keep the order sent), `q=0` entries are dropped, and `*/*` and `type/*` match the writers in the table's order, so `*/*` and `application/*` give JSON and `text/*` gives CSV. The first entry some writer matches wins, so `Accept: application/json, text/plain, */*` is JSON. A 406 means no entry matched a writer, for example `Accept: text/html`.
 
 ### What the server sends back
 

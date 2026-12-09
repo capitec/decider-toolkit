@@ -25,8 +25,8 @@ from decikit.pipeline._engine.run import Engine, Executable, FusedEngine, NumbaE
 from decikit.pipeline.ir import base_annotation, has_optional_key
 from decikit.pipeline.steps import ConfigurableStep, Step
 from decikit.types.nested import Columnar, struct_item
-from ._format import DEFAULT_OUTPUT_FORMATTERS, Response
-from ._parse import DEFAULT_INPUT_HANDLERS, coerce_frame, coerce_record, dummy, has_date
+from ._format import DEFAULT_OUTPUT_FORMATTERS, Response, negotiate
+from ._parse import DEFAULT_INPUT_HANDLERS, coerce_frame, coerce_record, dummy, has_date, media_type
 
 
 class Live(t.NamedTuple):
@@ -231,25 +231,28 @@ class RequestHandler:
         return live
 
     def input_fn(self, data: bytes, content_type: str) -> dict[str, t.Any] | pl.DataFrame:
-        handler = DEFAULT_INPUT_HANDLERS.get(content_type)
+        header = media_type(content_type)
+        handler = DEFAULT_INPUT_HANDLERS.get(header.get_content_type())
         if handler is None:
             raise UnsupportedContentTypeError(f"Unsupported content type: {content_type!r}")
+        if header.get_content_charset() not in (None, "utf-8", "utf8"):
+            raise UnsupportedContentTypeError(f"Unsupported charset in content type {content_type!r}: send UTF-8")
         try:
             return handler(data)
         except Exception as e:
             raise InputParsingError(str(e))
 
     def output_fn(self, output: dict[str, t.Any] | pl.DataFrame, accept: str) -> Response:
+        key = negotiate(accept)
+        if key is None:
+            raise UnsupportedAcceptError(f"Unsupported Accept type: {accept!r}")
         if isinstance(output, dict):
-            if accept in ("*/*", "application/json"):
+            if key == "application/json":
                 return Response(to_json(output, fallback=_json_fallback, inf_nan_mode="null"), "application/json")
             output = pl.DataFrame([output])
-        formatter = DEFAULT_OUTPUT_FORMATTERS.get(accept)
-        if formatter is None:
-            raise UnsupportedAcceptError(f"Unsupported Accept type: {accept!r}")
-        media_type, write = formatter
+        content_type, write = DEFAULT_OUTPUT_FORMATTERS[key]
         try:
-            return Response(write(output), media_type)
+            return Response(write(output), content_type)
         except Exception as e:
             raise OutputFormattingError(str(e))
 

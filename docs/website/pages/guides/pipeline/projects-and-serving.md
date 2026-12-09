@@ -49,7 +49,7 @@ The template's tests pass straight away (`pytest -q` in the project). They show 
 
 ## Request and response
 
-A JSON object is one record and takes the fast single-record path. Anything else is a frame. `content-type` can be `application/json` (object or array), `application/jsonl`, `text/csv`, `application/x-parquet` or Arrow. `accept` picks JSON, JSONL, CSV, Parquet or Arrow IPC for the response, which holds the input columns plus every pipeline output.
+A JSON object is one record and takes the fast single-record path. Anything else is a frame. `content-type` (case and parameters such as `; charset=utf-8` are ignored; the charset must be UTF-8) can be `application/json` (object or array), `application/jsonl`, `text/csv`, `application/x-parquet` or Arrow. `accept` (a list with `q` values and `*/*` wildcards is understood) picks JSON, JSONL, CSV, Parquet or Arrow IPC for the response, which holds the input columns plus every pipeline output.
 
 Errors raised by the toolkit come back as `{"message": ...}` with their status. A missing input is a 400:
 
