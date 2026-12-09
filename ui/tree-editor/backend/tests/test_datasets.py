@@ -42,7 +42,10 @@ def test_a_dataset_module_imports_nothing_from_the_rest_of_the_backend():
     import ast
     import pathlib
 
-    tree = ast.parse(pathlib.Path(datasets.__file__).read_text())
-    imported = [n.module or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)]
-    imported += [a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names]
-    assert not [m for m in imported if m.startswith("dsp_decikit") or m.startswith(".")]
+    imported = []
+    for path in pathlib.Path(datasets.__file__).parent.rglob("*.py"):
+        tree = ast.parse(path.read_text())
+        imported += ["." * n.level + (n.module or "") for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)]
+        imported += [a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names]
+    # `.x` stays inside the package; `..x` and `dsp_decikit.x` reach the rest of the backend.
+    assert not [m for m in imported if m.startswith(("..", "dsp_decikit")) and not m.startswith("dsp_decikit.datasets")]

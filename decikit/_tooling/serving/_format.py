@@ -1,3 +1,4 @@
+import functools
 import typing as t
 from io import BytesIO
 
@@ -49,20 +50,21 @@ DEFAULT_OUTPUT_FORMATTERS: dict[str, tuple[str, t.Callable[[pl.DataFrame], bytes
 }
 
 
+@functools.lru_cache(maxsize=256)
 def negotiate(accept: str) -> str | None:
-    """The key of `DEFAULT_OUTPUT_FORMATTERS` an `Accept` list asks for first, or `None` if it asks for none we write."""
-    entries = []
-    for item in accept.split(","):
-        entry = media_type(item)
+    ranges: dict[str, tuple[float, int]] = {}
+    for i, item in enumerate(accept.split(",")):
+        kind, params = media_type(item)
         try:
-            q = float(entry.get_param("q", "1"))
+            q = float(params.get("q", 1))
         except ValueError:
             q = 1.0
-        if q > 0:
-            entries.append((q, entry.get_content_type()))
-    for _, wanted in sorted(entries, key=lambda e: -e[0]):
-        kind, _, subtype = wanted.partition("/")
-        for key in (k for k in DEFAULT_OUTPUT_FORMATTERS if k != "*/*"):
-            if wanted in ("*/*", key) or subtype == "*" and key.startswith(kind + "/"):
-                return key
-    return None
+        ranges.setdefault(kind, (q, -i))
+
+    def preference(key: str) -> tuple[float, int]:
+        # The most specific range naming the writer sets its q (so `q=0` refuses it); ties go to the range sent first.
+        kind = key.partition("/")[0]
+        return ranges.get(key) or ranges.get(kind + "/*") or ranges.get("*/*") or (0.0, 0)
+
+    best = max((key for key in DEFAULT_OUTPUT_FORMATTERS if key != "*/*"), key=preference)
+    return best if preference(best)[0] > 0 else None

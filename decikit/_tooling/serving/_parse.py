@@ -1,7 +1,6 @@
 import datetime as dt
 import functools
 import typing as t
-from email.message import Message
 
 import polars as pl
 import typing_extensions as te
@@ -36,11 +35,10 @@ DEFAULT_INPUT_HANDLERS = {
 }
 
 
-def media_type(value: str) -> Message:
-    """A header value as a `Message`: `get_content_type()` is its lower-cased type, `get_param` its parameters."""
-    message = Message()
-    message["content-type"] = value
-    return message
+def media_type(value: str) -> tuple[str, dict[str, str]]:
+    kind, *params = value.split(";")
+    pairs = (param.partition("=") for param in params)
+    return kind.strip().lower(), {k.strip().lower(): v.strip().strip('"') for k, _, v in pairs}
 
 
 def has_date(annotation: t.Any) -> bool:

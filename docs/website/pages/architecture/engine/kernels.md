@@ -120,7 +120,8 @@ Python `float`; a numpy scalar would warn and return `inf`.
 
 ## Integers
 
-An `int` is an int64 in every mode, and a kernel wraps on overflow without an error. Interpreted
+An `int` is an int64 in every mode, and a kernel wraps on overflow without an error, except in
+`n ** k`: an int power past int64 raises `OverflowError`, and a negative `k` raises `ValueError`. Interpreted
 mode computes with a Python int and fails when it stores a result that does not fit:
 
 ```python

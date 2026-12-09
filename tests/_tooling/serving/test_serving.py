@@ -223,7 +223,8 @@ def _request(app, method, path, body=b"", content_type="application/json", accep
             elif message["type"] == "http.response.body":
                 response["body"] = response.get("body", b"") + message.get("body", b"")
 
-        headers = [(b"content-type", content_type.encode()), (b"accept", accept.encode())]
+        lines = [accept] if isinstance(accept, str) else accept
+        headers = [(b"content-type", content_type.encode()), *((b"accept", line.encode()) for line in lines)]
         scope = {"type": "http", "method": method, "path": path, "headers": headers, "query_string": b"",
                  "root_path": ""}
         await app(scope, receive, send)
@@ -292,13 +293,17 @@ def test_an_unsupported_content_type_is_a_415(handler):
     ("text/plain", "*/*", 415, "application/json"),
     ("application/json", "text/html, image/png", 406, "application/json"),
     ("application/json", "application/json;q=0", 406, "application/json"),
+    ("application/json", "text/*, text/csv;q=0", 406, "application/json"),
+    ("application/json", "*/*;q=0.5, application/json;q=0", 200, "application/jsonl"),
+    ("application/json", ["text/html", "text/csv"], 200, "text/csv"),
 ])
 def test_standard_content_type_and_accept_headers(handler, content_type, accept, status, media_type):
     body = b"net_income,expenses\n9000.0,3000.0\n" if content_type.startswith("text/csv") else json.dumps(RECORD).encode()
     got, response = _request(create_app(handler), "POST", "/invocations", body, content_type, accept)
     assert got == status
     if status == 200:
-        assert (media_type == "text/csv") == response.startswith(b"net_income,")
+        written = "text/csv" if response.startswith(b"net_income,") else "application/jsonl" if response.endswith(b"\n") else "application/json"
+        assert written == media_type
 
 
 INFERENCE = '''

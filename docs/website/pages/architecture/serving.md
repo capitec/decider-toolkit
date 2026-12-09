@@ -175,7 +175,7 @@ sequenceDiagram
 
 1. `input_fn` looks the `Content-Type` media type up in `DEFAULT_INPUT_HANDLERS`, ignoring case and parameters. A missing parser is `UnsupportedContentTypeError` (415). Any exception the parser raises becomes `InputParsingError` (400) with the parser's message.
 2. `run(request)` starts with `module_fn()`, which returns `self._active` or raises `RuntimeError("no config version is active; call stage() then activate().")`. The HTTP routes never get that far without an active version because `ready()` answers 503 first. A `dict` then takes the single-record path and a `pl.DataFrame` the batch path, both through `Executable.run`. Code in the same process calls `run` directly with a parsed record or frame.
-3. `output_fn` writes the result for the best entry of the `Accept` header that a writer matches (default `*/*` when the header is absent).
+3. `output_fn` writes the result with the writer the `Accept` header prefers (default `*/*` when the header is absent).
 
 ### Input formats
 
@@ -229,7 +229,7 @@ application/json {"income":9000.0,"expenses":3000.0,"bureau_score":640.0,"limit"
 
 `Decimal` and `Currency` values in a `dict` result go out as strings of their digits (`_json_fallback`), the way pydantic writes a `decimal.Decimal`. See [Types and money](../guides/pipeline/types-and-money.md).
 
-`Accept` is read as a list: entries are ordered by their `q` value (ties keep the order sent), `q=0` entries are dropped, and `*/*` and `type/*` match the writers in the table's order, so `*/*` and `application/*` give JSON and `text/*` gives CSV. The first entry some writer matches wins, so `Accept: application/json, text/plain, */*` is JSON. A 406 means no entry matched a writer, for example `Accept: text/html`.
+`Accept` is read as a list, and several `Accept` lines as one list. Each writer takes the `q` of the most specific entry that names it (`text/csv` before `text/*` before `*/*`), so `q=0` refuses a writer even where a wildcard would match it. The writer with the highest `q` wins; a tie goes to the entry sent first, then to the table's order. So `*/*` and `application/*` give JSON, `text/*` gives CSV, and `Accept: application/json, text/plain, */*` is JSON. A 406 means no writer is acceptable, for example `Accept: text/html` or `Accept: text/*, text/csv;q=0`.
 
 ### What the server sends back
 

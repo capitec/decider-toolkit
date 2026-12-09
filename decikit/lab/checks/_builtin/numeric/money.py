@@ -17,7 +17,7 @@ def _both_const(e: ast.BinOp) -> bool:
 
 
 class Int64Overflow(Check):
-    """Integer `*`, `**`, `<<` and a running `+=` in a loop wrap silently past int64; an error when a Decimal is involved."""
+    """Integer `*`, `<<` and a loop's running `+=` wrap past int64, and `**` raises; an error when a Decimal is involved."""
 
     type: Literal["int64_overflow"] = "int64_overflow"
     code = "DCD101"
@@ -36,10 +36,12 @@ class Int64Overflow(Check):
                 if not decimal and kinds != (INT, INT):
                     continue
                 text = ast.unparse(e)
-                verb = "a running total" if isinstance(e, ast.AugAssign) else "a product"
+                power = isinstance(op, ast.Pow) and not decimal
+                verb = "a running total" if isinstance(e, ast.AugAssign) else "a power" if power else "a product"
                 yield ctx.finding(node, f"{node.origin.path}: {text} is {verb} in int64, "
                                   + ("which raises OverflowError in Python and wraps silently in a compiled step, on a Decimal"
-                                     if decimal else "which wraps silently"),
+                                     if decimal else "which raises OverflowError in a compiled step past int64" if power
+                                     else "which wraps silently"),
                                   "bound the operands" + ("" if decimal else ", or compute in float64 (exact to 2**53)"),
                                   line=src.line(e),
                                   severity=Severity.ERROR if decimal and self.severity is Severity.WARNING else None,
