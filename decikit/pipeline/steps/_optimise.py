@@ -4,8 +4,6 @@ A row-preserving step for the "try every candidate, keep the winner" shape:
 best bundle, best term, best price point, best allocation. `optimise` lowers
 to a plain `loop`, so it fuses into one kernel like any other loop.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Sequence
 
@@ -23,8 +21,6 @@ if TYPE_CHECKING:
     from decikit.pipeline._engine.ir.context import IRContext
 
 _CARRIES = ("index", "best_index", "best_score", "evaluated", "disqualified")
-
-_ZERO = {float: 0.0, int: 0, bool: False}
 
 
 def _more(index: int, count: int) -> bool:
@@ -82,38 +78,30 @@ class OptimiseStep(DataclassStep):
     max_candidates: int
     record: Any = None
 
-    def to_ir(self, ctx: IRContext) -> SequenceNode:
-        inner = ctx.child(self.name)
+    def to_ir(self, ctx: "IRContext") -> SequenceNode:
         keep = _keep if self.score == "score" else _keep.relabel(reads={"score": self.score})
         dq = _no_reject if self.disqualify is None else _write_as(self.disqualify, "reject")
-        if self.record is None:
-            body = flow(self.evaluate, dq, keep, _advance, name="body")
-            search = loop(_more, body, carries=_CARRIES, max_iterations=self.max_candidates, name="search")
-            return SequenceNode(ctx.origin(self), (inner.build(_write_as(self.count, "count")),
-                                                   inner.build(_seed), inner.build(search)), drops=("index",))
-        return self._with_record(inner, dq, keep, ctx)
+        seeds, track, tail, carries = (_seed,), (), (), _CARRIES
+        if self.record is not None:
+            seed_record, keep_record, finalise = self._with_record()
+            seeds, track, tail, carries = (_seed, seed_record), (keep_record,), (finalise,), (*_CARRIES, "best_record")
+        body = flow(self.evaluate, dq, *track, keep, _advance, name="body")
+        search = loop(_more, body, carries=carries, max_iterations=self.max_candidates, name="search")
+        inner = ctx.child(self.name)
+        steps = (_write_as(self.count, "count"), *seeds, search, *tail)
+        return SequenceNode(ctx.origin(self), tuple(inner.build(s) for s in steps), drops=("index",))
 
-    def _with_record(self, inner: Any, dq: Step, keep: Step, ctx: IRContext) -> SequenceNode:
+    def _with_record(self) -> tuple[Step, Step, Step]:
         item = self.record
-        schema = item_schema(item)
-        zeros = tuple(_ZERO[t] for _, t in schema)
+        zeros = tuple(t() for _, t in item_schema(item))
 
         def seed_record() -> Struct[item]:
             return zeros
-
-        seed_record.__annotations__ = {"return": Struct[item]}
 
         def keep_record(best_record: Struct[item], best_index: int, score: float, best_score: float,
                         reject: bool, record: Struct[item]) -> Struct[item]:
             better = score > best_score or best_index == -1
             return record if better and not (reject or score != score) else best_record
-
-        keep_record.__annotations__ = {"best_record": Struct[item], "best_index": int, "score": float,
-                                       "best_score": float, "reject": bool, "record": Struct[item],
-                                       "return": Struct[item]}
-        track = step(keep_record, output="best_record", name="keep_record")
-        if self.score != "score":
-            track = track.relabel(reads={"score": self.score})
 
         def found(best_index: int) -> bool:
             return best_index >= 0
@@ -121,23 +109,15 @@ class OptimiseStep(DataclassStep):
         def emit(best_record: Struct[item]) -> Struct[item]:
             return best_record
 
-        emit.__annotations__ = {"best_record": Struct[item], "return": Struct[item]}
-
         def pass_index(best_index: int) -> int:
             return best_index
 
-        body = flow(self.evaluate, dq, track, keep, _advance, name="body")
-        search = loop(_more, body, carries=(*_CARRIES, "best_record"),
-                      max_iterations=self.max_candidates, name="search")
-        return SequenceNode(ctx.origin(self), (inner.build(_write_as(self.count, "count")),
-                                               inner.build(_seed),
-                                               inner.build(step(seed_record, output="best_record", name="seed_record")),
-                                               inner.build(search),
-                                               inner.build(flow(branch(found, step(emit, output="record", name="emit"),
-                                                                  modifies=["record"], name="emit_record"),
-                                                               step(pass_index, output="best_index", name="pass_index"),
-                                                               name="finalise"))),
-                            drops=("index",))
+        track = step(keep_record, output="best_record", name="keep_record")
+        if self.score != "score":
+            track = track.relabel(reads={"score": self.score})
+        finalise = flow(branch(found, step(emit, output="record", name="emit"), modifies=["record"], name="emit_record"),
+                        step(pass_index, output="best_index", name="pass_index"), name="finalise")
+        return step(seed_record, output="best_record", name="seed_record"), track, finalise
 
 
 def optimise(count: Any, evaluate: Any, *, score: str = "score", disqualify: Any = None,
@@ -197,18 +177,16 @@ def optimise(count: Any, evaluate: Any, *, score: str = "score", disqualify: Any
     """
     if type(max_candidates) is not int or max_candidates < 1:
         raise WiringError(f"optimise {name!r}: max_candidates must be a positive int, got {max_candidates!r}")
-    evaluate = as_step(evaluate)
-    count = as_step(count)
-    dq = None if disqualify is None else as_step(disqualify)
     from decikit.pipeline._engine import to_ir
 
-    if score not in to_ir(evaluate).interface()[1]:
-        raise WiringError(f"optimise {name!r}: evaluate does not write {score!r}; it writes "
-                          f"{sorted(to_ir(evaluate).interface()[1])}")
+    evaluate, count = as_step(evaluate), as_step(count)
+    dq = None if disqualify is None else as_step(disqualify)
+    writes = to_ir(evaluate).interface()[1]
+    if score not in writes:
+        raise WiringError(f"optimise {name!r}: evaluate does not write {score!r}; it writes {sorted(writes)}")
     if record is not None:
-        from decikit.pipeline._engine.compile.structs import struct_dtype, struct_schema
-        struct_dtype(struct_schema(record))  # raises on a non-TypedDict or a non-float/int/bool field
-        if "record" not in to_ir(evaluate).interface()[1]:
-            raise WiringError(f"optimise {name!r}: evaluate does not write 'record'; it writes "
-                              f"{sorted(to_ir(evaluate).interface()[1])}")
+        from decikit.pipeline._engine.compile.structs import struct_dtype
+        struct_dtype(item_schema(record))  # raises on a non-TypedDict or a non-float/int/bool field
+        if "record" not in writes:
+            raise WiringError(f"optimise {name!r}: evaluate does not write 'record'; it writes {sorted(writes)}")
     return OptimiseStep(count, evaluate, score, dq, max_candidates, record, name=name, id=id, suppress_checks=tuple(suppress_checks))
