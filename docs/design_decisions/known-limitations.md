@@ -44,7 +44,7 @@ Impact: a served tree with many nullable features pays a compile per new pattern
 
 ## Numbers
 
-**int64 arithmetic wraps silently.** Kernels do not saturate, and interpreted mode raises `OverflowError` where fused wraps.
+**int64 arithmetic wraps silently.** Kernels do not saturate, and interpreted mode raises `OverflowError` where fused wraps. A float turned into an int inside a step (`int(x)`, `round(x)`, `math.floor/ceil/trunc`) raises `ValueError` for NaN and `OverflowError` for inf or a value beyond int64 in a kernel, where interpreted mode returns a big int for the latter.
 Workaround: `Decimal` / `Currency` for money, and the `int64_overflow` check (DCD101).
 
 **`decimal.round` is approximate in two corners.** It is one ulp off on rare halfway cases just past 2^53, and approximate beyond 22 digits (`ops/decimal.py`).

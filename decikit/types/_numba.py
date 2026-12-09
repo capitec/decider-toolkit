@@ -3,6 +3,7 @@ import hashlib
 from pathlib import Path
 
 from decikit import __version__
+from decikit.types import _operators as _float_operators  # noqa: F401  (imported for its registrations)
 from decikit.types.decimal import _operators as _decimal_operators  # noqa: F401  (imported for its registrations)
 from decikit.types.text import _operators as _text_operators  # noqa: F401  (imported for its registrations)
 

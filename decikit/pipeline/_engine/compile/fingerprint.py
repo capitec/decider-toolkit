@@ -124,6 +124,8 @@ def cpu_target() -> tuple[str, str, str]:
 
 
 def _function(w: _Walk, fn: Any, root: bool = False) -> None:
+    if isinstance(fn, Dispatcher):
+        w.h.update(repr(sorted(fn.targetoptions.items())).encode())
     fn = getattr(fn, "py_func", fn)
     if id(fn) in w.seen:
         w.h.update(b"<recursive>")
@@ -162,6 +164,9 @@ def _function(w: _Walk, fn: Any, root: bool = False) -> None:
             continue
         w.where = (name, f"closure variable of {fn.__qualname__}, {where}")
         _value(w, contents, names)
+    if not root:  # the step's own defaults are params, supplied at run time, not compiled in
+        w.where = (fn.__qualname__, f"default argument of {fn.__qualname__}, {where}")
+        _value(w, (fn.__defaults__, tuple(sorted((fn.__kwdefaults__ or {}).items()))), names)
     for name in sorted(names):
         if name in fn.__globals__:
             w.h.update(name.encode())
@@ -356,7 +361,7 @@ def _value(w: _Walk, value: Any, names: frozenset | set = frozenset()) -> None:
     elif isinstance(value, np.ndarray) and value.dtype != object:
         # Data by value: a re-imported module's equal constant is the same step, and an in-place edit is not.
         h.update(f"ndarray:{value.dtype.str}:{value.shape}".encode())
-        h.update(np.ascontiguousarray(value).data)
+        h.update(np.ascontiguousarray(value).view(np.uint8).data)
     elif isinstance(value, pl.DataFrame):
         _frame(w, value)
     else:
