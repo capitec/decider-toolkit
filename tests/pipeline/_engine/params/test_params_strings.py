@@ -1,5 +1,5 @@
 from decikit.pipeline._engine.params import param
-from decikit.pipeline._engine.params import NodeParams, Status, harvest, validate_node
+from decikit.pipeline._engine.params import NodeParams, harvest, validate_node
 
 
 def sector_rate(sector: str, private: str = param("private"),
@@ -22,4 +22,4 @@ def test_str_and_list_of_str_params_validate_into_the_bundle_as_strings():
 
 def test_a_non_string_value_for_a_str_param_is_invalid():
     node = NodeParams("sector_rate", harvest(sector_rate)[1])
-    assert validate_node(node, {"sector_rate": {"private": 3}}).status is Status.INVALID
+    assert validate_node(node, {"sector_rate": {"private": 3}}).errors

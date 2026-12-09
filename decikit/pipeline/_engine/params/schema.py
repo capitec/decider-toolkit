@@ -10,7 +10,7 @@ from decikit.pipeline._engine.ir.decls import ParamDecl
 from decikit.pipeline._engine.ir.nodes import CallNode, IRNode, ScatterGatherNode
 from decikit.pipeline._engine.params.models import NodeParams, tuned_type, type_name
 from decikit.pipeline._engine.types import decimal_info
-from decikit.pipeline._engine.params.validate import Status, Validation, check_namespaces, validate_node
+from decikit.pipeline._engine.params.validate import Validation, check_namespaces, validate_node
 from decikit.exceptions import ParamsError
 
 
@@ -113,11 +113,11 @@ class ParamsSchema(dict):
         try:
             check_namespaces(doc, nodes)
         except ParamsError as e:
-            return Validation(Status.INVALID, None, (str(e),))
+            return Validation(None, (str(e),))
         results = [validate_node(n, doc) for n in nodes.values()]
         errors = tuple(e for r in results for e in r.errors)
         warnings = tuple(w for r in results for w in r.warnings)
-        return Validation(Status.INVALID if errors else Status.OK, None, errors, warnings)
+        return Validation(None, errors, warnings)
 
     def json_schema(self) -> dict[str, Any]:
         """JSON Schema of the params document, for rendering forms. Shared params use their first declaration."""

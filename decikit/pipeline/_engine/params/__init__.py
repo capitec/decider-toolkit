@@ -4,5 +4,5 @@ from decikit.pipeline._engine.params.harvest import call_with_defaults, harvest
 from decikit.pipeline._engine.params.tables import ParamTable, param_table
 from decikit.pipeline._engine.params.models import NodeParams, record_shared_type
 from decikit.pipeline._engine.params.validate import (
-    ParamsCache, ParamsError, Status, Validation, check_namespaces, document_key, merge, validate_node,
+    ParamsCache, ParamsError, Validation, check_namespaces, document_key, merge, validate_node,
 )

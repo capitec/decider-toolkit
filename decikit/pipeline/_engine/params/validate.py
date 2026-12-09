@@ -4,7 +4,6 @@ import decimal
 import hashlib
 import json
 from dataclasses import dataclass
-from enum import Enum
 from typing import Any, Mapping
 
 from pydantic import ValidationError
@@ -16,24 +15,15 @@ from decikit.types import Decimal
 from decikit._utils.suggest import hint, suggest
 
 
-class Status(Enum):
-    """Validation status of one node for one params document."""
-
-    UNKNOWN = "unknown"
-    OK = "ok"
-    INVALID = "invalid"
-
-
 @dataclass(frozen=True, slots=True)
 class Validation:
     """The result of validating one node's params.
 
     `bundle` is the namedtuple passed to the node's function, or `None` when
-    `INVALID`. `warnings` lists values replaced by their default under
+    there are `errors`. `warnings` lists values replaced by their default under
     `on_invalid="warn"`.
     """
 
-    status: Status
     bundle: tuple | None
     errors: tuple[str, ...] = ()
     warnings: tuple[str, ...] = ()
@@ -47,7 +37,7 @@ class Validation:
         bundle = validate_node(node, doc).check(rows=len(df)).bundle
         ```
         """
-        if self.status is Status.INVALID:
+        if self.errors:
             suffix = f" (affects {rows} row{'' if rows == 1 else 's'})" if rows is not None else ""
             raise ParamsError("invalid params" + suffix + ":\n" + "\n".join(self.errors))
         return self
@@ -87,12 +77,12 @@ def validate_node(node: NodeParams, doc: Mapping) -> Validation:
     --------
     ```python
     result = validate_node(node, {"term": {"cap_by_income": {"cap": 36.0}}})
-    result.status, result.bundle.cap  # Status.OK, 36.0
+    result.errors, result.bundle.cap  # (), 36.0
     ```
     """
     local = _local_view(doc, node.path)
     if not isinstance(local, Mapping):
-        return Validation(Status.INVALID, None, (f"{node.path}: expected a mapping of params, got {local!r}",))
+        return Validation(None, (f"{node.path}: expected a mapping of params, got {local!r}",))
     shared = doc.get("shared", {})
     errors = []
     by_arg = {d.arg: d.name for d in node.decls if d.shared_key is None and d.arg != d.name}
@@ -121,10 +111,10 @@ def validate_node(node: NodeParams, doc: Mapping) -> Validation:
                 if decl.on_invalid == "warn":
                     warnings.append(msg + "; using the default")
     if errors:
-        return Validation(Status.INVALID, None, tuple(errors), tuple(warnings))
+        return Validation(None, tuple(errors), tuple(warnings))
     if model is None:
         model = node.model.model_validate(values)
-    return Validation(Status.OK, node.bundle(getattr(model, d.name) for d in node.decls), (), tuple(warnings))
+    return Validation(node.bundle(getattr(model, d.name) for d in node.decls), (), tuple(warnings))
 
 
 def _encode(value: Any) -> str:
@@ -169,9 +159,9 @@ class ParamsCache:
     ```python
     cache = ParamsCache()
     key = document_key(doc)
-    cache.status(key, node.path)            # Status.UNKNOWN
+    cache.get(key, node.path)               # None
     bundle = cache.validate(key, doc, node).check().bundle
-    cache.status(key, node.path)            # Status.OK
+    cache.get(key, node.path).bundle        # the same bundle
     ```
     """
 
@@ -201,9 +191,8 @@ class ParamsCache:
         self._last = (doc, key)
         return key
 
-    def status(self, key: str, path: str) -> Status:
-        result = self._results.get((key, path))
-        return Status.UNKNOWN if result is None else result.status
+    def get(self, key: str, path: str) -> Validation | None:
+        return self._results.get((key, path))
 
     def validate(self, key: str, doc: Mapping, node: NodeParams) -> Validation:
         result = self._results.get((key, node.path))
