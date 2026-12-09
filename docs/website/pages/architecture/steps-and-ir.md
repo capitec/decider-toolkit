@@ -12,7 +12,7 @@ needs nothing from the engine.
 
 The IR data model itself (node fields, declarations, ids,
 hashing, validation) is on [IR internals](engine/ir.md); what happens to the IR next is on [Wiring](engine/wiring.md).
-The code is in `decikit/steps/` and `decikit/_engine/ir/context.py`.
+The code is in `decikit/steps/` and `decikit/pipeline/_engine/ir/context.py`.
 
 ## The Step class hierarchy
 
@@ -74,7 +74,7 @@ wraps a callable in `step(fn)`, and raises `TypeError` for anything else. Python
 
 ## From a signature to declarations
 
-`decikit/_engine/params/harvest.py` reads a function once and returns three tuples: `Input`s, `ParamDecl`s and
+`decikit/pipeline/_engine/params/harvest.py` reads a function once and returns three tuples: `Input`s, `ParamDecl`s and
 `Output`s. `FunctionStep.__post_init__` calls it, so a bad signature fails when the step is made, not when it runs.
 
 <div class="diagram" markdown>
@@ -165,7 +165,7 @@ sequenceDiagram
     U->>U: _check(root)
 ```
 
-`IRContext` (`decikit/_engine/ir/context.py`) is a frozen dataclass with two fields: `path`, the parent's path, and
+`IRContext` (`decikit/pipeline/_engine/ir/context.py`) is a frozen dataclass with two fields: `path`, the parent's path, and
 `steps`, the `path -> Step` map being collected. It carries no shared-param table; shared types are checked in one pass over the finished IR. Its methods are the whole toolkit a `to_ir` needs:
 
 | Method | Does |

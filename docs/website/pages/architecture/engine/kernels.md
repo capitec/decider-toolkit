@@ -24,7 +24,7 @@ overloads with `target="cpu"`, which outrank numba's generic builtins for the sa
 | `semantics/strings.py` | `==`, `!=`, `len`, `in`, `startswith`, `endswith` and `[]` on `SpanType` |
 
 `compile/njit.py` imports the package before it compiles anything, so the overloads are in place
-for the first step. They are global to the process: once `decikit._engine.compile` is imported, a
+for the first step. They are global to the process: once `decikit.pipeline._engine.compile` is imported, a
 plain `@njit` function written outside any pipeline gets them too. Every overload is keyed on its
 own type (`DecimalType`, `SpanType`) or on float operands, so plain int arithmetic, tuples and
 arrays keep numba's own behaviour.
@@ -54,7 +54,7 @@ cache index key, and [the cache page](cache.md) shows where.
 
 ```mermaid
 flowchart TD
-    files["semantics/*.py, span.py,<br/>decimal_type.py, ops/*.py"]:::foundation --> imp["import decikit._engine.compile"]:::engine
+    files["semantics/*.py, span.py,<br/>decimal_type.py, ops/*.py"]:::foundation --> imp["import decikit.pipeline._engine.compile"]:::engine
     imp --> reg["@overload(..., target='cpu')<br/>registered process-wide"]:::engine
     imp --> salt["SALT = sha256(file bytes)"]:::engine
     reg --> step["every njit step and kernel<br/>compiled afterwards"]:::engine
@@ -81,7 +81,7 @@ plain numba round(2.675, 2) = 2.68   CPython: 2.67
 plain numba round(0.125, 2) = 0.12   CPython: 0.12
 ```
 
-With `decikit._engine.compile` imported, the same `@njit` function prints `2.67`. The overload calls
+With `decikit.pipeline._engine.compile` imported, the same `@njit` function prints `2.67`. The overload calls
 `decimal.round(x, n, Rounding.HALF_EVEN)`, which is `round_float` in `decikit/ops/decimal.py`, one
 `@register_jitable` body that runs in Python and in a kernel. It splits `x * 10**n` into a double
 and its exact error with Dekker's two-product (no fused multiply-add needed), then decides the
@@ -92,7 +92,7 @@ that limit).
 
 `decimal.round(x, n, mode)` exposes the same function with `HALF_UP` (the default),
 `HALF_EVEN` and `DOWN`. The mode is an int, so one compiled step serves every mode.
-`tests/compile/test_cpython_math.py` and `tests/ops/test_decimal.py` compare it against the
+`tests/pipeline/_engine/compile/test_cpython_math.py` and `tests/ops/test_decimal.py` compare it against the
 standard library `decimal` on the exact double, for ties, random values and values near 2**53.
 
 ### `x ** n`
@@ -192,7 +192,7 @@ Typing rules:
 
 The 128-bit work is hand-rolled in uint64 (`_mul64`, `_divlu`, a two-digit Knuth division):
 LLVM's i128 division calls `__udivti3`, which aborts the process with a missing-symbol error that
-nothing can catch. `tests/compile/test_decimal_kernel_typing.py` pins that no division helper ever
+nothing can catch. `tests/pipeline/_engine/compile/test_decimal_kernel_typing.py` pins that no division helper ever
 emits it. The cost was measured at 6.0 ns for a 128-bit multiply and divide whose
 product fits 64 bits and 21 ns for wide operands, against 2.3 ns for a plain int64 multiply and
 floor divide (which rounds wrongly).
@@ -394,5 +394,5 @@ A new overload goes in a module under `semantics/`, keyed on its own numba type 
 nothing else, with a `@register_jitable` body shared with the Python side where possible. Being
 under `semantics/` puts it in `SALT` without further work (`tests/test_conventions.py` checks that every semantics, span, decimal type and ops file is
 covered). Add a test that runs the operation in every mode and compares
-with the Python answer over an edge corpus, as `tests/compile/test_decimal_kernels.py` does for
+with the Python answer over an edge corpus, as `tests/pipeline/_engine/compile/test_decimal_kernels.py` does for
 decimals.

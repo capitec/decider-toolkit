@@ -6,7 +6,7 @@ produces it through `to_ir(ctx)`, and nothing downstream of it knows which step 
 `parameters()` and the checks in `decikit.lab` all read the same node classes. How each step type lowers to these
 nodes is on the [steps and IR](../steps-and-ir.md) page. This page covers the data model itself.
 
-The code lives in `decikit/_engine/ir/`:
+The code lives in `decikit/pipeline/_engine/ir/`:
 
 | File | Holds |
 |---|---|
@@ -22,7 +22,7 @@ Step-type authors import the public names from `decikit.ir`.
 <div class="diagram" markdown>
 ![IRNode at the top, with its five subclasses in a box below: CallNode, SequenceNode, BranchNode, LoopNode and ScatterGatherNode, each with its fields](../../../assets/diagrams/engine-ir-nodes.svg)
 
-*The node classes in `decikit/_engine/ir/nodes.py` and their fields.*
+*The node classes in `decikit/pipeline/_engine/ir/nodes.py` and their fields.*
 </div>
 
 Every node is a frozen, slotted dataclass with `eq=False`, so two nodes are equal only when they are the same
@@ -100,7 +100,7 @@ row Origin(path='risk', source='decikit.steps.trees:TreeConfig', ...)
 ```
 
 Those addresses change on every load, which is why the debugger's hot reload keys a config node by its document
-and class code instead of by its IR fields (`decikit/_engine/debug/hot.py`).
+and class code instead of by its IR fields (`decikit/pipeline/_engine/debug/hot.py`).
 
 A `frame` node with `inputs=None` or `outputs=None` has unknown lineage: the function may read or rewrite any
 column. The resolver treats one with unknown outputs as a barrier ([wiring](wiring.md)).
@@ -256,7 +256,7 @@ misses numba's cache and recompiles in 4.6 to 4.8 s at 200 arguments, against 0.
 
 ## Inputs, outputs and null policies
 
-`Input(name, annotation, null_policy, fill, arg)` is one declared input. `harvest` in `decikit/_engine/params/harvest.py`
+`Input(name, annotation, null_policy, fill, arg)` is one declared input. `harvest` in `decikit/pipeline/_engine/params/harvest.py`
 reads them from a function's signature:
 
 | Declared as | `null_policy` | A null in the data |

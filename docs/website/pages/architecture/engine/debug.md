@@ -8,11 +8,11 @@ The user side (opening a session from a notebook, what to type at each pause) is
 
 | File | What it holds |
 |---|---|
-| `decikit/_engine/debug/session.py` | `Session`: breakpoints, stepping, `set`, `rewind`, `value`, `structure`, `output`, the event log |
-| `decikit/_engine/debug/edit.py` | `Edits`, the half of `Session` that changes the pipeline mid-run: `replace`, `delete`, `reload`, `watch`; plus `swap` and `keys` (the content of every checkpoint, for reload) |
-| `decikit/_engine/debug/hot.py` | `ModuleWatcher`, which re-imports the user's code for `watch("module:attr")` |
-| `decikit/_engine/debug/events.py` | one frozen dataclass per event (`Paused`, `NodeFinished`, ...), `RunSummary`, `summarize`, and `EVENT`, the pydantic `TypeAdapter` for one event as JSON |
-| `decikit/debug.py` | the public facade: `Session` and the event classes |
+| `decikit/pipeline/_engine/debug/session.py` | `Session`: breakpoints, stepping, `set`, `rewind`, `value`, `structure`, `output`, the event log |
+| `decikit/pipeline/_engine/debug/edit.py` | `Edits`, the half of `Session` that changes the pipeline mid-run: `replace`, `delete`, `reload`, `watch`; plus `swap` and `keys` (the content of every checkpoint, for reload) |
+| `decikit/pipeline/_engine/debug/hot.py` | `ModuleWatcher`, which re-imports the user's code for `watch("module:attr")` |
+| `decikit/pipeline/_engine/debug/events.py` | one frozen dataclass per event (`Paused`, `NodeFinished`, ...), `RunSummary`, `summarize`, and `EVENT`, the pydantic `TypeAdapter` for one event as JSON |
+| `decikit/lab/debug.py` | the public facade: `Session` and the event classes |
 | `decikit/_tooling/bridge/controls.py` | `Controls`: forced arms, forced loop counts, value and iteration breakpoints, built on top of a session |
 
 A session is opened with `Step.session(df, params, engine=...)` or `Executable.session(df, params)`. Both end in `Session(executable, frame, params)`.
@@ -25,7 +25,7 @@ A session is opened with `Step.session(df, params, engine=...)` or `Executable.s
 
 ## A runner is a generator
 
-Every runner implements one method, `iterate(plan, state, params, trace=None, table=None)`, and it returns a generator of `Checkpoint`s (`decikit/_engine/run/runners/base.py`). `Executable.run` drains it without looking. A session calls `next()` on it one checkpoint at a time, and the generator frame holds everything in between: the current scope, the rows of the arm being run, the loop's active rows. Nothing about pausing is written into the runners, so the [runners](runners.md) page describes the only control flow there is.
+Every runner implements one method, `iterate(plan, state, params, trace=None, table=None)`, and it returns a generator of `Checkpoint`s (`decikit/pipeline/_engine/run/runners/base.py`). `Executable.run` drains it without looking. A session calls `next()` on it one checkpoint at a time, and the generator frame holds everything in between: the current scope, the rows of the arm being run, the loop's active rows. Nothing about pausing is written into the runners, so the [runners](runners.md) page describes the only control flow there is.
 
 A `Checkpoint` has four fields a session uses:
 
@@ -38,7 +38,7 @@ A `Checkpoint` has four fields a session uses:
 
 It also carries `rows`, the indices of the records the node runs on, which the session does not compare.
 
-The session is built only on that protocol. It reads two optional attributes when the runner has them: `units` and `packed` (the compiled kernels, so it can tell which steps one fused kernel covers) and `visit` (a hook a row node's Python reference calls at each internal position). A runner with fewer checkpoints pauses less often. `tests/debug/test_session.py` pins this with a toy runner that yields only call checkpoints: a breakpoint on a branch that never yields a checkpoint of its own still stops at the first checkpoint under it.
+The session is built only on that protocol. It reads two optional attributes when the runner has them: `units` and `packed` (the compiled kernels, so it can tell which steps one fused kernel covers) and `visit` (a hook a row node's Python reference calls at each internal position). A runner with fewer checkpoints pauses less often. `tests/lab/debug/test_session.py` pins this with a toy runner that yields only call checkpoints: a breakpoint on a branch that never yields a checkpoint of its own still stops at the first checkpoint under it.
 
 `Session.__init__` does five things, in order:
 
@@ -228,7 +228,7 @@ Locator breakpoints exist because a row node (a tree, a table) is one call: the 
 ```python
 import polars as pl
 from decikit.pipeline import flow
-from decikit._engine.debug import NodeVisited
+from decikit.pipeline._engine.debug import NodeVisited
 from decikit.steps.trees import TreeConfig
 
 tree = TreeConfig(name="risk_tree", trace_output="risk_path", tree={
@@ -304,7 +304,7 @@ after  loan  kernel=()
 
 Pausing before the kernel was chosen over calling the breakpoint unreachable: nothing in the kernel has run yet, and `set` on its inputs still works. A value that only lives inside a kernel is never stored, so `value` and `set` on it raise a `KeyError`. `_check_stored` makes that error name the kernel and suggest `engine='stepped'` when the name was produced inside a kernel but nothing of it is stored; when the name has never been produced at all (as for `ratio` above, paused before its kernel ran), the plain "neither an input column nor a value produced so far" message comes first.
 
-One consequence is that a session can disagree with interpreted mode. Breaking on step 2 of a kernel and setting a value step 1 reads gives a different answer, because in interpreted mode step 1 has already run at that point. The same break and set on an input only later steps read agrees in every mode. `tests/debug/test_session_modes.py` pins the agreeing cases across all three modes.
+One consequence is that a session can disagree with interpreted mode. Breaking on step 2 of a kernel and setting a value step 1 reads gives a different answer, because in interpreted mode step 1 has already run at that point. The same break and set on an input only later steps read agrees in every mode. `tests/lab/debug/test_session_modes.py` pins the agreeing cases across all three modes.
 
 ## Overriding a value with `set`
 
@@ -389,7 +389,7 @@ Everything is built on copies first, so a failure (a `WiringError`, a missing pa
 
 ## Hot reload
 
-`reload(pipeline)` takes an edited copy of the whole pipeline and re-runs from the first checkpoint whose content changed. `keys(plan, steps)` in `decikit/_engine/debug/edit.py` lists every checkpoint as `(when, path, content)`, in `_order`'s order:
+`reload(pipeline)` takes an edited copy of the whole pipeline and re-runs from the first checkpoint whose content changed. `keys(plan, steps)` in `decikit/pipeline/_engine/debug/edit.py` lists every checkpoint as `(when, path, content)`, in `_order`'s order:
 
 - A function call's content is the fingerprint of its function (and of its `reference`), its inputs, outputs, params with their defaults, consts, `nogil` and the `(name, producer)` pairs it reads. Defaults are listed separately because `ParamDecl` equality leaves `default` out.
 - A configurable step (a tree, a table, a scorecard) is keyed by its class name, `model_dump_json()`, its reads and writes, and the fingerprints of its class's methods. Its IR would not do: a tree's IR holds array addresses that change on every load.
@@ -457,7 +457,7 @@ Serving never hot reloads. A code change is a new deploy, because the decision a
 
 ## Events
 
-Events are frozen, slotted dataclasses in `decikit/_engine/debug/events.py`. Each has a `kind` literal, which is also its JSON tag.
+Events are frozen, slotted dataclasses in `decikit/pipeline/_engine/debug/events.py`. Each has a `kind` literal, which is also its JSON tag.
 
 | Event | `kind` | Emitted when |
 |---|---|---|
@@ -474,13 +474,13 @@ Events are frozen, slotted dataclasses in `decikit/_engine/debug/events.py`. Eac
 | `ErrorEvent(message, path)` | `error` | the run raised; only `rewind` works afterwards |
 | `RunFinished(output)` | `run_finished` | the generator ended |
 
-No event carries full column values, because a batch may hold personal data. `RunSummary` has the dtype, row count, null count and the first `PREVIEW_ROWS` (5) values; `tests/debug/test_session_wire.py` checks that the log never holds a full column. `ReloadFailed` is separate from `ErrorEvent` because they mean different things: after an error the run cannot continue, after a failed reload it can.
+No event carries full column values, because a batch may hold personal data. `RunSummary` has the dtype, row count, null count and the first `PREVIEW_ROWS` (5) values; `tests/lab/debug/test_session_wire.py` checks that the log never holds a full column. `ReloadFailed` is separate from `ErrorEvent` because they mean different things: after an error the run cannot continue, after a failed reload it can.
 
 The log only grows. Clients read the tail since their last read; the editor bridge does exactly that, keeping a counter of how many events it has sent.
 
 ## Events as JSON
 
-JSON exists only at the edge. `EVENT` in `decikit/_engine/debug/events.py` is a pydantic `TypeAdapter` over the events' discriminated union, tagged by `kind`: it turns one event into JSON and back. There is no command format; clients call `Session` methods.
+JSON exists only at the edge. `EVENT` in `decikit/pipeline/_engine/debug/events.py` is a pydantic `TypeAdapter` over the events' discriminated union, tagged by `kind`: it turns one event into JSON and back. There is no command format; clients call `Session` methods.
 
 ```mermaid
 sequenceDiagram
@@ -499,7 +499,7 @@ sequenceDiagram
 ```
 
 ```python
-from decikit._engine.debug import EVENT
+from decikit.pipeline._engine.debug import EVENT
 
 s = pipeline.session(df)
 s.break_at("loan/by_affordability")
@@ -530,7 +530,7 @@ The editor bridge (`decikit/_tooling/bridge/bridge.py`) speaks its own JSON-line
 - `session.state.versions("name@*")` lists every version of a name, overrides included, with its producer.
 - `session._keys` is the snapshot reload compares against; `keys(resolve(new), step_map(new))` gives the other side, and the first differing tuple is where a reload will restart.
 
-The tests are in `tests/debug/`: `test_session.py` (interpreted stepping, breakpoints, `set`, rewind, row-node visits), `test_session_modes.py` (stepped and fused), `test_session_edit.py` (`replace` and `delete`), `test_session_reload.py` (reload, `watch` in an IPython shell, `ModuleWatcher` on real files) and `test_session_wire.py` (JSON round trips). `Controls` is tested in `tests/bridge/test_controls.py`.
+The tests are in `tests/lab/debug/`: `test_session.py` (interpreted stepping, breakpoints, `set`, rewind, row-node visits), `test_session_modes.py` (stepped and fused), `test_session_edit.py` (`replace` and `delete`), `test_session_reload.py` (reload, `watch` in an IPython shell, `ModuleWatcher` on real files) and `test_session_wire.py` (JSON round trips). `Controls` is tested in `tests/bridge/test_controls.py`.
 
 ## Why it is shaped this way
 

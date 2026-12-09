@@ -13,7 +13,7 @@ The code lives in a handful of files:
 | `decikit/steps/_configurable.py` | `ConfigurableStep`, `StepRef`, and the lazy aliases for the built-in types |
 | `decikit/_registry.py` | `BaseRegistryModule` (tag registration and lookup) and `ref()` |
 | `decikit/steps/_values.py` | `Value[T]`, `ParamRef`, `TableRef`, `TableValue` |
-| `decikit/_engine/ir/context.py` | `IRContext`: `call`, `expand`, `value`, `table`, `origin` |
+| `decikit/pipeline/_engine/ir/context.py` | `IRContext`: `call`, `expand`, `value`, `table`, `origin` |
 | `decikit/steps/trees/`, `tables/`, `scorecard/` | The three built-in types, one page each: [trees](trees.md), [tables](tables.md), [scorecards](scorecards.md) |
 
 How to author and run these steps is in the [trees, tables and scorecards guide](../../guides/pipeline/trees-tables-scorecards.md); this page and the four after it cover how they work inside.

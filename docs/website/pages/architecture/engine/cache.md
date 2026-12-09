@@ -6,10 +6,10 @@ notebook re-runs and processes, without ever serving machine code that no longer
 source. Fallback is the other half of the same decision: when numba refuses a step, that step runs
 in Python and says so, and the steps around it stay compiled.
 
-The code is in `decikit/_engine/compile/njit.py` (`jit`, the salted disk cache, `compile_call`,
+The code is in `decikit/pipeline/_engine/compile/njit.py` (`jit`, the salted disk cache, `compile_call`,
 `FALLBACK_ERRORS`), `compile/fingerprint.py` (`fingerprint`, `cpu_target`), `compile/kernel.py`
 (the fused kernel cache) and `compile/units.py` (`Fallback`). The [stepped runner](runners.md)
-turns fallbacks into warnings, `FusedEngine(strict_compile=True)` in `decikit/_engine/run/engines.py`
+turns fallbacks into warnings, `FusedEngine(strict_compile=True)` in `decikit/pipeline/_engine/run/engines.py`
 turns them into errors, and `decikit build` and `decikit serve` in `decikit/_tooling/cli/` record
 and check the CPU target. How a compiled kernel is assembled is on [compilation](compile.md).
 
@@ -24,7 +24,7 @@ and check the CPU target. How a compiled kernel is assembled is on [compilation]
 Two smaller ones sit beside them: `_REASONS` remembers why a `(content key, signature)` failed to
 compile, so a refused step is not retried, and the [Arrow shim](boundary.md) has its own
 content-keyed build cache. All in-process caches are filled through `once()` in
-`decikit/_engine/concurrency.py`: reads take no lock, and a build runs once under the cache's lock
+`decikit/pipeline/_engine/concurrency.py`: reads take no lock, and a build runs once under the cache's lock
 however many threads ask (see [concurrency](concurrency.md)).
 
 <div class="diagram" markdown>
@@ -98,7 +98,7 @@ step, nesting it one level deeper or reusing it under a second path changes its 
 code. numba's disk cache is sensitive to identity: a same-content file renamed or moved to another
 directory missed and recompiled in 4.6 to 4.8 s at 200 arguments, against 0.18 s warm. The previous
 engine keyed generated classes by name and had two different namedtuple classes of the same name
-collide in dispatch, a correctness bug. `tests/compile/test_compile_cache.py` pins the in-process
+collide in dispatch, a correctness bug. `tests/pipeline/_engine/compile/test_compile_cache.py` pins the in-process
 behaviour: renaming a parent step or moving a step under another parent does not recompile, and
 editing one step recompiles only its kernel.
 

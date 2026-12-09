@@ -190,7 +190,7 @@ flowchart LR
 
 Step by step, in `decikit/lab/_describe.py`:
 
-1. `to_ir(step)` builds the checked IR, then `resolve(ir)` from `decikit/_engine/wiring` builds the `Plan`. A wiring
+1. `to_ir(step)` builds the checked IR, then `resolve(ir)` from `decikit/pipeline/_engine/wiring` builds the `Plan`. A wiring
    problem raises the engine's own `WiringError` here; `describe` adds no error type of its own.
 2. The `FlowRef` comes from the root node's `Origin`: `flow_id=origin.id`, `name=origin.path`,
    `source=origin.source`.

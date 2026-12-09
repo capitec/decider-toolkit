@@ -48,7 +48,7 @@
   <!-- engine -->
   <rect x="40" y="480" width="600" height="60" rx="9" fill="#ccfbf1" stroke="#0d9488" stroke-width="1.5"/>
   <text x="60" y="505" font-size="15" font-weight="600" fill="#134e4a">Executable.run(record, params)  ·  Executable.run(frame, params)</text>
-  <text x="60" y="527" font-size="13" fill="#134e4a">decikit/_engine/run/engines.py, engine from DECIKIT_API__ENGINE__TYPE (fused)</text>
+  <text x="60" y="527" font-size="13" fill="#134e4a">decikit/pipeline/_engine/run/engines.py, engine from DECIKIT_API__ENGINE__TYPE (fused)</text>
 
   <!-- stack arrows -->
   <line x1="340" y1="80" x2="340" y2="98" stroke="#4b5563" stroke-width="1.5" marker-end="url(#a)"/>

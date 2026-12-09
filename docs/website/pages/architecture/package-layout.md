@@ -14,14 +14,14 @@ layers fit together is on the [architecture overview](index.md).
 The rules come from the Python API redesign, which was implemented on 2026-10-06; the reasons are in
 `docs/design_decisions/decisions/api-layout.md`.
 
-1. A leading underscore anywhere in a path means private. `decikit/_engine/run/state.py` and
-   `decikit/lab/checks/_run.py` are private; so is everything under `decikit/_engine/`. Inside a private package, files
+1. A leading underscore anywhere in a path means private. `decikit/pipeline/_engine/run/state.py` and
+   `decikit/lab/checks/_run.py` are private; so is everything under `decikit/pipeline/_engine/`. Inside a private package, files
    keep plain names, because the package's underscore already says it. Every public module defines `__all__`.
 2. Public packages are thin. A public package is an `__init__.py` (plus any public subpackages, such as
    `lab.experiments.metrics`) over `_`-prefixed implementation files. Users import from the package, never from one of
    its files.
 3. Layers only import downward. Within one layer an import is allowed if it forms no cycle between packages. Only the
-   core may import `decikit._engine`.
+   core may import `decikit.pipeline._engine`.
 
 There are no compatibility shims. When a name moves, its callers change in the same commit.
 
@@ -110,7 +110,7 @@ import); the rest holds today but no test checks it.
 | Companion packages, one per task | `decikit.lab.checks`, `decikit.lab.diff`, `decikit.serving`, `decikit.config` | small `__all__` (at most 25 names unless allowlisted) |
 | Facades over the engine | `decikit.ir`, `decikit.trace`, `decikit.debug` | the engine's types for step authors and tools, without importing `_engine` |
 | Public modules | `decikit.ops.decimal`, `decikit.steps.tables.schema`, `decikit.lab.experiments.callbacks` | the module is the unit users import |
-| Private | `decikit._engine`, `decikit._registry`, `decikit._tooling`, any `_file.py` | no stability promise; tests may import it |
+| Private | `decikit.pipeline._engine`, `decikit._registry`, `decikit._tooling`, any `_file.py` | no stability promise; tests may import it |
 
 `__all__` alone hides nothing: `dir()` and deep imports still work. The underscore is what IDEs, `help()` and the docs
 skip, and what a test can check. Two packages are allowed past the 25-name budget, both in `BIG_ALL`: `decikit.pipeline`
@@ -338,7 +338,7 @@ The walker resolves relative imports, counts imports nested inside functions, an
 an import of the module `decikit.x.y` when that file exists, so an allowlist key names a module, never a class.
 
 !!! note "Allowlist keys must be what the walker records"
-    `decikit/lab/_describe.py` imports `from decikit._engine.wiring import Plan, resolve`, which the walker records as
+    `decikit/lab/_describe.py` imports `from decikit.pipeline._engine.wiring import Plan, resolve`, which the walker records as
     `lab._describe -> _engine.wiring` and `lab._describe -> _engine.wiring.resolve`; those are the two keys in
     `PRIVATE_IMPORT`. A key naming a class (`..._engine.wiring.Plan`) matches nothing, so the import fails the test and
     the key is reported as stale.

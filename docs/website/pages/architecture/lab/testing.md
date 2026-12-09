@@ -13,7 +13,7 @@ inputs worth proving it on. `no_recompile` proves that a block of code compiled 
 | `decikit/lab/testing/_corpus.py` | `corpus` and its value tables (`TIES`, `LARGE_RAW`, `INT_NEAR_2_53`) |
 | `decikit/lab/testing/_recompile.py` | `no_recompile`, a context manager over numba's compile events |
 
-The package imports nothing else from the lab, and nothing from `decikit._engine`. It needs the engines (`Engine`
+The package imports nothing else from the lab, and nothing from `decikit.pipeline._engine`. It needs the engines (`Engine`
 and `NumbaEngine`, from `decikit`), the debugger (`decikit.debug.Session`), `decikit.ir` to find frame steps, and
 numba's event API. The user-level walkthrough is in the
 [debugging and testing guide](../../guides/pipeline/debugging-and-testing.md) and the

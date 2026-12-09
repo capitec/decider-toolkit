@@ -7,7 +7,7 @@ icon: lucide/cpu
 The engine turns a pipeline into something that runs. It takes a step, a plain function or an IR node, lowers it
 to the [IR](ir.md), binds every name the IR reads to a version of a value ([wiring](wiring.md)), prepares the
 [params](params.md), and drives one of three [runners](runners.md) over a polars frame or a single dict record.
-Everything lives under `decikit/_engine/`. Users reach it through the engine classes and `Executable` (all exported
+Everything lives under `decikit/pipeline/_engine/`. Users reach it through the engine classes and `Executable` (all exported
 from `decikit`), or through `Step.run`, `Step.compile` and `Step.session`, which resolve an engine and call `bind`.
 
 ```python
@@ -44,13 +44,13 @@ builds, and what happens on each call.
 | `concurrency.py` | | `Cache` and `once()`, the build-once caches shared by threads | [Concurrency](concurrency.md) |
 | `types.py` | | annotation helpers every layer shares (below) | this page |
 
-`decikit/_engine/__init__.py` exports `to_ir`, `IRContext` and `step_map` directly and `Engine` through a module
+`decikit/pipeline/_engine/__init__.py` exports `to_ir`, `IRContext` and `step_map` directly and `Engine` through a module
 `__getattr__`. `Engine` pulls in numba, and `import decikit` must not, so the import waits until something asks
 for it. `decikit/pipeline/__init__.py` does the same for `Engine` and `Executable`.
 
 The engine sits in layer 1 of the package's layer map, next to `steps`, `ir`, `trace`, `debug` and `config`.
 `tests/test_conventions.py` checks that imports only go down that map and that no package outside the core
-(`decikit`, `steps`, `ir`, `trace`, `debug`) imports from `decikit._engine`. The [package layout](../package-layout.md)
+(`decikit`, `steps`, `ir`, `trace`, `debug`) imports from `decikit.pipeline._engine`. The [package layout](../package-layout.md)
 page has the full map.
 
 ## Engine and bind
@@ -336,7 +336,7 @@ in step credit/affordable, row 0
 
 ## Shared annotation helpers
 
-`decikit/_engine/types.py` answers questions about annotations that every layer asks, so the answers agree:
+`decikit/pipeline/_engine/types.py` answers questions about annotations that every layer asks, so the answers agree:
 
 - `plain_annotation` strips `Annotated[...]`; `hoist_metadata` rewrites `Optional[Annotated[T, M]]` as
   `Annotated[T | None, M]` so the metadata sits in one place.
@@ -363,7 +363,7 @@ helper answers without it.
 A new engine is a subclass of `Engine` with a `type` tag, registered by an entry point in the `decikit.engines`
 group (the registry takes it from there). A numba engine subclasses `NumbaEngine` and supplies `_runner()`: a class with
 an `iterate(plan, state, params, trace=None, table=None)` generator method (the `Runner` protocol in
-`decikit/_engine/run/runners/base.py`). A compiled runner subclasses `SteppedRunner`, which adds `_compile(plan, lazy)` and `fallbacks()`. Subclassing `InterpretedRunner` and
+`decikit/pipeline/_engine/run/runners/base.py`). A compiled runner subclasses `SteppedRunner`, which adds `_compile(plan, lazy)` and `fallbacks()`. Subclassing `InterpretedRunner` and
 overriding `_call` is how `SteppedRunner` does it.
 
 To see what the engine is doing, drive the generator yourself:

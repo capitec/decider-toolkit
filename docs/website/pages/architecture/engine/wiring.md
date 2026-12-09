@@ -6,7 +6,7 @@ and the step after the branch wants whichever arm each row took. Wiring settles 
 `resolve(ir)` binds every read to one `NodeVersion`, a single written value of a name, and checks the result.
 The output is a `Plan`, which every [runner](runners.md) and the [compiler](compile.md) execute.
 
-The code lives in `decikit/_engine/wiring/`:
+The code lives in `decikit/pipeline/_engine/wiring/`:
 
 | File | Holds |
 |---|---|
@@ -65,7 +65,7 @@ merge limit v7 prior None arms ['v5', 'v6']
 
 ## The data structures
 
-All of these are in `decikit/_engine/wiring/plan.py`.
+All of these are in `decikit/pipeline/_engine/wiring/plan.py`.
 
 `NodeVersion(id, name, producer, annotation)` is one written value. `producer` is the origin path of the node that
 wrote it, or `None` for a pipeline input column. A branch's merged value is produced by the branch path, a loop's

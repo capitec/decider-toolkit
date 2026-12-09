@@ -46,7 +46,7 @@ A `Snapshot` holds no live objects: digests, strings and the pydantic `FlowDescr
 
 ### Parts of a call node
 
-A `CallNode` gets five digests. `code` covers the call kind, `nogil` and the content fingerprint of the function, from `decikit._engine.compile.fingerprint` (the same function the [numba cache](../engine/cache.md) keys on). That fingerprint covers the bytecode with its constants, the argument layout, closure values and the globals the function reads, and leaves out the function's name, file and line numbers. Two functions with the same body and different names fingerprint the same.
+A `CallNode` gets five digests. `code` covers the call kind, `nogil` and the content fingerprint of the function, from `decikit.pipeline._engine.compile.fingerprint` (the same function the [numba cache](../engine/cache.md) keys on). That fingerprint covers the bytecode with its constants, the argument layout, closure values and the globals the function reads, and leaves out the function's name, file and line numbers. Two functions with the same body and different names fingerprint the same.
 
 `consts` covers the constant values the call is built with. Trees and decision tables pass their packed arrays as raw memory addresses, which change from one build to the next. The hash replaces each address with the position of its array in the step's reference twin and hashes the arrays' bytes instead, so two builds of one tree hash the same. `inputs`, `outputs` and `params` hash the value names read, the value names written and the `ParamDecl`s.
 

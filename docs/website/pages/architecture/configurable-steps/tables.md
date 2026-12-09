@@ -13,7 +13,7 @@ The user-side guide is [trees, tables and scorecards](../../guides/pipeline/tree
 | `decikit/steps/tables/_encode.py` | Column kinds, `variables`, `program` (the jump rows), `typed` (casting rows to the declared dtypes), `Shape`, `pack`, `Rows` |
 | `decikit/steps/tables/_matcher.py` | `match`, the compiled matcher, with `_scan`, `_holds` and the `pick` overload |
 | `decikit/steps/tables/_reference.py` | `reference`, the Python matcher |
-| `decikit/_engine/params/tables.py` | `rows_like`, which formats the expected row shape in error messages |
+| `decikit/pipeline/_engine/params/tables.py` | `rows_like`, which formats the expected row shape in error messages |
 
 ## From document to row node
 

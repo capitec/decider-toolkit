@@ -10,8 +10,8 @@ The code lives in two files:
 
 | File | Holds |
 |---|---|
-| `decikit/_engine/run/engines.py` | `PolarsEngine`: the registry document (`type: "polars"`, `segments: FusedEngine`), its `bind` and the `params_validation` check, beside the numba engines |
-| `decikit/_engine/polars/host.py` | `PolarsExecutable`: the segmenter, the per-call plan builder, schema derivation and the batch function |
+| `decikit/pipeline/_engine/run/engines.py` | `PolarsEngine`: the registry document (`type: "polars"`, `segments: FusedEngine`), its `bind` and the `params_validation` check, beside the numba engines |
+| `decikit/pipeline/_engine/polars/host.py` | `PolarsExecutable`: the segmenter, the per-call plan builder, schema derivation and the batch function |
 
 `PolarsEngine` registers with the other built-in engines, so `pipeline.compile("polars")` and
 `Engine.resolve("polars")` find it. Its `bind` imports `host.py` when called, because `host.py` imports the
@@ -113,7 +113,7 @@ The column goes into `nulls`, so a batch where it is all null is cast to that dt
 dtype (`dict`, bare `list`, `Any`) is refused with an `EngineError` naming the column, its writer and what to
 annotate.
 
-An `each`'s gathered list (`gathered_dtype` in `decikit/_engine/run/gathered.py`, shared with the numba engines) is
+An `each`'s gathered list (`gathered_dtype` in `decikit/pipeline/_engine/run/gathered.py`, shared with the numba engines) is
 typed as the gather builds it: `List(Struct)` of every field of the item, in its order, then each value the body
 writes (`ScatterGather.new_fields`), a field the body rewrites keeping its place. The item's dtype comes from the
 segment's input schema when the list is an input, from the declared type of the step that writes it otherwise

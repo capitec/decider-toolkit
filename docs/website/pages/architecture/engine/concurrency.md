@@ -2,7 +2,7 @@
 
 Serving answers every request from one shared `Executable`, and an embedder may call that executable from as many threads as it likes. So everything on the `run` path, frame or record, has to be safe when many threads call it at once, including the very first call, which compiles. Everything else (debug sessions, trace sinks, experiments, the bridge) is single-caller by contract.
 
-Two pieces implement most of the contract: `once` in `decikit/_engine/concurrency.py`, for caches built once and read without a lock, and the per-thread pool of `FrameView`s in `decikit/_engine/boundary/extract.py`, for reusable scratch. Serving's own request handling is in [Serving](../serving.md).
+Two pieces implement most of the contract: `once` in `decikit/pipeline/_engine/concurrency.py`, for caches built once and read without a lock, and the per-thread pool of `FrameView`s in `decikit/pipeline/_engine/boundary/extract.py`, for reusable scratch. Serving's own request handling is in [Serving](../serving.md).
 
 ## The contract
 
@@ -95,7 +95,7 @@ Sixteen threads released at once on a cold cache, with a 10 ms build and the int
 ```python
 import sys, threading, time
 from concurrent.futures import ThreadPoolExecutor
-from decikit._engine.concurrency import Cache, once
+from decikit.pipeline._engine.concurrency import Cache, once
 
 sys.setswitchinterval(1e-6)
 cache, builds = Cache(), []
@@ -117,13 +117,13 @@ The caches that go through `once`:
 
 | Cache | Where | Keyed by | Holds |
 |---|---|---|---|
-| `_DISPATCHERS` | `decikit/_engine/compile/njit.py` | the function's content fingerprint | the shared numba dispatcher for that code |
-| `_REASONS` | `decikit/_engine/compile/njit.py` | fingerprint and signature | why numba refused a function, or `None` |
-| `_KERNELS` | `decikit/_engine/compile/kernel.py` | the program's content, outputs, variables, trace refs | a built fused kernel |
-| `_LAYOUTS` | `decikit/_engine/compile/rows.py` | a nested-row schema | its row layout class |
-| `_CLASSES` | `decikit/_engine/params/bundles.py` | a node's param names | its bundle namedtuple class |
-| `Executable._checked` | `decikit/_engine/run/engine.py` | params document key | that namespaces were checked (and, when eager, every bundle built) |
-| `Executable._warned` | `decikit/_engine/run/engine.py` | a param name found in the input | that its warning was issued, so it fires once |
+| `_DISPATCHERS` | `decikit/pipeline/_engine/compile/njit.py` | the function's content fingerprint | the shared numba dispatcher for that code |
+| `_REASONS` | `decikit/pipeline/_engine/compile/njit.py` | fingerprint and signature | why numba refused a function, or `None` |
+| `_KERNELS` | `decikit/pipeline/_engine/compile/kernel.py` | the program's content, outputs, variables, trace refs | a built fused kernel |
+| `_LAYOUTS` | `decikit/pipeline/_engine/compile/rows.py` | a nested-row schema | its row layout class |
+| `_CLASSES` | `decikit/pipeline/_engine/params/bundles.py` | a node's param names | its bundle namedtuple class |
+| `Executable._checked` | `decikit/pipeline/_engine/run/engine.py` | params document key | that namespaces were checked (and, when eager, every bundle built) |
+| `Executable._warned` | `decikit/pipeline/_engine/run/engine.py` | a param name found in the input | that its warning was issued, so it fires once |
 
 `rows.py` calls it as `_LAYOUTS.get(schema) or once(...)`, which saves a function call on the hot path. `struct_dtype` in `structs.py` is a `functools.cache` instead: two threads may both build a schema's dtype, and the two are equal. `jit()` attaches numba's disk cache to a dispatcher inside the `build`, before the dispatcher is published; when a later copy of the same code has a real file and the shared dispatcher still has none, it attaches the cache under `_DISPATCHERS.lock`. Compile caching itself is covered in [Compile cache](cache.md).
 
@@ -135,7 +135,7 @@ The default engine is a `ContextVar`, so each thread and `asyncio` task reads it
 
 ## The per-thread pool
 
-The one pool is input extraction's, in `decikit/_engine/boundary/extract.py`:
+The one pool is input extraction's, in `decikit/pipeline/_engine/boundary/extract.py`:
 
 ```python
 _local = threading.local()
@@ -182,7 +182,7 @@ The call then carries `compiled` in its `_Context`, so every node of the call se
 
 A `FallbackWarning` from a launch-time split therefore fires at run time, once, from whichever request or polars thread launches the kernel first. On GIL builds `warnings.catch_warnings()` in another thread is process-wide and can swallow it, so serving sees it in the logs only.
 
-A convention test enforces rule 1 mechanically. `test_runners_and_executable_keep_no_per_call_state` in `tests/test_conventions.py` walks the AST of every class in `decikit/_engine/run/engine.py` and `decikit/_engine/run/runners/` and fails on any assignment to `self.<attr>`, any subscript assignment through `self`, and any mutating method call (`update`, `pop`, `append`, `setdefault`, ...) on something reached from `self`, outside `__init__`, `_compile`, `_build` and `with self._lock:` blocks. The one allowlisted exception is `Executable._params`, which writes a `threading.local`.
+A convention test enforces rule 1 mechanically. `test_runners_and_executable_keep_no_per_call_state` in `tests/test_conventions.py` walks the AST of every class in `decikit/pipeline/_engine/run/engine.py` and `decikit/pipeline/_engine/run/runners/` and fails on any assignment to `self.<attr>`, any subscript assignment through `self`, and any mutating method call (`update`, `pop`, `append`, `setdefault`, ...) on something reached from `self`, outside `__init__`, `_compile`, `_build` and `with self._lock:` blocks. The one allowlisted exception is `Executable._params`, which writes a `threading.local`.
 
 ## Per-thread report
 
@@ -192,7 +192,7 @@ A convention test enforces rule 1 mechanically. `test_runners_and_executable_kee
 
 ## Why kernels release the GIL
 
-Every compiled kernel is built with `njit(nogil=True)` in `decikit/_engine/compile/kernel.py`, unconditionally. Stepped mode wraps each call in a one-call kernel built the same way, so it releases the GIL too. A compiled kernel touches no Python objects, so releasing the GIL is safe for any of them.
+Every compiled kernel is built with `njit(nogil=True)` in `decikit/pipeline/_engine/compile/kernel.py`, unconditionally. Stepped mode wraps each call in a one-call kernel built the same way, so it releases the GIL too. A compiled kernel touches no Python objects, so releasing the GIL is safe for any of them.
 
 The measurement that decided it: 1 to 16 threads calling the same compiled kernel, against a 20 ms budget.
 

@@ -8,15 +8,15 @@ How to turn tracing on and read the result is in [Tracing](../../guides/pipeline
 
 | File | What it holds |
 |---|---|
-| `decikit/_engine/trace/envelope.py` | `Kind`, `pack`/`unpack`, the bit layout, `TraceEvent`, `decode`, `SCHEMA_VERSION` |
-| `decikit/_engine/trace/sink.py` | `TraceSink`, `Adapter` (the callable type), `TraceLossError` |
-| `decikit/trace.py` | the public facade: `TraceSink`, `Kind`, `TraceEvent`, `Adapter`, `TraceLossError` |
-| `decikit/_engine/compile/kernel.py` | the traced variant of a fused kernel: writes one envelope per call into a header buffer |
-| `decikit/_engine/compile/units.py` | `Kernel.run` with a sink: allocates the buffers, runs the traced kernel, calls `drain_kernel` |
-| `decikit/_engine/compile/packed.py` | `_trace_factor`: the buffer capacity of a packed branch or loop |
-| `decikit/_engine/run/runners/interpreted.py` | `_emit_rows` and the driver-side events: `STEP`, `BRANCH_ARM`, `LOOP_ITERATION`, `FRAME` |
-| `decikit/_engine/run/runners/stepped.py` | picks between the in-kernel capture and driver-side events per unit |
-| `decikit/_engine/run/engine.py` | `Executable._trace_table` and `_iterate`, which pass the sink and table to the runner |
+| `decikit/pipeline/_engine/trace/envelope.py` | `Kind`, `pack`/`unpack`, the bit layout, `TraceEvent`, `decode`, `SCHEMA_VERSION` |
+| `decikit/pipeline/_engine/trace/sink.py` | `TraceSink`, `Adapter` (the callable type), `TraceLossError` |
+| `decikit/lab/trace.py` | the public facade: `TraceSink`, `Kind`, `TraceEvent`, `Adapter`, `TraceLossError` |
+| `decikit/pipeline/_engine/compile/kernel.py` | the traced variant of a fused kernel: writes one envelope per call into a header buffer |
+| `decikit/pipeline/_engine/compile/units.py` | `Kernel.run` with a sink: allocates the buffers, runs the traced kernel, calls `drain_kernel` |
+| `decikit/pipeline/_engine/compile/packed.py` | `_trace_factor`: the buffer capacity of a packed branch or loop |
+| `decikit/pipeline/_engine/run/runners/interpreted.py` | `_emit_rows` and the driver-side events: `STEP`, `BRANCH_ARM`, `LOOP_ITERATION`, `FRAME` |
+| `decikit/pipeline/_engine/run/runners/stepped.py` | picks between the in-kernel capture and driver-side events per unit |
+| `decikit/pipeline/_engine/run/engine.py` | `Executable._trace_table` and `_iterate`, which pass the sink and table to the runner |
 
 ## Three records of a run
 
@@ -43,7 +43,7 @@ A compiled kernel can only write fixed-width numbers. So a trace event inside a 
 `pack(kind, step, arm, iteration)` puts the fields together and `unpack` takes them apart:
 
 ```python
-from decikit._engine.trace import Kind, pack, unpack
+from decikit.pipeline._engine.trace import Kind, pack, unpack
 
 print(pack(Kind.STEP, 3, 2, 4), unpack(pack(Kind.STEP, 3, 2, 4)))
 ```
@@ -173,7 +173,7 @@ for mode in ("interpreted", "stepped", "fused"):
   STEP            step= 6 loan/repay/unpaid                arm=None it=3 rec=1
 ```
 
-The `STEP` events agree across modes: same step refs, arms, iterations and records. That is the property `tests/trace/test_decision_trace.py` pins (`test_step_evidence_is_equivalent_across_modes`). The structural markers differ. Fused mode packs the branch and the loop into kernels, which write only `STEP` envelopes, so it has no `BRANCH_ARM` or `LOOP_ITERATION` events; the arm and iteration are on each `STEP` instead. Row 1 took arm 1 (`no_limit`), looped twice, and the condition `unpaid` ran a third time and came back false.
+The `STEP` events agree across modes: same step refs, arms, iterations and records. That is the property `tests/lab/trace/test_decision_trace.py` pins (`test_step_evidence_is_equivalent_across_modes`). The structural markers differ. Fused mode packs the branch and the loop into kernels, which write only `STEP` envelopes, so it has no `BRANCH_ARM` or `LOOP_ITERATION` events; the arm and iteration are on each `STEP` instead. Row 1 took arm 1 (`no_limit`), looped twice, and the condition `unpaid` ran a third time and came back false.
 
 Within one record, events are in execution order. Across records, the order is whatever the driver did: a kernel writes all of record 0's events, then record 1's, then the next kernel starts again from record 0. The sink's docstring leaves cross-record order unspecified, and readers should group by `record`.
 
@@ -196,12 +196,12 @@ In the generated row body, every call writes one `STEP` envelope right after it 
 
 Conservation runs before the adapter on purpose. An adapter may redact or drop events; if conservation ran after it, a redaction could hide that evidence never arrived. Packed kernels pass `expected=None`, so only straight-line kernels are checked.
 
-`TraceLossError` can only fire if the traced kernel writes fewer envelopes than it has calls, and nothing in the code generator skips a write today. `tests/trace/test_decision_trace.py` exercises it by calling `drain_kernel` with a short buffer, as here:
+`TraceLossError` can only fire if the traced kernel writes fewer envelopes than it has calls, and nothing in the code generator skips a write today. `tests/lab/trace/test_decision_trace.py` exercises it by calling `drain_kernel` with a short buffer, as here:
 
 ```python
 import numpy as np
-from decikit._engine.ir.origin import Origin
-from decikit._engine.trace import Kind, TraceSink, pack
+from decikit.pipeline._engine.ir.origin import Origin
+from decikit.pipeline._engine.trace import Kind, TraceSink, pack
 
 sink = TraceSink()
 try:
