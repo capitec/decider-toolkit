@@ -191,7 +191,10 @@ class InterpretedRunner:
     def _branch(self, branch: Branch, state: State, params: RunParams, scope: _Scope) -> Iterator[Checkpoint]:
         cond = scope.child()
         yield from self._node(branch.condition, state, params, cond)
-        picked, _ = state.read(branch.condition.writes[0], scope.rows)
+        picked, valid = state.read(branch.condition.writes[0], scope.rows)
+        if valid is not None and not valid.all():
+            raise ValueError(f"branch {branch.node.origin.path}: the condition was null on "
+                             f"{int((~valid).sum())} row(s), which matches no arm")
         arm = np.where(picked, 0, 1) if picked.dtype == bool else picked.astype(np.int64)
         n_arms = len(branch.arms)
         bad = (arm < 0) | (arm >= n_arms)
