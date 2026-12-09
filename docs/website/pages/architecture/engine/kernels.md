@@ -301,8 +301,8 @@ a kernel in shapes numba reads without Python objects.
   `'<field>' is null in item <k> of row <r>; a Columnar[Item] field cannot hold a null`. A field that
   is itself a list or struct is refused at bind time; the plain `list[dict]` or `dict`
   annotation runs in Python instead.
-- A `Columnar[Item]` output drains into a `Sink`: a float64 buffer of `(rows, fields)` that every
-  item schema shares, with bool and int fields narrowed back in Python.
+- A `Columnar[Item]` output drains into a `Sink`: a float64 buffer of `(rows, fields)` plus an int64 twin that every
+  item schema shares: a float field reads the first, bool and int fields the second (exact beyond 2**53).
 
 A record can also carry a span field, with a
 `types.Record` subclass that numba 0.67 tolerates, but the shared-array kernel path made ragged
