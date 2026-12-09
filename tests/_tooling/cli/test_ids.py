@@ -167,6 +167,15 @@ def test_generate_changes_only_the_ids_in_a_file_with_exotic_characters(repo: Pa
     assert stripped == original
 
 
+@pytest.mark.parametrize("mode", [0o755, 0o640])
+def test_generate_keeps_the_file_mode(repo: Path, mode: int):
+    (repo / "pipeline.py").write_text(PIPELINE)
+    (repo / "pipeline.py").chmod(mode)
+    _commit(repo)
+    generate(repo)
+    assert (repo / "pipeline.py").stat().st_mode & 0o777 == mode
+
+
 def test_generate_refuses_a_dirty_tree(repo: Path):
     (repo / "pipeline.py").write_text(PIPELINE)
     _commit(repo)
