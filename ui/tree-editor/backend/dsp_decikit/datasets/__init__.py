@@ -5,8 +5,20 @@ import typing as t
 import boto3
 import polars as pl
 from botocore.credentials import DeferredRefreshableCredentials
+from botocore.exceptions import NoCredentialsError
 from botocore.session import get_session
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
+
+__all__ = [
+    "AWSAuth",
+    "AssumeRoleAWSAuth",
+    "Dataset",
+    "DefaultAWSAuth",
+    "EnvRef",
+    "FolderDataset",
+    "S3Storage",
+    "StaticAWSAuth",
+]
 
 
 class EnvRef(BaseModel):
@@ -96,9 +108,12 @@ class S3Storage(BaseModel):
         return self._session
 
     def options(self) -> dict:
-        """The credentials as polars `storage_options`."""
+        """The credentials as polars `storage_options`; raises botocore's `NoCredentialsError` when there are none."""
         session = self.session()
-        frozen = session.get_credentials().get_frozen_credentials()
+        credentials = session.get_credentials()
+        if credentials is None:
+            raise NoCredentialsError()
+        frozen = credentials.get_frozen_credentials()
         opts = {"aws_access_key_id": frozen.access_key, "aws_secret_access_key": frozen.secret_key}
         if frozen.token:
             opts["aws_session_token"] = frozen.token
