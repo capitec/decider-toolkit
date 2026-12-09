@@ -14,7 +14,7 @@ from decikit.pipeline._engine.compile import Fallback, Kernel, Packed, Unit, com
 from decikit.pipeline._engine.compile.kernel import NOT_WHOLE
 from decikit.pipeline._engine.compile.rows import build_ragged, build_rows, rows_needs_no_fill
 from decikit.pipeline._engine.compile.structs import build_struct, struct_schema
-from decikit.pipeline._engine.ir.decls import Input, NullPolicy, base_annotation, is_typed, stored_fill
+from decikit.pipeline._engine.ir.decls import Input, NullPolicy, base_annotation, is_typed, read_key, stored_fill
 from decikit.pipeline._engine.run.params import RunParams
 from decikit.pipeline._engine.run.representations import span_objects, spans
 from decikit.pipeline._engine.run.runners.base import Checkpoint
@@ -202,11 +202,10 @@ class SteppedRunner(InterpretedRunner):
                 if decl.null_policy is NullPolicy.REQUIRED:
                     raise MissingInputError(decl.name, path, int((~mask).sum()), len(mask), absent=_absent(state, v))
                 if not filled and _fills(decl, mask, kind):
-                    # ponytail: one fill per version per kernel; two readers with different fills share the first.
                     # A struct's records come back as dicts beside the fill, as a Python body takes them.
                     x = fill_missing(x, mask, stored_fill(decl)).astype(object if x.dtype.names else x.dtype, copy=False)
                 valid[v.id] = mask
-            values.setdefault(v.id, x)
+            values.setdefault(read_key(v, decl), x)
         try:
             trace = ctx.trace
             # In-kernel capture only at a plain top-level scope: a packed

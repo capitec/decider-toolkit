@@ -7,7 +7,7 @@ import typing
 from typing import Any, Literal
 
 import numpy as np
-from decikit.pipeline._engine.types import annotation_cache, decimal_scale, is_decimal, is_raw, plain_annotation, raw_base, text_as_str, to_raw_input
+from decikit.pipeline._engine.types import annotation_cache, columnar_item, decimal_scale, is_decimal, is_raw, plain_annotation, raw_base, text_as_str, to_raw_input
 
 OnInvalid = Literal["error", "warn", "default"]
 
@@ -143,6 +143,13 @@ def stored_fill(decl: Input) -> Any:
     """
     scale = decimal_scale(decl.annotation)
     return decl.fill if scale is None or decl.fill is None else to_raw_input(decl.fill, scale)
+
+
+def read_key(v: Any, decl: Input | None) -> int | tuple[int, str]:
+    """Where a reader's array sits in a run's values: a `missing_as` reader has its own fill applied, so each fill is its own array."""
+    if decl is None or decl.null_policy is not NullPolicy.MISSING_AS or columnar_item(decl.annotation) is not None:
+        return v.id
+    return v.id, repr(decl.fill)
 
 
 @dataclass(frozen=True, slots=True)
