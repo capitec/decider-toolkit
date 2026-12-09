@@ -466,7 +466,7 @@ A flow whose step reads a counter that changes between calls gives `RunStatus.NO
 
 ### Output files
 
-With `out_dir`, the `WriteOutputs` callback writes each scenario's batches to `<out_dir>/<scenario>/<index:06d>.parquet`, and `_run` writes `result.json`:
+With `out_dir`, the `WriteOutputs` callback writes each scenario's batches to `<out_dir>/<scenario>/<index:06d>.parquet`, and `_run` writes `result.json`. At run start it deletes the numbered batch files an earlier run left in the folders of the run's scenarios; other files, and folders of scenarios the run does not declare, stay:
 
 ```text
 baseline/000000.parquet ... baseline/000003.parquet
