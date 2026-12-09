@@ -16,9 +16,10 @@ from decikit.pipeline._engine.compile.rows import build_ragged, build_rows, rows
 from decikit.pipeline._engine.compile.structs import build_struct, struct_schema
 from decikit.pipeline._engine.ir.decls import Input, NullPolicy, base_annotation, is_typed, read_key, stored_fill
 from decikit.pipeline._engine.run.params import RunParams
-from decikit.pipeline._engine.run.representations import span_objects, spans
+from decikit.pipeline._engine.run.representations import spans
 from decikit.pipeline._engine.run.runners.base import Checkpoint
-from decikit.pipeline._engine.run.runners.interpreted import InterpretedRunner, _absent, _Context, _encoded, _note, _Scope
+from decikit.pipeline._engine.run.runners.interpreted import (InterpretedRunner, _absent, _Context, _encoded, _note,
+                                                              _Scope, _texts)
 from decikit.pipeline._engine.run.state import State, all_set, fill_missing
 from decikit.pipeline._engine.trace.envelope import Kind
 from decikit.exceptions import FallbackWarning, NotIntegralError, StrictCompileError
@@ -290,7 +291,7 @@ def _boxed(decl: Input, row: bool, path: str, kernel: bool = False,
     if kind is Representation.RAW_BYTES:
         # The same key interpreted uses, so both share one built representation.
         if python:
-            return (kind, "objects"), lambda values, source, alive: span_objects(values)
+            return (kind, "objects"), lambda values, source, alive: _texts(decl.name, values)
         return kind, partial(_spans, decl.name)
     if annotation is bytes:
         # A semantic `bytes` step runs in Python and compares whole values, so give it real bytes:

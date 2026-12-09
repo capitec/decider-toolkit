@@ -391,7 +391,7 @@ def _argument(state: State, version: NodeVersion, decl: Input, rows: np.ndarray 
             span = kind is Representation.RAW_BYTES
             if span:
                 values = state.representation(version, (kind, "objects"),
-                                              lambda v, s, a: _spans(decl.name, v))
+                                              lambda v, s, a: _texts(decl.name, v))
             elif kind is Representation.SEMANTIC_BYTES and node_kind == "scalar":
                 # `bytes` declares how a step reads a string column: as its UTF-8 bytes. A tree
                 # matches on the strings themselves, so only a scalar step is given the bytes.
@@ -425,7 +425,7 @@ def _encoded(name: str, values: np.ndarray) -> np.ndarray:
         raise TypeError(f"'{name}' is a string input: {e}") from None
 
 
-def _spans(name: str, values: np.ndarray) -> np.ndarray:
+def _texts(name: str, values: np.ndarray) -> np.ndarray:
     try:
         return span_objects(values)
     except TypeError as e:

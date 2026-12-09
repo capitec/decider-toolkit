@@ -170,6 +170,17 @@ def test_a_raw_bytes_input_over_a_bytes_column_is_refused_the_same_way_in_every_
             Engine.resolve(mode)().bind(flow(over_blob, name="p")).run(FRAME)
 
 
+def test_a_raw_bytes_input_a_python_step_reads_is_refused_with_the_same_message_in_every_mode():
+    def over_blob_in_python(blob: Text, accounts: list[dict]) -> float:
+        return float(len(blob)) + sum(a["balance"] for a in accounts)
+
+    for mode in ("interpreted", *COMPILED):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", FallbackWarning)
+            with pytest.raises(TypeError, match="'blob' is a string input: bytes is not a string"):
+                Engine.resolve(mode)().bind(flow(over_blob_in_python, name="p")).run(FRAME)
+
+
 def test_a_step_mixing_an_opt_in_and_a_python_shape_still_agrees():
     def mixed(sector: Text, accounts: list[dict]) -> float:
         return (1.0 if sector == "private" else 0.0) + sum(a["balance"] for a in accounts)
