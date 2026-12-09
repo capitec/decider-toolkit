@@ -59,7 +59,7 @@ In a notebook, `result.show()` draws the report. `result.save_html(path)` writes
 1. `Experiment(name, pipeline)` builds a definition. The data comes last, in `run(frame)`.
 2. A scenario is one controlled change: `params` merge over the baseline's params, and `overrides` replace input columns. The baseline always runs first as `baseline`.
 3. A metric collects from each run and reduces to a typed summary in `result.summaries[metric][scenario]`. `Divergence` counts records whose column differs from the baseline. `ValueCounts`, `Describe`, `Histogram` and `BranchFlows` are also built in.
-4. A plot draws one metric's summaries. `result.status` is `COMPLETED` only if every scenario finished; a failed scenario gives `PARTIAL` and a noisy baseline gives `NON_REPRODUCIBLE`.
+4. A plot draws one metric's summaries. `result.status` is `COMPLETED` only if every scenario finished; a failed scenario gives `PARTIAL`, a noisy baseline gives `NON_REPRODUCIBLE`, and a failed baseline gives `FAILED` with the other scenarios `skipped`.
 
 ## Scenario variations
 

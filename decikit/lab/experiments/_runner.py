@@ -138,13 +138,15 @@ def _run(def_: ExperimentDef, step, frame: Frame, params=None, *, callbacks: Seq
     run_.status = status.value
     for cb in everyone:
         cb.on_run_end(run_)
+    outcome = {sc.name: ScenarioStatus.FAILED if sc.name in errors else
+               ScenarioStatus.SKIPPED if BASELINE in errors else ScenarioStatus.COMPLETED for sc in scenarios}
     summaries: dict[str, dict[str, Any]] = {m.key: {} for m in def_.metrics}
     for sc in scenarios:
-        if sc.name not in errors:
+        if outcome[sc.name] is ScenarioStatus.COMPLETED:
             for m in metrics[sc.name]:
                 summaries[m.key][sc.name] = m.summarise()
     results = tuple(ScenarioResult(
-        name=sc.name, status=ScenarioStatus.FAILED if sc.name in errors else ScenarioStatus.COMPLETED,
+        name=sc.name, status=outcome[sc.name],
         error=errors.get(sc.name), revision=revisions.get(sc.name), params=sc.params, overrides=sc.overrides,
         at=sc.at, row=sc.row, records=records[sc.name],
         output_ref=ResultRef(name=sc.name, location=str(Path(out_dir) / sc.name)) if out_dir else None,

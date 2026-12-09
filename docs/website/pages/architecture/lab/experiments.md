@@ -410,7 +410,7 @@ classDiagram
 | some scenario failed | `partial` |
 | otherwise | `completed` |
 
-None of the others ever reads as `completed`, and the CLI exits 1 for all of them. Each scenario's own status is `completed` or `failed`, and only completed scenarios get summaries:
+None of the others ever reads as `completed`, and the CLI exits 1 for all of them. Each scenario's own status is `completed`, `failed`, or `skipped` (the baseline failed, so the scenario never ran or stopped before its last batch), and only completed scenarios get summaries:
 
 ```python
 r = (Experiment("x", credit, frame)

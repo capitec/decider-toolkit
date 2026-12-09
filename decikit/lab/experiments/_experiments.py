@@ -111,8 +111,11 @@ class RunStatus(str, Enum):
 
 
 class ScenarioStatus(str, Enum):
+    """One scenario's outcome. `SKIPPED` means the run stopped because the baseline failed before this scenario finished."""
+
     COMPLETED = "completed"
     FAILED = "failed"
+    SKIPPED = "skipped"
 
 
 class ScenarioResult(BaseModel):

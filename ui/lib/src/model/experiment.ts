@@ -2,7 +2,7 @@
 // helpers the summary and results views render with. Kept JSON-shaped on purpose: the wire form is the contract.
 
 export type ExperimentRunStatus = "completed" | "non_reproducible" | "partial" | "failed" | "cancelled" | "timed_out";
-export type ScenarioStatus = "completed" | "failed";
+export type ScenarioStatus = "completed" | "failed" | "skipped";
 
 export interface FlowSpec {
   entry: string;
