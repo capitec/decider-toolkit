@@ -4,10 +4,18 @@ from typing import Iterator, Literal
 
 from decikit.pipeline._engine.run import InterpretedEngine
 from decikit.lab.checks._base import Check, CheckContext
-from decikit.lab.checks._report import Finding, Severity
+from decikit.lab.checks._report import Finding, Severity, SkippedCheck
 from decikit.lab.testing import assert_equivalent, corpus
 
 __all__ = ["CrashProbe", "ModeDivergence"]
+
+
+def _cases(ctx: CheckContext, check: Check) -> dict:
+    try:
+        return corpus(ctx.pipeline)
+    except TypeError as e:
+        ctx.skipped.append(SkippedCheck(check=check.type, code=check.code, reason=str(e)))
+        return {}
 
 
 class CrashProbe(Check):
@@ -20,7 +28,7 @@ class CrashProbe(Check):
 
     def run(self, ctx: CheckContext) -> Iterator[Finding]:
         exe = InterpretedEngine().bind(ctx.pipeline)
-        for name, frame in corpus(ctx.pipeline).items():
+        for name, frame in _cases(ctx, self).items():
             try:
                 exe.run(frame, ctx.params)
             except Exception as e:
@@ -38,7 +46,7 @@ class ModeDivergence(Check):
     engines: tuple[str, ...] | None = None
 
     def run(self, ctx: CheckContext) -> Iterator[Finding]:
-        for name, frame in corpus(ctx.pipeline).items():
+        for name, frame in _cases(ctx, self).items():
             try:
                 assert_equivalent(ctx.pipeline, frame, ctx.params, self.engines)
             except AssertionError as e:

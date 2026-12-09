@@ -148,6 +148,8 @@ def _same_record(got: dict, want: dict, what: str) -> None:
     # A declared optional key the record omits is null in every row of the frame.
     if list(got) != [k for k in want if k in got]:
         raise AssertionError(f"{what}: keys {list(got)} != {list(want)}")
+    if missing := [k for k in want if k not in got and want[k] is not None]:
+        raise AssertionError(f"{what}: the record omits {missing}, which the frame has")
     for key, value in got.items():
         if not _same(value, want[key]):
             raise AssertionError(f"{what} at {key!r}: record={value!r}, frame={want[key]!r}")
