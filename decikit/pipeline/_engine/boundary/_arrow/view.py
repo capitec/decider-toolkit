@@ -217,13 +217,13 @@ class FrameView:
         # Masks stay writeable (a run writes a row subset's nulls into them); values don't.
         masks = [np.frombuffer(buf, np.bool_, n, valid_at + c * n) if header[c] else None for c in range(nc)]
         buf.flags.writeable = False
-        values, owner = [], None
+        values = []
         for c, (kind, _) in enumerate(plan.places):
             dtype = KIND_DTYPES[kind]
             if header[2 * nc + c]:
-                # Held by the view too, so its own reads stay valid until release().
-                owner = self._owner = owner or _Export(self._p[1])
-                values.append(np.asarray(_Borrowed(header[2 * nc + c], n, dtype, owner)))
+                # One owner per bind, held by the view too, so every read stays valid until release().
+                self._owner = self._owner or _Export(self._p[1])
+                values.append(np.asarray(_Borrowed(header[2 * nc + c], n, dtype, self._owner)))
             elif kind == STR:
                 values.append(np.ndarray((n, 2), dtype, buf, header[nc + c]))
             else:
