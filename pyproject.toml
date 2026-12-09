@@ -10,7 +10,7 @@ description = "Build, serve and inspect decision pipelines"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "polars",
+    "polars>=2.2",
     "pydantic>=2",
     "pydantic-settings",
     "click",
