@@ -26,16 +26,23 @@ def row_steps_only(plan: Plan) -> bool:
 
 @annotation_cache
 def holds_datetime(annotation: Any) -> bool:
-    # A bare `dict` or `Any` may hold one.
-    a = base_annotation(annotation)
-    if a is dt.datetime or annotation is None or a in (Any, object):
-        return True
-    if te.is_typeddict(a):
-        return any(holds_datetime(h) for h in te.get_type_hints(a).values())
-    args = typing.get_args(a)
-    if typing.get_origin(a) is typing.Literal:
-        return False
-    return any(holds_datetime(x) for x in args) if args else a in (dict, list, tuple)
+    # A bare `dict` or `Any` may hold one. A TypedDict that holds itself is looked at once.
+    seen, todo = set(), [annotation]
+    while todo:
+        x = todo.pop()
+        a = base_annotation(x)
+        if a is dt.datetime or x is None or a in (Any, object):
+            return True
+        if te.is_typeddict(a):
+            if a not in seen:
+                seen.add(a)
+                todo += te.get_type_hints(a).values()
+        elif typing.get_origin(a) is not typing.Literal:
+            args = typing.get_args(a)
+            if not args and a in (dict, list, tuple):
+                return True
+            todo += args
+    return False
 
 
 def zone_paths(value: Any, path: tuple = (), into: dict | None = None) -> dict[tuple, set]:

@@ -313,6 +313,27 @@ def test_a_typing_extensions_typeddict_list_output_keeps_its_declared_float(mode
     assert out.schema["ext_lines"] == pl.List(pl.Struct({"amount": pl.Float64}))
 
 
+class Folder(TypedDict):
+    size: float
+    inside: list[Folder]
+
+
+def folder(x: float) -> Folder:
+    return {"size": x, "inside": [{"size": 1.0, "inside": []}]}
+
+
+def wrong_folder(x: float) -> Folder:
+    return {"size": "big", "inside": []}
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_typeddict_that_holds_itself_is_an_output_checked_against_its_fields(mode):
+    assert bound(folder, mode).run({"x": 2.0})["folder"] == folder(2.0)
+    assert bound(folder, mode).run(pl.DataFrame({"x": [2.0]}))["folder"].to_list() == [folder(2.0)]
+    with pytest.raises(ValueError, match="field size"):
+        bound(wrong_folder, mode).run({"x": 2.0})
+
+
 class Flagged(TypedDict):
     amount: float
     ok: bool

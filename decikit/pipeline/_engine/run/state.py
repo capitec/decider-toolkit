@@ -442,16 +442,18 @@ def declared_dtype(annotation: Any) -> pl.DataType | None:
     return None if isinstance(inner, type) or inner in (pl.Null, pl.Object) else dtype
 
 
-def annotated_dtype(annotation: Any, leaf=declared_dtype) -> Any:
+def annotated_dtype(annotation: Any, leaf=declared_dtype, _within: tuple = ()) -> Any:
     # A polars dtype as is, a TypedDict a Struct and a list a List of their parts' dtypes, which `leaf` gives;
-    # None when any part has none.
+    # None when any part has none, as a TypedDict that holds itself does.
     if isinstance(annotation, pl.DataType) or (isinstance(annotation, type) and issubclass(annotation, pl.DataType)):
         return annotation
     t = base_annotation(annotation)
     if typing_extensions.is_typeddict(t):
-        fields = {name: annotated_dtype(ft, leaf) for name, ft in item_schema(t)}
+        if t in _within:
+            return None
+        fields = {name: annotated_dtype(ft, leaf, (*_within, t)) for name, ft in item_schema(t)}
         return None if None in fields.values() else pl.Struct(fields)
-    if typing.get_origin(t) is list and (inner := annotated_dtype(typing.get_args(t)[0], leaf)) is not None:
+    if typing.get_origin(t) is list and (inner := annotated_dtype(typing.get_args(t)[0], leaf, _within)) is not None:
         return pl.List(inner)
     return leaf(annotation)
 
