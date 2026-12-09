@@ -3,6 +3,7 @@ import math
 import random
 
 import polars as pl
+import pytest
 from numba import njit
 
 from decikit.pipeline.steps import flow
@@ -86,3 +87,26 @@ def test_int_to_a_negative_int_power_matches_cpython_in_every_mode():
         assert run(inverse) == [n ** -1 for n in frame["n"]], mode
         assert run(power) == [n ** k for n, k in zip(frame["n"], frame["k"])], mode
         assert run(square) == [4, 49, 25], mode
+
+
+def high_power(n: int) -> int:
+    return n ** 39
+
+
+def square_bits(n: int) -> int:
+    return (n ** 2) & 255
+
+
+def test_an_int_to_a_literal_power_stays_an_exact_int_in_the_kernel():
+    frame = pl.DataFrame({"n": [3, -3]})
+    for mode in ("stepped", "fused"):
+        run = lambda fn: Engine.resolve(mode)(strict_compile=True).bind(flow(fn)).run(frame)[fn.__name__].to_list()
+        assert run(high_power) == [3 ** 39, (-3) ** 39], mode
+        assert run(square_bits) == [9, 9], mode
+
+
+@pytest.mark.parametrize("mode", ["interpreted", "stepped", "fused"])
+@pytest.mark.parametrize("fn", [inverse, power])
+def test_zero_to_a_negative_int_power_raises_in_every_mode(fn, mode):
+    with pytest.raises(ZeroDivisionError):
+        Engine.resolve(mode)().bind(flow(fn)).run(pl.DataFrame({"n": [0], "k": [-1]}))

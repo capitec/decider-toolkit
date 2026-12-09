@@ -53,6 +53,9 @@ Impact: only matters for very large or very precise values.
 **A literal `x ** 2` can differ from libm `pow` by one ulp** because LLVM folds it into `x * x` (`types/decimal/_operators.py`).
 Workaround: write a variable exponent if bit-equality with CPython matters.
 
+**`n ** k` with an int `n` and a variable int `k` is a float in a kernel.** CPython gives an int for `k >= 0` and a float for a negative `k`; a kernel types the result once, so it gives the float (`types/_operators.py`). It is exact up to 2^53, and a step that uses it as an int (an index, `range`, `&`) runs in Python. A literal exponent (`n ** 2`) stays an int.
+Workaround: a literal exponent, or `int(n ** k)` where an int is needed.
+
 **Decimal does not mix with floats freely.** `float / Decimal` and `Decimal ± float` are errors in Python and kernels; a float may multiply or divide a decimal.
 Workaround: `float(d)` for ratios; see the [types guide](../guides/types-and-money.md).
 
