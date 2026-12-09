@@ -134,6 +134,27 @@ def test_rewind_to_a_step_inside_a_fused_kernel_rewinds_to_the_kernel():
     assert s.output()["headroom"].to_list() == [60.0, 25.0, 89.0]
 
 
+def test_a_break_on_a_branch_arm_with_no_step_pauses_before_the_packed_branch():
+    def is_big(affordability_ratio: float) -> bool:
+        return affordability_ratio > 0.4
+
+    @step(output="affordability_ratio")
+    def bump(affordability_ratio: float) -> float:
+        return affordability_ratio + 1.0
+
+    capped = flow(disposable_income, affordability_ratio,
+                  branch(is_big, bump, modifies=["affordability_ratio"], name="cap"), name="p")
+    assert "p/cap/arm1" in [path for path, _ in capped.walk()]
+    s = capped.session(FRAME, engine="fused")
+    s.break_at("p/cap/arm1")
+    assert s.resume().origin.path == "p/cap"
+    s.clear_break("p/cap/arm1")
+    s.resume()
+    assert s.rewind("p/cap/arm1").origin.path == "p/cap"
+    s.resume()
+    assert s.output().equals(capped.run(FRAME))
+
+
 def test_a_value_inside_a_fused_kernel_is_an_error_suggesting_stepped_mode():
     s = pipeline.session(FRAME, engine="fused")
     s.resume()

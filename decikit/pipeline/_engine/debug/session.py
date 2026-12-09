@@ -308,7 +308,8 @@ class Session(Edits):
                 self._produces[kernel[0]] = kept
                 self._internal.update((v.id, kernel) for c in unit.calls for v in c.writes if v not in kept)
         # A packed branch or loop is one checkpoint pair with its own path; nothing inside it is stored.
-        for path, unit in getattr(self._runner, "packed", {}).items():
+        self._packed = getattr(self._runner, "packed", {})
+        for path, unit in self._packed.items():
             kernel = (path, *(c.node.origin.path for c in unit.calls))
             self._kernels[path] = kernel
             self._internal.update((vid, kernel) for vid in unit.inner if vid not in {v.id for v, _ in unit.writes})
@@ -371,7 +372,11 @@ class Session(Edits):
         return cp.when == "before" and self._covers(cp, path) and entering
 
     def _covers(self, cp: Checkpoint, prefix: str) -> bool:
-        return any(_under(p, prefix) for p in self._kernels.get(cp.origin.path, (cp.origin.path,)))
+        at = cp.origin.path
+        # Nothing inside a packed branch or loop pauses on its own, an arm with no step included.
+        if at in self._packed and _under(prefix, at):
+            return True
+        return any(_under(p, prefix) for p in self._kernels.get(at, (at,)))
 
     def _targets(self, name: str) -> list[NodeVersion]:
         # Inputs, then what has been written so far in production order; the
