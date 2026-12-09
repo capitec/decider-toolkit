@@ -1092,6 +1092,7 @@ def approved(ratio: float, limit: float = param(0.4)) -> bool:
 pipeline = flow(ratio, approved, name="credit")
 df = pl.DataFrame({"income": [1000.0, 800.0], "debt": [500.0, 100.0]})
 
+assert [path for path, _ in pipeline.walk()] == ["credit", "credit/ratio", "credit/approved"]   # the paths to break at
 s = pipeline.session(df)                 # a debug session: break, inspect, override, resume
 s.break_at("credit/approved")
 s.resume()                               # paused before credit/approved
