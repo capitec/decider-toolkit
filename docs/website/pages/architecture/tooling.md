@@ -261,7 +261,7 @@ The module docstrings describe a capability policy with three classes of data:
 2. Raw record and trace data is off by default. `raw_record` and `raw_trace` check `policy.raw` first and return ``{"redacted": "raw data disabled: start `decikit mcp` with --raw (or DECIKIT_MCP_RAW=1) to return it"}`` when it is off. They never return a made-up value in place of the real one.
 3. Actions that run code or write files carry the MCP annotation `destructiveHint: True`. Confirmation is the client's job: the host asks the user before calling the tool, and the server does not ask again.
 
-`run_summary` runs the flow but is ungated because it returns only per-output value counts, never a record:
+`run_summary` runs the flow but is ungated because it returns only per-output value counts, never a record. An output with more than 20 distinct values (a score, an amount) is summarised as one `{"distinct", "count", "min", "max"}` entry (`min`/`max` only for numbers and dates) instead of listing its values:
 
 ```text
 {"entry": "loan:pipeline", "rows": 2, "outputs": {"affordable": [{"value": true, "count": 2}],

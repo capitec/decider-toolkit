@@ -29,6 +29,9 @@ _EXCLUDED = {".git", "__pycache__", ".venv", "venv", "node_modules",
              ".mypy_cache", ".pytest_cache", ".ruff_cache", "site-packages", "dist", "build"}
 
 
+_MAX_TALLIED_VALUES = 20
+
+
 def discover_flows(root: str = ".") -> dict:
     """The decikit pipelines under `root`, each as `{name, entry, file, line, kind}`.
 
@@ -112,6 +115,8 @@ def source_context(entry: str, path: str) -> dict:
 def run_summary(entry: str, data: str) -> dict:
     """Aggregate tallies for one run of `entry` over `data`: row count and per-output value counts.
 
+    An output with more than 20 distinct values is summarised as one
+    `{"distinct", "count", "min", "max"}` entry instead of listing its values.
     Runs the flow but returns no per-record or raw data, so it is summarised and
     ungated; `run_flow` is the confirmation-gated action that also runs.
     """
@@ -229,6 +234,11 @@ def _flow(entry: str):
 
 def _tally(series: pl.Series) -> list[dict]:
     counts = series.alias("value").value_counts(name="count")
+    if counts.height > _MAX_TALLIED_VALUES:
+        summary = {"distinct": counts.height, "count": len(series)}
+        if series.dtype.is_numeric() or series.dtype.is_temporal():
+            summary |= {"min": _json(series.min()), "max": _json(series.max())}
+        return [summary]
     return [{"value": _json(v), "count": int(n)} for v, n in counts.iter_rows()]
 
 
