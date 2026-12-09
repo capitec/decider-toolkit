@@ -256,7 +256,7 @@ See [Config store](config-store.md).
 | `boundary/extract.py`, `dtypes.py`, `nulls.py`, `errors.py` | frame extraction, dtype rules, required-null checks, Arrow errors |
 | `boundary/_arrow/` | the nanoarrow shim: `_build.py` (compile with `cc`), `_shim.py` (ctypes), `view.py`, `plan.py`, `kernels.py`, `intrinsics.py`, `nested.py`, `doctor.py`; `c/shim.c` and `vendor/nanoarrow/` |
 | `debug/session.py` | `Session` |
-| `debug/events.py`, `commands.py`, `wire.py` | events, commands, their JSON adapters |
+| `debug/events.py` | events and `EVENT`, their JSON adapter |
 | `debug/edit.py`, `hot.py` | `replace` and `delete` in a live session; `reload` and `ModuleWatcher` |
 | `trace/envelope.py`, `sink.py` | the int64 trace envelope; `TraceSink` and adapters |
 

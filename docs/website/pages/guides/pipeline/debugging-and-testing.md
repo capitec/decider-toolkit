@@ -74,9 +74,6 @@ s.value("disposable_income")    # KeyError: computed inside the fused kernel and
 
 `s.replace(path, new_step)` and `s.delete(path)` swap code while the session is open and re-run only what the change affects. `s.reload(edited_pipeline)` does the same for a whole edited pipeline, which suits a notebook.
 
-!!! warning "Steps that update an input column"
-    `replace`, `delete` and `reload` refuse a pipeline in which a step reads and rewrites one of its own input columns. Compute the value in a step first and the edit works.
-
 ## Testing a flow
 
 Test through the engine, not by calling the step functions. Only a run proves that the pipeline wires, validates its params and gives the same answer in every mode. `assert_equivalent` runs the flow on every engine, per record, and through a session, and raises naming the engine and row if anything differs.
