@@ -232,8 +232,8 @@ def _select(tree: t.Any, tests: _Tests, root: str, leaf: t.Callable[[str], t.Any
 
 
 def _tree_tests(cfg: TreeConfig, env: Env) -> tuple[t.Any, _Tests]:
-    if cfg.null_handling != "otherwise" or cfg.trace_output is not None or cfg.path_columns is not None:
-        raise Unencodable("null_handling error, trace_output or path_columns")
+    if cfg.null_handling != "otherwise" or cfg.trace_output is not None:
+        raise Unencodable("null_handling error or trace_output")
     tree = cfg.tree.to_tree()
     if tree.required_params():
         raise Unencodable("the tree has params")
@@ -241,6 +241,8 @@ def _tree_tests(cfg: TreeConfig, env: Env) -> tuple[t.Any, _Tests]:
 
 
 def _tree_terms(cfg: TreeConfig, env: Env) -> Terms:
+    if cfg.path_columns is not None:
+        raise Unencodable("path_columns")
     tree, tests = _tree_tests(cfg, env)
     rows = [*tree.output.data, tree.output.default or {}]
     if any(not -1 <= n.data.result_idx < len(tree.output.data) for n in tree.nodes.values()

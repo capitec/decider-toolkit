@@ -136,9 +136,10 @@ def missing_as(value: Any) -> Any:
     """Declare that a null in this input is replaced by `value`.
 
     To let the null through instead, annotate the input `T | None`
-    (`missing_as(None)` is refused). The fill must fit the annotation
-    (`int`, `float`, `str` or `bool`): `missing_as(2.5)` on an `int` input is refused. A `bool` fill comes back as a marker
-    that tests like its value on a direct call; use `if not x:`, not `x is False`.
+    (`missing_as(None)` is refused). The fill must fit an `int`, `float`,
+    `str` or `bool` annotation: `missing_as(2.5)` on an `int` input is
+    refused. A `bool` fill comes back as a marker that tests like its value
+    on a direct call; use `if not x:`, not `x is False`.
 
     Examples
     --------
@@ -157,7 +158,8 @@ def missing_as(value: Any) -> Any:
 def input(name: str, *, missing: Any = _NO_DEFAULT) -> InputRef:
     """Read an argument from the input column `name` instead of the column of its own name.
 
-    `missing=` is what a null becomes. Used where a `decikit_function` binding
+    `missing=` is what a null becomes; like `missing_as`, it must fit the
+    argument's type. Used where a `decikit_function` binding
     to `BoundFunction` is bound as a step (`fn.bind(arg=input("col"))`); a plain function
     reads its arguments by name.
 

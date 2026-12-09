@@ -21,6 +21,8 @@ from numba import types as numba_types
 from numba.core.dispatcher import Dispatcher
 from numba.extending import _Intrinsic
 
+from decikit.pipeline._engine.params.declare import MissingAs, ParamSpec
+
 _LITERALS = (int, float, complex, bool, str, bytes, type(None))
 _OWN_CODE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(__file__)))) + os.sep
 _LIBRARY_ROOTS = tuple({os.path.join(p, "") for p in map(sysconfig.get_paths().get, ("stdlib", "purelib", "platlib"))})
@@ -364,6 +366,8 @@ def _value(w: _Walk, value: Any, names: frozenset | set = frozenset()) -> None:
         h.update(np.ascontiguousarray(value).view(np.uint8).data)
     elif isinstance(value, pl.DataFrame):
         _frame(w, value)
+    elif isinstance(value, (ParamSpec, MissingAs)):
+        _value(w, value.fill if isinstance(value, MissingAs) else value.default)  # a default's value, not its marker
     else:
         # Anything else is compiled in as whatever object it is now: key it by identity.
         _by_identity(w, value)

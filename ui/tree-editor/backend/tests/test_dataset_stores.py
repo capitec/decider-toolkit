@@ -1,4 +1,5 @@
 import asyncio
+import datetime
 
 import polars as pl
 import pytest
@@ -248,3 +249,20 @@ def test_cached_previews_are_kept_per_limit(tmp_path):
     ten = asyncio.run(manager.preview_table_data("a", "t", limit=10))
     assert (five.data.row_count, ten.data.row_count) == (5, 10)
     assert asyncio.run(manager.preview_table_data("a", "t", limit=5)).data.row_count == 5
+
+
+def test_a_storage_assumes_its_role_once_and_reuses_the_credentials(monkeypatch):
+    from dsp_decikit.dataset_stores import datasets
+
+    calls = []
+
+    class Sts:
+        def assume_role(self, **kwargs):
+            calls.append(kwargs)
+            expires = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=1)
+            return {"Credentials": {"AccessKeyId": "k", "SecretAccessKey": "s", "SessionToken": "t", "Expiration": expires}}
+
+    monkeypatch.setattr(datasets.boto3.Session, "client", lambda self, name, **kw: Sts() if name == "sts" else None)
+    storage = datasets.S3Storage(auth={"method": "assume_role", "role_arn": "arn:aws:iam::1:role/r"})
+    assert storage.options()["aws_session_token"] == storage.options()["aws_session_token"] == "t"
+    assert len(calls) == 1

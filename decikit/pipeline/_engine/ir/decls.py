@@ -2,14 +2,17 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum, IntEnum
+import numbers
 import types
 import typing
 from typing import Any, Literal
 
 import numpy as np
+from decikit.exceptions import IRError
 from decikit.pipeline._engine.types import annotation_cache, columnar_item, decimal_scale, is_decimal, is_raw, plain_annotation, raw_base, text_as_str, to_raw_input
 
 OnInvalid = Literal["error", "warn", "default"]
+_FILL_TYPES = {int: numbers.Integral, float: numbers.Real, str: str, bool: bool}
 
 
 class NullPolicy(Enum):
@@ -133,6 +136,11 @@ class Input:
     def __post_init__(self) -> None:
         if self.arg is None:
             object.__setattr__(self, "arg", self.name)
+        if self.null_policy is NullPolicy.MISSING_AS:
+            want = _FILL_TYPES.get(base := base_annotation(self.annotation))
+            if want is not None and not isinstance(self.fill, want):
+                raise IRError(f"input '{self.arg}': missing_as({self.fill!r}) does not fit its type "
+                              f"{base.__name__}; the fill must be of type {base.__name__}.")
 
 
 def stored_fill(decl: Input) -> Any:

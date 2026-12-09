@@ -6,7 +6,7 @@ import boto3
 import polars as pl
 from botocore.credentials import DeferredRefreshableCredentials
 from botocore.session import get_session
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
 
 class EnvRef(BaseModel):
@@ -87,9 +87,13 @@ class S3Storage(BaseModel):
     auth: AWSAuth = Field(default_factory=DefaultAWSAuth)
     endpoint_url: t.Optional[str] = None
     use_ssl: bool = True
+    _session: t.Optional[boto3.Session] = PrivateAttr(default=None)
 
     def session(self) -> boto3.Session:
-        return self.auth.session()
+        # One session per storage, so assumed-role credentials are reused until they near expiry.
+        if self._session is None:
+            self._session = self.auth.session()
+        return self._session
 
     def options(self) -> dict:
         """The credentials as polars `storage_options`."""
