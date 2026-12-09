@@ -72,3 +72,12 @@ def test_a_subclass_run_of_its_own_leaves_process_fn_alone(tmp_path):
     handler.stage()
     handler.activate()
     assert handler.run(RECORD)["due_day"] == 4
+
+
+def test_a_non_finite_float_in_a_record_answers_null_like_a_frame(tmp_path):
+    handler = _handler(tmp_path, lambda: flow(due_day, name="d"))
+    record = {"a": float("nan"), "b": float("inf"), "c": -float("inf")}
+    single = handler.output_fn(record, "application/json").content
+    batch = handler.output_fn(pl.DataFrame([record, record]), "application/json").content
+    assert json.loads(single) == {"a": None, "b": None, "c": None}
+    assert json.loads(batch) == [{"a": None, "b": None, "c": None}] * 2
