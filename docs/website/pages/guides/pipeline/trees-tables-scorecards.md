@@ -89,7 +89,7 @@ Each document loads from a dict, a JSON string or a `.json` path. Save the JSON 
 2. `name` is the step's name and the key of its params in the params document.
 3. A tree's leaf `result_idx` picks a row of `output.data`. A branch with no leaf, or `-1`, picks `output.default`.
 4. A table row is `[lo, hi)` by default. A null input matches no row, so it takes `default`.
-5. A scored variable's bins are `lower < x <= upper`. A null, or a value no bin holds, scores the variable's `default`. A literal bound of `0` counts as missing: it is taken from the neighbouring bin, or is open at the ends. To keep a bound at zero, write it as a param with a default of `0`.
+5. A scored variable's bins are `lower < x <= upper`. A null or NaN scores the `missing` points if set, else the `default`; a value no bin holds scores the `default`. Set `"nan_handling": "error"` on the variable to raise on a NaN instead (it was formerly scored as the top open bin, so served scores for NaN inputs changed). A literal bound of `0` counts as missing: it is taken from the neighbouring bin, or is open at the ends. To keep a bound at zero, write it as a param with a default of `0`.
 
 ## Which one to use
 

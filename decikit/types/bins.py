@@ -12,6 +12,8 @@ from decikit.types.variables import MISSING_VALUE, SpecialValue
 Category = str | int | float
 SpecialCode = int | float | str | SpecialValue
 """A special value as `Bins.from_cuts` takes it: a raw code such as `-999`, or a `SpecialValue`."""
+NanHandling = Literal["missing", "error"]
+"""What a NaN input does when bins score it: `"missing"` treats it as a null, `"error"` raises naming the feature."""
 T = TypeVar("T", bound="_Document")
 
 

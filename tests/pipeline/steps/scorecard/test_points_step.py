@@ -124,9 +124,28 @@ def test_values_bins_win_over_bound_bins_whatever_their_order():
     assert sc.run(pl.DataFrame({"age": [30.0, 50.0, 60.0]}))["score"].to_list() == [99.0, 99.0, 0.0]
 
 
-def test_a_null_input_scores_the_default_and_nan_clears_every_lower_bound():
+def test_a_null_and_a_nan_input_score_the_default():
     result = _sc([_age()]).run(pl.DataFrame({"age": [None, float("nan")]}, schema={"age": pl.Float64}))
-    assert result["score"].to_list() == [0.0, 20.0]
+    assert result["score"].to_list() == [0.0, 0.0]
+
+
+def test_a_null_and_a_nan_input_score_the_missing_bin_on_every_engine():
+    variable = _age(missing=DefaultBin(value=-7.0))
+    row = {"age": float("nan")}
+    for engine in ("interpreted", "stepped", "fused"):
+        card = _sc([variable]).compile(engine)
+        assert card.run(pl.DataFrame({"age": [None, float("nan")]}, schema={"age": pl.Float64}))["score"].to_list() == [-7.0, -7.0]
+        assert card.run(row)["score"] == -7.0
+
+
+@pytest.mark.parametrize("engine", ["interpreted", "stepped", "fused"])
+def test_nan_handling_error_raises_naming_the_input(engine):
+    card = _sc([_age(nan_handling="error")]).compile(engine)
+    assert card.run(pl.DataFrame({"age": [None, 30.0]}, schema={"age": pl.Float64}))["score"].to_list() == [0.0, 10.0]
+    with pytest.raises(ValueError, match="input 'age' is NaN"):
+        card.run(pl.DataFrame({"age": [30.0, float("nan")]}))
+    with pytest.raises(ValueError, match="input 'age' is NaN"):
+        card.run({"age": float("nan")})
 
 
 def test_a_zero_bound_counts_as_unset():

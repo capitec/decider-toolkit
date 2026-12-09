@@ -50,7 +50,7 @@ shape: (3, 5)
 
 1. `scorecard(bins, coefficients, intercept)` returns one `ScoredBins` per variable: the same bins, each with a `points` value. The coefficients come from a logistic regression of the bad flag on the WOE columns, so they are negative.
 2. `pdo`, `base_score` and `base_odds` set the scale. The defaults are 20, 660 and 15.
-3. `apply_scorecard` adds a `{variable}_points` column per variable and the total `score`. Pass `only_total=True` for the score alone.
+3. `apply_scorecard` adds a `{variable}_points` column per variable and the total `score`. Pass `only_total=True` for the score alone. A null or NaN scores the missing bin's points; pass `nan_handling="error"` (also on `points`, `PointsStep.from_bins` and `apply_bins.bind`) to raise on a NaN instead.
 4. `points` scores one record (a dict) and returns the total.
 5. `credit_score` converts a probability of default to a score, and `probability_default` goes back. They use the same scale arguments as `scorecard`, so pass the same ones to both.
 
