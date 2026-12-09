@@ -31,7 +31,7 @@ def int64_array(values: list, subject: Callable[[int], str]) -> np.ndarray:
     except (ValueError, OverflowError):
         # NaN and infinity stop numpy itself; a plain overflow is not ours to rename.
         for i, x in enumerate(values):
-            if isinstance(x, float) and not x.is_integer():
+            if isinstance(x, float) and not x.is_integer() or isinstance(x, decimal.Decimal) and not x.is_finite():
                 raise refuse(subject(i), x) from None
         raise
     if out.tolist() != values:
