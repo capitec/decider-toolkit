@@ -141,7 +141,8 @@ def fused_kernel(program: tuple, outputs: tuple[tuple, ...], variables: tuple[np
     ```
     """
     trace = trace_refs is not None
-    key = (_key(program), outputs, variables, trace, trace_refs)
+    # A program holds each call's dispatcher, which `jit` shares by content, so equal programs are equal keys.
+    key = (program, outputs, variables, trace_refs)
     return once(_KERNELS, key, lambda: _build_kernel(program, outputs, variables, trace, trace_refs))
 
 
@@ -162,18 +163,6 @@ def _build_kernel(program: tuple, outputs: tuple[tuple, ...], variables: tuple[n
                 body(cols, valids, params, flats, sinks, outs, i)
 
     return njit(nogil=True)(run)
-
-
-def _key(program: tuple) -> tuple:
-    out = []
-    for x in program:
-        if isinstance(x, Spec):
-            out.append((x.key, x.args, x.dtypes, x.unpack, x.nullable, x.structs, x.scales))
-        elif isinstance(x, Fork):
-            out.append(("fork", x.test, tuple(_key(a) for a in x.arms), x.merges))
-        else:
-            out.append(("repeat", x.carries, _key(x.condition), x.test, _key(x.body), x.updates, x.max_iterations))
-    return tuple(out)
 
 
 def _row_body(program: tuple, outputs: tuple[tuple, ...], variables: tuple[np.dtype, ...],
