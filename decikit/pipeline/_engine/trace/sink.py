@@ -82,6 +82,9 @@ class TraceSink:
                  sample_rate: float = 1.0, strict: bool = True):
         if not 0.0 < sample_rate <= 1.0:
             raise ValueError(f"sample_rate must be in (0, 1], not {sample_rate!r}")
+        if adapter is not None and not callable(adapter):
+            raise TypeError(f"adapter must be a callable taking a sequence of events, such as obj.accept, "
+                            f"not a {type(adapter).__name__}")
         self.adapter = adapter
         self.max_events = max_events
         self.sample_rate = sample_rate
