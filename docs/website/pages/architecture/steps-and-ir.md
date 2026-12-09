@@ -471,13 +471,16 @@ Three ways to walk a pipeline give three different views. On the loan flow from 
 suppress_checks=["float_money"])`:
 
 ```text
-== loan.walk(): the authoring tree, named members of flows and dags only
+== loan.walk(): every named step, parents first, in the order written
 loan                             SequentialStep
 loan/disposable_income           FunctionStep
 loan/dti                         FunctionStep
 loan/affordable                  FunctionStep
 loan/base_limit                  FunctionStep
 loan/by_affordability            BranchStep
+loan/by_affordability/affordable FunctionStep
+loan/by_affordability/cap_limit  FunctionStep
+loan/by_affordability/no_limit   FunctionStep
 
 == step_map(loan): the step behind every IR path, conditions and arms included
 loan/disposable_income                     FunctionStep
@@ -498,7 +501,8 @@ loan                                       SequentialStep
 Origin(path='loan/base_limit', source='__main__:base_limit', locator=None, id='0123abcdef45', suppress_checks=('float_money',))
 ```
 
-- `Step.walk()` follows `steps` attributes only, so it never enters a branch or loop. It is the authoring tree.
+- `Step.walk()` yields every named step, parents first, in the order written. It enters branch conditions and arms,
+  loop bodies and `each` items, so its paths are the IR's paths: the ones a debug session breaks at and edits.
 - `step_map(step)` is the `path -> Step` map `IRContext` collects while building. Tools use it to jump from a node to
   the object that made it: the editor bridge locates source lines with it, a live session swaps a step at a path with
   it, and checks read a step's own document through it. It is never serialised.

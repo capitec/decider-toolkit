@@ -345,7 +345,7 @@ IRError: shared param 'base_rate' is declared float by p/a and int by p/b
 `shared` is reserved because it is the top-level key of the params document that holds the shared params.
 
 `step_map(step)` returns the path to `Step` map the build collected, including branch conditions, arms and loop
-bodies. `Step.walk()` is the authoring tree instead: named members of flows and dags only.
+bodies. `Step.walk()` lists the same paths with their steps, parents first, in the order written.
 
 ### Relabelling
 
