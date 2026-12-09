@@ -43,3 +43,9 @@ def test_dirty_tree_is_not_reproducible(repo):
     assert manifest.source.dirty_paths == ("flow.py",)
     assert manifest.revision.resolved is None
     assert not manifest.reproducible
+
+
+def test_a_run_writing_into_the_repository_is_still_reproducible(repo):
+    manifest = Experiment("e", flow(dbl, name="p")).run(pl.DataFrame({"x": [1.0]}), out_dir="results").manifest
+
+    assert manifest.source.clean and manifest.reproducible
