@@ -13,6 +13,7 @@ PII-bearing capture on.
 """
 from __future__ import annotations
 
+from math import floor
 from typing import Protocol, Sequence
 
 import numpy as np
@@ -70,11 +71,13 @@ class TraceSink:
         redact, enrich or export); the sink always retains events for
         inspection, so leaving it unset is a pass-through.
     max_events : int | None
-        drop events past this many (reported as `dropped`), so a
+        retain at most this many events, whether or not the adapter
+        accepts them; the rest are reported as `dropped`, so a
         high-volume batch run cannot grow unbounded.
     sample_rate : float
-        keep this fraction of events (a deterministic 1-in-N
-        sample), for batch runs where full capture is not wanted.
+        keep this fraction of events, evenly spread and
+        deterministic (0.25 keeps every 4th, 0.75 keeps 3 of every 4), for
+        batch runs where full capture is not wanted.
     strict : bool
         raise `TraceLossError` when a kernel emits fewer events than it
         declared (conservation); when false, count it as `dropped` instead.
@@ -148,10 +151,10 @@ class TraceSink:
 
     def _append(self, event: TraceEvent) -> None:
         self._seen += 1
-        if self.sample_rate < 1.0 and self._seen % max(1, round(1 / self.sample_rate)) != 0:
+        if self.sample_rate < 1.0 and floor(self._seen * self.sample_rate) == floor((self._seen - 1) * self.sample_rate):
             self._dropped += 1
             return
-        if self.max_events is not None and self._delivered >= self.max_events:
+        if self.max_events is not None and len(self._events) >= self.max_events:
             self._dropped += 1
             return
         self._events.append(event)

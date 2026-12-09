@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import decimal
 import hashlib
 import json
 from dataclasses import dataclass
@@ -11,6 +12,7 @@ from pydantic import ValidationError
 from decikit.pipeline._engine.params.models import NodeParams
 from decikit.pipeline._engine.params.tables import rows_like
 from decikit.exceptions import ParamsError
+from decikit.types import Decimal
 from decikit._utils.suggest import hint, suggest
 
 
@@ -125,6 +127,12 @@ def validate_node(node: NodeParams, doc: Mapping) -> Validation:
     return Validation(Status.OK, node.bundle(getattr(model, d.name) for d in node.decls), (), tuple(warnings))
 
 
+def _encode(value: Any) -> str:
+    if isinstance(value, (decimal.Decimal, Decimal)):
+        return repr(value)
+    raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
+
+
 def document_key(doc: Mapping) -> str:
     """A content hash identifying a params document; equal documents share a key.
 
@@ -134,8 +142,8 @@ def document_key(doc: Mapping) -> str:
     key = document_key({"shared": {"base_rate": 5.0}})
     ```
     """
-    # ponytail: JSON content only; key non-JSON values (DataFrames) by identity when table params arrive.
-    return hashlib.sha256(json.dumps(doc, sort_keys=True).encode()).hexdigest()
+    # ponytail: JSON content plus decimals; key DataFrames by identity when table params arrive.
+    return hashlib.sha256(json.dumps(doc, sort_keys=True, default=_encode).encode()).hexdigest()
 
 
 def merge(base: Mapping | None, extra: Mapping | None) -> dict:
@@ -222,7 +230,9 @@ def check_namespaces(doc: Mapping[str, Any], nodes: Mapping[Any, NodeParams]) ->
     paths = {n.path for n in nodes.values()}
     shared = {d.shared_key for n in nodes.values() for d in n.decls if d.shared_key is not None}
     given = doc.get("shared", {})
-    for key in given if isinstance(given, Mapping) else ():
+    if not isinstance(given, Mapping):
+        raise ParamsError(f"params document: 'shared' is a mapping of shared param names to values, got {given!r}")
+    for key in given:
         if key not in shared:
             raise ParamsError(f"params document: no step uses shared param '{key}'.{hint(key, shared)}"
                               f" Shared params: {sorted(shared)}.")
