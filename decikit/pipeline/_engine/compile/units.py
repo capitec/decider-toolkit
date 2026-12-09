@@ -14,7 +14,8 @@ from decikit.pipeline._engine.compile.rows import Ragged
 from decikit.pipeline._engine.compile.sink import Sink, items
 from decikit.pipeline._engine.compile.structs import Schema
 from decikit.pipeline._engine.ir.decls import Input, NullPolicy, base_annotation, is_typed, nullable, read_key
-from decikit.pipeline._engine.wiring.plan import Branch, Call, Loop, Plan, Resolved, ScatterGather, Sequence, NodeVersion
+from decikit.pipeline._engine.wiring.plan import (Branch, Call, Loop, NodeVersion, Plan, Resolved, ScatterGather,
+                                                  Sequence, children, walk)
 from decikit.types.nested import struct_item
 from decikit.pipeline._engine.types import columnar_item, decimal_scale, item_schema
 
@@ -302,17 +303,9 @@ def _runs(r: Resolved, fuse: bool) -> Iterator[list[Call]]:
             yield from _runs(child, fuse)
         if run:
             yield run
-    elif isinstance(r, Branch):
-        yield from _runs(r.condition, fuse)
-        for arm in r.arms:
-            yield from _runs(arm, fuse)
-    elif isinstance(r, Loop):
-        yield from _runs(r.condition, fuse)
-        yield from _runs(r.body, fuse)
     else:
-        yield from _runs(r.body, fuse)
-        if r.accumulate is not None:
-            yield from _runs(r.accumulate, fuse)
+        for child in children(r):
+            yield from _runs(child, fuse)
 
 
 def _split_at_nulls(run: list[Call]) -> Iterator[list[Call]]:
@@ -344,26 +337,15 @@ def _kept(plan: Plan) -> tuple[set[int], dict[int, set[int]]] | None:
     if any(c.reads is None for c in plan.calls):
         return None
     pinned = {v.id for v in plan.outputs.values()}
-    stack: list[Resolved] = [plan.root]
-    while stack:
-        r = stack.pop()
-        if isinstance(r, Sequence):
-            stack += r.children
-        elif isinstance(r, Branch):
+    for r in walk(plan.root):
+        if isinstance(r, Branch):
             pinned |= {v.id for m in r.merges for v in (m.version, m.prior, *m.arms) if v is not None}
             pinned.add(r.condition.writes[0].id)
-            stack += r.arms
         elif isinstance(r, Loop):
             pinned |= {v.id for c in r.carries for v in (c.version, c.initial, c.last)}
             pinned.add(r.condition.writes[0].id)
-            stack.append(r.body)
         elif isinstance(r, ScatterGather):
-            pinned |= {v.id for v in r.new_fields}
-            pinned.add(r.column.id)
-            pinned.add(r.out.id)
-            stack.append(r.body)
-            if r.accumulate is not None:
-                stack.append(r.accumulate)
+            pinned |= {r.column.id, r.out.id, *(v.id for v in r.new_fields)}
     readers: dict[int, set[int]] = {}
     for c in plan.calls:
         for v in c.reads:
