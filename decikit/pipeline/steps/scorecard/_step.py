@@ -13,7 +13,7 @@ from decikit.pipeline.steps._base import Bindable
 from decikit.pipeline.steps._configurable import ConfigurableStep
 from decikit.pipeline.steps._values import ParamRef, Value
 from decikit.pipeline.steps.scorecard import _kernels as kernels
-from decikit.types.bins import Bin, Bins, NanHandling, ScoredBins
+from decikit.types.bins import Bin, Bins, NanHandling, ScoredBins, _missing_index, _values
 
 if t.TYPE_CHECKING:
     from decikit._utils.function_dispatch import Dispatcher
@@ -441,19 +441,13 @@ class BinsStep(ConfigurableStep, Bindable):
         feature = feature or bins.feature
         if feature is None:
             raise ValueError("Bins without a feature need feature=, the input column to read")
-        if to == "woe":
-            unfitted = [i for i, b in enumerate(bins.bins) if b.woe is None]
-            if unfitted:
-                raise ValueError(f"bins {unfitted} have no WOE; fit them with fit_bins, or use to='index'")
-            value: t.Callable[[int, Bin], float] = lambda i, b: t.cast(float, b.woe)
-        elif to == "index":
-            value = lambda i, b: float(i)
-        else:
+        if to not in ("woe", "index"):
             raise ValueError(f"a bins step writes 'woe' or 'index', not {to!r}; a label needs apply_bins on a frame")
-        missing = next((value(i, b) for i, b in enumerate(bins.bins) if b.special is not None and b.special.code is None),
-                       math.nan)
-        variable = ScoredVariable.from_bins(bins, feature, value, default=missing, output=f"{{variable_name}}_{to}",
-                                            nan_handling=nan_handling)
+        values = [float(v) for v in _values(bins, to)]
+        missing = _missing_index(bins)
+        variable = ScoredVariable.from_bins(bins, feature, lambda i, b: values[i],
+                                            default=math.nan if missing is None else values[missing],
+                                            output=f"{{variable_name}}_{to}", nan_handling=nan_handling)
         return cls(name=name or f"{feature}_{to}", variable=variable)
 
     @classmethod
