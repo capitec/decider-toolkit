@@ -202,7 +202,7 @@ curl without `-H 'content-type: ...'` sends `application/x-www-form-urlencoded`,
 
 JSON has no date type, so `coerce_record` converts ISO strings for the inputs whose declared annotation holds a `date` or `datetime`, at any depth: `date`, `date | None`, `list[date]`, a TypedDict with date fields, a `Struct[Item]` (which arrives as `Item`'s dict). `Live.dates` lists those inputs once per version (`_dates(exe)`), so a pipeline without dates pays only a dict copy, measured at about half a microsecond. Validation goes through a cached pydantic `TypeAdapter(list[annotation])` with `extra="allow"`, so a TypedDict that declares only its date fields keeps the other keys. A bare `dict` input says nothing about which strings are dates and is left as sent. In a JSON array, polars fills a `NotRequired` key one item left out with null; `coerce_frame` validates the inputs holding dates or `NotRequired` keys with that null removed (a null for a required key is a 400 naming the row and field), and `State.from_frame` hands the step the item without the key, as a single record would.
 
-A frame gets `coerce_frame`, which casts top-level `String` columns declared `date` or `datetime` with `str.to_date()` / `str.to_datetime()`. Nested list and struct fields in a frame are not cast; the code marks that limit with a `ponytail:` comment.
+A frame gets `coerce_frame`, which validates each date column (top-level `String` columns declared `date` or `datetime`, and nested list and struct fields) through the same adapter as a record, so an array accepts and refuses exactly the strings a single record does, including ISO timestamps with `Z` or an offset.
 
 A malformed date is a 400 that names the input:
 
