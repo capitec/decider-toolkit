@@ -136,7 +136,8 @@ def missing_as(value: Any) -> Any:
     """Declare that a null in this input is replaced by `value`.
 
     To let the null through instead, annotate the input `T | None`
-    (`missing_as(None)` is refused). A `bool` fill comes back as a marker
+    (`missing_as(None)` is refused). The fill must fit the annotation
+    (`int`, `float`, `str` or `bool`): `missing_as(2.5)` on an `int` input is refused. A `bool` fill comes back as a marker
     that tests like its value on a direct call; use `if not x:`, not `x is False`.
 
     Examples

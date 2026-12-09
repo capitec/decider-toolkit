@@ -1,16 +1,18 @@
 from __future__ import annotations
 
 import inspect
+import numbers
 import typing
 from typing import Any, Callable
 
-from decikit.pipeline._engine.ir.decls import Input, NullPolicy, Output, ParamDecl, nullable
+from decikit.pipeline._engine.ir.decls import Input, NullPolicy, Output, ParamDecl, base_annotation, nullable
 from decikit.pipeline._engine.params.declare import MissingAs, ParamSpec, is_plain_marker
 from decikit.pipeline._engine.params.tables import table_type
 from decikit.exceptions import IRError
 from decikit.pipeline._engine.types import decimal_info, hoist_metadata
 
 _EMPTY = inspect.Parameter.empty
+_FILL_TYPES = {int: numbers.Integral, float: numbers.Real, str: str, bool: bool}
 
 
 def named_tuple_of(fn: Callable) -> type | None:
@@ -93,6 +95,10 @@ def harvest(
             continue
         ann = hoist_metadata(ann)
         if isinstance(d, MissingAs):
+            want = _FILL_TYPES.get(base_annotation(ann))
+            if want is not None and not isinstance(d.fill, want):
+                raise IRError(f"{fn.__qualname__}: missing_as({d.fill!r}) does not fit '{name}: {ann}'; "
+                              f"the fill must be of type {base_annotation(ann).__name__}.")
             inputs.append(Input(name, type(d.fill) if ann is Any else ann, NullPolicy.MISSING_AS, d.fill, arg=name))
         elif nullable(ann):
             inputs.append(Input(name, ann, NullPolicy.OPTIONAL, arg=name))
