@@ -7,7 +7,7 @@ import pytest
 
 from decikit.pipeline.steps import ConfigurableStep, Value, allow_fallback, branch, each, flow, step
 from decikit.pipeline._engine.run import SteppedEngine
-from decikit.pipeline._engine.debug import EVENT_LOG, Edited, Paused
+from decikit.pipeline._engine.debug import EVENT, Edited, Paused
 from decikit.exceptions import WiringError
 from decikit.lab.testing import no_recompile
 
@@ -306,6 +306,6 @@ def test_edit_events_round_trip_as_json():
     s.delete("headroom")
     s.resume()
     assert Edited("delete", "headroom") in s.events
-    assert EVENT_LOG.validate_json(EVENT_LOG.dump_json(s.events)) == s.events
+    assert [EVENT.validate_json(EVENT.dump_json(e)) for e in s.events] == s.events
     assert "headroom" not in s.output().columns
 
