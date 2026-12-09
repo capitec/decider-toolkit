@@ -23,7 +23,8 @@ def test_corpus_of_a_flow_with_an_opaque_frame_step():
 
 
 def test_crash_probe_runs_on_a_flow_with_an_opaque_frame_step():
-    assert not checks.run(flow(double, opaque, name="term"), ["crash_probe"]).findings
+    report = checks.run(flow(double, opaque, name="term"), ["crash_probe"])
+    assert not report.findings and not report.skipped
 
 
 @step(output="age_days")
