@@ -441,12 +441,6 @@ def _row_body(program: tuple, outputs: tuple[tuple, ...], variables: tuple[np.dt
             setitem = context.get_function(operator.setitem, signature(types.none, arr, i, ty))
             setitem(builder, (builder.extract_value(outs_v, k), i_v, value))
 
-        def store_record(k, value, ty):
-            # `value` is a record scalar; `outs[k]` is the record array it is stored into.
-            arr = outs.types[k]
-            setitem = context.get_function(operator.setitem, signature(types.none, arr, i, arr.dtype))
-            setitem(builder, (builder.extract_value(outs_v, k), i_v, value))
-
         run(program)
         masks = len(outputs)
         for k, src in enumerate(outputs):
@@ -457,8 +451,6 @@ def _row_body(program: tuple, outputs: tuple[tuple, ...], variables: tuple[np.dt
                 store(k, builder.select(opt.valid, opt.data, zero), t.type)
                 store(masks, opt.valid, types.boolean)
                 masks += 1
-            elif isinstance(outs.types[k].dtype, types.Record):
-                store_record(k, v, t)
             else:
                 store(k, v, t)
         return context.get_dummy_value()
