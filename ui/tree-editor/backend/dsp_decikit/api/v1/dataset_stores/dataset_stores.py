@@ -411,8 +411,10 @@ async def create_view_from_sql(
     """Create a materialized view from a SQL query - query from source, save to destination"""
     try:
         manager.check(source_dataset_store, source_table)
+        if any(part in view_name for part in ("/", "\\", "..")):
+            raise HTTPException(status_code=400, detail="View names cannot contain '/', '\\' or '..'")
         manager.check(dest_dataset_store, view_name, Permission.EDIT)
-        manager.check_sql(sql_query)
+        manager.check_sql(sql_query, source_table)
         # Get source dataset_store (must support SQL queries)
         source_ds = manager.get_dataset_store(source_dataset_store)
         if not hasattr(source_ds, "preview_sql_query"):
@@ -479,7 +481,7 @@ async def preview_sql_query(
     """Preview the results of a SQL query before creating a view"""
     try:
         manager.check(dataset_store_name, source_table)
-        manager.check_sql(sql_query)
+        manager.check_sql(sql_query, source_table)
         dataset_store = manager.get_dataset_store(dataset_store_name)
 
         # Check if the dataset_store supports SQL query preview

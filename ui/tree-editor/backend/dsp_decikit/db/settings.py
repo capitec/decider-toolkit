@@ -21,7 +21,7 @@ class BasicAuth(BaseModel):
     ) -> UrlParts:
         """Add basic auth credentials to URL parts"""
         return url_parts._replace(
-            netloc=f"{self.username}:{self.password.get_secret_value()}@{url_parts.netloc}"
+            netloc=f"{quote(self.username, safe='')}:{quote(self.password.get_secret_value(), safe='')}@{url_parts.netloc}"
         )
 
     def event_do_connect_hook(self, cparams: dict, db_settings: "DatabaseSettings"):
@@ -158,7 +158,7 @@ class AWSAuth(BaseModel):
     ) -> UrlParts:
         """Add AWS username to URL parts (password handled via event hook)"""
         # password = self.get_current_auth_params(db_settings)
-        return url_parts._replace(netloc=f"{self.username}@{url_parts.netloc}")
+        return url_parts._replace(netloc=f"{quote(self.username, safe='')}@{url_parts.netloc}")
 
     def event_do_connect_hook(self, cparams: dict, db_settings: "DatabaseSettings"):
         # For AWS, we'll need to handle the signed URL parameters differently
