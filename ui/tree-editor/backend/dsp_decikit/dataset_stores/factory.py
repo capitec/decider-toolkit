@@ -2,7 +2,7 @@ import re
 import typing as t
 
 from decikit.pipeline import PolarsSchema
-from decikit.lab.data import Dataset
+from .datasets import Dataset
 
 from .core import (
     DatasetStore,

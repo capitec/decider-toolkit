@@ -23,7 +23,7 @@ def test_provider_is_still_accepted_as_the_type_tag(tmp_path):
 
 def test_local_store_hands_out_a_dataset_that_reads_the_table(tmp_path):
     dataset = asyncio.run(_local(tmp_path).get_dataset("loans"))
-    assert dataset.load().frame["a"].to_list() == [1, 2]
+    assert dataset.scan().collect()["a"].to_list() == [1, 2]
 
 
 def test_s3_store_hands_out_a_dataset_that_carries_its_own_credentials():
@@ -116,3 +116,15 @@ def test_a_dataset_is_only_handed_out_for_tables_the_user_can_read(tmp_path):
     assert asyncio.run(manager.get_dataset("a", "risk_a")).path.endswith("risk_a")
     with pytest.raises(TableNotFoundError):
         asyncio.run(manager.get_dataset("a", "hr_a"))
+
+
+def test_static_credentials_are_read_from_the_environment_when_the_storage_is_used(monkeypatch):
+    from dsp_decikit.dataset_stores.datasets import S3Storage
+
+    monkeypatch.setenv("K", "key")
+    monkeypatch.setenv("S", "secret")
+    storage = S3Storage(auth={"method": "static", "aws_access_key_id": {"env": "K"},
+                              "aws_secret_access_key": {"env": "S"}}, endpoint_url="http://minio:9000", use_ssl=False)
+    options = storage.options()
+    assert (options["aws_access_key_id"], options["aws_secret_access_key"]) == ("key", "secret")
+    assert options["aws_endpoint_url"] == "http://minio:9000" and options["aws_allow_http"] == "true"

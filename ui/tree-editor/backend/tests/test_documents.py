@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 
 import pytest
-from decikit.steps.trees.schema import load_document
+from decikit.analytics.trees.schema import load_document
 
 from dsp_decikit.db.models.projects import ProjectType
 from dsp_decikit.services.documents import (
