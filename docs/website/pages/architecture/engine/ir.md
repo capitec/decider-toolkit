@@ -112,7 +112,8 @@ column. The resolver treats one with unknown outputs as a barrier ([wiring](wiri
 ### Control-flow nodes
 
 `BranchNode.condition` is always a `CallNode`. A `bool` result picks arm 0 for `True` and arm 1 for `False`; an
-`int` picks the arm by index. `modifies` lists the names that leave the branch: everything else an arm writes stays
+`int` picks the arm by index. `null_arm` is the arm a null condition takes (`branch(null_handling=...)`), or
+`None` to raise. `modifies` lists the names that leave the branch: everything else an arm writes stays
 inside it. `LoopNode.carries` plays the same part for a loop, and `max_iterations` bounds it per row.
 
 `SequenceNode` carries three name lists besides its children. `emits` and `drops` are `name` or `name@path`

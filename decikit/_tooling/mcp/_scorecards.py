@@ -33,8 +33,11 @@ def _matches(b: dict) -> str:
 
 def _bins(variable: dict) -> str:
     rows = [f"| {i} | {_matches(b)} | {_num(b['value'])} | {b.get('name') or ''} |" for i, b in enumerate(variable["bins"])]
+    absent = "null or NaN" if variable.get("nan_handling", "missing") == "missing" else "null"
+    if m := variable.get("missing"):
+        rows.append(f"| missing | {absent} | {_num(m['value'])} | {m.get('name') or ''} |")
     d = variable["default"]
-    rows.append(f"| default | no bin matches, or null | {_num(d['value'])} | {d.get('name') or ''} |")
+    rows.append(f"| default | no bin matches{'' if m else f', or {absent}'} | {_num(d['value'])} | {d.get('name') or ''} |")
     return "\n".join(["| # | matches | points | name |", "|---|---|---|---|", *rows])
 
 
@@ -48,7 +51,8 @@ def scorecard_view(path: str) -> dict:
             continue
         s = _scored(v)
         points = s.get("value_output_name", "{variable_name}_score").format(variable_name=s["variable_name"])
-        shown = {"variable": s["variable_name"], "kind": v["type"], "strict": s.get("strict", True), "output": points,
+        shown = {"variable": s["variable_name"], "kind": v["type"], "strict": s.get("strict", True),
+                 "nan_handling": s.get("nan_handling", "missing"), "output": points,
                  "bins_markdown": _bins(s), "bins": s["bins"], "default": s["default"]}
         if v["type"] == "adjusted":
             adjusted = v.get("variable_output_name", "{variable_name}_adjusted_score")

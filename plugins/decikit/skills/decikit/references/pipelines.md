@@ -36,7 +36,9 @@ steps:
 
 Flow-file rules: `modifies` on a `branch` and `carries` on a `loop` are required,
 as in Python; an omitted `else` passes false rows through; an `expr` condition
-is false where an input it reads is null; `dag:`, `each:` and `optimise:` nodes
+is false where an input it reads is null; a step condition that returns null
+raises unless the branch sets `null_handling: otherwise` (the `else` arm) or an
+arm's name (a one-step arm is named after its step); `dag:`, `each:` and `optimise:` nodes
 take the Python constructors' arguments. `uv run decikit guide`, section "A
 pipeline from a flow file", has the rest.
 

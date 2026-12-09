@@ -4,6 +4,7 @@ import polars as pl
 
 from decikit._utils.function_dispatch import decikit_function
 from decikit.analytics.binning import apply_bins
+from decikit.analytics.binning._apply_bins import _numeric
 from decikit.types.bins import NanHandling, ScoredBins
 from decikit.types.data_frame import PandasDataFrame, PolarsDataFrame, PolarsLazyFrame
 
@@ -114,7 +115,7 @@ def _points(name: str, bins: ScoredBins, nan_handling: NanHandling) -> pl.Expr:
         return points.fill_null(bins.default_points)
     # apply_bins sends a value in no bin to the missing bin too; only a null or NaN scores the missing points.
     absent = feature.is_null()
-    if any(b.kind == "interval" for b in bins.bins):
+    if _numeric(bins):
         absent = absent | feature.cast(pl.Float64, strict=False).is_nan()
     unmatched = (index == missing) & ~absent
     return pl.when(unmatched).then(pl.lit(bins.default_points)).otherwise(points)

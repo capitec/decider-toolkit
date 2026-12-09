@@ -257,7 +257,8 @@ assert out2["limit"].to_list() == [3000.0, 500.0]
 out3 = only_eligible.run(pl.DataFrame({"age": [30, 16], "income": [1000.0, 800.0]}))
 assert out3["limit"].to_list() == [3000.0, None]
 
-# A condition that is null on a row matches no arm, so the run raises instead of picking one.
+# A condition that is null on a row matches no arm, so the run raises instead of picking one;
+# branch(..., null_handling="otherwise") runs the last arm for it, and null_handling="<arm name>" that arm.
 def known_eligible(age: int | None) -> bool | None:
     return None if age is None else age >= 18
 
