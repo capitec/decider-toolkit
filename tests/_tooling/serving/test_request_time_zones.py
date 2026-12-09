@@ -5,6 +5,7 @@ import json
 
 import polars as pl
 import pytest
+from typing import Any
 from typing_extensions import TypedDict
 
 from decikit._tooling.serving import RequestHandler
@@ -46,6 +47,30 @@ class Event(TypedDict):
 
 def event_clocks(events: list[Event]) -> str:
     return ",".join(clock(e["at"]) for e in events)
+
+
+def stamps(ts: list[dt.datetime]) -> str:
+    return ",".join(clock(t) for t in ts)
+
+
+def shifts(ts: dt.datetime) -> list[dt.datetime]:
+    return [ts, ts + dt.timedelta(hours=1)]
+
+
+def as_event(ts: dt.datetime) -> Event:
+    return {"at": ts}
+
+
+def as_dict(ts: dt.datetime) -> dict:
+    return {"at": ts, "n": 1}
+
+
+def as_any(ts: dt.datetime) -> Any:
+    return ts
+
+
+def mixed_list(ts: dt.datetime) -> list[dt.datetime]:
+    return [ts, ts.replace(tzinfo=None)]
 
 
 @frame_step(reads=["x"], writes=["y"])
@@ -220,3 +245,39 @@ def test_an_echoed_zone_aware_input_is_iso_text_in_every_format(tmp_path):
         assert frame.schema["ts"] == pl.String and frame["ts"].to_list() == [P2, M530]
     assert [r["ts"] for r in map(json.loads, _post(handler, rows, "application/jsonl").decode().splitlines())] == [P2, M530]
     assert _post(handler, rows, "text/csv").decode().splitlines()[1].startswith(P2)
+
+
+NESTED = [(event_clocks, "events", {"events": [{"at": NAIVE}]}, lambda s: [{"at": x} for x in s]),
+          (stamps, "ts", {"ts": [NAIVE]}, list)]
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+@pytest.mark.parametrize("frame", [False, True], ids=["row steps", "with a frame step"])
+@pytest.mark.parametrize("step, name, sample, make", NESTED, ids=["list of structs", "list of datetimes"])
+def test_a_record_mixing_timestamps_with_and_without_a_zone_in_a_list_is_refused_like_an_array(
+        tmp_path, engine, frame, step, name, sample, make):
+    steps = (double, step) if frame else (step,)
+    handler = _handler(tmp_path, *steps, engine=engine, sample={**sample, "x": 1.0})
+    record = {name: make([NAIVE, P2]), "x": 1.0}
+    with pytest.raises(DecikitError, match="time zone") as one:
+        _send(handler, record)
+    with pytest.raises(DecikitError, match="time zone") as many:
+        _send(handler, [record])
+    assert str(one.value) == str(many.value)
+    assert _send(handler, {name: make([P2, M530]), "x": 1.0})
+    assert _send(handler, {name: make([NAIVE, NAIVE]), "x": 1.0})
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+@pytest.mark.parametrize("step", [shifts, as_event, as_dict, as_any], ids=lambda f: f.__name__)
+def test_a_nested_datetime_output_of_an_array_keeps_the_offset_a_record_keeps(tmp_path, engine, step):
+    handler = _handler(tmp_path, step, engine=engine, sample={"ts": NAIVE})
+    rows = [{"ts": P2}, {"ts": M530}, {"ts": Z}]
+    assert [r[step.__name__] for r in _send(handler, rows)] == [_send(handler, r)[step.__name__] for r in rows]
+    assert [r[step.__name__] for r in _send(handler, rows[:1] * 2)] == [_send(handler, rows[0])[step.__name__]] * 2
+
+
+def test_a_batch_whose_list_output_mixes_timestamps_with_and_without_a_zone_is_an_error(tmp_path):
+    handler = _handler(tmp_path, mixed_list, sample={"ts": NAIVE})
+    with pytest.raises(DecikitError, match="time zone"):
+        _send(handler, [{"ts": P2}, {"ts": M530}])

@@ -146,7 +146,7 @@ Workaround: accept Arrow bodies only from trusted callers, or serve JSON.
 Impact: in a pipeline with a frame step, a record's offsets are already turned into UTC (the engine builds a polars frame from it), so an array gets UTC too and the two agree; a record in a row-step pipeline keeps its offset. Making a record keep its offset beside a frame step is not done.
 Workaround: convert in the first step (`ts.astimezone(...)`) to one zone, or read the timestamp in a row step.
 
-**Zone-aware and naive timestamps cannot share a column.** A request column or a `datetime` output that mixes them is refused (a 400 for an input, an `EngineError` for an output), because a polars column has one zone or none.
+**Zone-aware and naive timestamps cannot share a column.** A request input that mixes them, between the rows of a batch or inside one record's list or struct, is refused (a 400), and so is a batch whose `datetime` output (top level or nested) mixes them at one place (an `EngineError`), because a polars column has one zone or none. A frame-step pipeline's nested aware outputs are left to polars, which drops the offset.
 
 ## Tree editor dataset stores
 

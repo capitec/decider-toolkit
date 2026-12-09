@@ -10,6 +10,7 @@ from pydantic_core import from_json
 
 from decikit._tooling.serving._errors import InputParsingError
 from decikit.types.nested import struct_item
+from decikit.pipeline._engine.run.zones import holds_datetime, mixes_zones
 from decikit.pipeline.ir import base_annotation, pydantic_ready, without_absent
 
 
@@ -52,6 +53,15 @@ def has_date(annotation: t.Any) -> bool:
     return any(has_date(a) for a in t.get_args(annotation))
 
 
+def has_nested_datetime(annotation: t.Any) -> bool:
+    # A `datetime` below the top level is where one record can hold a naive and an aware time together.
+    return base_annotation(annotation) is not dt.datetime and holds_datetime(annotation)
+
+
+def _zone_mix(name: str) -> InputParsingError:
+    return InputParsingError(f"input {name!r} mixes timestamps with and without a time zone; send all of one kind")
+
+
 @functools.cache
 def _adapter(annotation: t.Any) -> TypeAdapter:
     # Keeps the keys a TypedDict doesn't declare: one declaring only the date fields must not drop the rest.
@@ -59,7 +69,8 @@ def _adapter(annotation: t.Any) -> TypeAdapter:
     return TypeAdapter(list[pydantic_ready(annotation)], config=ConfigDict(extra="allow"))
 
 
-def coerce_record(record: t.Dict[str, t.Any], dates: t.Dict[str, t.Any]) -> t.Dict[str, t.Any]:
+def coerce_record(record: t.Dict[str, t.Any], dates: t.Dict[str, t.Any],
+                  nested: t.Collection[str] = ()) -> t.Dict[str, t.Any]:
     # JSON has no dates, so ISO strings become the declared date/datetime. Only inputs holding dates are
     # validated: JSON already delivers everything else as the step expects, and validation costs per request.
     # A bare `dict` says nothing about which strings are dates, so its contents are left as sent.
@@ -72,6 +83,9 @@ def coerce_record(record: t.Dict[str, t.Any], dates: t.Dict[str, t.Any]) -> t.Di
                 raise InputParsingError(
                     f"input {name!r} is declared {annotation} but got {out[name]!r}{_date_hint(e)} "
                     f"({e.errors()[0]['msg']})") from None
+    for name in nested:
+        if out.get(name) is not None and mixes_zones(out[name]):
+            raise _zone_mix(name)
     return out
 
 
@@ -112,6 +126,8 @@ def _coerce_nested(column: pl.Series, annotation: t.Any, zones: bool = True) -> 
             f"{_date_hint(e)} ({err['msg']})") from None
     for i, value in zip(present, coerced):
         rows[i] = value
+    if mixes_zones(rows):
+        raise _zone_mix(column.name)
     return typed_column(column.name, rows, zones)
 
 
@@ -120,8 +136,7 @@ def typed_column(name: str, rows: list, zones: bool = True) -> pl.Series:
     try:
         typed = pl.from_dicts([{name: row} for row in rows], infer_schema_length=None).get_column(name)
     except (pl.exceptions.PolarsError, TypeError) as e:
-        raise InputParsingError(f"input {name!r} holds values one column can't, such as timestamps with and "
-                                f"without a time zone: {e}") from None
+        raise InputParsingError(f"{name!r} cannot be held in one column: {e}") from None
     # A polars column holds one zone and turns every offset into it; Python objects keep each value's own offset.
     return pl.Series(name, rows, dtype=pl.Object) if zones and _zoned(typed.dtype) else typed
 
@@ -156,8 +171,7 @@ def _iso_column(column: pl.Series, annotation: t.Any, base: t.Any, zones: bool =
         if zoned == 0:
             return text.alias(column.name).str.to_datetime(f"%Y-%m-%dT%H:%M:%S{fraction}")
         if zoned != len(text) - text.null_count():
-            raise InputParsingError(f"input {column.name!r} mixes timestamps with and without a time zone; "
-                                    f"send all of one kind")
+            raise _zone_mix(column.name)
         if not zones:
             return column.str.to_datetime(f"%Y-%m-%dT%H:%M:%S{fraction}%#z", time_zone="UTC")
         naive = text.alias(column.name).str.to_datetime(f"%Y-%m-%dT%H:%M:%S{fraction}")

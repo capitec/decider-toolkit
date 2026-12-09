@@ -1,12 +1,10 @@
 from __future__ import annotations
 
 import copy
-import datetime as dt
 import typing
 from functools import lru_cache
 from numbers import Number
 from typing import Any, Hashable, Mapping
-from zoneinfo import ZoneInfo
 
 import numpy as np
 import polars as pl
@@ -20,6 +18,7 @@ from decikit.pipeline._engine.ir.absent import has_optional_key, without_absent
 from decikit.pipeline._engine.ir.decls import Input, NullPolicy, base_annotation, is_typed
 from decikit.pipeline._engine.run.loose import loosen
 from decikit.pipeline._engine.run.representations import despan
+from decikit.pipeline._engine.run.zones import holds_datetime, row_steps_only, zone_paths
 from decikit.pipeline._engine.wiring.plan import Plan, NodeVersion
 from decikit.types.nested import struct_item
 from decikit.pipeline._engine.types import annotation_cache, columnar_item, decimal_info, is_decimal, item_schema, to_raw_input
@@ -237,7 +236,7 @@ class State:
         values = self.values.get(v.id)
         if isinstance(values, Coded):
             return values.series(spec)
-        return _series(spec, *self.read(v), v.annotation, _row_steps_only(self.plan))
+        return _series(spec, *self.read(v), v.annotation, row_steps_only(self.plan))
 
     def frame_of(self, base: pl.DataFrame, names: dict[str, NodeVersion], rows: np.ndarray | None) -> pl.DataFrame:
         """`base` with the current value of every name in `names` on `rows`, for a frame step."""
@@ -259,12 +258,6 @@ def _typed(plan: Plan) -> tuple[Input, ...]:
                  for i in plan.inputs if is_typed(t := base_annotation(i.annotation)))
 
 
-# Keyed by the plan's identity.
-@lru_cache(maxsize=64)
-def _row_steps_only(plan: Plan) -> bool:
-    return not any(c.node.kind == "frame" for c in plan.calls)
-
-
 def _series(name: str, values: np.ndarray, valid: np.ndarray | None, annotation: Any = None,
             keep_zones: bool = False) -> pl.Series:
     if values.dtype == object:
@@ -272,16 +265,8 @@ def _series(name: str, values: np.ndarray, valid: np.ndarray | None, annotation:
         # A struct output read back into Python is a numpy record or a tuple; polars reads dicts (not
         # tuples) for a Struct with nulls, so spell it as the dict a step returns.
         values = [record_value(x, annotation) for x in rows.tolist()]
-        if base_annotation(annotation) is dt.datetime:
-            # Not left to polars, which takes the zone from the first row: a mix would drop an offset or relabel
-            # a naive time as UTC. One zone polars can name (a typed input's ZoneInfo, or UTC) stays typed in it.
-            zones = {x.tzinfo for x in values if isinstance(x, dt.datetime)}
-            if None in zones and len(zones) > 1:
-                raise EngineError(f"output {name!r} mixes timestamps with and without a time zone; "
-                                  f"return all of one kind")
-            one = next(iter(zones)) if len(zones) == 1 else None
-            if zones - {None} and keep_zones and not (isinstance(one, ZoneInfo) or one is dt.timezone.utc):
-                return pl.Series(name, values, dtype=pl.Object)
+        if holds_datetime(annotation) and (kept := _zoned_series(name, values, keep_zones)) is not None:
+            return kept
         # Polars infers a list's element type from its first row: `[[1, 2], [1.5]]` would become ints,
         # and an all-null `Literal` column `Null`.
         dtype = declared_dtype(annotation)
@@ -320,6 +305,19 @@ def _series(name: str, values: np.ndarray, valid: np.ndarray | None, annotation:
         # The int64 mantissa as a Decimal(38, scale): cast scales it up, the division brings it back.
         s = s.cast(pl.Decimal(38, info.scale)) / 10 ** info.scale
     return s
+
+
+def _zoned_series(name: str, values: list, keep_zones: bool) -> pl.Series | None:
+    # Not left to polars, which takes a zone from the first row and drops an offset below the top level: a naive
+    # beside an aware time is refused, and aware ones polars cannot hold as they are (a fixed offset, or two zones)
+    # stay Python datetimes, which the reply writes as ISO text.
+    zones = zone_paths(values)
+    if any(None in z and len(z) > 1 for z in zones.values()):
+        raise EngineError(f"output {name!r} mixes timestamps with and without a time zone; return all of one kind")
+    aware = [z - {None} for z in zones.values() if z - {None}]
+    if keep_zones and aware and not all(len(z) == 1 and isinstance(next(iter(z)), str) for z in aware):
+        return pl.Series(name, values, dtype=pl.Object)
+    return None
 
 
 def _objects(values: np.ndarray) -> np.ndarray:
