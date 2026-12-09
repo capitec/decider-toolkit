@@ -411,6 +411,8 @@ async def create_view_from_sql(
     """Create a materialized view from a SQL query - query from source, save to destination"""
     try:
         manager.check(source_dataset_store, source_table)
+        if any(part in view_name for part in ("/", "\\", "..")):
+            raise HTTPException(status_code=400, detail="View names cannot contain '/', '\\' or '..'")
         manager.check(dest_dataset_store, view_name, Permission.EDIT)
         manager.check_sql(sql_query, source_table)
         # Get source dataset_store (must support SQL queries)
