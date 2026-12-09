@@ -56,7 +56,7 @@ from typing import TYPE_CHECKING, Any
 
 from decikit.types._serde.schema import PolarsSchema
 from decikit.pipeline._engine.params import ParamTable, missing_as, param, param_table
-from decikit.pipeline.steps import (ConfigurableStep, CustomFunction, EachMode, ParamRef, Step, StepRef, Value, allow_fallback, branch, dag,
+from decikit.pipeline.steps import (ConfigurableStep, CustomFunction, ParamRef, Step, StepRef, Value, allow_fallback, branch, dag,
                            each, flow, frame_step, helper, loop, optimise, step)
 from decikit.pipeline.steps.flowfile import load_flow
 
@@ -70,7 +70,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     # build
-    "step", "frame_step", "flow", "dag", "branch", "loop", "each", "optimise", "EachMode", "allow_fallback",
+    "step", "frame_step", "flow", "dag", "branch", "loop", "each", "optimise", "allow_fallback",
     "helper", "param", "param_table", "missing_as", "ParamTable", "PolarsSchema", "TreeConfig", "DecisionTableConfig", "ScorecardConfig",
     # run
     "engine", "Engine", "InterpretedEngine", "SteppedEngine", "FusedEngine", "PolarsEngine", "Executable", "load_flow",

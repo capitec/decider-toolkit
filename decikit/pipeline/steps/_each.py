@@ -7,7 +7,6 @@ element rows, runs the child over them, and gathers the result back.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from enum import Enum
 from typing import TYPE_CHECKING, Any, Sequence
 
 from decikit.pipeline._engine.ir.nodes import CallNode, IRNode, ScatterGatherNode, iter_nodes
@@ -16,13 +15,6 @@ from decikit.pipeline.steps._base import DataclassStep, Step, as_step
 
 if TYPE_CHECKING:
     from decikit.pipeline._engine.ir.context import IRContext
-
-
-class EachMode(Enum):
-    """How an `each` step runs its child over a list column (kept for compatibility; both now scatter)."""
-
-    PER_ROW = "per_row"
-    BATCH = "batch"
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -34,7 +26,6 @@ class EachStep(DataclassStep):
 
     column: str
     item: Step
-    mode: EachMode
     output: str | None = None
 
     def to_ir(self, ctx: IRContext) -> ScatterGatherNode:
@@ -63,8 +54,7 @@ def _hoist(child_ir: IRNode) -> tuple[tuple, tuple[tuple[str, str], ...]]:
     return tuple(params), tuple(hoist)
 
 
-def each(column: str, item: Any, *, name: str | None = None,
-         execution_mode: EachMode = EachMode.PER_ROW, output: str | None = None,
+def each(column: str, item: Any, *, name: str | None = None, output: str | None = None,
          id: str | None = None, suppress_checks: Sequence[str] = ()) -> EachStep:
     """Run `item` on every element of the list column `column`, writing the enriched list back.
 
@@ -90,4 +80,4 @@ def each(column: str, item: Any, *, name: str | None = None,
     pipeline = flow(each("items", flow(heavy, name="item"), name="items"), name="order")
     ```
     """
-    return EachStep(column, as_step(item), execution_mode, output, name=column if name is None else name, id=id, suppress_checks=tuple(suppress_checks))
+    return EachStep(column, as_step(item), output, name=column if name is None else name, id=id, suppress_checks=tuple(suppress_checks))
