@@ -119,7 +119,7 @@ export const InputConfigurationTab: React.FC = () => {
     }
 
     if (node.branches) {
-      updatedNode.branches = node.branches.map((branch: any) => ({
+      updatedNode.branches = node.branches.map((branch: any) => branch && ({
         ...branch,
         then: remapNodeFeatures(branch.then, fieldNameMap)
       }));

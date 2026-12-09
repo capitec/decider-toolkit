@@ -165,7 +165,7 @@ function View({ send, listen, can, showStructure = true, showBreakpointForm = tr
       <div className="app">
         <header>
           <strong className="pipeline">Experiments</strong>
-          <span className="size-badge">project-owned, reproducible runs</span>
+          <span className="size-badge">project-owned runs</span>
           {experiment.manifest?.input && (
             <span className="size-badge" title={experiment.manifest.input.fingerprint ? `fingerprint ${experiment.manifest.input.fingerprint}` : undefined}>
               {datasetLabel(experiment.manifest.input.dataset, experiment.manifest.input.row_count)}

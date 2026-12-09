@@ -456,7 +456,7 @@ A flow whose step reads a counter that changes between calls gives `RunStatus.NO
 - `outputs` has one `ResultRef` per scenario when there is an `out_dir`.
 - `source` is `SourceState(clean=False, dirty_paths=...)` from `git status --porcelain`, taken before the run writes anything, when the working tree has uncommitted changes (untracked files count, so an earlier run's `out_dir` inside the repository that git does not ignore makes the tree dirty), and the default otherwise. `selection` and `overrides` keep their defaults; the runner does not fill them. Scenario overrides are on each `ScenarioResult` instead.
 
-`reproducible` is true when the revision resolved and `source.clean` is true. A run on a dirty working tree records `revision.resolved=None` and `source.clean=False`, so `reproducible` is false.
+`reproducible` is true when the revision resolved and `source.clean` is true. A run on a dirty working tree records `revision.resolved=None` and `source.clean=False`, so `reproducible` is false. The `Overview` block then warns, naming the first three `dirty_paths`. Run experiments from a clean commit, and git-ignore the `out_dir` (for example `results/` in `.gitignore`): its files are untracked, so without the ignore the next run in the same repository is dirty.
 
 `manifest_version` is `"1"`, and `check_manifest_version` refuses a newer major version. `manifest_schema()` returns the JSON Schema of `RunManifest` with every model it names under `$defs`.
 
@@ -708,7 +708,7 @@ A `Report` is a `title` and a list of blocks, stored in `ExperimentDef.report`. 
 
 | Block | Shows |
 |---|---|
-| `Overview` | Name and status badge, record count, revision, scenario count, a warning when the run was non-reproducible, and a table of scenarios with status, records, revision, what each changed and any error |
+| `Overview` | Name and status badge, record count, revision, scenario count, a warning when the run was non-reproducible or its source tree was dirty, and a table of scenarios with status, records, revision, what each changed and any error |
 | `Text` | Markdown rendered with markdown-it-py, CommonMark with raw HTML off, plus tables |
 | `Table` | One metric's summaries, a row per scenario, nested fields flattened to `a.b` columns and long lists shortened |
 | `Chart` | One plot by its key in `result.plots` |

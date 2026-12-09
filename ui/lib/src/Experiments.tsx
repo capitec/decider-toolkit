@@ -4,6 +4,7 @@ import {
   renderMarkdownLite,
   reportOf,
   scenarioChanges,
+  sourceWarning,
   statusLabel,
   summaryTable,
   type ExperimentResult,
@@ -30,6 +31,7 @@ export function Experiments({ result, onDebug }: Props) {
       </div>
 
       {result.status === "non_reproducible" && <Banner kind="warn">A baseline rerun diverged: this run is not a deterministic reproduction, so its comparisons are flagged, not trusted.</Banner>}
+      {sourceWarning(result) && <Banner kind="warn">{sourceWarning(result)}</Banner>}
       {result.status === "partial" && <Banner kind="warn">Some scenarios did not finish; the ones below that failed are shown with their error.</Banner>}
       {result.status === "cancelled" && <Banner>Run cancelled; completed scenarios are shown.</Banner>}
       {result.status === "timed_out" && <Banner>Run timed out; completed scenarios are shown.</Banner>}

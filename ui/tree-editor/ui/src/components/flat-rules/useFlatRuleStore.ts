@@ -350,7 +350,7 @@ const store = create<FlatRuleState>()(
         trees: state.trees.map(tree => {
           if (tree.id !== treeId) return tree;
           
-          const updateNodeRecursively = (node: RuleTableRow | undefined): RuleTableRow | undefined => {
+          const updateNodeRecursively = (node: RuleTableRow | null | undefined): RuleTableRow | undefined => {
             if (!node) return undefined;
 
             if (node.id === nodeId) {
@@ -371,7 +371,7 @@ const store = create<FlatRuleState>()(
             if (hasBranches && (node.type === 'cases')) {
               return {
                 ...node,
-                branches: node.branches.map(branch => updateNodeRecursively(branch) || branch),
+                branches: node.branches.map(branch => (branch ? updateNodeRecursively(branch) || branch : branch)),
               } as RuleTableRow;
             }
 
@@ -405,7 +405,7 @@ const store = create<FlatRuleState>()(
             if ((node.type === 'cases') && node.branches) {
               return {
                 ...node,
-                branches: node.branches.map(branch => updateNodeRecursively(branch)),
+                branches: node.branches.map(branch => (branch ? updateNodeRecursively(branch) : branch)),
               } as RuleTableRow;
             }
 

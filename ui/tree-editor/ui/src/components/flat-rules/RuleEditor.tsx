@@ -246,7 +246,7 @@ export const RuleEditor: React.FC<RuleEditorProps> = () => {
         if (node.type === 'cases') {
           return {
             ...node,
-            branches: node.branches?.map(branch => updateNodeRecursively(branch)),
+            branches: node.branches?.map(branch => (branch ? updateNodeRecursively(branch) : branch)),
           } as RuleTableRow;
         }
 
@@ -289,7 +289,7 @@ export const RuleEditor: React.FC<RuleEditorProps> = () => {
         if ((node.type === 'cases') && node.branches) {
           return {
             ...node,
-            branches: node.branches.map(branch => removeOtherwiseRecursively(branch)),
+            branches: node.branches.map(branch => (branch ? removeOtherwiseRecursively(branch) : branch)),
           } as RuleTableRow;
         }
 
@@ -321,7 +321,7 @@ export const RuleEditor: React.FC<RuleEditorProps> = () => {
     const deleteBranchRecursively = (node: RuleTableRow): RuleTableRow => {
       // Handle cases nodes with branches
       if ((node.type === 'cases') && node.branches) {
-        const filteredBranches = node.branches.filter(branch => branch.id !== branchId);
+        const filteredBranches = node.branches.filter(branch => branch?.id !== branchId);
         if (filteredBranches.length !== node.branches.length) {
           return {
             ...node,
@@ -331,7 +331,7 @@ export const RuleEditor: React.FC<RuleEditorProps> = () => {
 
         return {
           ...node,
-          branches: node.branches.map(branch => deleteBranchRecursively(branch)),
+          branches: node.branches.map(branch => (branch ? deleteBranchRecursively(branch) : branch)),
         } as RuleTableRow;
       }
 
@@ -414,7 +414,7 @@ export const RuleEditor: React.FC<RuleEditorProps> = () => {
       // Handle cases nodes with branches
       if ((node.type === 'cases') && node.branches) {
         for (const branch of node.branches) {
-          const found = findTargetNode(branch);
+          const found = branch && findTargetNode(branch);
           if (found) return found;
         }
       }
@@ -479,7 +479,7 @@ export const RuleEditor: React.FC<RuleEditorProps> = () => {
     // Handle cases nodes with branches
     if ((node.type === 'cases') && node.branches) {
       for (const branch of node.branches) {
-        const found = findNodeById(branch, targetId);
+        const found = branch && findNodeById(branch, targetId);
         if (found) return found;
       }
     }

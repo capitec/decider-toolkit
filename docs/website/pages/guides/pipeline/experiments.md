@@ -89,6 +89,9 @@ result = run("experiment.json", frame, out_dir="results")   # result.json plus P
 !!! warning "A random step makes the run non-reproducible"
     The runner reruns each baseline batch and compares. If they differ, the status is `NON_REPRODUCIBLE`. Remove the randomness or the wall-clock read (check DCD001).
 
+!!! warning "Uncommitted or untracked files make the run not reproducible"
+    The manifest records the git state before the run. With uncommitted or untracked files, including a new `experiment.json` and an earlier run's `out_dir`, `manifest.reproducible` is false and the report's overview lists the files. Commit your work and git-ignore the `out_dir` (`results/` in `.gitignore`), then run.
+
 !!! warning "Scenario names must be unique"
     `baseline` is taken, and so is any name used twice. `run` raises one `ValueError` listing every problem before anything executes.
 
