@@ -189,6 +189,19 @@ def test_events_inside_each_carry_the_run_record_not_the_item(mode, orders):
     assert [e.record for e in sink.events() if e.origin.path.endswith("heavy")] == [0, 0]
 
 
+@pytest.mark.parametrize("mode", MODES)
+def test_events_inside_a_nested_each_carry_the_run_record(mode):
+    parts = flow(each("parts", flow(heavy, name="part"), name="parts"), name="item")
+    exe = Engine.resolve(mode)().bind(flow(each("items", parts, name="items"), name="order"))
+    item = {"parts": [{"weight": 1.0}, {"weight": 30.0}]}
+    sink = TraceSink()
+    exe.run(pl.DataFrame({"items": [[item, {"parts": [{"weight": 5.0}]}], [], [item]]}), trace=sink)
+    assert sorted(e.record for e in sink.events() if e.origin.path.endswith("heavy")) == [0, 0, 0, 2, 2]
+    sink = TraceSink()
+    exe.run({"items": [item, item]}, trace=sink)
+    assert [e.record for e in sink.events() if e.origin.path.endswith("heavy")] == [0, 0, 0, 0]
+
+
 def test_conservation_raises_when_a_trace_point_is_dropped():
     sink = TraceSink()
     header = np.array([pack(Kind.STEP, 1)], dtype=np.int64)

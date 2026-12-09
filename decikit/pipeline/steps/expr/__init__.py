@@ -18,6 +18,8 @@ def _pow(a: t.Any, b: t.Any) -> t.Any:
     try:
         r = a ** b
     except (OverflowError, ZeroDivisionError):
+        if a < 0 and b % 1:
+            return math.nan
         return math.copysign(math.inf, a) if b % 2 == 1 else math.inf
     return math.nan if isinstance(r, complex) else r
 

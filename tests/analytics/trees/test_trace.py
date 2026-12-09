@@ -5,6 +5,7 @@ import pytest
 from decikit.pipeline import _engine as engine
 from decikit.pipeline._engine import Engine
 from decikit.analytics.trees import TreeConfig
+from decikit.analytics.trees.schema import load_document
 
 
 def _node(nid, op, feature, threshold):
@@ -89,3 +90,14 @@ def test_a_tree_with_too_many_paths_to_trace_is_refused():
         "nodes": nodes, "edges": edges, "output": {"data": [{"y": 1}], "dtypes": [["y", "Int64"]]}})
     with pytest.raises(ValueError, match="262144 distinct paths"):
         engine.to_ir(tree)
+
+
+def test_a_missing_cases_branch_converts_to_flat_rules_without_changing_the_trace(run):
+    cases = {"id": "c", "data": {"type": "cases", "op": "ranges", "feature": "x",
+                                 "conditions": [{"max": 10.0}, {"min": 10.0}]}}
+    doc = {"nodes": [cases, _leaf("lo", 0), _leaf("hi", 1)], "edges": _edges("c", "lo", "hi"),
+           "output": {"data": [{"r": 0}, {"r": 1}], "default": {"r": -1}, "dtypes": [["r", "Int64"]]}}
+    flat = load_document(doc).to_flat_rules().model_dump(by_alias=True, mode="json")
+    df = pl.DataFrame({"x": [5.0, 20.0, None]})
+    traces = [run(TreeConfig(name="t", tree=tree, trace_output="trace"), df)["trace"].to_list() for tree in (doc, flat)]
+    assert traces[0] == traces[1] == ["c>lo", "c>hi", "c"]

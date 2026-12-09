@@ -182,5 +182,6 @@ class ByRecord:
     def emit(self, *args: Any, record: int, **kwargs: Any) -> None:
         self.sink.emit(*args, record=int(self.record_of[record]), **kwargs)
 
-    def drain_kernel(self, headers, offsets, table, written, expected=None) -> None:
-        self.sink.drain_kernel(headers, offsets, table, written, expected, self.record_of)
+    def drain_kernel(self, headers, offsets, table, written, expected=None, record_of=None) -> None:
+        mapped = self.record_of if record_of is None else self.record_of[record_of]
+        self.sink.drain_kernel(headers, offsets, table, written, expected, mapped)

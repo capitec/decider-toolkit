@@ -401,7 +401,10 @@ class _Resolver:
             (name, v) for name, v in scope.names.items()
             if name in self.leaves or v.id in self.passthrough or v.id not in self.read
         )
-        outputs.update((n, v if "@" in n else scope.names.get(n, v)) for n, v in self.emitted.items())
+        for n, v in self.emitted.items():
+            # A bare emit gives way to a later write of the name, not to an earlier one a branch or loop hid it from.
+            final = None if "@" in n else scope.names.get(n)
+            outputs[n] = final if final is not None and final.id > v.id else v
         drops = []
         for where, name in self.drops:
             if name not in outputs and name in self.chains:

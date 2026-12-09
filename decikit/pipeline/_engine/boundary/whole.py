@@ -1,13 +1,14 @@
 """Where a float meets a declared `int`: a whole number crosses, anything else is refused, never truncated."""
 from __future__ import annotations
 
-from decimal import Decimal
+import decimal
 from typing import Callable
 
 import numpy as np
 import polars as pl
 
 from decikit.exceptions import NotIntegralError
+from decikit.types.decimal import Decimal
 
 
 def refuse(subject: str, value: object) -> NotIntegralError:
@@ -35,7 +36,7 @@ def int64_array(values: list, subject: Callable[[int], str]) -> np.ndarray:
         raise
     if out.tolist() != values:
         for i, x in enumerate(values):
-            if isinstance(x, (float, np.floating, Decimal)) and x != out.item(i):
+            if isinstance(x, (float, np.floating, decimal.Decimal, Decimal)) and x != out.item(i):
                 raise refuse(subject(i), x)
     return out
 

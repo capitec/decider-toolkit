@@ -317,8 +317,8 @@ class InterpretedRunner:
             values, valid = from_series(column if scale is None else decimal_mantissa(column, scale))
             dtype = dtype_of(base_annotation(v.annotation))
             if values.dtype != dtype:
-                if dtype == np.int64 and values.dtype.kind == "f":
-                    check_series(exploded.get_column(name))
+                if dtype == np.int64 and (column.dtype.is_float() or column.dtype == pl.Decimal):
+                    check_series(column)
                 values = values.astype(dtype)
             elem_state.write(v, values, valid=valid)
         elem_scope = _item_scope(scope, elem_state, sg.fields, exploded.get_column(_PID).to_numpy())
