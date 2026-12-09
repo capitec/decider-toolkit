@@ -40,7 +40,7 @@ builds, and what happens on each call.
 | `boundary/` | `extract.py`, `dtypes.py`, `nulls.py`, `_arrow/` | reading polars columns into typed arrays through Arrow, `MissingInputError` | [Boundary](boundary.md) |
 | `debug/` | `session.py`, `edit.py`, `hot.py`, ... | `Session`, which drives a runner one checkpoint at a time | [Debug](debug.md) |
 | `trace/` | `envelope.py`, `sink.py` | `TraceSink` and the per-record events runners emit | [Trace](trace.md) |
-| `polars/` | `engine.py`, `host.py` | `PolarsEngine`: the fused segments of a pipeline run inside a polars `LazyFrame` plan | [Polars engine](polars.md) |
+| `polars/` | `host.py` | `PolarsExecutable`, which `PolarsEngine` (in `run/engines.py`) binds: the fused segments of a pipeline run inside a polars `LazyFrame` plan | [Polars engine](polars.md) |
 | `concurrency.py` | | `Cache` and `once()`, the build-once caches shared by threads | [Concurrency](concurrency.md) |
 | `types.py` | | annotation helpers every layer shares (below) | this page |
 
