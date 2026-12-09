@@ -7,27 +7,18 @@ import sys
 from decikit.pipeline._engine.boundary._arrow._build import build
 
 
-def missing_message(cause: BaseException) -> str:
-    """The one message a shim that can't be built or loaded produces, wherever it is first noticed."""
+try:
+    lib = ctypes.CDLL(str(build()))
+except (OSError, RuntimeError) as exc:  # no compiler, a failed compile, a corrupt cached file
     where = (f"{platform.platform()} / {platform.python_implementation()} "
              f"{platform.python_version()} ({platform.machine()})")
-    return (
+    raise ImportError(
         f"decikit's compiled Arrow shim could not be loaded on {where}: "
-        f"{type(cause).__name__}: {cause}. There is no pure-Python path for the data boundary. "
+        f"{type(exc).__name__}: {exc}. There is no pure-Python path for the data boundary. "
         "Install a C compiler (set CC to choose one) so the shim is built on first import. "
         "`python -c \"import decikit.pipeline._engine.boundary._arrow as a, json; "
         "print(json.dumps(a.diagnose(), indent=1))\"` reports what is installed."
-    )
-
-
-def _load() -> ctypes.CDLL:
-    try:
-        return ctypes.CDLL(str(build()))
-    except (OSError, RuntimeError) as exc:  # no compiler, a failed compile, a corrupt cached file
-        raise ImportError(missing_message(exc)) from exc
-
-
-lib = _load()
+    ) from exc
 
 _vp, _i64, _i32, _int, _sz, _cp, _dbl = (
     ctypes.c_void_p, ctypes.c_int64, ctypes.c_int32, ctypes.c_int, ctypes.c_size_t,
@@ -60,13 +51,8 @@ for _name, (_restype, *_argtypes) in _SIGNATURES.items():
     _fn = getattr(lib, _name)
     _fn.restype, _fn.argtypes = _restype, _argtypes
 
-
-def _address(name: str) -> int:
-    return ctypes.cast(getattr(lib, name), ctypes.c_void_p).value
-
-
 # The address kernels receive as a uint64 argument.
-GET_STRING_ADDR: int = _address("sm_get_string")
+GET_STRING_ADDR: int = ctypes.cast(lib.sm_get_string, ctypes.c_void_p).value
 
 NANOARROW_VERSION: str = lib.sm_nanoarrow_version().decode()
 VIEW_SIZE = lib.sm_sizeof_array_view()
