@@ -42,13 +42,13 @@ def maybe(accounts: list[Account], bonus: float | None, kind: str) -> str:
     return f"{kind}:{bonus}:{len(accounts)}"
 
 
-def _handler(tmp_path, *steps, sample=None):
+def _handler(tmp_path, *steps, sample=None, engine="fused"):
     store = JsonFileStore(basepath=str(tmp_path / "configs"))
     store.create_version({"params": {}})
     if sample is not None:
         (tmp_path / "sample.json").write_text(json.dumps(sample))
     handler = RequestHandler(store, lambda: flow(*steps, name="f"),
-                             sample_request=None if sample is None else str(tmp_path / "sample.json"))
+                             sample_request=None if sample is None else str(tmp_path / "sample.json"), engine=engine)
     handler.stage()
     handler.activate()
     return handler
@@ -183,6 +183,11 @@ def day_month(d: dt.date, ts: dt.datetime) -> float:
     {"d": "2026-01-15", "ts": "2026-01-15T10:00:00Z"},
     {"d": "2026-01-15", "ts": "2026-01-15T10:00:00+02:00"},
     {"d": "2026-01-15", "ts": "2026-01-15T10:00:00"},
+    {"d": "2026-01-15", "ts": "2026-01-15 10:00:00+02:00"},
+    {"d": "2026-01-15", "ts": "2026-01-15T10:00:00.1234567Z"},
+    {"d": "2026-01-15", "ts": "2026-13-01T10:00:00"},
+    {"d": "2026-01-15", "ts": "2026-01-15T23:59:60"},
+    {"d": "2026-02-30", "ts": "2026-01-15T10:00:00"},
 ])
 def test_an_array_accepts_and_refuses_the_same_date_strings_as_a_record(tmp_path, record):
     handler = _handler(tmp_path, day_month)

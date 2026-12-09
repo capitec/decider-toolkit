@@ -1,6 +1,8 @@
 """A step's dict, TypedDict and list outputs are held to the type it declares, in every mode."""
 from __future__ import annotations
 
+import datetime as dt
+import io
 import json
 import math
 import warnings
@@ -297,3 +299,18 @@ def test_a_numpy_number_in_a_nested_field_is_its_python_value_in_the_frame(mode)
     out = bound(numpy_fields, mode).run(pl.DataFrame({"x": [1.0]}))["numpy_fields"]
     assert out.to_list() == [{"lines": [{"amount": 6.0, "ok": True}, {"amount": 1.5, "ok": False}]}]
     assert out.dtype == pl.Struct({"lines": pl.List(pl.Struct({"amount": pl.Float64, "ok": pl.Boolean}))})
+
+
+def later(ts: dt.datetime) -> dt.datetime:
+    return ts + dt.timedelta(hours=1)
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("zone", ["UTC", "Africa/Johannesburg"])
+def test_a_datetime_output_in_the_zone_of_a_typed_input_column_stays_typed_in_it(mode, zone):
+    frame = pl.DataFrame({"ts": [dt.datetime(2026, 1, 15, 8), dt.datetime(2026, 7, 15, 8)]}).with_columns(
+        pl.col("ts").dt.replace_time_zone(zone))
+    out = bound(later, mode).run(frame)
+    assert out.schema["later"] == pl.Datetime("us", zone)
+    assert out["later"].to_list() == [v + dt.timedelta(hours=1) for v in frame["ts"].to_list()]
+    out.write_parquet(io.BytesIO())

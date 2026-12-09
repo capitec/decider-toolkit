@@ -3,8 +3,9 @@ import typing as t
 from io import BytesIO
 
 import polars as pl
+from pydantic_core import to_jsonable_python
 
-from ._parse import media_type
+from ._parse import media_type, typed_column
 
 
 class Response(t.NamedTuple):
@@ -19,6 +20,20 @@ class Response(t.NamedTuple):
 
     content: bytes
     media_type: str
+
+
+def printable(result: pl.DataFrame) -> pl.DataFrame:
+    # A time-zone-aware timestamp (an echoed input or an output) is a column of Python datetimes, which no writer
+    # takes: it goes out as ISO text in every format, as a record's reply writes it.
+    text = []
+    for name, dtype in result.schema.items():
+        if dtype == pl.Object:
+            values = to_jsonable_python(result.get_column(name).to_list())
+            if all(v is None or isinstance(v, str) for v in values):
+                text.append(pl.Series(name, values, dtype=pl.String))
+            else:
+                text.append(typed_column(name, values, zones=False))
+    return result.with_columns(text) if text else result
 
 
 def _json(result: pl.DataFrame) -> bytes:

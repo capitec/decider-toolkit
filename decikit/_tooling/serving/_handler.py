@@ -23,11 +23,12 @@ from decikit._settings import get_settings
 from decikit._utils.project import src_paths
 from decikit.pipeline.config import ConfigStore, Version
 from decikit.pipeline._engine.run import Engine, Executable, FusedEngine, NumbaEngine
+from decikit.pipeline._engine.run.zones import row_steps_only
 from decikit.pipeline.ir import base_annotation, has_optional_key
 from decikit.pipeline.steps import ConfigurableStep, Step
 from decikit.types.nested import Columnar, struct_item
-from ._format import DEFAULT_OUTPUT_FORMATTERS, Response, negotiate
-from ._parse import DEFAULT_INPUT_HANDLERS, coerce_frame, coerce_record, dummy, has_date, media_type
+from ._format import DEFAULT_OUTPUT_FORMATTERS, Response, negotiate, printable
+from ._parse import DEFAULT_INPUT_HANDLERS, coerce_frame, coerce_record, dummy, has_date, has_nested_datetime, media_type
 
 
 class Live(t.NamedTuple):
@@ -39,6 +40,11 @@ class Live(t.NamedTuple):
     dates: t.Mapping[str, t.Any] = MappingProxyType({})
     # Also the inputs with `NotRequired` keys, which a frame needs validated and a record does not.
     frame_inputs: t.Mapping[str, t.Any] = MappingProxyType({})
+    # Whether a zone-aware timestamp keeps its offset. A pipeline with a frame step runs a record through a polars
+    # frame, which turns every offset into UTC, so a frame of the request is given the same.
+    zones: bool = True
+    # The inputs that may hold a `datetime` below the top level, where a record can mix naive and aware ones.
+    nested: frozenset[str] = frozenset()
 
 
 def _json_fallback(value: t.Any) -> str:
@@ -162,7 +168,9 @@ class RequestHandler:
             if get_settings().build.warn_shadowed_tables:
                 exe.warn_shadowed_tables(params)
             self.warm_fn(exe, params)
-            self._staged = Live(versioned.version, exe, params, _dates(exe), _dates(exe, has_optional_key))
+            dates = _dates(exe)
+            self._staged = Live(versioned.version, exe, params, dates, _dates(exe, has_optional_key),
+                                row_steps_only(exe.plan), _nested(dates))
             return versioned.version
 
     def activate(self) -> Version:
@@ -253,7 +261,7 @@ class RequestHandler:
             output = pl.DataFrame([output])
         content_type, write = DEFAULT_OUTPUT_FORMATTERS[key]
         try:
-            return Response(write(output), content_type)
+            return Response(write(printable(output)), content_type)
         except Exception as e:
             raise OutputFormattingError(str(e))
 
@@ -273,8 +281,8 @@ class RequestHandler:
         """
         live = self.module_fn()
         if isinstance(request, dict):
-            return live.executable.run(coerce_record(request, live.dates), live.params)
-        return live.executable.run(coerce_frame(request, live.frame_inputs), live.params)
+            return live.executable.run(coerce_record(request, live.dates, live.nested), live.params)
+        return live.executable.run(coerce_frame(request, live.frame_inputs, live.zones), live.params)
 
     def process_fn(self, data: bytes, accept: str, content_type: str) -> Response:
         # Not `self.run`: `run` is no hook, and a subclass's own `run` must not change what a request does.
@@ -294,7 +302,8 @@ class RequestHandler:
         try:
             if sample:
                 with open(sample) as f:
-                    record = coerce_record(json.load(f), _dates(executable))
+                    dates = _dates(executable)
+                    record = coerce_record(json.load(f), dates, _nested(dates))
             executable.run(record, params)
             executable.run(pl.DataFrame([record]), params)
         except (exc.ParamsError, exc.StrictCompileError):
@@ -319,6 +328,10 @@ def _inputs(exe: Executable) -> list:
 
 def _dates(exe: Executable, also: t.Callable[[t.Any], bool] = lambda _: False) -> dict[str, t.Any]:
     return {v.name: _as_sent(v.annotation) for v in _inputs(exe) if has_date(v.annotation) or also(v.annotation)}
+
+
+def _nested(dates: t.Mapping[str, t.Any]) -> frozenset[str]:
+    return frozenset(n for n, a in dates.items() if has_nested_datetime(a))
 
 
 def _as_sent(annotation: t.Any) -> t.Any:

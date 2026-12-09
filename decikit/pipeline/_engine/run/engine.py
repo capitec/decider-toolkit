@@ -19,6 +19,7 @@ from decikit.pipeline._engine.run.runners.base import CompiledRunner, Runner
 from decikit.pipeline._engine.run.runners.interpreted import InterpretedRunner
 from decikit.pipeline._engine.run.runners.stepped import SteppedRunner
 from decikit.pipeline._engine.ir.decls import ParamDecl, base_annotation
+from decikit.pipeline._engine.run.zones import row_steps_only
 from decikit.pipeline._engine.run.state import State, declared_dtype, dtype_of, load_record, record_value
 from decikit.pipeline._engine.trace.envelope import StepTable
 from decikit.pipeline._engine.types import decimal_boxer, decimal_info
@@ -90,7 +91,7 @@ class Executable:
         self._gathers = {sg.out.id: sg for sg in _scatter_gathers(plan.root)}
         self._gathered = {k: self._gathers[v.id] for k, v in self._results if v.id in self._gathers}
         self._hidden = set(plan.drops) | {k for k, _ in self._results}
-        self._record_path = not any(c.node.kind == "frame" for c in plan.calls)
+        self._record_path = row_steps_only(plan)
         # The trace's per-run constant table: step ref (call index + 1) -> durable origin.
         self._trace_table = StepTable(tuple(c.node.origin for c in plan.calls))
 
