@@ -2,7 +2,7 @@
 
 Serving answers every request from one shared `Executable`, and an embedder may call that executable from as many threads as it likes. So everything on the `run` path, frame or record, has to be safe when many threads call it at once, including the very first call, which compiles. Everything else (debug sessions, trace sinks, experiments, the bridge) is single-caller by contract.
 
-Two helpers in `decikit/_engine/concurrency.py` implement most of the contract: `once`, for caches built once and read without a lock, and a per-thread pool for reusable scratch. Serving's own request handling is in [Serving](../serving.md).
+Two pieces implement most of the contract: `once` in `decikit/pipeline/_engine/concurrency.py`, for caches built once and read without a lock, and the per-thread pool of `FrameView`s in `decikit/pipeline/_engine/boundary/extract.py`, for reusable scratch. Serving's own request handling is in [Serving](../serving.md).
 
 ## The contract
 
@@ -95,7 +95,7 @@ Sixteen threads released at once on a cold cache, with a 10 ms build and the int
 ```python
 import sys, threading, time
 from concurrent.futures import ThreadPoolExecutor
-from decikit._engine.concurrency import Cache, once, checkout, checkin
+from decikit.pipeline._engine.concurrency import Cache, once
 
 sys.setswitchinterval(1e-6)
 cache, builds = Cache(), []
@@ -117,61 +117,41 @@ The caches that go through `once`:
 
 | Cache | Where | Keyed by | Holds |
 |---|---|---|---|
-| `_DISPATCHERS` | `decikit/_engine/compile/njit.py` | the function's content fingerprint | the shared numba dispatcher for that code |
-| `_REASONS` | `decikit/_engine/compile/njit.py` | fingerprint and signature | why numba refused a function, or `None` |
-| `_KERNELS` | `decikit/_engine/compile/kernel.py` | the program's content, outputs, variables, trace refs | a built fused kernel |
-| `_DTYPES` | `decikit/_engine/compile/structs.py` | a struct schema | its numpy record dtype |
-| `_LAYOUTS` | `decikit/_engine/compile/rows.py` | a nested-row schema | its row layout class |
-| `Executable._checked` | `decikit/_engine/run/engine.py` | params document key | that namespaces were checked (and, when eager, every bundle built) |
-| `Executable._warned` | `decikit/_engine/run/engine.py` | a param name found in the input | that its warning was issued, so it fires once |
+| `_DISPATCHERS` | `decikit/pipeline/_engine/compile/njit.py` | the function's content fingerprint | the shared numba dispatcher for that code |
+| `_REASONS` | `decikit/pipeline/_engine/compile/njit.py` | fingerprint and signature | why numba refused a function, or `None` |
+| `_KERNELS` | `decikit/pipeline/_engine/compile/kernel.py` | the program's content, outputs, variables, trace refs | a built fused kernel |
+| `_LAYOUTS` | `decikit/pipeline/_engine/compile/rows.py` | a nested-row schema | its row layout class |
+| `_CLASSES` | `decikit/pipeline/_engine/params/bundles.py` | a node's param names | its bundle namedtuple class |
+| `Executable._checked` | `decikit/pipeline/_engine/run/engine.py` | params document key | that namespaces were checked (and, when eager, every bundle built) |
+| `Executable._warned` | `decikit/pipeline/_engine/run/engine.py` | a param name found in the input | that its warning was issued, so it fires once |
 
-`rows.py` and `structs.py` call it as `_LAYOUTS.get(schema) or once(...)`, which saves a function call on the hot path. `jit()` attaches numba's disk cache to a dispatcher inside the `build`, before the dispatcher is published; when a later copy of the same code has a real file and the shared dispatcher still has none, it attaches the cache under `_DISPATCHERS.lock`. Compile caching itself is covered in [Compile cache](cache.md).
+`rows.py` calls it as `_LAYOUTS.get(schema) or once(...)`, which saves a function call on the hot path. `struct_dtype` in `structs.py` is a `functools.cache` instead: two threads may both build a schema's dtype, and the two are equal. `jit()` attaches numba's disk cache to a dispatcher inside the `build`, before the dispatcher is published; when a later copy of the same code has a real file and the shared dispatcher still has none, it attaches the cache under `_DISPATCHERS.lock`. Compile caching itself is covered in [Compile cache](cache.md).
 
 ## The polars engine and the default engine
 
-`PolarsExecutable.run` writes nothing to `self`. Its segments are ordinary executables that polars calls concurrently from its own threads (`map_batches`, up to 31 batches in flight were stressed), so they follow the contract above. Each segment's params document is pruned afresh per run, so concurrent runs with different documents displace each segment's one-entry params cache: correct answers, a slowdown only.
+`PolarsExecutable.run` writes nothing to `self`. Its segments are ordinary executables that polars calls concurrently from its own threads (`map_batches`, up to 31 batches in flight were stressed), so they follow the contract above. Every segment is handed the caller's params document itself, so concurrent runs with different documents displace each segment's one-entry document-key slot: correct answers, a slowdown only.
 
 The default engine is a `ContextVar`, so each thread and `asyncio` task reads its own block; 14,400 threaded and 8,000 interleaved-task reads never saw another's. Which threads inherit a block, and the two ways to leak one out, are in the `engine()` docstring: `asyncio.to_thread` sees it; `loop.run_in_executor`, plain threads and polars' threads do not on GIL CPython. Pass `engine=` explicitly when the work crosses a thread.
 
 ## The per-thread pool
 
+The one pool is input extraction's, in `decikit/pipeline/_engine/boundary/extract.py`:
+
 ```python
 _local = threading.local()
 
-
-def checkout(pool: str, key: Any, make: Callable[[Any], Any]) -> Any:
-    item = _local.__dict__.setdefault(pool, {}).pop(key, None)
-    return make(key) if item is None else item
-
-
-def checkin(pool: str, key: Any, item: Any) -> None:
-    _local.__dict__.setdefault(pool, {})[key] = item
+views = _local.__dict__.setdefault("views", {})
+view = views.pop(fp, None) or FrameView(fp)
+try:
+    view.bind(kernel_frame)
+    values, masks = view.columns()
+    ...
+finally:
+    view.release()
+    views[fp] = view
 ```
 
-Each thread has its own dict of pools. `checkout` pops the item, so while it is in use nobody else on the thread can get it; a re-entrant call on the same thread makes a fresh one. `checkin` puts it back for the next call.
-
-```python
-made = []
-def make(key):
-    made.append(key); return bytearray(8)
-a = checkout("views", "plan", make)
-b = checkout("views", "plan", make)   # re-entrant: a is still checked out
-print("re-entrant gets its own:", a is not b, "made:", len(made))
-checkin("views", "plan", a)
-print("reused after checkin:", checkout("views", "plan", make) is a)
-other = []
-t = threading.Thread(target=lambda: other.append(checkout("views", "plan", make)))
-t.start(); t.join()
-print("another thread gets its own:", other[0] is not a, "made:", len(made))
-```
-
-```text
-re-entrant gets its own: True made: 2
-reused after checkin: True
-another thread gets its own: True made: 3
-```
-
-The one user today is input extraction. `decikit/_engine/boundary/extract.py` checks out a `FrameView` per `FramePlan` from the `"views"` pool, binds it to the incoming frame, reads the columns, then calls `view.release()` and checks it back in. A `FrameView` hands raw buffer addresses to kernels and `release()` invalidates them, so two threads sharing one view would free each other's spans mid-kernel. See [The boundary](boundary.md) for the view itself.
+Each thread has its own dict of `FrameView`s, one per `FramePlan`. The view is popped while in use, so nobody else on the thread can get it and a re-entrant call on the same thread makes a fresh one; it goes back after `release()` for the next call. A `FrameView` hands raw buffer addresses to kernels and `release()` invalidates them, so two threads sharing one view would free each other's spans mid-kernel. See [The boundary](boundary.md) for the view itself.
 
 A per-(plan, thread) reusable `State` for `run(record)` on the same pattern is planned; it has not landed.
 
@@ -202,7 +182,7 @@ The call then carries `compiled` in its `_Context`, so every node of the call se
 
 A `FallbackWarning` from a launch-time split therefore fires at run time, once, from whichever request or polars thread launches the kernel first. On GIL builds `warnings.catch_warnings()` in another thread is process-wide and can swallow it, so serving sees it in the logs only.
 
-A convention test enforces rule 1 mechanically. `test_runners_and_executable_keep_no_per_call_state` in `tests/test_conventions.py` walks the AST of every class in `decikit/_engine/run/engine.py` and `decikit/_engine/run/runners/` and fails on any assignment to `self.<attr>`, any subscript assignment through `self`, and any mutating method call (`update`, `pop`, `append`, `setdefault`, ...) on something reached from `self`, outside `__init__`, `_compile`, `_build` and `with self._lock:` blocks. The one allowlisted exception is `Executable._params`, which writes a `threading.local`.
+Nothing checks rule 1 mechanically: keep every class in `decikit/pipeline/_engine/run/engine.py` and `decikit/pipeline/_engine/run/runners/` from assigning to `self.<attr>`, assigning through a subscript of `self` or calling a mutating method (`update`, `pop`, `append`, `setdefault`, ...) on something reached from `self`, outside `__init__`, `_compile`, `_build` and `with self._lock:` blocks. The one exception is `Executable._params`, which writes a `threading.local`.
 
 ## Per-thread report
 
@@ -212,7 +192,7 @@ A convention test enforces rule 1 mechanically. `test_runners_and_executable_kee
 
 ## Why kernels release the GIL
 
-Every compiled kernel is built with `njit(nogil=True)` in `decikit/_engine/compile/kernel.py`, unconditionally. Stepped mode wraps each call in a one-call kernel built the same way, so it releases the GIL too. A compiled kernel touches no Python objects, so releasing the GIL is safe for any of them.
+Every compiled kernel is built with `njit(nogil=True)` in `decikit/pipeline/_engine/compile/kernel.py`, unconditionally. Stepped mode wraps each call in a one-call kernel built the same way, so it releases the GIL too. A compiled kernel touches no Python objects, so releasing the GIL is safe for any of them.
 
 The measurement that decided it: 1 to 16 threads calling the same compiled kernel, against a 20 ms budget.
 
@@ -235,7 +215,7 @@ Two details sit outside the guarantee. A `Fallback` that calls a numba dispatche
 
 `RequestHandler.process_fn` calls `run()` directly on the event loop (it is a plain method, not a coroutine). With Starlette, one worker process therefore runs requests one at a time, and its `nogil` kernels never overlap. Concurrency today comes from embedders calling one executable from their own threads, and from running several processes. The contract holds either way. Moving scoring to a thread pool (`anyio.to_thread.run_sync`) would trade a thread hop per request for not blocking the loop; that is left to a benchmark.
 
-`stage`, `activate` and `rollback` take the handler's `_lock` and swap the active `Live` with one assignment. `Live.dates` defaults to an empty `MappingProxyType`, so the shared default cannot be mutated. The registry takes its root's `RLock` on the miss path of `resolve` and `lazy`, and `bundle_class` in `decikit/_engine/params/bundles.py` builds each namedtuple class under a module lock.
+`stage`, `activate` and `rollback` take the handler's `_lock` and swap the active `Live` with one assignment. `Live.dates` defaults to an empty `MappingProxyType`, so the shared default cannot be mutated. The registry takes its root's `RLock` on the miss path of `resolve` and `lazy`.
 
 ## The races that were found and fixed
 
@@ -279,32 +259,22 @@ sequenceDiagram
 
 ## The tests that pin it
 
-`tests/serving/test_concurrency.py` is the stress test. An autouse fixture sets `sys.setswitchinterval(1e-6)` so the interpreter switches threads every microsecond, `together` releases one thread per item through a barrier, and `hammer` runs a 16-thread pool. Every answer is compared with what a single thread gets. Races are probabilistic, so a failure is a real bug and a pass is only evidence.
+Races are probabilistic, so a failure is a real bug and a pass is only evidence. These tests exercise shared executables from several threads:
 
 | Test | Covers |
 |---|---|
-| `test_concurrent_first_calls_on_a_cold_executable_agree_with_one_thread` | race 2, `run(record)`, every mode |
-| `test_concurrent_first_frame_runs_on_a_cold_executable_agree_with_one_thread` | race 2, `run`, every mode |
-| `test_str_params_on_the_span_path_survive_concurrent_first_use` | race 1 |
-| `test_each_traced_call_gets_exactly_its_own_events` | race 3 |
-| `test_report_is_the_latest_call_on_the_calling_thread`, `test_a_thread_that_has_not_called_yet_has_an_empty_report` | race 4 |
-| `test_a_param_in_the_record_warns_once_however_many_threads_see_it` | `_warned` through `once` |
-| `test_stage_and_activate_under_load_never_serve_a_wrong_answer`, `test_process_fn_under_load_while_a_version_is_activated` | the handler swap |
-| `test_arm_out_of_range_under_load_raises_for_those_rows_only_and_keeps_the_kernel`, `test_a_packed_kernel_numba_refuses_is_dropped_once_and_every_call_still_answers` | race 7 |
-| `test_each_under_concurrent_first_calls_agrees_with_one_thread` | race 11 stays gone |
-| `test_a_session_opened_on_a_shared_executable_neither_disturbs_nor_is_disturbed` | race 8 |
-| `test_concurrent_jit_of_one_function_gives_one_dispatcher`, `test_concurrent_row_layouts_of_one_schema_are_one_class`, `test_cold_executables_sharing_a_kernel_compile_at_once_and_agree` | race 6 |
-| `test_concurrent_first_validations_of_one_document_share_one_result` | race 5 |
-| `test_registry_resolves_a_lazy_module_and_lists_while_classes_register` | race 9 |
-| `test_the_default_dates_of_a_live_version_cannot_be_changed` | race 10 |
+| `tests/pipeline/_engine/run/test_concurrent_record_runs.py::test_concurrent_record_runs_are_correct` | four threads call `run(record)` on one fused executable and every answer is checked |
+| `tests/pipeline/_engine/polars/test_polars_host.py::test_two_threads_share_one_polars_executable` | two threads run one polars executable with different params and each gets its own answer |
+| `tests/_tooling/serving/test_serving.py::test_concurrent_requests_during_swaps_each_see_one_version` | four clients score while the handler rolls back, stages and activates, and every answer is one of the versions' |
+| `tests/test_dispatchers.py::test_a_concurrent_first_call_sees_every_overload` | a call from another thread in the middle of overload resolution still sees every overload |
 
-Together with the debug and trace suites, this file passed in 30.6 s (130 tests) on 2026-10-08.
+The other races in the list above have no test of their own.
 
 A separate audit on 2026-10-11 (scripts on branch `audit/thread-safety`; every script sets the switch interval to 1 µs and compares each answer with a single-thread reference) ran about 9,000 concurrent comparisons on 3 examples with 0 failures: warm and cold executables, launch-time splits, never-compiled code on the default engine, the polars engine in memory and streaming, the default engine per thread and per task. It did not cover the consolidation example on the stepped, interpreted and polars engines, or the other 9 examples.
 
 ## Adding shared state
 
 - A cache that is built once and read forever: a module-level `Cache()` filled with `once`.
-- Scratch a call reuses: `checkout`/`checkin` with a pool name of its own, and pop it while in use.
-- Anything that varies per call: pass it down (in the `State`, the `RunParams` or the `_Context`), never on `self`. The convention test will fail otherwise, and an exception goes in `SHARED_STATE` in `tests/conventions_allowlists.py` with a reason.
+- Scratch a call reuses: a per-thread pool like `extract_frame`'s, popping the item while in use.
+- Anything that varies per call: pass it down (in the `State`, the `RunParams` or the `_Context`), never on `self`. Nothing checks it, so a deliberate exception needs a comment saying why it is safe.
 - Anything that hands an address to a kernel: keep the owning buffer in the same object as the address, so the address cannot outlive it.

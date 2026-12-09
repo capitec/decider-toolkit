@@ -56,12 +56,12 @@ from typing import TYPE_CHECKING, Any
 
 from decikit.types._serde.schema import PolarsSchema
 from decikit.pipeline._engine.params import ParamTable, missing_as, param, param_table
-from decikit.pipeline.steps import (ConfigurableStep, CustomFunction, EachMode, ParamRef, Step, StepRef, Value, allow_fallback, branch, dag,
+from decikit.pipeline.steps import (ConfigurableStep, CustomFunction, ParamRef, Step, StepRef, Value, allow_fallback, branch, dag,
                            each, flow, frame_step, helper, loop, optimise, step)
 from decikit.pipeline.steps.flowfile import load_flow
 
 if TYPE_CHECKING:
-    from decikit.pipeline._engine.polars.engine import PolarsEngine
+    from decikit.pipeline._engine.run.engines import PolarsEngine
     from decikit.pipeline._engine.run import Engine, Executable, FusedEngine, InterpretedEngine, NumbaEngine, SteppedEngine
     from decikit.pipeline._engine.run.engines import engine
     from decikit.pipeline.steps.scorecard import ScorecardConfig
@@ -70,7 +70,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     # build
-    "step", "frame_step", "flow", "dag", "branch", "loop", "each", "optimise", "EachMode", "allow_fallback",
+    "step", "frame_step", "flow", "dag", "branch", "loop", "each", "optimise", "allow_fallback",
     "helper", "param", "param_table", "missing_as", "ParamTable", "PolarsSchema", "TreeConfig", "DecisionTableConfig", "ScorecardConfig",
     # run
     "engine", "Engine", "InterpretedEngine", "SteppedEngine", "FusedEngine", "PolarsEngine", "Executable", "load_flow",
@@ -85,7 +85,7 @@ _LAZY = {
     "InterpretedEngine": "decikit.pipeline._engine.run",
     "SteppedEngine": "decikit.pipeline._engine.run",
     "FusedEngine": "decikit.pipeline._engine.run",
-    "PolarsEngine": "decikit.pipeline._engine.polars.engine",
+    "PolarsEngine": "decikit.pipeline._engine.run.engines",
     "Executable": "decikit.pipeline._engine.run",
     "engine": "decikit.pipeline._engine.run.engines",
     "TreeConfig": "decikit.analytics.trees.step",

@@ -48,7 +48,6 @@ _FRIENDLY = {
     ast.GeneratorExp: "generator expression",
     ast.NamedExpr: "walrus assignment (:=)",
     ast.JoinedStr: "f-string",
-    ast.Starred: "star-args (*args)",
     ast.List: "list literal",
     ast.Tuple: "tuple literal",
     ast.Dict: "dict literal",
@@ -97,14 +96,19 @@ def parse(source: str) -> Expr:
     >>> parse("income - expenses").dependencies() == {"income", "expenses"}
     True
     """
+    body = _syntax_tree(source)
+    _check(body, source, 0)
+    return Expr(source, body)
+
+
+def _syntax_tree(source: str) -> ast.expr:
+    # `source` parsed as one Python expression, not yet checked against the grammar.
     if not isinstance(source, str) or not source.strip():
         raise ExprError(f"expression is empty or not a string: {source!r}")
     try:
-        body = ast.parse(source, mode="eval").body
+        return ast.parse(source, mode="eval").body
     except SyntaxError as e:
         raise ExprError(f"{source!r} is not a valid expression: {e.msg} (line {e.lineno}, column {e.offset or 0})") from e
-    _check(body, source, 0)
-    return Expr(source, body)
 
 
 def _reject(node: ast.AST, source: str, reason: str) -> ExprError:

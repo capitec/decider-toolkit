@@ -42,10 +42,10 @@ def main():
         df = pl.DataFrame({"income": rng.uniform(100, 5000, n), "debt": rng.uniform(0, 3000, n)})
         cells = []
         for setup in SETUPS.values():
-            exp = setup(Experiment("bench", PIPELINE, df).scenario(
+            exp = setup(Experiment("bench", PIPELINE).scenario(
                 "limit_0.3", params={"demo": {"approved": {"limit": 0.3}}}))
             start = time.perf_counter()
-            exp.run()
+            exp.run(df)
             dt = time.perf_counter() - start
             cells.append(f"{dt * 1000:>9,.0f} ms {n / dt:>11,.0f}/s")
         print(f"{n:>12,} " + " ".join(f"{c:>26}" for c in cells))

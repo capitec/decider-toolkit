@@ -10,7 +10,7 @@ from decikit.pipeline.steps import branch, dag, each, flow, frame_step, loop, st
 from decikit.pipeline._engine.params import missing_as, param
 from decikit.pipeline._engine import Engine, FusedEngine, InterpretedEngine
 from decikit.pipeline._engine.ir.origin import Origin
-from decikit.pipeline._engine.trace import (Kind, PassThroughAdapter, StepTable, TraceEvent, TraceLossError, TraceSink,
+from decikit.pipeline._engine.trace import (Kind, TraceEvent, TraceLossError, TraceSink,
                                   decode, pack, unpack)
 from decikit.pipeline._engine.trace.envelope import SCHEMA_VERSION
 
@@ -159,6 +159,19 @@ def test_frame_steps_emit_a_frame_event_per_row():
     assert all(e.origin.path.endswith("join_bureau") for e in frames)
 
 
+@step(output="bureau_score")
+def no_bureau(sector_code: int) -> int:
+    return 0
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_frame_events_inside_a_branch_arm_carry_the_arm(mode):
+    pipeline = flow(branch(is_private, join_bureau, no_bureau, modifies=["bureau_score"], name="by_sector"), name="p")
+    sink = TraceSink()
+    Engine.resolve(mode)().bind(pipeline).run(FRAME, trace=sink)
+    assert [(e.record, e.arm) for e in sink.events() if e.kind is Kind.FRAME] == [(0, 0), (2, 0)]
+
+
 def test_a_record_run_captures_one_records_evidence():
     exe = FusedEngine().bind(AFFORDABILITY)
     sink = TraceSink()
@@ -206,16 +219,24 @@ def test_conservation_raises_when_a_trace_point_is_dropped():
     sink = TraceSink()
     header = np.array([pack(Kind.STEP, 1)], dtype=np.int64)
     offsets = np.array([1], dtype=np.int64)
-    table = StepTable((Origin("a", "m:1"),))
+    table = (Origin("a", "m:1"),)
     with pytest.raises(TraceLossError):
         sink.drain_kernel(header, offsets, table, 1, expected=3)
+
+
+def test_without_strict_a_dropped_trace_point_is_counted_and_the_rest_kept():
+    sink = TraceSink(strict=False)
+    header = np.array([pack(Kind.STEP, 1)], dtype=np.int64)
+    sink.drain_kernel(header, np.array([1], dtype=np.int64), (Origin("a", "m:1"),), 1, expected=3)
+    assert [e.origin.path for e in sink.events()] == ["a"]
+    assert sink.status() == {"delivered": 1, "dropped": 2, "failed": 0, "errors": 0}
 
 
 def test_conservation_passes_when_counts_match():
     sink = TraceSink()
     header = np.array([pack(Kind.STEP, 1), pack(Kind.STEP, 2)], dtype=np.int64)
     offsets = np.array([1, 2], dtype=np.int64)
-    table = StepTable((Origin("a", "m:1"), Origin("b", "m:2")))
+    table = (Origin("a", "m:1"), Origin("b", "m:2"))
     sink.drain_kernel(header, offsets, table, 2, expected=2)
     assert [e.origin.path for e in sink.events()] == ["a", "b"]
 
@@ -223,7 +244,7 @@ def test_conservation_passes_when_counts_match():
 def test_envelope_round_trips_and_decodes_to_origin():
     value = pack(Kind.STEP, 3, 1, 2)
     assert unpack(value) == (Kind.STEP.value, 3, 1, 2)
-    table = StepTable((Origin("a", "m:1"), Origin("b", "m:2"), Origin("c", "m:3")))
+    table = (Origin("a", "m:1"), Origin("b", "m:2"), Origin("c", "m:3"))
     events = decode(np.array([value]), table, np.array([7]))
     assert events == [TraceEvent(SCHEMA_VERSION, Kind.STEP, 3, Origin("c", "m:3"), 0, 2, 7)]
 
@@ -236,10 +257,10 @@ def test_the_default_adapter_collects_everything():
 
 
 def test_a_custom_adapter_receives_events_and_failure_is_reported():
-    adapter = PassThroughAdapter()
-    sink = TraceSink(adapter)
+    received = []
+    sink = TraceSink(received.extend)
     sink.emit(Kind.STEP, Origin("a", "m:1"), step=1, record=0)
-    assert len(adapter.events) == 1
+    assert len(received) == 1
 
     def boom(events):
         raise RuntimeError("nope")
@@ -247,6 +268,15 @@ def test_a_custom_adapter_receives_events_and_failure_is_reported():
     sink2 = TraceSink(boom)
     sink2.emit(Kind.STEP, Origin("a", "m:1"), step=1, record=0)
     assert sink2.status() == {"delivered": 0, "dropped": 0, "failed": 1, "errors": 1}
+
+
+def test_an_adapter_object_that_is_not_callable_is_refused_at_once():
+    class Exporter:
+        def accept(self, events):
+            pass
+
+    with pytest.raises(TypeError, match="such as obj.accept"):
+        TraceSink(Exporter())
 
 
 def test_batch_capture_is_bounded_and_loss_is_reported():

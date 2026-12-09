@@ -8,6 +8,7 @@ from typing import Any, Hashable, Mapping
 
 import numpy as np
 import polars as pl
+import typing_extensions
 
 from decikit.pipeline._engine.boundary.errors import ArrowKindError
 from decikit.exceptions import EngineError
@@ -75,7 +76,7 @@ class State:
                 continue
             col = extracted.get(v.name)
             if col is not None:
-                state.write(v, col.values, valid=col.validity if col.has_nulls else None)
+                state.write(v, col.values, valid=col.validity)
             elif v.name in names:
                 # ponytail: a string column becomes Python objects even when only kernels read it
                 # (as spans, from `source`); convert on first Python read if big string batches matter.
@@ -307,12 +308,9 @@ def _from_values(name: str, values: list, annotation: Any, widen: bool = True) -
     if schema_of(annotation) is not None:
         # The step's values were checked against the declaration, so what polars widens (an int
         # beside a float) is the same number; its strict inference would truncate a later float.
-        dtype = _typed_dtype(annotation)
-        try:
-            return pl.Series(name, values, dtype=dtype, strict=False)
-        except TypeError:
-            # Walking every row costs about as much as building the column, so only on a refusal.
-            return pl.Series(name, [_floats(x, dtype) for x in values], dtype=dtype, strict=False)
+        # A part with no polars type (a date, a `dict[str, float]`) is left to polars to infer.
+        dtype = annotated_dtype(annotation, lambda t: _POLARS_FIELD.get(base_annotation(t)))
+        return pl.Series(name, values, dtype=dtype, strict=False)
     try:
         s = pl.Series(name, values)
     except TypeError:
@@ -327,10 +325,7 @@ def _objects(values: np.ndarray) -> np.ndarray:
     # `astype(object)` makes a record a tuple, which no reader takes for a struct; spell it as the dict a step returns.
     if values.dtype.names is None:
         return values.astype(object)
-    out = np.empty(len(values), object)
-    for i, row in enumerate(values.tolist()):
-        out[i] = dict(zip(values.dtype.names, row))
-    return out
+    return np.fromiter((dict(zip(values.dtype.names, row)) for row in values.tolist()), object, len(values))
 
 
 def all_set(mask: np.ndarray) -> bool:
@@ -368,10 +363,8 @@ def load_record(state: State, record: Mapping[str, Any], versions: list[NodeVers
               for x, v in zip(xs, given)]
     nulls = [x is None for x in xs]
     if dtype == object:
-        block = np.empty(len(xs), object)
-        # One by one, so a list or tuple value stays one element.
-        for k, x in enumerate(xs):
-            block[k] = x
+        # Element by element, so a list or tuple value stays one element.
+        block = np.fromiter(xs, object, len(xs))
     else:
         for x, v in zip(xs, given):
             if x is not None and not isinstance(x, (Number, np.generic, Decimal)):
@@ -393,9 +386,7 @@ def from_series(s: pl.Series) -> tuple[np.ndarray, np.ndarray | None]:
     """A polars Series as `(values, valid)`; nulls hold a zero (or `None` for objects) and are masked."""
     if s.dtype.is_nested() or s.dtype.is_temporal():
         # numpy turns structs into float rows, dates into epoch ints and lists into arrays; keep Python objects.
-        values = np.empty(len(s), object)
-        for i, x in enumerate(s.to_list()):
-            values[i] = x
+        values = np.fromiter(s.to_list(), object, len(s))
         return values, (s.is_not_null().to_numpy() if s.null_count() else None)
     if not s.null_count():
         return s.to_numpy(), None
@@ -451,36 +442,23 @@ def declared_dtype(annotation: Any) -> pl.DataType | None:
     return None if isinstance(inner, type) or inner in (pl.Null, pl.Object) else dtype
 
 
-_POLARS_FIELD = {float: pl.Float64, int: pl.Int64, bool: pl.Boolean, str: pl.String}
-
-
-def _typed_dtype(annotation: Any) -> pl.DataType | None:
-    # The polars type of a declared dict/list shape made of numbers, text, bools and nested records; None
-    # when any part has none (a date, a `dict[str, float]`), and polars then infers it.
+def annotated_dtype(annotation: Any, leaf=declared_dtype, _within: tuple = ()) -> Any:
+    # A polars dtype as is, a TypedDict a Struct and a list a List of their parts' dtypes, which `leaf` gives;
+    # None when any part has none, as a TypedDict that holds itself does.
+    if isinstance(annotation, pl.DataType) or (isinstance(annotation, type) and issubclass(annotation, pl.DataType)):
+        return annotation
     t = base_annotation(annotation)
-    if t in _POLARS_FIELD:
-        return _POLARS_FIELD[t]
-    if typing.is_typeddict(t):
-        fields = {name: _typed_dtype(ft) for name, ft in item_schema(t)}
+    if typing_extensions.is_typeddict(t):
+        if t in _within:
+            return None
+        fields = {name: annotated_dtype(ft, leaf, (*_within, t)) for name, ft in item_schema(t)}
         return None if None in fields.values() else pl.Struct(fields)
-    if typing.get_origin(t) is list and (item := _typed_dtype(typing.get_args(t)[0])) is not None:
-        return pl.List(item)
-    return None
+    if typing.get_origin(t) is list and (inner := annotated_dtype(typing.get_args(t)[0], leaf, _within)) is not None:
+        return pl.List(inner)
+    return leaf(annotation)
 
 
-def _floats(value: Any, dtype: pl.DataType | None) -> Any:
-    # `value` with every int in a Float64 field of `dtype` a float and every numpy scalar its Python
-    # value: polars builds a Struct strictly whatever `strict` says, so either raises in a list inside one.
-    if isinstance(value, np.generic):
-        value = value.item()
-    if dtype == pl.Float64:
-        return float(value) if isinstance(value, int) else value
-    if isinstance(dtype, pl.Struct) and isinstance(value, dict):
-        fields = {f.name: f.dtype for f in dtype.fields}
-        return {k: _floats(x, fields.get(k)) for k, x in value.items()}
-    if isinstance(dtype, pl.List) and isinstance(value, list):
-        return [_floats(x, dtype.inner) for x in value]
-    return value
+_POLARS_FIELD = {float: pl.Float64, int: pl.Int64, bool: pl.Boolean, str: pl.String}
 
 
 def _item_dtype(item: Any) -> pl.Struct:

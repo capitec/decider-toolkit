@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import NamedTuple, Sequence
@@ -7,12 +8,10 @@ from typing import NamedTuple, Sequence
 import numpy as np
 import polars as pl
 
-from decikit.pipeline._engine.boundary._arrow.plan import ColumnSpec, FramePlan
+from decikit.pipeline._engine.boundary._arrow.plan import FramePlan
 from decikit.pipeline._engine.boundary._arrow.view import FrameView
 from decikit.pipeline._engine.boundary.dtypes import ColumnPlan, cast_frame, plan_column
-from decikit.pipeline._engine.boundary.nulls import check_required
-from decikit.pipeline._engine.concurrency import checkin, checkout
-from decikit.pipeline._engine.ir.decls import FeatureKind, Input, NullPolicy, feature_kind, stored_fill
+from decikit.pipeline._engine.ir.decls import Input, feature_kind
 from decikit.pipeline._engine.types import decimal_scale
 
 
@@ -23,22 +22,14 @@ class ExtractedColumn(NamedTuple):
     Parameters
     ----------
     values : np.ndarray
-        float64 / int64 / bool / int32 codes, or an `(n, 2)` int64 table
-        of `(address, byte length)` spans for a `bytes` input (length -1 for a null).
+        float64 / int64 / bool, or an `(n, 2)` int64 table of
+        `(address, byte length)` spans for a `bytes` input (length -1 for a null).
     validity : np.ndarray | None
-        the per-row mask, set only for an OPTIONAL input (all True when it has no nulls).
-    categories : tuple[str | None, ...] | None
-        the exported dictionary a `str` input's codes index, when it has one.
-    has_nulls : bool
-        whether the frame's column had a null.
+        the per-row mask, `None` when the column has no nulls.
     """
 
-    name: str
     values: np.ndarray
     validity: np.ndarray | None
-    plan: ColumnPlan
-    categories: tuple[str | None, ...] | None = None
-    has_nulls: bool = False
 
 
 @dataclass(frozen=True)
@@ -53,103 +44,57 @@ class ExtractedFrame:
     kernel_frame: pl.DataFrame
 
 
-class _SchemaPlan:
-    __slots__ = ("plans", "casts", "frame_plan")
-
-    def __init__(self, inputs: Sequence[Input], columns: Sequence[str], dtypes: Sequence[pl.DataType]):
-        position = {name: k for k, name in enumerate(columns)}
-        self.plans: dict[str, ColumnPlan] = {}
-        casts, specs = [], []
-        for decl in inputs:
-            kind = feature_kind(decl.annotation)
-            scale = decimal_scale(decl.annotation)
-            plan = plan_column(decl.name, dtypes[position[decl.name]], kind, scale)
-            self.plans[decl.name] = plan
-            if plan.cast is not None:
-                casts.append((position[decl.name], plan))
-            specs.append(ColumnSpec(decl.name, kind, _fill_for(decl, kind, scale)))
-        self.casts = tuple(casts)
-        self.frame_plan = FramePlan(specs, columns) if specs else None
-
-
-def _fill_for(decl: Input, kind: FeatureKind, scale: int | None):
-    if decl.null_policy is not NullPolicy.MISSING_AS:
-        return None
-    if scale is not None:
-        return stored_fill(decl)
-    if kind is FeatureKind.CODE and isinstance(decl.fill, str):
-        raise ValueError(
-            f"input '{decl.name}' is a `str` column with a string fill {decl.fill!r}; a `str` "
-            "input enters the kernel as a dictionary code, so its fill must be an int code."
-        )
-    return decl.fill
-
-
 # Keyed by the whole schema: a pipeline sees a handful of schemas in its life.
 # ponytail: unbounded, bound it if schemas ever vary per request.
-_schema_plan = lru_cache(maxsize=None)(_SchemaPlan)
+@lru_cache(maxsize=None)
+def _schema_plan(inputs: tuple[Input, ...], columns: tuple[str, ...], dtypes: tuple[pl.DataType, ...]
+                 ) -> tuple[tuple[tuple[int, ColumnPlan], ...], FramePlan]:
+    # The casts as (position, plan), and the frame plan of the declared columns.
+    position = {name: k for k, name in enumerate(columns)}
+    casts, specs = [], []
+    for decl in inputs:
+        kind = feature_kind(decl.annotation)
+        plan = plan_column(decl.name, dtypes[position[decl.name]], kind, decimal_scale(decl.annotation))
+        if plan.cast is not None:
+            casts.append((position[decl.name], plan))
+        specs.append((decl.name, kind))
+    return tuple(casts), FramePlan(specs, columns)
 
 
-def _checkout(plan: FramePlan) -> FrameView:
-    # FrameViews hold row buffers, so they're pooled per thread: serving runs concurrent calls on one pipeline.
-    return checkout("views", plan, FrameView)
+# FrameViews hold row buffers, so they're pooled per thread: serving runs concurrent calls on one pipeline.
+_local = threading.local()
 
 
-def _checkin(plan: FramePlan, view: FrameView) -> None:
-    view.release()
-    checkin("views", plan, view)
-
-
-def extract_frame(frame: pl.DataFrame, inputs: Sequence[Input], *, path: str = "") -> ExtractedFrame:
+def extract_frame(frame: pl.DataFrame, inputs: Sequence[Input]) -> ExtractedFrame:
     """Read every declared input out of a polars frame in one Arrow export.
 
-    A null (or absent column) in a REQUIRED input raises `MissingInputError`
-    naming the input, `path` and the null row count. MISSING_AS nulls are
-    filled; OPTIONAL inputs get a validity mask. A column its kind can't read
-    raises `ArrowKindError` (`NeedsKernelSplit` for nested columns) by name.
+    Every input must be a column of `frame`, and reads as OPTIONAL whatever
+    its null policy: a null keeps its kind's default value and clears its bit
+    in the column's validity mask, which is `None` when the column has no
+    nulls. The caller applies the policy. A column its kind can't read raises
+    `ArrowKindError` (`NeedsKernelSplit` for nested columns) by name.
     Exporting rechunks `frame` in place when no cast was needed.
-
-    Parameters
-    ----------
-    path : str
-        the step path, for error messages.
 
     Examples
     --------
     ```python
     ex = extract_frame(df, [Input("income", float), Input("bonus", float | None, NullPolicy.OPTIONAL)])
     ex.columns["income"].values   # float64, read-only
+    ex.columns["bonus"].validity  # bool mask, or None without nulls
     ```
     """
-    check_required(frame, inputs, path)
-    names = frame.columns
-    absent = [d.name for d in inputs if d.name not in names]
-    if absent:
-        # An absent column is an all-null one, so it takes the same fill/mask path.
-        frame = frame.with_columns(pl.lit(None).alias(name) for name in absent)
-        names = frame.columns
-    sp = _schema_plan(tuple(inputs), tuple(names), tuple(frame.dtypes))
-    kernel_frame = cast_frame(frame, sp.casts) if sp.casts else frame
+    casts, fp = _schema_plan(tuple(inputs), tuple(frame.columns), tuple(frame.dtypes))
+    kernel_frame = cast_frame(frame, casts) if casts else frame
     columns: dict[str, ExtractedColumn] = {}
-    fp = sp.frame_plan
-    if fp is None:
-        return ExtractedFrame(columns, kernel_frame)
-    view = _checkout(fp)
+    views = _local.__dict__.setdefault("views", {})
+    # Popped while in use, so a re-entrant call on the same thread gets its own.
+    view = views.pop(fp, None) or FrameView(fp)
     try:
         view.bind(kernel_frame)
         values, masks = view.columns()
-        everywhere = None
-        for decl, x, nulls, (kind, _) in zip(inputs, values, masks, fp.places):
-            mask = nulls
-            if decl.null_policy is not NullPolicy.OPTIONAL:
-                mask = None
-            elif nulls is None:
-                if everywhere is None:
-                    everywhere = np.ones(len(x), bool)
-                    everywhere.flags.writeable = False
-                mask = everywhere
-            cats = view.dictionary(decl.name) if kind == FeatureKind.CODE else None
-            columns[decl.name] = ExtractedColumn(decl.name, x, mask, sp.plans[decl.name], cats, nulls is not None)
+        for decl, x, mask in zip(inputs, values, masks):
+            columns[decl.name] = ExtractedColumn(x, mask)
     finally:
-        _checkin(fp, view)
+        view.release()
+        views[fp] = view
     return ExtractedFrame(columns, kernel_frame)

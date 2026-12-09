@@ -6,7 +6,7 @@ from typing import Any, Literal, Mapping, Sequence, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from decikit._utils.optional_imports import wrap_import_errors
+from decikit._utils.optional_imports import read_document, wrap_import_errors
 from decikit.types.variables import MISSING_VALUE, SpecialValue
 
 Category = str | int | float
@@ -52,16 +52,9 @@ class _Document(BaseModel):
         Bins.load("bins/income.json") == bins   # True after bins.save(...)
         ```
         """
-        if isinstance(source, Mapping):
-            return cls.model_validate(source)
         if isinstance(source, str) and source.lstrip().startswith("{"):
             return cls.model_validate_json(source)
-        path = Path(source)
-        if path.suffix in (".yaml", ".yml"):
-            with wrap_import_errors():
-                import yaml
-            return cls.model_validate(yaml.safe_load(path.read_text()))
-        return cls.model_validate_json(path.read_text())
+        return cls.model_validate(source if isinstance(source, Mapping) else read_document(Path(source)))
 
 
 class Bin(_Document):
@@ -232,6 +225,24 @@ class Bins(_Document):
             raise ValueError(f"{len(self.bins)} bins but {len(woe)} WOE values")
         return self.model_copy(update={"bins": tuple(b.model_copy(update={"woe": float(w)})
                                                      for b, w in zip(self.bins, woe))})
+
+
+def _values(bins: Bins, to: str) -> list[Any]:
+    """What each bin maps to, in bin order."""
+    if to == "index":
+        return list(range(len(bins.bins)))
+    if to == "bin":
+        return list(bins.labels)
+    if to == "woe":
+        unfitted = [label for label, b in zip(bins.labels, bins.bins) if b.woe is None]
+        if unfitted:
+            raise ValueError(f"bins {unfitted} have no WOE; fit them with fit_bins(feature, target), or use to='index'")
+        return [b.woe for b in bins.bins]
+    raise ValueError(f"to must be 'woe', 'bin' or 'index', not {to!r}")
+
+
+def _missing_index(bins: Bins) -> int | None:
+    return next((i for i, b in enumerate(bins.bins) if b.special is not None and b.special.code is None), None)
 
 
 def _edge(x: float | None, side: Literal["lower", "upper"]) -> str:

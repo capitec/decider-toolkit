@@ -325,7 +325,7 @@ risky.py:17: warning DCD001 wall_clock: loan/stamp reads time.time(); a wall-clo
 risky.py:21: warning DCD101 int64_overflow: loan/scaled: principal * factor is a product in int64, which wraps silently
     fix: bound the operands, or compute in float64 (exact to 2**53)
 risky.py:12: warning DCD103 bare_round: loan/instalment: round(principal * (1 + rate) / months, 2) rounds differently in Python and compiled modes on .xx5
-    fix: use decikit.ops.decimal.round(x, n, Rounding.HALF_UP)
+    fix: use decikit.types.decimal.round(x, n, Rounding.HALF_UP)
 risky.py:7: warning DCD104 division_by_variable: loan/affordability: debt / income divides by income, which may be zero
     fix: guard it (`if b != 0`), use max(b, eps), or bound the param with gt=0
 risky.py:12: warning DCD104 division_by_variable: loan/instalment: principal * (1 + rate) / months divides by months, which may be zero

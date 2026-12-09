@@ -55,7 +55,7 @@ afford/affordable ('affordability_ratio',) ('affordable',)
 
 1. `describe(pipeline)` returns every node with its path, inputs and outputs, plus the edges between them. It is a pydantic model, so `model_dump_json()` gives the form editors read.
 2. `pipeline.session(df)` opens a `Session`. Each command runs synchronously and returns the `Checkpoint` it stopped at, or `None` when the run is over.
-3. `break_at` takes a node path, a path prefix, or a predicate on the checkpoint. `step()` moves one node, `step_into()` enters a branch arm or loop iteration, `rewind(path)` goes back.
+3. `break_at` takes a node path, a path prefix, or a predicate on the checkpoint. `pipeline.walk()` lists the paths of a pipeline's steps, parents first; `replace` and `delete` take the same paths. `step()` moves one node, `step_into()` enters a branch arm or loop iteration, `rewind(path)` goes back.
 4. `value(name)` reads a column as a polars Series, and `value("name@path")` reads the version one node wrote. `set` overrides a value from here on, and the override is recorded as produced by `override@<path>`.
 5. `output()` is the frame `run` would have returned, with overrides applied.
 
@@ -73,9 +73,6 @@ s.value("disposable_income")    # KeyError: computed inside the fused kernel and
 ## Editing mid-run
 
 `s.replace(path, new_step)` and `s.delete(path)` swap code while the session is open and re-run only what the change affects. `s.reload(edited_pipeline)` does the same for a whole edited pipeline, which suits a notebook.
-
-!!! warning "Steps that update an input column"
-    `replace`, `delete` and `reload` refuse a pipeline in which a step reads and rewrites one of its own input columns. Compute the value in a step first and the edit works.
 
 ## Testing a flow
 

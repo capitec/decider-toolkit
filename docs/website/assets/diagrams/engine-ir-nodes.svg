@@ -45,10 +45,4 @@
 <text x="694" y="424" font-size="13" fill="#1e3a8a">each: IRNode</text>
 <text x="694" y="444" font-size="13" fill="#1e3a8a">accumulate: CallNode or None</text>
 <text x="694" y="464" font-size="13" fill="#1e3a8a">params, hoist: hoisted child params</text>
-<rect x="20" y="390" width="300" height="100" rx="10" fill="#fee2e2" stroke="#dc2626" stroke-width="1.5"/>
-<text x="34" y="414" font-size="15" font-weight="600" fill="#7f1d1d">FiniteStateMachineNode</text>
-<line x1="20" y1="424" x2="320" y2="424" stroke="#dc2626" stroke-width="1.5"/>
-<text x="34" y="444" font-size="13" fill="#7f1d1d">transition_function: CallNode</text>
-<text x="34" y="464" font-size="13" fill="#7f1d1d">child_sequences: tuple of IRNode</text>
-<text x="34" y="484" font-size="13" fill="#7f1d1d">declared, never built or resolved</text>
 </svg>

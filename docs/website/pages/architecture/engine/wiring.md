@@ -6,12 +6,12 @@ and the step after the branch wants whichever arm each row took. Wiring settles 
 `resolve(ir)` binds every read to one `NodeVersion`, a single written value of a name, and checks the result.
 The output is a `Plan`, which every [runner](runners.md) and the [compiler](compile.md) execute.
 
-The code lives in `decikit/_engine/wiring/`:
+The code lives in `decikit/pipeline/_engine/wiring/`:
 
 | File | Holds |
 |---|---|
 | `resolve.py` | `resolve`, the `_Resolver` walk and its `_Scope`, every wiring error |
-| `plan.py` | `NodeVersion`, `Call`, `Sequence`, `Branch` and `Merge`, `Loop` and `Carry`, `ScatterGather`, `FiniteStateMachine`, `Plan` |
+| `plan.py` | `NodeVersion`, `Call`, `Sequence`, `Branch` and `Merge`, `Loop` and `Carry`, `ScatterGather`, `Plan` |
 
 ## The rule
 
@@ -65,7 +65,7 @@ merge limit v7 prior None arms ['v5', 'v6']
 
 ## The data structures
 
-All of these are in `decikit/_engine/wiring/plan.py`.
+All of these are in `decikit/pipeline/_engine/wiring/plan.py`.
 
 `NodeVersion(id, name, producer, annotation)` is one written value. `producer` is the origin path of the node that
 wrote it, or `None` for a pipeline input column. A branch's merged value is produced by the branch path, a loop's
@@ -136,8 +136,6 @@ For each node the walk does this:
   the body left. The carried version is moved to the end of its chain, after the body's versions.
 - A `ScatterGatherNode` reads its list column (as `list[dict]`), makes a synthetic version for each name the body
   reads but never writes (the item's fields), walks the body in a child scope, and writes its output.
-
-`FiniteStateMachineNode` is not handled: `resolve` raises `TypeError: can't resolve FiniteStateMachineNode`.
 
 After the walk, `finish` builds the outputs and checks the drops.
 
@@ -368,9 +366,9 @@ An `each` reads its list column and writes its output. So `relabel(reads={"items
 ## Where wiring fails, and when
 
 Every check runs at `resolve`, so at `Engine.bind`, `Step.compile`, `Step.run` and `Step.session`, before any data
-is read. Every error is a `WiringError` (a `ValueError` and a `DecikitError`) naming the node path, except two:
+is read. Every error is a `WiringError` (a `ValueError` and a `DecikitError`) naming the node path, except one:
 an `Item` field that is itself a list or struct, in a `Columnar[Item]` or `Struct[Item]` input, is a `TypeError`
-naming the Python spelling to use instead; and a `FiniteStateMachineNode` is a `TypeError`. A typo that is only
+naming the Python spelling to use instead. A typo that is only
 similar is a `UserWarning`. The [branches, loops and frames guide](../../guides/pipeline/branches-loops-frames.md) shows how
 users meet these errors.
 

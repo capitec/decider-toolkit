@@ -9,7 +9,7 @@ import sys
 import time
 
 from decikit.pipeline import TreeConfig, flow
-from decikit._engine import FusedEngine
+from decikit.pipeline._engine import FusedEngine
 
 
 def tree(n: int, part_outputs: int | None = 64) -> TreeConfig:

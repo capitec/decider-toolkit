@@ -5,8 +5,7 @@ import pytest
 from decikit.pipeline.steps import branch, flow, step
 from decikit.pipeline._engine.params import param
 from decikit.pipeline._engine import InterpretedEngine
-from decikit.pipeline._engine.debug import (NodeFinished, NodeVisited, Overridden, ParamsValidated, Paused, RunFinished,
-                                  SetValue)
+from decikit.pipeline._engine.debug import NodeFinished, NodeVisited, Overridden, ParamsValidated, Paused, RunFinished
 from decikit.pipeline._engine.run.runners import InterpretedRunner
 from decikit.analytics.trees import TreeConfig
 
@@ -241,6 +240,31 @@ def test_rewind_reruns_downstream_with_the_current_values():
     assert paths(s, Paused)[-1] == ("affordability_ratio", "rewind")
 
 
+@pytest.mark.parametrize("mode", ["interpreted", "stepped"])
+@pytest.mark.parametrize("path", ["repaid/repay/pay", "repaid/repay/unpaid", "repaid/repay"])
+def test_rewind_into_a_loop_body_starts_the_loop_over(mode, path):
+    from decikit.pipeline.steps import loop
+
+    @step(output="balance")
+    def opening(loan: float) -> float:
+        return loan
+
+    def unpaid(balance: float) -> bool:
+        return balance > 0.0
+
+    @step(output="balance")
+    def pay(balance: float, payment: float) -> float:
+        return balance - payment
+
+    repaid = flow(opening, loop(unpaid, pay, carries=["balance"], max_iterations=10, name="repay"), name="repaid")
+    df = pl.DataFrame({"loan": [50.0, 50.0, 0.0], "payment": [20.0, 20.0, 20.0]})
+    s = repaid.session(df, engine=mode)
+    s.resume()
+    s.rewind(path)
+    s.resume()
+    assert s.output()["balance"].to_list() == repaid.run(df)["balance"].to_list() == [-10.0, -10.0, 0.0]
+
+
 def test_rewind_to_an_unknown_path_is_an_error_and_changes_nothing():
     s = pipeline.session(FRAME)
     s.break_at("affordability_ratio")
@@ -271,12 +295,6 @@ def test_an_error_is_logged_and_ends_the_run():
     assert s.events[-1].path == "boom"
     with pytest.raises(RuntimeError, match="error"):
         s.resume()
-
-
-def test_apply_dispatches_a_command():
-    s = pipeline.session(FRAME)
-    s.apply(SetValue("net_income", 5000.0))
-    assert s.value("net_income").to_list() == [5000.0] * 3
 
 
 class OnlyCalls:

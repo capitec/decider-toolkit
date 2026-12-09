@@ -101,6 +101,9 @@ term                        SequentialStep
 term/term_cap               FunctionStep
 term/cap_by_income          FunctionStep
 term/by_sector              BranchStep
+term/by_sector/is_private   FunctionStep
+term/by_sector/cap_private  FunctionStep
+term/by_sector/cap_public   FunctionStep
 risk_tree                   TreeConfig
 """
 
@@ -144,7 +147,7 @@ def _listing(node, depth=0):
         yield from _listing(child, depth + 1)
 
 
-def test_walk_shows_the_authoring_tree():
+def test_walk_lists_every_named_step():
     expected = [line.split(None, 2) for line in WALK.strip().splitlines()]
     actual = list(pipeline.walk())
     assert [(p, type(s).__name__) for p, s in actual] == [(e[0], e[1]) for e in expected]

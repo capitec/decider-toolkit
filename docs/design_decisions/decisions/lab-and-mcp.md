@@ -4,7 +4,7 @@ Read this before changing decision tracing, step ids, datasets, the experiment r
 
 ## A trace event is one int64 written in the kernel; names are joined in Python
 
-- A traced kernel writes one packed envelope per call into one flat buffer; paths, sources and ids sit in a `StepTable` joined at drain time. Strings never enter a kernel.
+- A traced kernel writes one packed envelope per call into one flat buffer; paths, sources and ids sit in the run's step table, a tuple of origins, joined at drain time. Strings never enter a kernel.
 - Why: the write costs ~0.8 ns/event; one shared buffer cost under 3% on `run(record)`, a column per step cost 6x more.
 - Not: per-step trace columns or live Python callbacks per node (they force the Python fallback).
 - See: [experiment](../experiments/trace-capture-cost.md), `docs/architecture/engine/trace.md`

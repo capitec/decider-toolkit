@@ -7,10 +7,10 @@ from __future__ import annotations
 
 import collections
 import sys
-import threading
 
-_LOCK = threading.Lock()
-_CLASSES: dict[tuple[str, ...], type] = {}
+from decikit.pipeline._engine.concurrency import Cache, once
+
+_CLASSES = Cache()
 _PREFIX = "Bundle"
 
 
@@ -46,15 +46,13 @@ def bundle_class(fields: tuple[str, ...]) -> type:
     ```
     """
     fields = tuple(fields)
-    cls = _CLASSES.get(fields)
-    if cls is None:
-        with _LOCK:
-            cls = _CLASSES.get(fields)
-            if cls is None:
-                cls = collections.namedtuple("Params", fields, module=__name__)
-                cls.__qualname__ = _encode(fields)
-                setattr(sys.modules[__name__], cls.__qualname__, cls)
-                _CLASSES[fields] = cls
+    return once(_CLASSES, fields, lambda: _make(fields))
+
+
+def _make(fields: tuple[str, ...]) -> type:
+    cls = collections.namedtuple("Params", fields, module=__name__)
+    cls.__qualname__ = _encode(fields)
+    setattr(sys.modules[__name__], cls.__qualname__, cls)
     return cls
 
 

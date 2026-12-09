@@ -8,7 +8,7 @@ import typing as t
 from pathlib import Path
 
 from ._store import ConfigStore
-from ._versions import Version, VersionedConfig
+from ._versions import _CANONICAL, Version, VersionedConfig
 
 
 class JsonFileStore(ConfigStore):
@@ -32,15 +32,7 @@ class JsonFileStore(ConfigStore):
         root = Path(self.basepath)
         if not root.is_dir():
             return []
-        found = []
-        for entry in root.iterdir():
-            try:
-                version = Version.parse(entry.name)
-            except ValueError:
-                continue  # not a version directory, e.g. an unfinished write
-            if entry.is_dir():
-                found.append(version)
-        return sorted(found)
+        return sorted(Version.parse(e.name) for e in root.iterdir() if _CANONICAL.fullmatch(e.name) and e.is_dir())
 
     def read(self, version: str | Version) -> VersionedConfig:
         version = Version.parse(version)

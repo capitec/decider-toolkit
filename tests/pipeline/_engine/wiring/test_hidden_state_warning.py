@@ -7,7 +7,7 @@ import pytest
 from decikit.pipeline._engine.run import Engine, InterpretedEngine
 from decikit.exceptions import HiddenStateWarning
 from decikit.pipeline.steps import allow_fallback, flow, step
-from decikit.pipeline._engine.run.hidden import warn_hidden_state
+from decikit.pipeline._engine.run.engines import warn_hidden_state
 from decikit.exceptions import EngineError
 
 

@@ -5,6 +5,7 @@ import pytest
 
 from decikit.pipeline.steps import branch, flow, frame_step, loop, step
 from decikit.pipeline._engine.wiring import Branch, Call, Loop, Sequence, resolve
+from decikit.pipeline._engine.wiring.plan import walk
 from decikit.pipeline._engine import to_ir
 from decikit.exceptions import WiringError
 from decikit.types.decimal import Decimal
@@ -42,6 +43,16 @@ def test_a_branch_condition_may_be_a_column_name():
     (cond_read,) = fork.condition.reads
     assert cond_read.name == "on_card" and cond_read.producer is None
     assert {i.name for i in plan.inputs} == {"requested_term", "on_card"}
+
+
+def test_walk_visits_every_call_in_execution_order():
+    def more(term_cap: float) -> bool:
+        return term_cap > 60.0
+
+    pipeline = flow(term_cap, branch(is_private, cap_private, cap_public, modifies=["term_cap"], name="by"),
+                    loop(more, cap_public, carries=["term_cap"], max_iterations=3, name="trim"))
+    plan = resolve(pipeline)
+    assert [r for r in walk(plan.root) if isinstance(r, Call)] == list(plan.calls)
 
 
 def test_interface_of_a_branch_reads_a_column_name_condition():

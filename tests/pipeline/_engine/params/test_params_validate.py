@@ -6,7 +6,7 @@ import pytest
 from decikit.pipeline._engine.params import param
 from decikit.pipeline._engine.ir.decls import ParamDecl
 from decikit.pipeline._engine.params import (
-    NodeParams, ParamsCache, ParamsError, Status, bundle_class, check_namespaces, document_key, harvest,
+    NodeParams, ParamsCache, ParamsError, bundle_class, check_namespaces, document_key, harvest,
     record_shared_type, validate_node,
 )
 
@@ -35,14 +35,14 @@ def test_a_node_reads_its_params_from_its_nested_path():
     node = node_for("term/cap_by_income", cap_by_income)
     doc = {"shared": {"base_rate": 7.0}, "term": {"cap_by_income": {"cap": 36.0}}}
     result = validate_node(node, doc)
-    assert result.status is Status.OK
+    assert result.errors == ()
     assert result.bundle == (36.0, 7.0)
     assert result.bundle._fields == ("cap", "base_rate")
 
 
 def test_missing_keys_fall_back_to_the_nodes_own_defaults():
     result = validate_node(node_for("term/cap_by_income", cap_by_income), {})
-    assert result.status is Status.OK
+    assert result.errors == ()
     assert result.bundle == (48.0, 5.0)
 
 
@@ -56,18 +56,18 @@ def test_each_node_gets_only_its_own_params_not_its_siblings():
 
 def test_a_misspelled_param_is_invalid_with_a_suggestion():
     result = validate_node(node_for("cap", cap_by_income), {"cap": {"capp": 12.0}})
-    assert result.status is Status.INVALID
+    assert result.errors
     assert result.errors == ("cap: unknown param 'capp'; did you mean 'cap'?",)
 
 
 def test_a_shared_param_set_under_the_nodes_own_entry_is_invalid():
     result = validate_node(node_for("cap", cap_by_income), {"cap": {"base_rate": 1.0}})
-    assert result.status is Status.INVALID
+    assert result.errors
 
 
 def test_a_non_mapping_node_entry_is_invalid():
     result = validate_node(node_for("term/cap", cap_by_income), {"term": 3})
-    assert result.status is Status.INVALID
+    assert result.errors
 
 
 # --- shared params --------------------------------------------------------------
@@ -81,8 +81,8 @@ def test_two_nodes_may_put_different_defaults_and_bounds_on_one_shared_key():
     assert validate_node(cap, {}).bundle.base_rate == 5.0
     assert validate_node(fee_node, {"pricing": {}, "shared": {"base_rate": 7.5}}).bundle.base_rate == 7.5
     too_high = {"shared": {"base_rate": 8.5}}
-    assert validate_node(cap, too_high).status is Status.OK
-    assert validate_node(fee_node, too_high).status is Status.INVALID
+    assert validate_node(cap, too_high).errors == ()
+    assert validate_node(fee_node, too_high).errors
 
 
 def test_a_shared_type_conflict_names_both_nodes():
@@ -120,14 +120,14 @@ def test_on_invalid_is_recorded_on_the_param_decl():
 
 def test_on_invalid_error_raises_naming_the_node_path_and_param():
     result = validate_node(_policy_node("error"), BAD)
-    assert result.status is Status.INVALID and result.bundle is None
+    assert result.errors and result.bundle is None
     with pytest.raises(ParamsError, match=r"\(affects 10 rows\).*\nterm/f: param 'cap'"):
         result.check(rows=10)
 
 
 def test_on_invalid_warn_records_a_warning_and_uses_the_default():
     result = validate_node(_policy_node("warn"), BAD)
-    assert result.status is Status.OK
+    assert result.errors == ()
     assert result.bundle.cap == 48.0
     assert result.warnings == (
         "term/f: param 'cap': Input should be less than or equal to 60 (got 99.0); using the default",
@@ -136,7 +136,7 @@ def test_on_invalid_warn_records_a_warning_and_uses_the_default():
 
 def test_on_invalid_default_uses_the_default_silently():
     result = validate_node(_policy_node("default"), BAD)
-    assert (result.status, result.bundle.cap, result.warnings) == (Status.OK, 48.0, ())
+    assert (result.errors, result.bundle.cap, result.warnings) == ((), 48.0, ())
 
 
 def test_a_valid_value_is_kept_whatever_the_policy():
@@ -152,7 +152,7 @@ def test_a_missing_required_param_is_invalid():
 
     node = node_for("f", f)
     missing = validate_node(node, {})
-    assert missing.status is Status.INVALID
+    assert missing.errors
     assert missing.errors == ("f: param 'floor' is required but missing",)
     assert validate_node(node, {"f": {"floor": 3.0}}).bundle.floor == 3.0
 
@@ -203,9 +203,9 @@ def test_an_unseen_document_is_unknown_then_cached():
     cache, node = ParamsCache(), node_for("term/cap", cap_by_income)
     doc = {"term": {"cap": {"cap": 36.0}}}
     key = document_key(doc)
-    assert cache.status(key, "term/cap") is Status.UNKNOWN
+    assert cache.get(key, "term/cap") is None
     first = cache.validate(key, doc, node)
-    assert cache.status(key, "term/cap") is Status.OK
+    assert cache.get(key, "term/cap").errors == ()
     assert cache.validate(key, doc, node) is first
 
 
@@ -224,7 +224,7 @@ def test_an_invalid_result_is_cached_as_invalid():
     cache, node = ParamsCache(), _policy_node("error")
     key = document_key(BAD)
     cache.validate(key, BAD, node)
-    assert cache.status(key, "term/f") is Status.INVALID
+    assert cache.get(key, "term/f").errors
 
 
 def test_an_unknown_param_with_no_close_match_lists_the_nodes_params():

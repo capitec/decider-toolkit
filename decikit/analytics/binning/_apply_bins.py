@@ -6,7 +6,7 @@ import polars as pl
 from decikit._utils.function_dispatch import decikit_function
 from decikit.analytics._pandas import series_from_pandas
 from decikit.pipeline.steps.scorecard import BinsStep
-from decikit.types.bins import Bin, Bins, NanHandling
+from decikit.types.bins import Bin, Bins, NanHandling, _missing_index, _values
 from decikit.types.data_frame import Expr, PandasSeries, PolarsSeries
 
 To = Literal["woe", "bin", "index"]
@@ -141,25 +141,6 @@ def _apply_bins_pandas(
 # ----------------------------------------------------------------------------
 # Core Functions
 # ----------------------------------------------------------------------------
-
-
-def _values(bins: Bins, to: To) -> list[Any]:
-    """What each bin maps to, in bin order."""
-    if to == "index":
-        return list(range(len(bins.bins)))
-    if to == "bin":
-        return list(bins.labels)
-    if to == "woe":
-        unfitted = [b.label for b in bins.bins if b.woe is None]
-        if unfitted:
-            raise ValueError(f"bins {unfitted} have no WOE; fit them with fit_bins(feature, target), "
-                             "or use to='bin' or to='index'")
-        return [b.woe for b in bins.bins]
-    raise ValueError(f"to must be 'woe', 'bin' or 'index', not {to!r}")
-
-
-def _missing_index(bins: Bins) -> int | None:
-    return next((i for i, b in enumerate(bins.bins) if b.special is not None and b.special.code is None), None)
 
 
 def _numeric(bins: Bins) -> bool:

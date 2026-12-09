@@ -7,7 +7,7 @@ import polars as pl
 import pytest
 from numba.core import event
 
-from decikit.pipeline.steps import flow, step
+from decikit.pipeline.steps import each, flow, step
 from decikit.pipeline._engine.debug import Edited, Paused, ReloadFailed
 from decikit.pipeline._engine.debug.hot import ModuleWatcher
 
@@ -57,6 +57,28 @@ def test_a_rebuilt_but_identical_pipeline_changes_nothing():
     # New function object, same content: nothing to do.
     assert s.reload(flow(disposable_income, step(ratio_rebuilt, name="ratio", output="ratio"), headroom)) is None
     assert len(s.events) == n
+
+
+ITEMS = FRAME.with_columns(items=pl.Series([[{"weight": 1.0}], [{"weight": 2.0}, {"weight": 3.0}]]))
+
+
+def with_items(factor: float):
+    def doubled(weight: float) -> float:
+        return weight * factor
+
+    return flow(disposable_income, each("items", flow(doubled, name="item"), name="items", output="weighed"))
+
+
+@pytest.mark.parametrize("mode", ("interpreted", "stepped", "fused"))
+def test_a_rebuilt_each_reloads_only_the_step_changed_inside_it(mode):
+    s = with_items(2.0).session(ITEMS, engine=mode)
+    s.resume()
+    n = len(s.events)
+    assert s.reload(with_items(2.0)) is None and len(s.events) == n
+    s.reload(with_items(5.0))
+    assert [e for e in s.events[n:] if isinstance(e, Edited)] == [Edited("replace", "items/item/doubled")]
+    s.resume()
+    assert s.output().equals(with_items(5.0).run(ITEMS))
 
 
 def test_inserting_and_deleting_steps_are_add_and_delete_edits():

@@ -17,7 +17,7 @@ import numpy as np
 import polars as pl
 
 from decikit.pipeline import Engine, flow, loop, step
-from decikit.ops import Columnar
+from decikit.types import Columnar
 
 ITEMS = int(sys.argv[1]) if len(sys.argv) > 1 else 9
 ORDERS = int(sys.argv[2]) if len(sys.argv) > 2 else 100

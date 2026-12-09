@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import contextlib
-import dataclasses
 import importlib
 import importlib.util
 import os
@@ -9,48 +8,6 @@ import pkgutil
 import sys
 import types
 from typing import Any
-
-from pydantic import BaseModel
-
-from decikit.pipeline._engine.compile.fingerprint import fingerprint
-from decikit.pipeline._engine.ir.nodes import CallNode
-from decikit.pipeline._engine.wiring.plan import Call, Plan
-
-# Fields holding a node's children, which get their own checkpoints and keys.
-_CHILDREN = ("origin", "children_", "condition", "arms", "body")
-
-
-def keys(plan: Plan, steps: dict) -> list[tuple[str, str, Any]]:
-    """Every checkpoint of `plan` in order, as `(when, path, content)`; equal prefixes compute equal values."""
-    from decikit.pipeline._engine.debug.edit import _order
-
-    order, spans = _order(plan.root)
-    by_path = {r.node.origin.path: r for r in spans}
-    own = {p: _key(r, steps.get(p)) for p, r in by_path.items()}
-    return [(when, path, own[path]) for when, path in order]
-
-
-def same(a: Any, b: Any) -> bool:
-    # A value without a plain `==` (an array, a frame) counts as changed.
-    try:
-        return bool(a == b)
-    except Exception:
-        return False
-
-
-def _key(r: Any, step: Any) -> Any:
-    node = r.node
-    reads = isinstance(r, Call) and r.reads is not None and tuple((v.name, v.producer) for v in r.reads)
-    if isinstance(step, BaseModel):
-        # A config's IR holds addresses rebuilt on every load, so key it by its data and its class's code.
-        cls = type(step)
-        code = tuple(fingerprint(f) for c in cls.__mro__[:cls.__mro__.index(BaseModel)]
-                     for f in vars(c).values() if isinstance(f, types.FunctionType))
-        return cls.__qualname__, step.model_dump_json(), step.reads, step.writes, code, reads
-    if isinstance(node, CallNode):
-        return (node.kind, fingerprint(node.fn), node.reference and fingerprint(node.reference), node.inputs,
-                node.outputs, tuple((p, p.default) for p in node.params), node.consts, node.nogil, reads)
-    return type(node).__name__, *(getattr(node, f.name) for f in dataclasses.fields(node) if f.name not in _CHILDREN)
 
 
 class ModuleWatcher:

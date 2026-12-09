@@ -8,15 +8,18 @@ bool and a nulled field cost a vectorised pass.
 from __future__ import annotations
 
 from functools import lru_cache
+from typing import NamedTuple
 
 import numpy as np
 import polars as pl
 
 from decikit.pipeline._engine.boundary._arrow._shim import GET_STRING_ADDR, lib
 from decikit.pipeline._engine.boundary._arrow.kernels import string_spans
-from decikit.pipeline._engine.boundary._arrow.plan import ArrowImportError, FramePlan
+from decikit.pipeline._engine.boundary._arrow.plan import FramePlan
 from decikit.pipeline._engine.boundary._arrow.view import FrameView, _Borrowed
+from decikit.pipeline._engine.boundary.errors import ArrowImportError
 from decikit.pipeline._engine.boundary.whole import refuse
+from decikit.pipeline._engine.compile.rows import NULL_STR, item_at, null_item
 from decikit.types.text._numba import SPAN_DTYPE, span_array
 
 # nanoarrow storage types (enum values are API): the list kinds, by offset width.
@@ -29,7 +32,7 @@ _FIELD_DTYPE = {13: np.dtype(np.float64), 12: np.dtype(np.float32),
 _STRING = (14, 35, 41)
 
 
-class Nested:
+class Nested(NamedTuple):
     """One `list<struct<...>>` column's flat field arrays and per-row bounds.
 
     `fields[k]` is field `k` of the whole column; row `i` owns
@@ -37,13 +40,10 @@ class Nested:
     view, so it must outlive them.
     """
 
-    __slots__ = ("fields", "starts", "stops", "view")
-
-    def __init__(self, fields: list[np.ndarray], starts: list[int], stops: list[int], view: FrameView):
-        self.fields = fields
-        self.starts = starts
-        self.stops = stops
-        self.view = view
+    fields: list[np.ndarray]
+    starts: list[int]
+    stops: list[int]
+    view: FrameView
 
 
 @lru_cache(maxsize=64)
@@ -82,11 +82,13 @@ def read_nested(series: pl.Series, schema, dtypes, optional) -> Nested | None:
         view.bind(series.to_frame(series.name))
     except ArrowImportError:
         return None
+    nested = None
     try:
-        return _read(view, series.name, schema, dtypes, optional, index)
-    except Exception:
-        view.release()
-        raise
+        nested = _read(view, series.name, schema, dtypes, optional, index)
+    finally:
+        if nested is None:
+            view.release()
+    return nested
 
 
 def _read(view, name, schema, dtypes, optional, index) -> Nested | None:
@@ -94,7 +96,6 @@ def _read(view, name, schema, dtypes, optional, index) -> Nested | None:
     offset_dtype = _OFFSET_DTYPE.get(lib.sm_view_storage_type(top))
     struct = lib.sm_view_child(top, 0)
     if offset_dtype is None or not struct or lib.sm_view_storage_type(struct) != _STRUCT:
-        view.release()
         return None
     n, top_offset = lib.sm_view_length(top), lib.sm_view_offset(top)
     offsets = _buffer(top, 1, top_offset, n + 1, offset_dtype, view)
@@ -107,13 +108,11 @@ def _read(view, name, schema, dtypes, optional, index) -> Nested | None:
     if count and lib.sm_view_null_count(struct):
         valid = _validity(struct, lib.sm_view_offset(struct) + base, count, view)
         if not valid.all():
-            view.release()
             return None
     fields = []
     for (field, _), dtype, opt in zip(schema, dtypes, optional):
         x = _field(lib.sm_view_child(struct, index[field]), dtype, opt, field, base, count, starts, view)
         if x is None:
-            view.release()
             return None
         fields.append(x)
     if lib.sm_view_null_count(top):
@@ -136,8 +135,6 @@ def _field(child, dtype: np.dtype, optional: bool, name: str, base: int, count: 
     if valid is not None and valid.all():
         valid = None   # every null the column has is in a row outside this slice
     if valid is not None and not optional:
-        from decikit.pipeline._engine.compile.rows import null_item
-
         raise null_item(name, int(np.argmin(valid)), starts)
     if storage == 2:
         x = _bits(child, 1, at, count, view).astype(dtype)
@@ -148,8 +145,6 @@ def _field(child, dtype: np.dtype, optional: bool, name: str, base: int, count: 
             if valid is not None:
                 bad &= valid
             if bad.any():
-                from decikit.pipeline._engine.compile.rows import item_at
-
                 k = int(bad.argmax())
                 raise refuse(f"field '{name}' in {item_at(k, starts)}", float(x[k]))
         if x.dtype != dtype:
@@ -164,8 +159,6 @@ def _spans(child, storage: int, optional: bool, name: str, base: int, count: int
     if not optional and lib.sm_view_null_count(child):
         valid = _validity(child, lib.sm_view_offset(child) + base, count, view)
         if not valid.all():
-            from decikit.pipeline._engine.compile.rows import NULL_STR, null_item
-
             raise null_item(name, int(np.argmin(valid)), starts, NULL_STR)
     pairs = np.empty((count, 2), np.int64)
     # The strings stay where Arrow put them; only the addresses are gathered. nanoarrow's

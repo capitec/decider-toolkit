@@ -10,9 +10,9 @@ import polars as pl
 
 from decikit.types.nested import struct_item
 from decikit.pipeline._engine.compile.njit import numpy_dtype
-from decikit.pipeline._engine.compile.structs import struct_dtype, struct_schema
+from decikit.pipeline._engine.compile.structs import struct_dtype
 from decikit.pipeline._engine.ir.decls import base_annotation
-from decikit.pipeline._engine.types import columnar_item
+from decikit.pipeline._engine.types import columnar_item, item_schema
 
 
 def output_dtype(annotation: Any) -> np.dtype:
@@ -30,25 +30,10 @@ def output_dtype(annotation: Any) -> np.dtype:
         return np.dtype(np.int64)
     item = struct_item(base_annotation(annotation))
     if item is not None:
-        return struct_dtype(struct_schema(item))
+        return struct_dtype(item_schema(item))
     if columnar_item(base_annotation(annotation)) is not None:
         return np.dtype(np.int64)
     return numpy_dtype(base_annotation(annotation))
-
-
-def literal_choices(annotation: Any) -> tuple[str, ...] | None:
-    """The values of a `Literal` of strings, else `None`.
-
-    A row node's output declared `Literal["low", "high"]` is returned by its
-    compiled `fn` as the index of the value (-1 for null) and stored as the
-    string; its `reference` returns the string itself.
-
-    >>> literal_choices(typing.Literal["low", "high"]), literal_choices(str)
-    (('low', 'high'), None)
-    """
-    if typing.get_origin(annotation) is typing.Literal and all(isinstance(a, str) for a in typing.get_args(annotation)):
-        return typing.get_args(annotation)
-    return None
 
 
 class Lookup:
@@ -74,11 +59,13 @@ def lookup(values: typing.Sequence[Any], dtype: pl.DataType) -> type[Lookup]:
 
 
 def coded_values(annotation: Any) -> tuple[tuple, pl.DataType] | None:
-    """The values and polars type of an output a row node returns as an index, else `None`."""
+    """The values and polars type of an output a row node returns as an index (-1 for null), else `None`."""
     if isinstance(annotation, type) and issubclass(annotation, Lookup):
         return annotation.values, annotation.dtype
-    choices = literal_choices(annotation)
-    return None if choices is None else (choices, pl.String())
+    args = typing.get_args(annotation)
+    if typing.get_origin(annotation) is typing.Literal and all(isinstance(a, str) for a in args):
+        return args, pl.String()
+    return None
 
 
 class CodeTable:
@@ -87,10 +74,8 @@ class CodeTable:
     __slots__ = ("objects", "series", "mutable")
 
     def __init__(self, values: tuple, dtype: pl.DataType):
-        # Filled one by one: `np.array` would turn a tuple of lists into a 2-d array.
-        self.objects = np.empty(len(values) + 1, object)
-        for k, v in enumerate(values):
-            self.objects[k] = v
+        # `np.array` would turn a tuple of lists into a 2-d array.
+        self.objects = np.fromiter((*values, None), object, len(values) + 1)
         self.series = pl.Series((*values, None), dtype=dtype)
         self.mutable = any(isinstance(v, (list, dict)) for v in values)
 

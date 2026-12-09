@@ -4,11 +4,13 @@ import difflib
 import re
 import warnings
 from dataclasses import dataclass, field
-from typing import Any, get_origin, is_typeddict
+from typing import Any, get_origin
+
+from typing_extensions import is_typeddict
 
 from decikit.pipeline._engine.ir.decls import Input, base_annotation
 from decikit.types.nested import struct_item
-from decikit.pipeline._engine.types import columnar_item, decimal_info, item_schema
+from decikit.pipeline._engine.types import columnar_item, decimal_info, decimal_scale, item_schema
 from decikit.pipeline._engine.ir.nodes import (BranchNode, CallNode, IRNode, LoopNode, ScatterGatherNode, SequenceNode,
                                      iter_nodes)
 from decikit.pipeline._engine.wiring.plan import (Branch, Call, Carry, Loop, Merge, Plan, Resolved, ScatterGather, Sequence,
@@ -157,25 +159,20 @@ class _Resolver:
     def same_scale(self, name: str, v: NodeVersion, decl: Input, reader: str) -> None:
         # A Decimal is stored as its int64 at the writer's scale: a reader taking another scale, or
         # a plain number, would read the wrong digits.
-        if base_annotation(decl.annotation) in (None, Any):
+        if base_annotation(decl.annotation) in (None, Any) or decimal_scale(v.annotation) == decimal_scale(decl.annotation):
             return
-        wrote, read = decimal_info(v.annotation), decimal_info(decl.annotation)
-        if (wrote and wrote.scale) != (read and read.scale) or bool(wrote) != bool(read):
-            raise WiringError(
-                f"{reader} reads {name!r} as {_decimal_name(read, decl.annotation)}, but {v.producer} writes it as "
-                f"{_decimal_name(wrote, v.annotation)}. Annotate both the same, and convert in the step that needs the other."
-            )
+        raise WiringError(
+            f"{reader} reads {name!r} as {_type_name(_kind(decl.annotation))}, but {v.producer} writes it as "
+            f"{_type_name(_kind(v.annotation))}. Annotate both the same, and convert in the step that needs the other."
+        )
 
     def same_type(self, name: str, decl: Input, reader: str) -> None:
         # One column arrives as one type, so a reader declaring another would silently get the first's.
-        t = base_annotation(decl.annotation)
-        if t in (None, Any):
+        if base_annotation(decl.annotation) in (None, Any):
             return
-        if (info := decimal_info(decl.annotation)) is not None:
-            t = (t, info.scale)
         # `str`, `Text` and `bytes` are each their own read of one string column.
-        if t is bytes:
-            t = str
+        t = _kind(decl.annotation)
+        t = str if t is bytes else t
         first, ft = self.input_types.setdefault(name, (reader, t))
         if ft != t:
             raise WiringError(
@@ -356,19 +353,17 @@ class _Resolver:
             v = scope.names.get(name)
             if v is None and scope.barrier is not None:
                 v = self.from_barrier(name, scope.barrier, self.annotations.get(name))
-            hidden = self.hidden(name) if v is None else None
-            if hidden is not None:
-                raise WiringError(
-                    f"{label}: emit({spec!r}): {name!r} is only written inside {hidden[1]}. "
-                    f"Emit that version as '{name}@{hidden[0].producer}', or list {name!r} there to pass it on."
-                )
-            near = hint(name, [*scope.names, *self.chains]) if v is None else ""
-            if near:
-                raise WiringError(
-                    f"{label}: emit({spec!r}): no step produces {name!r}.{near} (Input columns pass through "
-                    "to the output without an emit.)"
-                )
             if v is None:
+                if (hidden := self.hidden(name)) is not None:
+                    raise WiringError(
+                        f"{label}: emit({spec!r}): {name!r} is only written inside {hidden[1]}. "
+                        f"Emit that version as '{name}@{hidden[0].producer}', or list {name!r} there to pass it on."
+                    )
+                if near := hint(name, [*scope.names, *self.chains]):
+                    raise WiringError(
+                        f"{label}: emit({spec!r}): no step produces {name!r}.{near} (Input columns pass through "
+                        "to the output without an emit.)"
+                    )
                 # An input column nothing reads: it passes through, and emitting it makes it required.
                 v = self.unbound(name, scope, label, frozenset(), None)
             self.emitted[name] = v
@@ -405,22 +400,24 @@ class _Resolver:
             # A bare emit gives way to a later write of the name, not to an earlier one a branch or loop hid it from.
             final = None if "@" in n else scope.names.get(n)
             outputs[n] = final if final is not None and final.id > v.id else v
-        drops = []
         for where, name in self.drops:
-            if name not in outputs and name in self.chains:
+            if name in outputs:
+                continue
+            if name in self.chains:
                 raise WiringError(
                     f"{where or '<root>'}: drop({name!r}): {name!r} is an internal value, not an input "
                     "column, a final value or an emitted one, so there is nothing in the output to drop."
                 )
-            if name not in outputs and scope.barrier is None:
-                near = suggest(name, [*outputs, *self.chains], TYPO_CUTOFF)
-                if near is not None:
-                    raise WiringError(f"{where or '<root>'}: drop({name!r}): no such value. Did you mean {near!r}?")
+            near = suggest(name, [*outputs, *self.chains], TYPO_CUTOFF) if scope.barrier is None else None
+            if near is not None:
+                raise WiringError(f"{where or '<root>'}: drop({name!r}): no such value. Did you mean {near!r}?")
+        drops = tuple(dict.fromkeys(name for _, name in self.drops))
+        for name in drops:
             outputs.pop(name, None)
-            drops.append(name)
         return Plan(
-            root, tuple(self.calls), tuple(self.versions), tuple(self.inputs.values()), outputs,
-            tuple(dict.fromkeys(drops)), {name: tuple(chain) for name, chain in self.chains.items()},
+            root, tuple(self.calls), tuple(self.versions), tuple(self.inputs.values()), outputs, drops,
+            {name: tuple(chain) for name, chain in self.chains.items()},
+            tuple(n for n, v in self.emitted.items() if v.producer is None and v.id not in self.read and n in outputs),
         )
 
 
@@ -451,13 +448,8 @@ def _reject_nested(path: str, name: str, kind: str, item: Any, plain: str) -> No
 
 def _nested(t: Any) -> bool:
     base = base_annotation(t)
-    if base in (list, dict, set, tuple, frozenset):
-        return True
-    if get_origin(base) in (list, dict, set, tuple, frozenset):
-        return True
-    if columnar_item(base) is not None or struct_item(base) is not None:
-        return True
-    return is_typeddict(base)
+    return ((get_origin(base) or base) in (list, dict, set, tuple, frozenset) or columnar_item(base) is not None
+            or struct_item(base) is not None or is_typeddict(base))
 
 
 def _is_typo(name: str, near: str) -> bool:
@@ -482,7 +474,3 @@ def _type_name(t: Any) -> str:
     if isinstance(t, tuple):
         return f"{t[0].__name__} at scale {t[1]}"
     return getattr(t, "__name__", repr(t))
-
-
-def _decimal_name(info: Any, annotation: Any) -> str:
-    return f"{info.cls.__name__} at scale {info.scale}" if info else _type_name(base_annotation(annotation))

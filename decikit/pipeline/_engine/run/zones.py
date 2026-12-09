@@ -13,6 +13,7 @@ import typing_extensions as te
 from decikit.exceptions import EngineError
 
 from decikit.pipeline._engine.ir.decls import base_annotation
+from decikit.pipeline._engine.types import annotation_cache
 from decikit.pipeline._engine.wiring.plan import Plan
 
 
@@ -23,25 +24,25 @@ def row_steps_only(plan: Plan) -> bool:
     return not any(c.node.kind == "frame" for c in plan.calls)
 
 
-@lru_cache(maxsize=256)
-def _holds(annotation: Any) -> bool:
-    a = base_annotation(annotation)
-    if a is dt.datetime or annotation is None or a in (Any, object):
-        return True
-    if te.is_typeddict(a):
-        return any(_holds(h) for h in te.get_type_hints(a).values())
-    args = typing.get_args(a)
-    if typing.get_origin(a) is typing.Literal:
-        return False
-    return any(_holds(x) for x in args) if args else a in (dict, list, tuple)
-
-
+@annotation_cache
 def holds_datetime(annotation: Any) -> bool:
-    # A bare `dict` or `Any` may hold one.
-    try:
-        return _holds(annotation)
-    except TypeError:
-        return True
+    # A bare `dict` or `Any` may hold one. A TypedDict that holds itself is looked at once.
+    seen, todo = set(), [annotation]
+    while todo:
+        x = todo.pop()
+        a = base_annotation(x)
+        if a is dt.datetime or x is None or a in (Any, object):
+            return True
+        if te.is_typeddict(a):
+            if a not in seen:
+                seen.add(a)
+                todo += te.get_type_hints(a).values()
+        elif typing.get_origin(a) is not typing.Literal:
+            args = typing.get_args(a)
+            if not args and a in (dict, list, tuple):
+                return True
+            todo += args
+    return False
 
 
 def zone_paths(value: Any, path: tuple = (), into: dict | None = None) -> dict[tuple, set]:

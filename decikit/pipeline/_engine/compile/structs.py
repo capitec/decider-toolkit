@@ -7,34 +7,27 @@ through the boundary an ordinary column uses.
 """
 from __future__ import annotations
 
+import functools
 from collections.abc import Mapping
 from typing import Any
 
 import numpy as np
 import polars as pl
 
-from decikit.pipeline._engine.concurrency import Cache, once
-from decikit.pipeline._engine.ir.decls import KIND_DTYPES, Input, NullPolicy, feature_kind
+from decikit.pipeline._engine.ir.decls import KIND_DTYPES, TYPED, Input, NullPolicy, feature_kind
 from decikit.exceptions import MissingInputError
-from decikit.pipeline._engine.types import item_schema
 
 Schema = tuple[tuple[str, Any], ...]
 
-FIELD_TYPES = (float, int, bool)
-_DTYPES = Cache()
 _MISSING = object()
-
-
-def struct_schema(item: Any) -> Schema:
-    """`Item`'s fields in declaration order, as `(name, type)` pairs."""
-    return item_schema(item)
 
 
 def bad_field(schema: Schema) -> tuple[str, Any] | None:
     """The first field of `schema` a record can't hold, as `(name, type)`; `None` when all can."""
-    return next(((name, t) for name, t in schema if t not in FIELD_TYPES), None)
+    return next(((name, t) for name, t in schema if t not in TYPED), None)
 
 
+@functools.cache
 def struct_dtype(schema: Schema) -> np.dtype:
     """The record dtype of `schema`, one per distinct field name/type sequence.
 
@@ -44,11 +37,6 @@ def struct_dtype(schema: Schema) -> np.dtype:
     struct_dtype((("income", float), ("age", int)))
     ```
     """
-    # The get comes first so a warm call builds no closure.
-    return _DTYPES.get(schema) or once(_DTYPES, schema, lambda: _record_dtype(schema))
-
-
-def _record_dtype(schema: Schema) -> np.dtype:
     bad = bad_field(schema)
     if bad is not None:
         raise TypeError(f"Struct[...] field {bad[0]!r} is {bad[1]}; a record field must be float, int or "
@@ -98,13 +86,13 @@ def _from_arrow(schema: Schema, source: pl.Series, out: np.ndarray, name: str, p
     from decikit.pipeline._engine.boundary.extract import extract_frame
 
     declared = [Input(f"{name}.{f}", t, NullPolicy.OPTIONAL) for f, t in schema]
-    extracted = extract_frame(fields, declared, path=path)
+    extracted = extract_frame(fields, declared)
     # A null struct is a null column value, which each reader's null policy owns; polars pushes it
     # down into every child, so only the fields null on a row the struct itself has are the field's own.
     whole = source.is_not_null().to_numpy() if source.null_count() else None
     for (f, _), decl in zip(schema, declared):
         col = extracted.columns[decl.name]
-        if col.has_nulls:
+        if col.validity is not None:
             missing = ~col.validity if whole is None else ~col.validity & whole
             if missing.any():
                 raise MissingInputError(decl.name, path, int(missing.sum()), len(out),

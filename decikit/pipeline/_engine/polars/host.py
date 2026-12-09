@@ -9,7 +9,8 @@ import polars as pl
 from decikit.pipeline._engine.ir.context import to_ir
 from decikit.pipeline._engine.ir.nodes import CallNode, IRNode, SequenceNode, iter_nodes
 from decikit.pipeline._engine.run.engine import Executable
-from decikit.pipeline._engine.run.gathered import annotated_dtype, gathered_dtype, named
+from decikit.pipeline._engine.run.gathered import fitted, gathered_dtype, named
+from decikit.pipeline._engine.run.state import annotated_dtype
 from decikit.exceptions import EngineError, WiringError
 
 _FRAME_NOTE = "in frame step "
@@ -24,8 +25,6 @@ class _Segment:
     writes: frozenset[str]
     # Values the sub-plan outputs that no later segment and not the final output takes.
     unneeded: tuple[str, ...]
-    params_paths: frozenset[str]
-    shared_keys: frozenset[str]
 
 
 class PolarsExecutable:
@@ -70,13 +69,12 @@ class PolarsExecutable:
             except WiringError as e:
                 raise EngineError(f"the polars engine runs {', '.join(paths)} as one segment, which does not wire on "
                                   f"its own: {e} Run the pipeline on the numba engine.") from e
+            # The whole pipeline checks the document's step paths; a segment holds only some of them.
+            exe.namespaces = False
             reads = frozenset(i.name for i in exe.plan.inputs)
             unneeded = () if needed is None else tuple(sorted(
                 k for k, v in exe.plan.outputs.items() if v.producer is not None and k not in needed))
-            segments.append(_Segment(
-                paths, streamable, exe, reads, writes, unneeded,
-                frozenset(n.path for n in exe.nodes.values()),
-                frozenset(d.shared_key for n in exe.nodes.values() for d in n.decls if d.shared_key is not None)))
+            segments.append(_Segment(paths, streamable, exe, reads, writes, unneeded))
             # A frame step of unknown inputs may read any column, so every earlier value travels to it.
             if needed is None or any(isinstance(n, CallNode) and n.kind == "frame" and n.inputs is None
                                      for node in nodes for n in iter_nodes(node)):
@@ -120,13 +118,9 @@ class PolarsExecutable:
             if stale:
                 lf = lf.drop(sorted(stale))
                 schema = pl.Schema({n: t for n, t in schema.items() if n not in stale})
-            doc = _params_for(params, seg)
-            out, nulls = _output_schema(seg, schema, doc)
-            # Older polars let a later filter, slice or projection pass a map_batches node by default, under a
-            # frame step that then sees fewer rows or columns.
-            lf = lf.map_batches(partial(_run_batch, seg.executable, doc, seg.unneeded, nulls), schema=out,
-                                streamable=seg.streamable, predicate_pushdown=False, projection_pushdown=False,
-                                slice_pushdown=False)
+            out, nulls = _output_schema(seg, schema, params)
+            lf = lf.map_batches(partial(_run_batch, seg.executable, params, seg.unneeded, nulls), schema=out,
+                                streamable=seg.streamable)
             schema = out
         return lf.select(final)
 
@@ -170,41 +164,14 @@ def _groups(ir: IRNode) -> list[tuple[tuple[IRNode, ...], bool]]:
     return groups
 
 
-def _params_for(doc: Mapping[str, Any] | None, seg: _Segment) -> dict[str, Any] | None:
-    # A sub-plan rejects an entry for a step it does not hold; the whole document was validated already.
-    # ponytail: a fresh document per run defeats each segment's hash-once cache; cache pruned documents if
-    # small runs on many documents get slow.
-    if not doc:
-        return None
-    out = _subtree({k: v for k, v in doc.items() if k != "shared"}, "", seg.params_paths)
-    shared = doc.get("shared")
-    if isinstance(shared, Mapping) and (kept := {k: v for k, v in shared.items() if k in seg.shared_keys}):
-        out["shared"] = kept
-    return out or None
-
-
-def _subtree(level: Mapping[str, Any], prefix: str, paths: frozenset[str]) -> dict[str, Any]:
-    out = {}
-    for key, sub in level.items():
-        path = prefix + key
-        if path in paths:
-            out[key] = sub
-        elif isinstance(sub, Mapping) and any(p.startswith(path + "/") for p in paths):
-            if kept := _subtree(sub, path + "/", paths):
-                out[key] = kept
-    return out
-
-
 def _output_schema(seg: _Segment, schema: pl.Schema, doc: Mapping | None) -> tuple[pl.Schema, dict[str, Any]]:
     out = _zero_rows(seg.executable, schema, doc)
     if seg.unneeded:
         out = out.drop(seg.unneeded)
     # A column built from Python values (`str`, `date`) has no dtype until a row arrives; its annotation says it.
     # An each's list is checked on every batch too: one whose items do not fit their declaration keeps their fields.
-    nulls = {}
-    for name, dtype in out.schema.items():
-        if dtype == pl.Null or name in seg.executable._gathered:
-            nulls[name] = _declared(seg, name, schema)
+    gathered = seg.executable._gathered
+    nulls = {n: _declared(seg, n, schema) for n, t in out.schema.items() if t == pl.Null or n in gathered}
     return pl.Schema({n: nulls.get(n, t) for n, t in out.schema.items()}), nulls
 
 
@@ -243,28 +210,15 @@ def _run_batch(exe: Executable, doc: Mapping | None, unneeded: tuple[str, ...], 
     if unneeded:
         out = out.drop(unneeded)
     # A column `Null` on zero rows holds whatever dtype its values gave.
-    fix = {c: t for c, t in nulls.items() if out.schema[c] != t}
-    if not fix:
-        return out
-    cast = out.cast(fix, strict=False)
-    for c, t in fix.items():
-        # polars casts a struct by field name, dropping or nulling a field, and a float to an int by truncation.
-        if not (_same_fields(out.schema[c], t) and cast[c].cast(out.schema[c], strict=False).equals(out[c])):
+    cast = []
+    for c, t in nulls.items():
+        if out.schema[c] == t:
+            continue
+        if (fit := fitted(out[c], t, exact=True)) is None:
             raise EngineError(
                 f"'{c}' came back as {out.schema[c]}, which its declared {t} cannot hold without changing a value "
                 f"or a field, and the polars engine fixes every column's dtype before any row arrives. Return "
                 f"values of the declared type, a record's fields in the declared order, or run the pipeline on "
                 f"the numba engine.")
-    return cast
-
-
-def _same_fields(got: pl.DataType, want: pl.DataType) -> bool:
-    if got == pl.Null:
-        return True
-    if isinstance(want, pl.Struct):
-        return (isinstance(got, pl.Struct) and [f.name for f in got.fields] == [f.name for f in want.fields]
-                and all(_same_fields(a.dtype, b.dtype) for a, b in zip(got.fields, want.fields)))
-    if isinstance(want, (pl.List, pl.Array)):
-        return isinstance(got, (pl.List, pl.Array)) and _same_fields(got.inner, want.inner)
-    return (not isinstance(got, (pl.Struct, pl.List, pl.Array))
-            and getattr(got, "time_zone", None) == getattr(want, "time_zone", None))
+        cast.append(fit)
+    return out.with_columns(cast) if cast else out

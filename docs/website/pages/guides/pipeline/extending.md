@@ -65,7 +65,7 @@ print(pricing.run(df, params={"pricing": {"fee": {"fee_rate": 0.02}}})["fee"].to
 | `ConfigStore` (`decikit.pipeline.config`) | `decikit.config_stores` | versions kept in a database or object store: implement `versions`, `read` and `_write`, then set `DECIKIT_CONFIG__TYPE` |
 | `RequestHandler` | none | request handling, overridden in a project's `inference.py` |
 | engine, `Metric`, `Plot`, `Block` | `decikit.engines`, `decikit.metrics`, ... | engines and experiment pieces |
-| trace adapter | none | any object with `accept(events)`, given to a `TraceSink` |
+| trace adapter | none | any callable taking a sequence of events, given to a `TraceSink` |
 
 [Checks](checks.md), [projects and serving](projects-and-serving.md), [tracing](tracing.md) and [experiments](experiments.md) show each in use. The registry and the shared base classes are on the [foundation](../../architecture/foundation.md) architecture page.
 

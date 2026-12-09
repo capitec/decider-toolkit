@@ -2,7 +2,7 @@
 import pytest
 
 from decikit.pipeline._engine.run import FusedEngine, SteppedEngine
-from decikit.pipeline._engine.polars.engine import PolarsEngine
+from decikit.pipeline._engine.run.engines import PolarsEngine
 from decikit.pipeline.steps import flow
 from decikit.pipeline._engine.params import param
 from decikit.pipeline.config import JsonFileStore

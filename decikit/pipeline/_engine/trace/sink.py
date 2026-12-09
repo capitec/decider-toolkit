@@ -14,46 +14,32 @@ PII-bearing capture on.
 from __future__ import annotations
 
 from math import floor
-from typing import Any, Protocol, Sequence
+from typing import Any, Callable, Sequence
 
 import numpy as np
 
-from decikit.pipeline._engine.trace.envelope import SCHEMA_VERSION, Kind, StepTable, TraceEvent, decode
+from decikit.pipeline._engine.ir.origin import Origin
+from decikit.pipeline._engine.trace.envelope import SCHEMA_VERSION, Kind, TraceEvent, decode
 
 
 class TraceLossError(RuntimeError):
     """A kernel emitted fewer trace events than its program declares: evidence was dropped."""
 
 
-class Adapter(Protocol):
-    """What a `TraceSink` hands decoded events to.
+Adapter = Callable[[Sequence[TraceEvent]], None]
+"""What a `TraceSink` hands decoded events to: any callable taking a sequence of events.
 
-    Called synchronously on the request path (conservation runs there too),
-    but a client may enqueue the events and deliver them on another thread or
-    process. It must not raise for the run to go on; an exception is counted
-    in the sink's manifest and the run proceeds.
-    """
+Called synchronously on the request path; it may enqueue the events and deliver
+them from another thread or process. An exception is counted in `status()` as
+`failed` and the run goes on.
 
-    def accept(self, events: Sequence[TraceEvent]) -> None: ...
-
-
-class PassThroughAdapter:
-    """Collects every event it receives, for inspection; a named pass-through.
-
-    Examples
-    --------
-    ```python
-    adapter = PassThroughAdapter()
-    exe.run(df, trace=TraceSink(adapter))
-    adapter.events[0].kind
-    ```
-    """
-
-    def __init__(self) -> None:
-        self.events: list[TraceEvent] = []
-
-    def accept(self, events: Sequence[TraceEvent]) -> None:
-        self.events.extend(events)
+Examples
+--------
+```python
+exported = []
+exe.run(df, trace=TraceSink(exported.extend))
+```
+"""
 
 
 class TraceSink:
@@ -67,7 +53,7 @@ class TraceSink:
     Parameters
     ----------
     adapter : Adapter | None
-        an `Adapter` that also receives each event (to transform,
+        a callable that also receives each event (to transform,
         redact, enrich or export); the sink always retains events for
         inspection, so leaving it unset is a pass-through.
     max_events : int | None
@@ -80,7 +66,8 @@ class TraceSink:
         batch runs where full capture is not wanted.
     strict : bool
         raise `TraceLossError` when a kernel emits fewer events than it
-        declared (conservation); when false, count it as `dropped` instead.
+        declared (conservation); when false, count the missing ones as
+        `dropped` and keep the rest.
 
     Examples
     --------
@@ -95,24 +82,24 @@ class TraceSink:
                  sample_rate: float = 1.0, strict: bool = True):
         if not 0.0 < sample_rate <= 1.0:
             raise ValueError(f"sample_rate must be in (0, 1], not {sample_rate!r}")
+        if adapter is not None and not callable(adapter):
+            raise TypeError(f"adapter must be a callable taking a sequence of events, such as obj.accept, "
+                            f"not a {type(adapter).__name__}")
         self.adapter = adapter
         self.max_events = max_events
         self.sample_rate = sample_rate
         self.strict = strict
         self._events: list[TraceEvent] = []
         self._seen = 0
-        self._delivered = 0
         self._dropped = 0
         self._failed = 0
-        self._errors = 0
 
     def emit(self, kind: Kind, origin, *, step: int = 0, arm: int | None = None,
-             iteration: int | None = None, record: int | None = None,
-             value: int | float | None = None) -> None:
-        """Record one driver-emitted event (a Python step, a frame step, an override)."""
-        self._append(TraceEvent(SCHEMA_VERSION, kind, step, origin, arm, iteration, record, value))
+             iteration: int | None = None, record: int | None = None) -> None:
+        """Record one driver-emitted event (a Python step, a branch arm, a loop iteration, a frame step)."""
+        self._append(TraceEvent(SCHEMA_VERSION, kind, step, origin, arm, iteration, record))
 
-    def drain_kernel(self, headers: np.ndarray, offsets: np.ndarray, table: StepTable,
+    def drain_kernel(self, headers: np.ndarray, offsets: np.ndarray, table: tuple[Origin, ...],
                      written: int, expected: int | None = None, record_of: np.ndarray | None = None) -> None:
         """Decode a kernel's raw events, verify conservation, and hand them to the adapter.
 
@@ -128,7 +115,6 @@ class TraceSink:
                 raise TraceLossError(
                     f"trace conservation failed: {written} of {expected} declared events were captured; "
                     "an optimisation dropped a trace point")
-            return
         if written == 0:
             return
         records = np.empty(written, np.int64)
@@ -148,8 +134,8 @@ class TraceSink:
 
     def status(self) -> dict[str, int]:
         """Delivery and loss counters: `{delivered, dropped, failed, errors}`."""
-        return {"delivered": self._delivered, "dropped": self._dropped,
-                "failed": self._failed, "errors": self._errors}
+        return {"delivered": len(self._events) - self._failed, "dropped": self._dropped,
+                "failed": self._failed, "errors": self._failed}
 
     def _append(self, event: TraceEvent) -> None:
         self._seen += 1
@@ -161,14 +147,11 @@ class TraceSink:
             return
         self._events.append(event)
         if self.adapter is None:
-            self._delivered += 1
             return
         try:
-            self.adapter.accept((event,))
-            self._delivered += 1
+            self.adapter((event,))
         except Exception:
             self._failed += 1
-            self._errors += 1
 
 
 class ByRecord:

@@ -107,7 +107,7 @@ step type and how its signature is read.
 
 `to_ir()` turns a step into IR. Every step type implements it, and each one returns fully expanded nodes: a tree
 config's `to_ir` returns the tree's row node directly, a `dag` returns its members already sorted. The node types are
-a closed set in `decikit/_engine/ir/nodes.py`:
+a closed set in `decikit/pipeline/_engine/ir/nodes.py`:
 
 | Node | Made by | Holds |
 |---|---|---|
@@ -116,7 +116,6 @@ a closed set in `decikit/_engine/ir/nodes.py`:
 | `BranchNode` | `branch` | a condition `CallNode`, the arms, the names the arms may modify |
 | `LoopNode` | `loop`, `optimise` | a condition, a body, the carried names, a bound |
 | `ScatterGatherNode` | `each` | a list column, the child run once per element, the output column |
-| `FiniteStateMachineNode` | nothing yet; no runner executes it | a transition function and child sequences |
 
 Every node carries an `Origin`: its path (`loan/by_affordability/cap_limit`), the import path of the code that made it
 (`credit.rules:cap_limit`) and optional durable id and check suppressions. Origins feed events, traces and the
@@ -124,7 +123,7 @@ debugger. They never enter a compile cache key. The IR data model itself is on [
 
 ### Wiring
 
-`decikit/_engine/wiring/resolve.py` walks the IR in execution order and binds every name a node reads to the version
+`decikit/pipeline/_engine/wiring/resolve.py` walks the IR in execution order and binds every name a node reads to the version
 of that name it reads. Each write makes a new `NodeVersion`, so a waterfall of three steps writing `limit` leaves
 three versions, and an emit of `limit@*` can return all of them. A name nothing produced yet is an input column. The
 result is a `Plan`: the resolved tree, every call, every version, the input columns and the outputs. Typos, reads of
@@ -184,7 +183,7 @@ print(loan.parameters().defaults())
 
 ### The boundary
 
-Kernels read typed numpy arrays. `decikit/_engine/boundary/` gets them out of a polars frame through one Arrow C stream
+Kernels read typed numpy arrays. `decikit/pipeline/_engine/boundary/` gets them out of a polars frame through one Arrow C stream
 export, read by a vendored nanoarrow shim compiled on first import, with a cast first for dtypes that need one. A
 required input that holds a null raises `MissingInputError` naming the input, the step path and the row count. The
 single-record path skips polars: `run(record)` writes the dict's values straight into one-row arrays. [The data
@@ -200,7 +199,7 @@ boundary](engine/boundary.md) covers both.
 
 `decikit/` is one package with four populated layers, and `tests/test_conventions.py` fails when an import
 points up, when two packages in one layer import each other, or when a package outside the core reaches into
-`decikit._engine`. The core (layer 1) is what you need to write and run a pipeline. The libraries (layer 3, all
+`decikit.pipeline._engine`. The core (layer 1) is what you need to write and run a pipeline. The libraries (layer 3, all
 under `decikit.lab`) are what you do to a flow away from serving. The tooling (layer 4) is the HTTP server and the
 programs `decikit` launches: the CLI, the MCP server and the editor bridge. [Package layout](package-layout.md) walks
 every file; [Foundation packages](foundation.md) covers layer 0.
@@ -372,8 +371,8 @@ flowchart LR
 
 | Tool | Where | What it reads |
 |---|---|---|
-| Debug sessions | `decikit/_engine/debug/`, public as `decikit.debug.Session` | the runner generator: one `Checkpoint` per node; overrides become new versions in `State` |
-| Decision tracing | `decikit/_engine/trace/`, public as `decikit.trace` | `run(df, trace=sink)`; events keyed by call index, joined with each call's `Origin` |
+| Debug sessions | `decikit/pipeline/_engine/debug/`, public as `decikit.debug.Session` | the runner generator: one `Checkpoint` per node; overrides become new versions in `State` |
+| Decision tracing | `decikit/pipeline/_engine/trace/`, public as `decikit.trace` | `run(df, trace=sink)`; events keyed by call index, joined with each call's `Origin` |
 | Describe | `decikit/lab/_describe.py` | `to_ir` for nodes and `resolve` for the data edges between them |
 | Checks | `decikit/lab/checks/` | `CheckContext` exposes the IR, the resolved plan, the `step_map` and, for runtime checks, an interpreted run |
 | Diff | `decikit/lab/diff/` | an IR content hash per node (the function's fingerprint, consts, inputs, outputs, params); trees and tables as z3 terms |
@@ -388,7 +387,7 @@ flowchart LR
 | Page | What it covers |
 |---|---|
 | [Package layout](package-layout.md) | every package and file in `decikit/`, the layer rule and how the tests enforce it |
-| [Foundation packages](foundation.md) | `ops`, `_serde`, `_registry`, `_settings`, `_suggest` and the exception hierarchy |
+| [Foundation packages](foundation.md) | `types`, `_serde`, `_registry`, `_settings`, `_suggest` and the exception hierarchy |
 | [Steps and the IR](steps-and-ir.md) | the Step classes, how each one lowers to IR, `step_map` and origins |
 | [The engine](engine/index.md) | how the engine's parts fit, from IR to `Executable` |
 | [IR internals](engine/ir.md) | the node classes, declarations, ids, origins and validation |

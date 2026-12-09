@@ -7,7 +7,7 @@ icon: lucide/cpu
 The engine turns a pipeline into something that runs. It takes a step, a plain function or an IR node, lowers it
 to the [IR](ir.md), binds every name the IR reads to a version of a value ([wiring](wiring.md)), prepares the
 [params](params.md), and drives one of three [runners](runners.md) over a polars frame or a single dict record.
-Everything lives under `decikit/_engine/`. Users reach it through the engine classes and `Executable` (all exported
+Everything lives under `decikit/pipeline/_engine/`. Users reach it through the engine classes and `Executable` (all exported
 from `decikit`), or through `Step.run`, `Step.compile` and `Step.session`, which resolve an engine and call `bind`.
 
 ```python
@@ -33,24 +33,24 @@ builds, and what happens on each call.
 | Sub-package | Files | What it holds | Page |
 |---|---|---|---|
 | `ir/` | `context.py`, `nodes.py`, `decls.py`, `origin.py` | `to_ir`, `IRContext`, the node classes, `Input`/`Output`/`ParamDecl`, `Origin` | [IR](ir.md) |
-| `wiring/` | `resolve.py`, `plan.py`, `interface.py` | `resolve(ir) -> Plan`: every read bound to a `NodeVersion` | [Wiring](wiring.md) |
+| `wiring/` | `resolve.py`, `plan.py` | `resolve(ir) -> Plan`: every read bound to a `NodeVersion` | [Wiring](wiring.md) |
 | `params/` | `declare.py`, `harvest.py`, `models.py`, `bundles.py`, `validate.py`, `schema.py`, `tables.py` | `param()`, `missing_as()`, `param_table()`, per-node pydantic models, bundles, the validation cache | [Params](params.md) |
 | `run/` | `engine.py`, `params.py`, `state.py`, `representations.py`, `runners/` | `Engine`, `Executable`, `RunParams`, `State`, the three runners | [Runners](runners.md) |
 | `compile/` | `kernel.py`, `units.py`, `njit.py`, `fingerprint.py`, ... | numba compilation of calls into `Kernel` and `Fallback` units | [Compile](compile.md), [Kernels](kernels.md), [Cache](cache.md) |
-| `boundary/` | `extract.py`, `dtypes.py`, `nulls.py`, `_arrow/` | reading polars columns into typed arrays through Arrow, `MissingInputError` | [Boundary](boundary.md) |
+| `boundary/` | `extract.py`, `dtypes.py`, `_arrow/` | reading polars columns into typed arrays through Arrow | [Boundary](boundary.md) |
 | `debug/` | `session.py`, `edit.py`, `hot.py`, ... | `Session`, which drives a runner one checkpoint at a time | [Debug](debug.md) |
 | `trace/` | `envelope.py`, `sink.py` | `TraceSink` and the per-record events runners emit | [Trace](trace.md) |
-| `polars/` | `engine.py`, `host.py` | `PolarsEngine`: the fused segments of a pipeline run inside a polars `LazyFrame` plan | [Polars engine](polars.md) |
+| `polars/` | `host.py` | `PolarsExecutable`, which `PolarsEngine` (in `run/engines.py`) binds: the fused segments of a pipeline run inside a polars `LazyFrame` plan | [Polars engine](polars.md) |
 | `concurrency.py` | | `Cache` and `once()`, the build-once caches shared by threads | [Concurrency](concurrency.md) |
 | `types.py` | | annotation helpers every layer shares (below) | this page |
 
-`decikit/_engine/__init__.py` exports `to_ir`, `IRContext` and `step_map` directly and `Engine` through a module
+`decikit/pipeline/_engine/__init__.py` exports `to_ir`, `IRContext` and `step_map` directly and `Engine` through a module
 `__getattr__`. `Engine` pulls in numba, and `import decikit` must not, so the import waits until something asks
 for it. `decikit/pipeline/__init__.py` does the same for `Engine` and `Executable`.
 
 The engine sits in layer 1 of the package's layer map, next to `steps`, `ir`, `trace`, `debug` and `config`.
 `tests/test_conventions.py` checks that imports only go down that map and that no package outside the core
-(`decikit`, `steps`, `ir`, `trace`, `debug`) imports from `decikit._engine`. The [package layout](../package-layout.md)
+(`decikit`, `steps`, `ir`, `trace`, `debug`) imports from `decikit.pipeline._engine`. The [package layout](../package-layout.md)
 page has the full map.
 
 ## Engine and bind
@@ -114,7 +114,7 @@ call only does the rest. For the plan it was given it builds:
 - `_results`, `_boxers`, `_structs`, `_hidden`: the output versions, which of them are Decimals or structs, and
   which frame columns the output leaves out.
 - `_record_path`: true when the plan has no frame steps, so `run(record)` can skip polars entirely.
-- `_trace_table`: the per-run `StepTable` of origins a [trace](trace.md) sink receives.
+- `_trace_table`: the tuple of step origins a [trace](trace.md) sink decodes against.
 
 None of this changes after `__init__`. The convention test `test_runners_and_executable_keep_no_per_call_state`
 walks `engine.py` and every runner file and fails if any method other than `__init__`, `_compile` or `_build`
@@ -336,7 +336,7 @@ in step credit/affordable, row 0
 
 ## Shared annotation helpers
 
-`decikit/_engine/types.py` answers questions about annotations that every layer asks, so the answers agree:
+`decikit/pipeline/_engine/types.py` answers questions about annotations that every layer asks, so the answers agree:
 
 - `plain_annotation` strips `Annotated[...]`; `hoist_metadata` rewrites `Optional[Annotated[T, M]]` as
   `Annotated[T | None, M]` so the metadata sits in one place.
@@ -346,7 +346,7 @@ in step credit/affordable, row 0
   call stores a string value; the [runners](runners.md) page shows where they are used.
 - `decimal_info`, `is_decimal`, `decimal_scale`, `decimal_boxer`, `to_raw` and `to_raw_input` cover `Decimal[p, s]`
   and `Currency`, which the engine stores as an int64 mantissa. `decimal_info` imports nothing: it looks for
-  `decikit.ops.decimal` in `sys.modules`, because importing it would load numba.
+  `decikit.types.decimal` in `sys.modules`, because importing it would load numba.
 - `codec.py` holds `Codec(decode, encode)` and `codec_for(annotation)`: how a Python step reads a stored value
   (a Decimal boxed from its int64) and how what it returns is stored (a Decimal as its int64, a struct as dicts,
   a `Text` as its `str`). `Plan` builds one per input, param and output of each `Call` (`Call.codecs`), and the
@@ -363,7 +363,7 @@ helper answers without it.
 A new engine is a subclass of `Engine` with a `type` tag, registered by an entry point in the `decikit.engines`
 group (the registry takes it from there). A numba engine subclasses `NumbaEngine` and supplies `_runner()`: a class with
 an `iterate(plan, state, params, trace=None, table=None)` generator method (the `Runner` protocol in
-`decikit/_engine/run/runners/base.py`). A compiled runner also implements `CompiledRunner`: `_compile(plan, lazy)` and `fallbacks()`. Subclassing `InterpretedRunner` and
+`decikit/pipeline/_engine/run/runners/base.py`). A compiled runner subclasses `SteppedRunner`, which adds `_compile(plan, lazy)` and `fallbacks()`. Subclassing `InterpretedRunner` and
 overriding `_call` is how `SteppedRunner` does it.
 
 To see what the engine is doing, drive the generator yourself:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import importlib
 import importlib.metadata
 import inspect
@@ -58,7 +59,7 @@ class BaseRegistryModule(BaseModel, ABC):
 
     type: str
 
-    _is_registry_root: t.ClassVar[bool] = False
+    _registry_root: t.ClassVar[type[BaseRegistryModule] | None] = None
     _registry: t.ClassVar[dict[str, type[BaseRegistryModule]]]
     # Alias -> the module that registers it, imported on first use.
     _lazy: t.ClassVar[dict[str, str]]
@@ -71,7 +72,7 @@ class BaseRegistryModule(BaseModel, ABC):
     def __init_subclass__(cls, root: bool = False, group: str | None = None, **kwargs: t.Any) -> None:
         super().__init_subclass__(**kwargs)
         if root:
-            cls._is_registry_root = True
+            cls._registry_root = cls
             cls._registry = {}
             cls._lazy = {}
             cls._group = group
@@ -81,7 +82,7 @@ class BaseRegistryModule(BaseModel, ABC):
     @classmethod
     def __pydantic_init_subclass__(cls, **kwargs: t.Any) -> None:
         super().__pydantic_init_subclass__(**kwargs)
-        if cls.__dict__.get("_is_registry_root") or inspect.isabstract(cls):
+        if cls._registry_root is cls or inspect.isabstract(cls):
             return
         path = import_path(cls)
         alias = _alias(cls)
@@ -112,13 +113,12 @@ class BaseRegistryModule(BaseModel, ABC):
 
     @classmethod
     def _root(cls) -> type[BaseRegistryModule]:
-        for klass in cls.__mro__:
-            if klass.__dict__.get("_is_registry_root"):
-                return klass
-        raise TypeError(
-            f"{cls.__name__} has no registry root; declare one with "
-            "`class Root(BaseRegistryModule, root=True)`."
-        )
+        if cls._registry_root is None:
+            raise TypeError(
+                f"{cls.__name__} has no registry root; declare one with "
+                "`class Root(BaseRegistryModule, root=True)`."
+            )
+        return cls._registry_root
 
     @classmethod
     def lazy(cls, aliases: t.Mapping[str, str]) -> None:
@@ -158,10 +158,8 @@ class BaseRegistryModule(BaseModel, ABC):
         if tag not in registry and tag in root._lazy:
             importlib.import_module(root._lazy[tag])
         elif tag not in registry and ":" in tag:
-            try:
+            with contextlib.suppress(ImportError):
                 importlib.import_module(tag.partition(":")[0])
-            except ImportError:
-                pass
         if tag not in registry and root._group:
             for entry in importlib.metadata.entry_points(group=f"decikit.{root._group}", name=tag):
                 entry.load()

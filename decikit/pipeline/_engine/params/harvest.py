@@ -39,9 +39,9 @@ def named_tuple_of(fn: Callable) -> type | None:
 def _outputs(fn: Callable, names: tuple[str, ...], ret: Any) -> tuple[Output, ...]:
     if len(names) == 1:
         return (Output(names[0], hoist_metadata(ret)),)
-    if isinstance(ret, type) and issubclass(ret, tuple) and hasattr(ret, "_fields") and len(ret._fields) == len(names):
-        hints = typing.get_type_hints(ret)
-        return tuple(Output(n, hoist_metadata(hints[f])) for n, f in zip(names, ret._fields))
+    if (record := named_tuple_of(fn)) is not None and len(record._fields) == len(names):
+        hints = typing.get_type_hints(record)
+        return tuple(Output(n, hoist_metadata(hints[f])) for n, f in zip(names, record._fields))
     args = typing.get_args(ret) if typing.get_origin(ret) is tuple else ()
     if len(args) != len(names) or Ellipsis in args:
         raise IRError(

@@ -31,7 +31,7 @@ imports run one way, so they share a parent that also owns the refs and `describ
 
 In the layer map that `tests/test_conventions.py` enforces, `lab` sits in layer 3 (libraries). It may import the
 core (layer 1: `decikit`, `steps`, `ir`, `debug`, `_engine`) and the foundation (layer 0: `exceptions`,
-`_registry`, `_settings`, `ops`, `_suggest`). It may not import `serving` or `_tooling` (layer 4), which are the
+`_registry`, `_settings`, `types`, `_suggest`). It may not import `serving` or `_tooling` (layer 4), which are the
 consumers. Inside the layer, imports only have to be acyclic.
 
 <div class="diagram" markdown>
@@ -104,7 +104,7 @@ ValidationError: 1 validation error for StepRef
 | `name` | The last path segment |
 | `source` | The import path of the code behind the node (`loan:approved`) |
 | `locator` | A position inside a `row` node, for nodes that share a fused row kernel |
-| `node_type` | `call`, `sequence`, `branch`, `loop`, `scatter_gather` or `state_machine` |
+| `node_type` | `call`, `sequence`, `branch`, `loop` or `scatter_gather` |
 | `kind` | For a call node, `scalar`, `row` or `frame`; `None` otherwise |
 | `inputs`, `outputs` | For a call node, the value names it reads and writes |
 
@@ -190,7 +190,7 @@ flowchart LR
 
 Step by step, in `decikit/lab/_describe.py`:
 
-1. `to_ir(step)` builds the checked IR, then `resolve(ir)` from `decikit/_engine/wiring` builds the `Plan`. A wiring
+1. `to_ir(step)` builds the checked IR, then `resolve(ir)` from `decikit/pipeline/_engine/wiring` builds the `Plan`. A wiring
    problem raises the engine's own `WiringError` here; `describe` adds no error type of its own.
 2. The `FlowRef` comes from the root node's `Origin`: `flow_id=origin.id`, `name=origin.path`,
    `source=origin.source`.

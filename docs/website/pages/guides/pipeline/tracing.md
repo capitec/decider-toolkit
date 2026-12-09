@@ -69,15 +69,14 @@ Interpreted and stepped modes also emit `BRANCH_ARM` and `LOOP_ITERATION` events
 
 ## Adapters
 
-The toolkit emits evidence. It does not store or redact it. An adapter is any object with `accept(events)`, and `TraceSink(adapter)` calls it as events arrive.
+The toolkit emits evidence. It does not store or redact it. An adapter is any callable that takes a sequence of events, and `TraceSink(adapter)` calls it as events arrive.
 
 ```python
-class Audit:
-    def accept(self, events):
-        for e in events:
-            print("audit", e.record, e.origin.id)
+def audit(events):
+    for e in events:
+        print("audit", e.record, e.origin.id)
 
-sink = TraceSink(Audit(), max_events=3)       # keep the first 3
+sink = TraceSink(audit, max_events=3)       # keep the first 3
 pipeline.compile("fused").run(df, trace=sink)
 print(sink.status())
 ```
@@ -89,7 +88,7 @@ audit 0 0badc0ffee01
 {'delivered': 3, 'dropped': 3, 'failed': 0, 'errors': 0}
 ```
 
-`accept` runs on the request path, so keep it fast. An adapter that raises does not stop the run: the event counts as `failed`. `sample_rate=0.5` keeps every second event, which can leave a record's trace partial.
+The adapter runs on the request path, so keep it fast. An adapter that raises does not stop the run: the event counts as `failed`. `sample_rate=0.5` keeps every second event, which can leave a record's trace partial.
 
 ## Reading a decision back
 

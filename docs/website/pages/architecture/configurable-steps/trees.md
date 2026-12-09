@@ -366,7 +366,7 @@ The answers are the same in every mode; only the speed differs. `FusedEngine(str
 
 ### String outputs are `Literal` indices
 
-A kernel cannot write strings. A tree's `String` output column is declared `Literal["refer", "approve", "decline", "manual"]` (its distinct values, in leaf order), the walker returns the index, `-1` for null, and the engine decodes the index after the kernel (`decikit/_engine/compile/outputs.py`). `path_output` and `trace_output` are `Literal` outputs too. A column that is null on every leaf still needs one choice, so it is declared `Literal[""]`.
+A kernel cannot write strings. A tree's `String` output column is declared `Literal["refer", "approve", "decline", "manual"]` (its distinct values, in leaf order), the walker returns the index, `-1` for null, and the engine decodes the index after the kernel (`decikit/pipeline/_engine/compile/outputs.py`). `path_output` and `trace_output` are `Literal` outputs too. A column that is null on every leaf still needs one choice, so it is declared `Literal[""]`.
 
 Decoding is per reader: `run(record)` indexes a cached object array (about 0.1 µs a row), and `run(df)` gathers from a cached polars `String` column. A tree with 8192 leaves, each with its own String value, in fused mode, saw `run(record)` fall from 639 to 14 µs when the choices table stopped being rebuilt per call.
 

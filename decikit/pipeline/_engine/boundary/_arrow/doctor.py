@@ -3,18 +3,8 @@ from __future__ import annotations
 import importlib.metadata
 import platform
 import sys
-from pathlib import Path
 
-_VENDOR = Path(__file__).parent / "vendor"
-
-
-def available() -> bool:
-    """True when the compiled Arrow shim loads (building it first if needed) in this process."""
-    try:
-        from decikit.pipeline._engine.boundary._arrow import _shim  # noqa: F401
-    except ImportError:
-        return False
-    return True
+from decikit.pipeline._engine.boundary._arrow._build import _VENDOR
 
 
 def diagnose() -> dict:

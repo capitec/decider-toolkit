@@ -34,8 +34,7 @@ from decikit.pipeline._engine.params import merge
 from decikit.pipeline.ir import base_annotation
 from decikit.pipeline._engine.run.state import State, dtype_of
 from decikit.pipeline._engine.types import cast_values, raw_values
-from decikit.pipeline._engine.wiring.plan import Branch, Loop, ScatterGather
-from decikit.pipeline._engine.wiring.plan import Sequence as Sequence_
+from decikit.pipeline._engine.wiring.plan import Branch, walk
 from decikit.exceptions import DecikitError
 from decikit.lab.experiments.callbacks import (Batch, Callback, JobProgress, NodeBatch, Run, WriteOutputs, overrides,
                                            selects)
@@ -249,7 +248,7 @@ class _Local:
         # What each node hands a node metric: a call's outputs, a branch's `modifies` names.
         self.writes = {c.node.origin.path: c.writes for c in self.exe.plan.calls}
         self.writes.update((b.node.origin.path, tuple(m.version for m in b.merges))
-                           for b in _branches(self.exe.plan.root))
+                           for b in walk(self.exe.plan.root) if isinstance(b, Branch))
 
     def run(self, index: int, offset: int, batch: pl.DataFrame) -> tuple[pl.DataFrame, list[NodeBatch]]:
         sc = self.sc
@@ -291,21 +290,6 @@ class _Revision:
             if not reply["ok"]:
                 raise DecikitError(reply["error"])
         return pickle.loads((Path(self.request["out"]) / f"{index}.pkl").read_bytes())
-
-
-def _branches(r) -> Iterator[Branch]:
-    children: tuple = ()
-    if isinstance(r, Branch):
-        yield r
-        children = (r.condition, *r.arms)
-    elif isinstance(r, Sequence_):
-        children = r.children
-    elif isinstance(r, Loop):
-        children = (r.condition, r.body)
-    elif isinstance(r, ScatterGather):
-        children = (r.body,) if r.accumulate is None else (r.body, r.accumulate)
-    for child in children:
-        yield from _branches(child)
 
 
 def _reply(stdout: str, stderr: str, returncode: int) -> dict:

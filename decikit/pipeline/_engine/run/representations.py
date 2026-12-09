@@ -33,9 +33,7 @@ def span_objects(values: np.ndarray, fill: str | None = None, missing: np.ndarra
     Filled element by element: a `Text` has `__len__` and `__getitem__`, so numpy
     would read a bare one as a sequence.
     """
-    out = np.empty(len(values), object)
-    for i, value in enumerate(values):
-        out[i] = Text(value)
+    out = np.fromiter(map(Text, values), object, len(values))
     if missing is not None:
         filled = Text(fill)
         for i in np.flatnonzero(missing):
@@ -43,10 +41,8 @@ def span_objects(values: np.ndarray, fill: str | None = None, missing: np.ndarra
     return out
 
 
-def spans(x: np.ndarray, mask: np.ndarray | None, alive: list, source: pl.Series | None) -> np.ndarray:
+def spans(x: np.ndarray, alive: list, source: pl.Series | None) -> np.ndarray:
     """Strings as `(address, byte length)` spans into Arrow memory, -1 for a null; zero-copy where it can."""
-    if mask is not None:
-        x = np.where(mask, x, None)
     if len(x) <= 32:
         # A few records (a record's run): borrowing each value's own bytes beats building a frame to export.
         return _borrowed(x, alive)

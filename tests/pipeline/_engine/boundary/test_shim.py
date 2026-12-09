@@ -23,10 +23,11 @@ pytest.importorskip("decikit.pipeline._engine.boundary._arrow._shim", exc_type=I
 
 import decikit.pipeline._engine.boundary._arrow as arrow  # noqa: E402
 from decikit.pipeline._engine.boundary._arrow import _build  # noqa: E402
-from decikit.pipeline._engine.boundary._arrow._shim import GET_STRING_ADDR  # noqa: E402
+from decikit.pipeline._engine.boundary._arrow._shim import GET_STRING_ADDR, lib  # noqa: E402
 from decikit.types.numba_intrinsics import load_f64, load_i64, load_u8  # noqa: E402
-from decikit.pipeline._engine.boundary._arrow.kernels import string_lengths, string_spans  # noqa: E402
-from decikit.pipeline._engine.boundary._arrow.plan import ArrowKindError, ColumnSpec, FramePlan  # noqa: E402
+from decikit.pipeline._engine.boundary._arrow.kernels import string_spans  # noqa: E402
+from decikit.pipeline._engine.boundary._arrow.plan import FramePlan  # noqa: E402
+from decikit.pipeline._engine.boundary.errors import ArrowKindError  # noqa: E402
 from decikit.pipeline._engine.boundary._arrow.view import FrameView  # noqa: E402
 from decikit.pipeline._engine.ir.decls import FeatureKind as K  # noqa: E402
 
@@ -58,12 +59,26 @@ def _encoded(values):
     return [None if v is None else v.encode("utf-8") for v in values]
 
 
-def _plan(df, kinds: dict, fills: dict | None = None) -> FramePlan:
-    return FramePlan([ColumnSpec(n, k, (fills or {}).get(n)) for n, k in kinds.items()], df.columns)
+def _view(df, kinds: dict) -> FrameView:
+    return FrameView(FramePlan(kinds.items(), df.columns)).bind(df)
 
 
-def _view(df, kinds: dict, fills: dict | None = None) -> FrameView:
-    return FrameView(_plan(df, kinds, fills)).bind(df)
+_STORAGE = {3: "uint8", 7: "uint32", 8: "int32", 10: "int64", 41: "string_view"}   # nanoarrow's ArrowType
+
+
+def _describe(fv: FrameView) -> list[dict]:
+    out = []
+    for name in fv.plan.names:
+        v = fv.child_view(name)
+        d = lib.sm_view_dictionary(v)
+        out.append({
+            "name": name, "arrow_type": fv.arrow_type(name), "offset": lib.sm_view_offset(v),
+            "storage_type": _STORAGE.get(lib.sm_view_storage_type(v)),
+            "n_variadic_buffers": lib.sm_view_n_variadic_buffers(v),
+            "dictionary_length": lib.sm_view_length(d) if d else None,
+            "dictionary_storage_type": _STORAGE.get(lib.sm_view_storage_type(d)) if d else None,
+        })
+    return out
 
 
 def _nullable(values, valid):
@@ -84,7 +99,7 @@ def _strings(spans):
 def test_strings_round_trip_including_the_inline_boundary_empty_null_and_multibyte():
     df = pl.DataFrame({"s": STRINGS})
     with _view(df, {"s": K.STR}) as fv:
-        assert fv.describe()[0]["arrow_type"] == "string_view"       # polars 1.41 exports Utf8View
+        assert _describe(fv)[0]["arrow_type"] == "string_view"       # polars 1.41 exports Utf8View
         (spans,), (valid,) = fv.columns()
         assert _strings(spans) == _encoded(STRINGS)
         assert spans[:, 1].tolist() == [-1 if s is None else len(s.encode("utf-8")) for s in STRINGS]
@@ -94,9 +109,9 @@ def test_strings_round_trip_including_the_inline_boundary_empty_null_and_multiby
 def test_get_string_through_the_accessor_pointer_matches_lengths_and_nulls():
     df = pl.DataFrame({"s": STRINGS})
     with _view(df, {"s": K.STR}) as fv:
-        out = np.empty(fv.n, np.int64)
-        string_lengths(np.uint64(GET_STRING_ADDR), np.uint64(fv.child_view("s")), fv.n, out)
-    assert out.tolist() == [-1 if s is None else len(s.encode()) for s in STRINGS]
+        pairs = np.empty((fv.n, 2), np.int64)
+        string_spans(np.uint64(GET_STRING_ADDR), np.uint64(fv.child_view("s")), 0, fv.n, pairs)
+    assert pairs[:, 1].tolist() == [-1 if s is None else len(s.encode()) for s in STRINGS]
 
 
 def test_get_string_out_of_range_answers_minus_two_instead_of_reading_past_the_column():
@@ -119,7 +134,7 @@ def test_a_sliced_frame_carries_its_offset_on_each_child_and_reads_correctly(a, 
     sliced = df[a:b]
     with _view(sliced, {"s": K.STR, "f": K.F64, "i": K.I64, "b": K.BOOL}) as fv:
         assert fv.n == b - a
-        assert [d["offset"] for d in fv.describe()] == [a] * 4        # the struct is 0, the children carry it
+        assert [d["offset"] for d in _describe(fv)] == [a] * 4        # the struct is 0, the children carry it
         (s, f, i, bo), (_, fm, im, bm) = fv.columns()
         assert _strings(s) == _encoded(STRINGS[a:b])
         assert _nullable(f, fm) == df["f"].to_list()[a:b]
@@ -183,7 +198,7 @@ def test_a_million_long_strings_span_more_than_one_variadic_buffer():
     values = [f"merchant descriptor {i:07d}" for i in range(n)]       # 27 bytes: never inline
     df = pl.DataFrame({"s": values})
     with _view(df, {"s": K.STR}) as fv:
-        desc = fv.describe()[0]
+        desc = _describe(fv)[0]
         assert desc["n_variadic_buffers"] > 1, desc
         (spans,), _ = fv.columns()
         assert (spans[:, 1] == 27).all()
@@ -218,7 +233,7 @@ def test_every_dtype_of_the_ladder_lands_in_its_kind_without_a_cast():
                                      "date", "dt", "dur", "time")})
     kinds["bool"] = K.BOOL
     with _view(df, kinds) as fv:
-        desc = {d["name"]: d for d in fv.describe()}
+        desc = {d["name"]: d for d in _describe(fv)}
         assert desc["f64"]["arrow_type"] == "double" and desc["f32"]["arrow_type"] == "float"
         assert desc["i64"]["arrow_type"] == "int64" and desc["u64"]["arrow_type"] == "uint64"
         assert desc["bool"]["arrow_type"] == "bool"
@@ -239,7 +254,7 @@ def test_every_dtype_of_the_ladder_lands_in_its_kind_without_a_cast():
         assert [int(by[c][0][1]) for c in i64_cols] == [0] * len(i64_cols) and not by["bool"][0][1]
 
 
-def test_nulls_per_kind_take_the_default_or_the_declared_fill():
+def test_nulls_per_kind_take_the_default():
     df = pl.DataFrame({
         "f": [None, 1.0], "i": [None, 2], "b": [None, True],
         "c": pl.Series([None, "k"], dtype=pl.Categorical), "s": [None, "s"],
@@ -250,12 +265,6 @@ def test_nulls_per_kind_take_the_default_or_the_declared_fill():
         assert np.isnan(f[0]) and i[0] == 0 and b[0] == False and c[0] == -1  # noqa: E712
         assert st[0].tolist() == [0, -1] and [m[0] for m in masks] == [False] * 5
         assert [m[1] for m in masks] == [True] * 5 and _strings(st)[1] == b"s"
-    with _view(df, kinds, fills={"f": -1.0, "i": 7, "b": True, "c": 99}) as fv:
-        (f, i, b, c, _), masks = fv.columns()
-        assert (f[0], i[0], b[0], c[0]) == (-1.0, 7, True, 99)
-        assert [m[0] for m in masks] == [False] * 5                   # the fill does not fake validity
-    with pytest.raises(ValueError, match="STR feature has no fill"):
-        _plan(df, kinds, fills={"s": "x"})
 
 
 def test_categorical_and_enum_expose_a_dictionary_view_of_the_right_length_and_index_type():
@@ -264,7 +273,7 @@ def test_categorical_and_enum_expose_a_dictionary_view_of_the_right_length_and_i
         "e": pl.Series(["lo", "hi", "lo", None], dtype=pl.Enum(["lo", "hi", "mid"])),
     })
     with _view(df, {"c": K.CODE, "e": K.CODE}) as fv:
-        d = {x["name"]: x for x in fv.describe()}
+        d = {x["name"]: x for x in _describe(fv)}
         assert d["c"]["arrow_type"] == "dictionary(uint32)<string_view>"
         assert d["c"]["storage_type"] == "uint32" and d["c"]["dictionary_length"] == 2
         assert d["e"]["storage_type"] == "uint8" and d["e"]["dictionary_length"] == 3
@@ -272,7 +281,6 @@ def test_categorical_and_enum_expose_a_dictionary_view_of_the_right_length_and_i
         (c, e), (cm, em) = fv.columns()
         assert c.tolist() == [0, 1, -1, 0] and cm.tolist() == [True, True, False, True]  # dictionary indices, not polars' process-wide codes
         assert e.tolist() == [0, 1, 0, -1] and em.tolist() == [True, True, True, False]
-        assert fv.dictionary("c") == ("x", "y") and fv.dictionary("e") == ("lo", "hi", "mid")
 
 
 # ---------------------------------------------------------------------------
@@ -299,8 +307,8 @@ def test_nested_columns_are_reported_not_crashed():
 @pytest.mark.parametrize("column,kind,pattern", [
     ("f", K.I64, r"column 'f' is Arrow double but is declared I64"),          # the frame-tier cast case
     ("s", K.I64, r"column 's' is Arrow string_view but is declared I64"),
-    ("s", K.CODE, r"declared CODE.*CODE is a dictionary index"),
-    ("c", K.STR, r"dictionary\(uint32\)<string_view> but is declared STR.*dictionary codes"),
+    ("s", K.CODE, r"column 's' is Arrow string_view but is declared CODE, which cannot read it\.$"),
+    ("c", K.STR, r"dictionary\(uint32\)<string_view> but is declared STR, which cannot read it\.$"),
     ("c", K.I64, r"dictionary\(uint32\)<string_view> but is declared I64"),
     ("b", K.F64, r"column 'b' is Arrow bool but is declared F64"),
 ])
@@ -378,7 +386,7 @@ _CACHE_CHILD = textwrap.dedent(
     warnings.filterwarnings("ignore")
     import numpy as np, polars as pl
     from decikit.pipeline._engine.boundary._arrow._shim import GET_STRING_ADDR
-    from decikit.pipeline._engine.boundary._arrow.kernels import string_lengths
+    from decikit.pipeline._engine.boundary._arrow.kernels import string_spans
     from decikit.pipeline._engine.boundary._arrow.plan import FramePlan
     from decikit.pipeline._engine.boundary._arrow.view import FrameView
     from decikit.pipeline._engine.ir.decls import FeatureKind as K
@@ -387,8 +395,9 @@ _CACHE_CHILD = textwrap.dedent(
     with contextlib.redirect_stdout(log):
         fv = FrameView(FramePlan([("s", K.STR), ("f", K.F64)], df.columns)).bind(df)
         (spans, f), (_, fm) = fv.columns()
-        lens = np.empty(fv.n, np.int64)
-        string_lengths(np.uint64(GET_STRING_ADDR), np.uint64(fv.child_view("s")), fv.n, lens)
+        pairs = np.empty((fv.n, 2), np.int64)
+        string_spans(np.uint64(GET_STRING_ADDR), np.uint64(fv.child_view("s")), 0, fv.n, pairs)
+        lens = pairs[:, 1]
         strings = [None if ln < 0 else ctypes.string_at(int(a), int(ln)) for a, ln in spans.tolist()]
         fv.release()
     lines = log.getvalue().splitlines()
@@ -425,7 +434,7 @@ def test_a_kernel_calling_the_shim_through_a_pointer_argument_is_a_genuine_cache
         assert r["lens"] == r["span_lens"] == [3, -1, 33]
         assert r["strings"] == ["dog", None, "a much longer merchant descriptor"]
         assert r["f"] == [1.0, None, 3.0]
-    ours = ("string_lengths",)
+    ours = ("string_spans",)
     cold_saved = [n for n in cold["saved"] if any(k in n for k in ours)]
     warm_loaded = [n for n in warm["loaded"] if any(k in n for k in ours)]
     assert len(cold_saved) >= 1 and not [n for n in cold["loaded"] if any(k in n for k in ours)], cold
@@ -438,7 +447,6 @@ def test_a_kernel_calling_the_shim_through_a_pointer_argument_is_a_genuine_cache
 
 def test_diagnose_reports_the_loaded_shim_and_the_vendor_pin():
     d = arrow.diagnose()
-    assert arrow.available()
     assert d["shim"] == "loaded" and d["nanoarrow"] == "0.9.0"
     assert d["vendor_pin"].startswith("nanoarrow 0.9.0 (apache-arrow-nanoarrow-0.9.0.tar.gz")
     assert d["vendor_manifest"] == "SHA512SUMS present"

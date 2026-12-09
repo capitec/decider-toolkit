@@ -6,17 +6,17 @@ expressions: it cuts the pipeline into segments at its frame steps, binds each s
 engine; polars decides how rows are batched and on which threads. A final `select` makes the columns equal the
 fused engine's output.
 
-The code lives in `decikit/_engine/polars/`:
+The code lives in two files:
 
 | File | Holds |
 |---|---|
-| `engine.py` | `PolarsEngine`: the registry document (`type: "polars"`, `segments: FusedEngine`), its `bind` and the `params_validation` check |
-| `host.py` | `PolarsExecutable`: the segmenter, the per-call plan builder, schema derivation, the params prune and the batch function |
+| `decikit/pipeline/_engine/run/engines.py` | `PolarsEngine`: the registry document (`type: "polars"`, `segments: FusedEngine`), its `bind` and the `params_validation` check, beside the numba engines |
+| `decikit/pipeline/_engine/polars/host.py` | `PolarsExecutable`: the segmenter, the per-call plan builder, schema derivation and the batch function |
 
-`PolarsEngine` registers lazily (`Engine.lazy({"polars": ...})` in `decikit/_engine/run/engines.py`, since its
-module imports that one), so `pipeline.compile("polars")` and `Engine.resolve("polars")` find it, and
-`import decikit` imports neither it nor numba. `Step.run(data, engine=None)` picks it for a `pl.LazyFrame`
-whatever the default engine (a `PolarsEngine` default is used as it is, settings included); with an engine named, a numba engine collects the frame and runs it as one.
+`PolarsEngine` registers with the other built-in engines, so `pipeline.compile("polars")` and
+`Engine.resolve("polars")` find it. Its `bind` imports `host.py` when called, because `host.py` imports the
+`run` package, which imports `engines.py`; `import decikit` imports neither it nor numba.
+`Step.run(data, engine=None)` picks it for a `pl.LazyFrame` whatever the default engine (a `PolarsEngine` default is used as it is, settings included); with an engine named, a numba engine collects the frame and runs it as one.
 
 ```mermaid
 flowchart TB
@@ -24,7 +24,7 @@ flowchart TB
     B --> G["_groups(ir): top-level children,<br/>split at frame calls"]:::engine
     G --> S["one fused Executable per segment<br/>SequenceNode(origin, nodes, emits, inputs)"]:::engine
     R["run(lf, params)"]:::ir --> Z["full on zero rows:<br/>shadowing, params, final columns"]:::engine
-    Z --> M["per segment: drop stale names, prune params,<br/>zero-row schema, map_batches(streamable)"]:::data
+    Z --> M["per segment: drop stale names,<br/>zero-row schema, map_batches(streamable)"]:::data
     S --> M
     M --> L["select(final columns)"]:::data
     classDef ir fill:#dbeafe,stroke:#2563eb,color:#1e3a8a,stroke-width:1.5px;
@@ -59,7 +59,8 @@ else about how sub-plans are made. In `__init__` it:
      an `EngineError` naming the segment.
 
 Each segment keeps its step paths, whether it streams, its executable, the names it reads from outside and
-writes, `unneeded`, and the param paths and shared keys its nodes accept. `segments` exposes
+writes, and `unneeded`. Its executable skips the params document's step-path check (`namespaces = False`):
+it holds only some of the pipeline's steps, and the whole pipeline checks the paths. `segments` exposes
 `((paths, streamable), ...)`.
 
 ## Run: a plan per call
@@ -73,9 +74,8 @@ def run(self, data, params=None, trace=None):
     for seg in self._segments:
         stale = (seg.writes - seg.reads) & set(schema.names())
         lf, schema = lf.drop(stale), schema minus stale
-        doc = _params_for(params, seg)
-        out, nulls = _output_schema(seg, schema, doc)
-        lf = lf.map_batches(partial(_run_batch, seg.executable, doc, seg.unneeded, nulls),
+        out, nulls = _output_schema(seg, schema, params)
+        lf = lf.map_batches(partial(_run_batch, seg.executable, params, seg.unneeded, nulls),
                             schema=out, streamable=seg.streamable)
         schema = out
     return lf.select(final)
@@ -87,10 +87,8 @@ def run(self, data, params=None, trace=None):
 - **The stale drop.** A name a segment writes without reading it may already be a column, written by an earlier
   segment; the segment's shadowing check would refuse that frame, so the column is dropped first. A name it
   reads and rewrites stays: a self-read is an input, which the check allows.
-- **The params prune.** A sub-plan refuses an entry for a step it does not hold, so `_params_for` keeps only the
-  entries under the segment's param paths (walking the nesting as `check_namespaces` does) and its shared keys,
-  or `None` when nothing remains. The pruned document is built once per `run` and reused by every batch, so
-  each segment hashes it once per call.
+- **The params document.** Every segment gets the caller's document as it is and validates only its own
+  nodes. The same object reaches every batch, so each segment hashes it once per call.
 - **Schema derivation.** `map_batches` needs each node's output schema, and validates every batch against it
   (`validate_output_schema=True`, order included). The schema comes from running the segment on a zero-row
   frame of its input schema, minus `unneeded`.
@@ -101,8 +99,9 @@ def run(self, data, params=None, trace=None):
   gives the batch's values; otherwise the batch raises an `EngineError` naming the column and both dtypes. An
   `each`'s gathered list is checked the same way on every batch.
 - **Emission.** Streamable segments are `streamable=True`; frame-step segments `streamable=False`, which
-  polars runs once on all rows. Every node turns off predicate, projection and slice pushdown, which older polars
-  enabled by default: a filter or `head` on the plan must not reach below a frame step. Under `collect()` every segment runs once on the whole frame.
+  polars runs once on all rows. polars (2.2 and later, which decikit requires) keeps predicate, projection and
+  slice pushdown off at a `map_batches` node by default: a filter or `head` on the plan must not reach below a
+  frame step. Under `collect()` every segment runs once on the whole frame.
 
 ### Columns empty on zero rows
 
@@ -114,7 +113,7 @@ The column goes into `nulls`, so a batch where it is all null is cast to that dt
 dtype (`dict`, bare `list`, `Any`) is refused with an `EngineError` naming the column, its writer and what to
 annotate.
 
-An `each`'s gathered list (`gathered_dtype` in `decikit/_engine/run/gathered.py`, shared with the numba engines) is
+An `each`'s gathered list (`gathered_dtype` in `decikit/pipeline/_engine/run/gathered.py`, shared with the numba engines) is
 typed as the gather builds it: `List(Struct)` of every field of the item, in its order, then each value the body
 writes (`ScatterGather.new_fields`), a field the body rewrites keeping its place. The item's dtype comes from the
 segment's input schema when the list is an input, from the declared type of the step that writes it otherwise
@@ -143,7 +142,7 @@ an `EngineError` naming the `each` and the step to annotate.
 ## Threading and state
 
 `PolarsExecutable.run` writes nothing to `self`: the segments and `full` are built in `__init__`, and each
-call's pruned documents and schemas are locals captured by the batch functions. The segment executables are
+call's schemas are locals captured by the batch functions. The segment executables are
 ordinary `Executable`s with their usual contract, so polars may run several batches of one segment on its
 threads at once, and two threads may call `run` on one `PolarsExecutable` at once. The polars engine files
 are in the walk of `tests/test_conventions.py::test_runners_and_executable_keep_no_per_call_state`.

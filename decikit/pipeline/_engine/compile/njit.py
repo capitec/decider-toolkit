@@ -23,14 +23,14 @@ from decikit.pipeline._engine.compile.declared import tuple_mismatch
 from decikit.pipeline._engine.compile.fingerprint import fingerprint
 from decikit.pipeline._engine.compile.rows import rows_probe
 from decikit.types.text._numba import SPAN
-from decikit.pipeline._engine.compile.structs import FIELD_TYPES, bad_field, struct_dtype, struct_schema
-from decikit.pipeline._engine.ir.decls import (KIND_DTYPES, FeatureKind, Input, NullPolicy, Output, base_annotation,
-                                     feature_kind, nullable)
+from decikit.pipeline._engine.compile.structs import bad_field, struct_dtype
+from decikit.pipeline._engine.ir.decls import (KIND_DTYPES, TYPED, FeatureKind, Input, NullPolicy, Output,
+                                               base_annotation, feature_kind, nullable)
 from decikit.pipeline._engine.ir.nodes import CallNode
 from decikit.pipeline._engine.params import NodeParams
 from decikit.pipeline.steps._helpers import allows_fallback, helper_signatures
+from decikit.types.decimal._numba import DecimalType
 from decikit.types.nested import struct_item
-from decikit.pipeline._engine.compile.lowering import lower
 from decikit.pipeline._engine.types import decimal_scale, is_raw, columnar_item, item_schema
 
 # UnsupportedBytecodeError (e.g. an `import` inside a step) isn't a NumbaError.
@@ -248,7 +248,7 @@ def _unstored(name: str, annotation: Any) -> str:
     typed = annotation if te.is_typeddict(annotation) else args[0] if origin is list and args else None
     held = ([t for _, t in item_schema(typed)] if te.is_typeddict(typed) else
             args[1:] if origin is dict else args if origin in (tuple, list) else ())
-    if any(t not in FIELD_TYPES for t in held):
+    if any(t not in TYPED for t in held):
         # A str or nested value has no record field or kernel column, so no declared form compiles.
         fix = "no compiled step returns one; accept it with @allow_fallback"
     elif origin is dict or te.is_typeddict(annotation):
@@ -281,7 +281,7 @@ def _ragged_reason(output: Output, item: Any, dispatcher: Dispatcher, sig: tuple
     if nullable(output.annotation):
         return (f"writes '{output.name}' as Columnar[...] | None, which no kernel stores; "
                 "return a plain Columnar[...] instead")
-    schema = struct_schema(item)
+    schema = item_schema(item)
     bad = bad_field(schema)
     if bad is not None:
         return (f"writes '{output.name}' item field '{bad[0]}' as {bad[1]}, which no kernel stores; "
@@ -313,7 +313,7 @@ def _struct_reason(node: CallNode, inputs: list[Input]) -> str | None:
     # A record has no per-field validity and no variable-length field, so a fill, an
     # Optional or a field of another type keeps the step on the Python path it has today.
     for inp in inputs:
-        schema = struct_schema(struct_item(inp.annotation))
+        schema = item_schema(struct_item(inp.annotation))
         bad = bad_field(schema)
         if bad is not None:
             return (f"reads field '{inp.name}.{bad[0]}' as {bad[1]}, which no kernel record holds; "
@@ -400,15 +400,19 @@ def _why(e: BaseException) -> str:
     return f"{type(e).__name__}: {str(e) or 'numba could not compile this step'}"
 
 
+def _lower(annotation: Any, optional: bool = False) -> Any | None:
+    # The type a kernel holds a Decimal (its int64) or a `bytes` value (a span) as; None for a float, int or bool.
+    # `optional` when a null reaches the kernel as `None`; a null span has length -1, so a span never is.
+    if (scale := decimal_scale(annotation)) is not None:
+        return types.Optional(DecimalType(scale)) if optional else DecimalType(scale)
+    return SPAN if base_annotation(annotation) is bytes else None
+
+
 def _numba_type(annotation: type) -> Any:
-    if (lowered := lower(annotation)) is not None:
+    if (lowered := _lower(annotation)) is not None:
         return lowered
-    if annotation is float:
-        return types.float64
-    if annotation is int:
-        return types.int64
-    if annotation is bool:
-        return types.boolean
+    if annotation in TYPED:
+        return from_dtype(numpy_dtype(annotation))
     raise TypeError(f"unsupported @helper signature type {annotation!r}; use float, int, bool, Text or a Decimal")
 
 
@@ -439,8 +443,8 @@ def _input_type(inp: Input) -> Any:
         return typeof(rows_probe(item_schema(item)))
     item = struct_item(inp.annotation)
     if item is not None:
-        return from_dtype(struct_dtype(struct_schema(item)))
-    if (lowered := lower(inp.annotation, optional=inp.null_policy is NullPolicy.OPTIONAL)) is not None:
+        return from_dtype(struct_dtype(item_schema(item)))
+    if (lowered := _lower(inp.annotation, optional=inp.null_policy is NullPolicy.OPTIONAL)) is not None:
         return lowered
     # An OPTIONAL `T | None` arrives as T's array plus a mask, so it is typed `Optional(T)`.
     t = from_dtype(numpy_dtype(base_annotation(inp.annotation)))
@@ -449,7 +453,7 @@ def _input_type(inp: Input) -> Any:
 
 def _param_type(decl: Any, value: Any) -> Any:
     # Only a decimal param is lowered; a `bytes` param reaches the kernel as the `bytes` it is.
-    return typeof(value) if decimal_scale(decl.annotation) is None else lower(decl.annotation)
+    return typeof(value) if decimal_scale(decl.annotation) is None else _lower(decl.annotation)
 
 
 def _has_span(ins: list) -> bool:

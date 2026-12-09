@@ -12,7 +12,7 @@ needs nothing from the engine.
 
 The IR data model itself (node fields, declarations, ids,
 hashing, validation) is on [IR internals](engine/ir.md); what happens to the IR next is on [Wiring](engine/wiring.md).
-The code is in `decikit/steps/` and `decikit/_engine/ir/context.py`.
+The code is in `decikit/steps/` and `decikit/pipeline/_engine/ir/context.py`.
 
 ## The Step class hierarchy
 
@@ -74,7 +74,7 @@ wraps a callable in `step(fn)`, and raises `TypeError` for anything else. Python
 
 ## From a signature to declarations
 
-`decikit/_engine/params/harvest.py` reads a function once and returns three tuples: `Input`s, `ParamDecl`s and
+`decikit/pipeline/_engine/params/harvest.py` reads a function once and returns three tuples: `Input`s, `ParamDecl`s and
 `Output`s. `FunctionStep.__post_init__` calls it, so a bad signature fails when the step is made, not when it runs.
 
 <div class="diagram" markdown>
@@ -165,7 +165,7 @@ sequenceDiagram
     U->>U: _check(root)
 ```
 
-`IRContext` (`decikit/_engine/ir/context.py`) is a frozen dataclass with two fields: `path`, the parent's path, and
+`IRContext` (`decikit/pipeline/_engine/ir/context.py`) is a frozen dataclass with two fields: `path`, the parent's path, and
 `steps`, the `path -> Step` map being collected. It carries no shared-param table; shared types are checked in one pass over the finished IR. Its methods are the whole toolkit a `to_ir` needs:
 
 | Method | Does |
@@ -342,9 +342,6 @@ SequenceNode 'order'  source=decikit.steps:SequentialStep
       CallNode[scalar] 'order/items/item/heavy'  (weight [missing_as]) -> (heavy)  params=[heavy_kg]  source=__main__:heavy
 ```
 
-`each()` still takes an `execution_mode` (`EachMode.PER_ROW` or `BATCH`), kept for compatibility; its docstring says
-both now scatter, and `to_ir` does not read it.
-
 ### Optimise
 
 `optimise` has no node type of its own. `OptimiseStep.to_ir` assembles ordinary steps: the user's `count` step
@@ -474,13 +471,16 @@ Three ways to walk a pipeline give three different views. On the loan flow from 
 suppress_checks=["float_money"])`:
 
 ```text
-== loan.walk(): the authoring tree, named members of flows and dags only
+== loan.walk(): every named step, parents first, in the order written
 loan                             SequentialStep
 loan/disposable_income           FunctionStep
 loan/dti                         FunctionStep
 loan/affordable                  FunctionStep
 loan/base_limit                  FunctionStep
 loan/by_affordability            BranchStep
+loan/by_affordability/affordable FunctionStep
+loan/by_affordability/cap_limit  FunctionStep
+loan/by_affordability/no_limit   FunctionStep
 
 == step_map(loan): the step behind every IR path, conditions and arms included
 loan/disposable_income                     FunctionStep
@@ -501,7 +501,10 @@ loan                                       SequentialStep
 Origin(path='loan/base_limit', source='__main__:base_limit', locator=None, id='0123abcdef45', suppress_checks=('float_money',))
 ```
 
-- `Step.walk()` follows `steps` attributes only, so it never enters a branch or loop. It is the authoring tree.
+- `Step.walk()` yields every named step, parents first, in the order written. It enters branch conditions and arms,
+  loop bodies and `each` items, so its paths are the ones a debug session breaks at and edits. A step that builds
+  steps of its own is one entry: `optimise`'s inner loop and a scorecard's per-variable calls have IR paths, and a
+  session pauses at them, but they are not listed and cannot be replaced one by one.
 - `step_map(step)` is the `path -> Step` map `IRContext` collects while building. Tools use it to jump from a node to
   the object that made it: the editor bridge locates source lines with it, a live session swaps a step at a path with
   it, and checks read a step's own document through it. It is never serialised.
