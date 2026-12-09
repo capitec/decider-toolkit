@@ -80,7 +80,8 @@ class TraceSink:
         batch runs where full capture is not wanted.
     strict : bool
         raise `TraceLossError` when a kernel emits fewer events than it
-        declared (conservation); when false, count it as `dropped` instead.
+        declared (conservation); when false, count the missing ones as
+        `dropped` and keep the rest.
 
     Examples
     --------
@@ -128,7 +129,6 @@ class TraceSink:
                 raise TraceLossError(
                     f"trace conservation failed: {written} of {expected} declared events were captured; "
                     "an optimisation dropped a trace point")
-            return
         if written == 0:
             return
         records = np.empty(written, np.int64)

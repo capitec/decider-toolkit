@@ -211,6 +211,14 @@ def test_conservation_raises_when_a_trace_point_is_dropped():
         sink.drain_kernel(header, offsets, table, 1, expected=3)
 
 
+def test_without_strict_a_dropped_trace_point_is_counted_and_the_rest_kept():
+    sink = TraceSink(strict=False)
+    header = np.array([pack(Kind.STEP, 1)], dtype=np.int64)
+    sink.drain_kernel(header, np.array([1], dtype=np.int64), StepTable((Origin("a", "m:1"),)), 1, expected=3)
+    assert [e.origin.path for e in sink.events()] == ["a"]
+    assert sink.status() == {"delivered": 1, "dropped": 2, "failed": 0, "errors": 0}
+
+
 def test_conservation_passes_when_counts_match():
     sink = TraceSink()
     header = np.array([pack(Kind.STEP, 1), pack(Kind.STEP, 2)], dtype=np.int64)
