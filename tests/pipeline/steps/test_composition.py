@@ -5,7 +5,7 @@ import pytest
 from decikit.pipeline.steps import branch, dag, flow, frame_step, loop, step
 from decikit.pipeline._engine.params import missing_as, param
 from decikit.pipeline import _engine as engine
-from decikit.pipeline._engine.ir.nodes import BranchNode, CallNode, LoopNode, SequenceNode
+from decikit.pipeline._engine.ir.nodes import BranchNode, CallNode, LoopNode, SequenceNode, iter_nodes
 from decikit.pipeline.steps._dag import DagStep
 from decikit.pipeline.steps._function import FunctionStep
 from decikit.pipeline.steps._sequential import SequentialStep
@@ -189,12 +189,16 @@ def test_a_session_breaks_at_and_replaces_every_path_walk_yields():
         each("items", flow(heavy, name="item"), name="items", output="weighed"),
         name="p",
     )
-    df = pl.DataFrame({"net_income": [900.0], "expenses": [100.0], "instalment": [400.0], "loan": [50.0],
-                       "payment": [20.0], "items": [[{"weight": 5.0}, {"weight": 25.0}]]})
+    # Two rows, so both arms of the branch run.
+    df = pl.DataFrame({"net_income": [900.0, 900.0], "expenses": [100.0, 100.0], "instalment": [400.0, 4000.0],
+                       "loan": [50.0, 50.0], "payment": [20.0, 20.0],
+                       "items": [[{"weight": 5.0}, {"weight": 25.0}], [{"weight": 30.0}]]})
     expected = pipeline.run(df, engine="interpreted")
     walked = list(pipeline.walk())
     assert [path for path, _ in walked] == [
-        "p", "p/disposable_income", "p/ratio", "p/cap", "p/opening", "p/repay", "p/items"]
+        "p", "p/disposable_income", "p/ratio", "p/cap", "p/cap/affordable", "p/cap/capped", "p/cap/arm1",
+        "p/opening", "p/repay", "p/repay/unpaid", "p/repay/pay", "p/items", "p/items/item", "p/items/item/heavy"]
+    assert {path for path, _ in walked} == {n.origin.path for n in iter_nodes(engine.to_ir(pipeline))}
     for path, member in walked:
         s = pipeline.session(df)
         s.break_at(path)

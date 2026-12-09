@@ -20,10 +20,6 @@ if TYPE_CHECKING:
     from decikit.pipeline._engine.run.runners.base import Checkpoint
     from decikit.pipeline.steps import Step
 
-# Fields through which a step holds its members.
-_MEMBERS = ("steps", "arms", "condition", "body", "item")
-
-
 class Edits:
     # The half of `Session` that edits the pipeline mid-run.
 
@@ -263,10 +259,10 @@ def swap(root: Step, path: str, new: Step | None) -> Step:
 
 
 def _swap(step: Step, here: str, path: str, new: Step | None) -> Step:
-    from decikit.pipeline.steps import Step
+    from decikit.pipeline.steps._base import MEMBER_FIELDS, Step
 
     changes = {}
-    for field in _MEMBERS:
+    for field in MEMBER_FIELDS:
         value = getattr(step, field, None)
         members = value if isinstance(value, tuple) else (value,)
         if not members or not all(isinstance(m, Step) for m in members):

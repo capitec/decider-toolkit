@@ -132,7 +132,10 @@ class Step(ABC):
         return parameters(to_ir(self))
 
     def walk(self) -> Iterator[tuple[str, Step]]:
-        """The authoring tree as `(path, step)` pairs; anonymous flows are transparent.
+        """Every named step as `(path, step)` pairs, parents first, in the order written.
+
+        The paths are the ones a debug session breaks at and edits; branch arms,
+        loop bodies and `each` items are included, anonymous flows are transparent.
 
         Examples
         --------
@@ -281,14 +284,20 @@ def _as_engine(engine: str | Engine | None) -> Engine:
     return as_engine(engine)
 
 
+# Fields through which a step holds its members.
+MEMBER_FIELDS = ("steps", "condition", "arms", "body", "item")
+
+
 def _walk(step: Step, parent: str) -> Iterator[tuple[str, Step]]:
     path = parent
     if step.name is not None:
         path = f"{parent}/{step.name}" if parent else step.name
         yield path, step
-    for member in getattr(step, "steps", ()):
-        if isinstance(member, Step):
-            yield from _walk(member, path)
+    for field in MEMBER_FIELDS:
+        value = getattr(step, field, ())
+        for member in value if isinstance(value, tuple) else (value,):
+            if isinstance(member, Step):
+                yield from _walk(member, path)
 
 
 def _compose(step: Step, kind: str, old: tuple, new: dict | None, known: set[str] | None) -> tuple:
