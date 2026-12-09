@@ -17,7 +17,6 @@ drop into the Python of one step.
 from __future__ import annotations
 
 import json
-import math
 import os
 import queue
 import sys
@@ -30,6 +29,7 @@ from decikit._tooling.bridge.describing import (assignment_lines, field_metadata
                                          node_json, values_file)
 from decikit.pipeline._engine.run import InterpretedEngine
 from decikit.pipeline._engine.debug import EVENT
+from decikit._tooling._nonfinite import spell
 from decikit._tooling.bridge.controls import Controls
 from decikit.pipeline._engine.debug.edit import swap
 from decikit._tooling.bridge.lineage import attribution, latest, lineage, names as column_names, written as written_versions
@@ -426,7 +426,7 @@ class Bridge:
 
     def _reply(self, req, payload):
         with self.lock:
-            self.out.write(json.dumps(_finite({"id": req.get("id"), **payload}), default=str) + "\n")
+            self.out.write(json.dumps(spell({"id": req.get("id"), **payload}), default=str) + "\n")
             self.out.flush()
 
     def serve(self, stdin=sys.stdin):
@@ -460,17 +460,6 @@ class Bridge:
                 self._reply(req, {"ok": False, "error": f"{type(e).__name__}: {e}"})
             if req.get("cmd") == "exit":
                 break
-
-
-def _finite(x):
-    # JSON has no inf/nan; the editor's JSON.parse rejects the bare tokens, and `Number("Infinity")` reads these back.
-    if isinstance(x, float) and not math.isfinite(x):
-        return "NaN" if x != x else "Infinity" if x > 0 else "-Infinity"
-    if isinstance(x, dict):
-        return {k: _finite(v) for k, v in x.items()}
-    if isinstance(x, (list, tuple)):
-        return [_finite(v) for v in x]
-    return x
 
 
 def main(argv=sys.argv[1:]):

@@ -1,4 +1,4 @@
-"""Infinite and NaN numbers across MCP, which carries plain JSON: spelled `"-Infinity"`, `"Infinity"`, `"NaN"`.
+"""Infinite and NaN numbers in bridge and MCP replies, which carry plain JSON: `"-Infinity"`, `"Infinity"`, `"NaN"`.
 
 Without this a reply would show an open-ended bound as `null`, and a document read and
 written back would silently change what its bounds mean.

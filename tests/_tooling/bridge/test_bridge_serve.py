@@ -27,6 +27,15 @@ def test_a_reply_holding_nan_or_infinity_is_valid_json():
         "a": "NaN", "b": ["Infinity", "-Infinity"]}
 
 
+def test_observer_values_and_replies_spell_non_finite_floats_alike():
+    from decikit._tooling.bridge.observer import _jsonable
+
+    values = [float("nan"), float("inf"), -float("inf")]
+    bridge = Bridge(io.StringIO())
+    bridge._reply({"id": 1}, {"ok": True, "result": values})
+    assert [_jsonable(v) for v in values] == json.loads(bridge.out.getvalue())["result"] == ["NaN", "Infinity", "-Infinity"]
+
+
 def test_a_bad_line_is_answered_and_the_next_request_still_served():
     lines = ["this is not json\n", "[1]\n", '{"id": 3, "cmd": "cancel", "target": []}\n', '{"id": 2, "cmd": "hello"}\n']
     replies = [json.loads(r) for r in _serve(lines)]

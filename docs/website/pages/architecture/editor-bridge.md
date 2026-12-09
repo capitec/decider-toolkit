@@ -61,6 +61,7 @@ One JSON object per line in each direction:
 
 - A request has an `id` the reply echoes, a `cmd`, and the command's arguments as further keys. `handle` passes every key except `id` and `cmd` as keyword arguments to the method of the same name, so the argument names are the Python parameter names.
 - A reply is `{"id", "ok": true, "result"}` or `{"id", "ok": false, "error": "<ExceptionType>: <message>"}`. Every exception a command raises becomes an error reply; the bridge keeps running.
+- A float that is NaN or infinite is written as the string `"NaN"`, `"Infinity"` or `"-Infinity"`, since JSON has no such number and `JSON.parse` rejects the bare tokens; JavaScript's `Number()` and Python's `float()` read the strings back. Observer values (`observe()`) and the MCP tools spell them the same way.
 - A long command may send extra lines on the same id before its reply. `experiment` streams `{"id": N, "progress": {"done": d, "total": t}}` as batches finish.
 - Replies go to `--fd N` when given (the extension uses 3), else stdout. Writes take a lock, so progress lines from the experiment runner and replies from the reader thread never interleave.
 - `exit` replies `{}` and ends the loop. EOF on stdin ends it too.
