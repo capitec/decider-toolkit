@@ -14,6 +14,7 @@ from decikit._tooling.cli._run import run
 __all__ = ["cli"]
 
 TEMPLATES = Path(__file__).parent / "templates"
+GUIDE = Path(__file__).parents[2] / "GUIDE.md"
 CPU_TARGET_FILE = "decikit-cpu-target.json"
 
 
@@ -39,12 +40,19 @@ def _cpu_target_path(s: settings_module.DecikitSettings) -> Path:
 def cli() -> None:
     """decikit: build and serve decision pipelines.
 
-    New here? Run `decikit template NAME` for a starter project.
+    New here? Run `decikit guide` for the getting-started guide, then
+    `decikit template NAME` for a starter project.
 
     Settings come from DECIKIT_* environment variables, or a .env file in the
     current directory, e.g. DECIKIT_API__PIPELINE=mypkg.pipeline:build,
     DECIKIT_CONFIG__BASEPATH=configs.
     """
+
+
+@cli.command()
+def guide() -> None:
+    """Print the getting-started guide: concepts, examples, project layout, common mistakes."""
+    click.echo(GUIDE.read_text())
 
 
 @cli.command()
