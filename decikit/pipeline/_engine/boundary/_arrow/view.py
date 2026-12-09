@@ -94,7 +94,9 @@ class FrameView:
         s, a, a2, v, e = self._p
         rc = lib.sm_import_frame(stream_pointer(capsule), s, a, a2, v, e)
         if rc < 0:
-            raise ArrowImportError(f"sm_import_frame rc={rc}: {lib.sm_error_message(e).decode()}")
+            message = lib.sm_error_message(e).decode()
+            lib.sm_release(s, a, a2, v)
+            raise ArrowImportError(f"sm_import_frame rc={rc}: {message}")
         self._capsule = capsule
         self.bound = True
         if rc == 1:
