@@ -188,6 +188,9 @@ def mcp(raw: bool) -> None:
 def template(name: str, directory: Path | None) -> None:
     """Write a starter project called NAME into DIRECTORY (default: ./NAME).
 
+    With a DIRECTORY, the package takes the directory's name (`-` becomes `_`), so
+    `import` works from where the project is written.
+
     The project directory is the package, so `import NAME` resolves to it and
     the repository root goes on sys.path.
 
@@ -200,6 +203,8 @@ def template(name: str, directory: Path | None) -> None:
     .env               DECIKIT_API__PIPELINE=NAME.pipeline:build and friends
     Then: cd NAME && pytest && decikit build && decikit serve
     """
+    if directory:
+        name = directory.resolve().name
     package = re.sub(r"\W+", "_", name).strip("_")
     if not package.isidentifier():
         raise click.ClickException(f"{name!r} can't name a Python package; start it with a letter, e.g. 'fraud_rules'")

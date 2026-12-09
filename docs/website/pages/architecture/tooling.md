@@ -100,7 +100,7 @@ Prints `decikit/GUIDE.md`, the single user guide that ships inside the wheel. Ev
 
 ### `template NAME [DIRECTORY]`
 
-Copies every file under `decikit/_tooling/cli/templates/` into `DIRECTORY` (default `./NAME`), replacing `{{name}}` in paths and contents with the package name. The name is sanitised first (`re.sub(r"\W+", "_", name).strip("_")`) and must then be a Python identifier, else `ClickException: 'NAME' can't name a Python package; start it with a letter, e.g. 'fraud_rules'`. A non-empty target directory is refused. The `.env` file is stored in the package as `env` and renamed on copy, because `.gitignore` (and so the wheel build) skips files named `.env`.
+Copies every file under `decikit/_tooling/cli/templates/` into `DIRECTORY` (default `./NAME`), replacing `{{name}}` in paths and contents with the package name. With a `DIRECTORY` the package takes the directory's name, so the generated imports resolve from where the project sits. The name is sanitised first (`re.sub(r"\W+", "_", name).strip("_")`) and must then be a Python identifier, else `ClickException: 'NAME' can't name a Python package; start it with a letter, e.g. 'fraud_rules'`. A non-empty target directory is refused. The `.env` file is stored in the package as `env` and renamed on copy, because `.gitignore` (and so the wheel build) skips files named `.env`.
 
 ```text
 $ decikit template loan_check
