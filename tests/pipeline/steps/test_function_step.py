@@ -129,6 +129,15 @@ def test_with_defaults_sets_a_params_default_without_touching_the_original():
     assert decl.field_info.metadata == engine.to_ir(s).params[0].field_info.metadata
 
 
+def test_a_bound_param_can_still_be_passed_positionally():
+    def clip(x: float, cap: float = param(10.0)) -> float:
+        return min(x, cap)
+
+    bound = step(clip).with_defaults(cap=5.0)
+    assert bound(9.0) == 5.0
+    assert bound(9.0, 3.0) == 3.0
+
+
 @pytest.mark.parametrize("mode", ("interpreted", "stepped", "fused"))
 def test_a_bound_value_changes_the_answer_of_a_frame_and_a_record_run(mode):
     exe = engine.Engine.resolve(mode)().bind(flow(step(cap_by_income_band).with_defaults(cap=12.0)))
