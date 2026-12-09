@@ -4,7 +4,7 @@ import dataclasses
 import warnings
 from typing import Annotated, Any, Mapping
 
-from pydantic import TypeAdapter
+from pydantic import Field, TypeAdapter
 
 from decikit.pipeline._engine.ir.decls import ParamDecl
 from decikit.pipeline._engine.ir.nodes import CallNode, IRNode, ScatterGatherNode
@@ -42,14 +42,12 @@ def _json_schema(decl: ParamDecl) -> dict[str, Any]:
         items = {"type": "object", "properties": columns, "required": list(columns), "additionalProperties": False}
         return {"type": "array", "items": items, **({} if decl.required else {"default": _default(decl)})}
     # ponytail: types that need $defs (enums, models) keep dangling refs; hoist $defs when such a param appears.
-    if decl.field_info is not None:
-        with warnings.catch_warnings():
-            # A Decimal default is written as its digits below, not serialised by pydantic.
-            warnings.simplefilter("ignore")
-            schema = TypeAdapter(Annotated[tuned_type(decl.annotation), decl.field_info]).json_schema()
-        return schema if decl.required or "default" in schema else {**schema, "default": _default(decl)}
-    schema = TypeAdapter(tuned_type(decl.annotation)).json_schema()
-    return schema if decl.required else {**schema, "default": _default(decl)}
+    info = decl.field_info if decl.field_info is not None else Field()
+    with warnings.catch_warnings():
+        # A Decimal default is written as its digits below, not serialised by pydantic.
+        warnings.simplefilter("ignore")
+        schema = TypeAdapter(Annotated[tuned_type(decl.annotation), info]).json_schema()
+    return schema if decl.required or "default" in schema else {**schema, "default": _default(decl)}
 
 
 class ParamsSchema(dict):
@@ -68,10 +66,10 @@ class ParamsSchema(dict):
     """
 
     def __init__(self, decls: dict[str, dict[str, ParamDecl]], used_by: dict[str, list[str]],
-                 nodes: dict[str, tuple[ParamDecl, ...]] | None = None):
+                 nodes: dict[str, tuple[ParamDecl, ...]]):
         super().__init__()
         self.decls = decls
-        self._nodes = nodes or {}
+        self._nodes = nodes
         for path, params in decls.items():
             self[path] = {name: _info(d) for name, d in params.items()}
         for key, paths in used_by.items():
@@ -147,15 +145,11 @@ def parameters(root: IRNode) -> ParamsSchema:
     local: dict[str, dict[str, ParamDecl]] = {}
     nodes: dict[str, tuple[ParamDecl, ...]] = {}
     for node in _param_nodes(root):
-        if isinstance(node, ScatterGatherNode):
-            decls, path = node.params, node.origin.path
-        elif isinstance(node, CallNode):
-            decls, path = node.params, node.origin.path
-        else:
+        if not isinstance(node, (CallNode, ScatterGatherNode)) or not node.params:
             continue
-        if decls:
-            nodes[path] = tuple(decls)
-        for d in decls:
+        path = node.origin.path
+        nodes[path] = tuple(node.params)
+        for d in node.params:
             if d.shared_key is None:
                 local.setdefault(path, {})[d.name] = d
             else:
