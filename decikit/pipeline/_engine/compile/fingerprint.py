@@ -22,6 +22,7 @@ from numba.core.dispatcher import Dispatcher
 from numba.extending import _Intrinsic
 
 from decikit.pipeline._engine.params.declare import MissingAs, ParamSpec
+from decikit.pipeline.registry import import_path
 
 _LITERALS = (int, float, complex, bool, str, bytes, type(None))
 _OWN_CODE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(__file__)))) + os.sep
@@ -233,12 +234,8 @@ def _by_identity(w: _Walk, value: Any) -> None:
     w.h.update(f"object:{type(value).__qualname__}:{id(value)}".encode())
 
 
-def _qualified(cls: type) -> str:
-    return f"{cls.__module__}:{cls.__qualname__}"
-
-
 def _class(w: _Walk, cls: type) -> None:
-    w.h.update(f"class:{_qualified(cls)}".encode())
+    w.h.update(f"class:{import_path(cls)}".encode())
     if id(cls) in w.seen:
         return
     w.seen.add(id(cls))
@@ -355,7 +352,7 @@ def _value(w: _Walk, value: Any, names: frozenset | set = frozenset()) -> None:
     elif isinstance(value, re.Pattern):
         h.update(f"regex:{value.flags}:{value.pattern!r}".encode())
     elif isinstance(value, enum.Enum):
-        h.update(f"member:{_qualified(type(value))}.{value.name}".encode())
+        h.update(f"member:{import_path(type(value))}.{value.name}".encode())
     elif isinstance(value, type):
         _class(w, value)
     elif isinstance(value, _LITERALS + _BY_VALUE):
