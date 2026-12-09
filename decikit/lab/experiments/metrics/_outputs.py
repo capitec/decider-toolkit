@@ -58,7 +58,7 @@ class ValueCounts(_ColumnMetric):
         self._counts: Counter[str] = Counter()
 
     def _add(self, values: pl.Series) -> None:
-        for value, n in values.value_counts().iter_rows():
+        for value, n in values.alias("value").value_counts(name="n").iter_rows():
             self._counts[str(value)] += n
 
     def summarise(self) -> Counts:

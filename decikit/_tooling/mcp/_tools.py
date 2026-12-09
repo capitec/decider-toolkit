@@ -228,9 +228,8 @@ def _flow(entry: str):
 
 
 def _tally(series: pl.Series) -> list[dict]:
-    counts = series.value_counts()
-    return [{"value": _json(v), "count": int(n)}
-            for v, n in zip(counts[series.name].to_list(), counts["count"].to_list())]
+    counts = series.alias("value").value_counts(name="count")
+    return [{"value": _json(v), "count": int(n)} for v, n in counts.iter_rows()]
 
 
 def _json(value):
