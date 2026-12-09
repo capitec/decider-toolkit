@@ -39,6 +39,9 @@ CACHES = {
 }
 
 
+EMAIL_VERIFIED_BY_CODE_PREFIX = {"unverified-": False, "stringfalse-": "false", "verified-": True}
+
+
 class FakeIdentityProvider(BaseHTTPRequestHandler):
     """Discovery, keys and a token endpoint that signs an id_token for whatever code it is given."""
 
@@ -62,6 +65,9 @@ class FakeIdentityProvider(BaseHTTPRequestHandler):
         now = int(time.time())
         claims = {"iss": ISSUER, "aud": CLIENT_ID, "sub": form["code"][0], "iat": now, "exp": now + 300,
                   "email": f"{form['code'][0]}@example.com", "name": "Oidc User", "groups": ["oidc-team"]}
+        for prefix, value in EMAIL_VERIFIED_BY_CODE_PREFIX.items():
+            if form["code"][0].startswith(prefix):
+                claims["email_verified"] = value
         self._json({"id_token": jwt.encode(claims, SECRET, algorithm="HS256", headers={"kid": "k1"})})
 
     def _json(self, body):

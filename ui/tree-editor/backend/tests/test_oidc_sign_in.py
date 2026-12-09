@@ -80,3 +80,19 @@ def test_an_oidc_sign_in_to_an_account_made_with_a_password_removes_that_access(
     assert httpx.get(node + PROBE, headers=token).status_code == 401
     password = httpx.post(node + "/api/auth/basic/login", data={"email": f"{code}@example.com", "password": "attacker-pw"})
     assert "unauthorized" in password.headers["location"]
+
+
+@pytest.mark.parametrize("prefix, status", [("unverified-", 302), ("stringfalse-", 302), ("verified-", 307), ("", 307)])
+def test_an_oidc_sign_in_is_refused_when_the_provider_says_the_email_is_unverified(node, prefix, status):
+    code = prefix + uuid.uuid4().hex[:12]
+    signed_up = httpx.post(node + "/api/auth/basic/register",
+                           data={"email": f"{code}@example.com", "password": "attacker-pw", "name": "N"})
+    password_session = signed_up.cookies["session_id"]
+
+    login, state = start_oidc_login(node)
+    signed_in = finish_oidc_login(node, login, state, code=code)
+
+    assert signed_in.status_code == status
+    assert ("/unauthorized" in signed_in.headers["location"]) == (status == 302)
+    still_open = httpx.get(node + PROBE, cookies={"session_id": password_session}).status_code == 200
+    assert still_open == (status == 302)
