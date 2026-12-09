@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import importlib
+import pkgutil
 import sys
 from pathlib import Path
 
@@ -15,11 +15,9 @@ def import_flow(entry: str, tree: Path | None = None):
     if tree is not None:
         sys.path.insert(0, str(tree))
     try:
-        obj = importlib.import_module(module)
+        obj = pkgutil.resolve_name(entry)
     finally:
         if tree is not None:
             sys.path.remove(str(tree))
-    for part in qualname.split("."):
-        obj = getattr(obj, part)
     # A step is callable too (a function step runs its function), so only a non-step is a factory.
     return obj if isinstance(obj, Step) or not callable(obj) else obj()
