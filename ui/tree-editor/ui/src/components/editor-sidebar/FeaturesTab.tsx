@@ -85,7 +85,7 @@ export function FeaturesTab() {
     const updatedNodes = nodes.map(node => {
       if (node.data && 'feature' in node.data) {
         const currentFeature = (node.data as any).feature;
-        if (currentFeature && !newFieldNames.includes(currentFeature)) {
+        if (typeof currentFeature === 'string' && currentFeature && !newFieldNames.includes(currentFeature)) {
           // Feature no longer exists in schema, reset to empty
           return {
             ...node,
