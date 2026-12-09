@@ -47,6 +47,27 @@ $ curl -s -d @sample_request.json -H 'content-type: application/json' localhost:
 
 The template's tests pass straight away (`pytest -q` in the project). They show one `FallbackWarning`, because `month_end` reads a `date`, which no kernel holds. See [compile and fallback](compile-and-fallback.md).
 
+## Project layout
+
+By default the project directory is the package: `pipeline.py`, `inference.py`, `.env`, `configs/` and `tests/` sit side by side, and `import credit_risk` resolves to the directory. Run `decikit build` and `decikit serve` from it.
+
+If you prefer the `src/` layout that `uv init --package` makes, add `--src`:
+
+```bash
+$ decikit template credit_risk --src
+created credit_risk/.env
+created credit_risk/README.md
+created credit_risk/configs/0.0.0/params.json
+created credit_risk/pyproject.toml
+created credit_risk/sample_request.json
+created credit_risk/src/credit_risk/__init__.py
+created credit_risk/src/credit_risk/inference.py
+created credit_risk/src/credit_risk/pipeline.py
+created credit_risk/tests/test_pipeline.py
+```
+
+Only the package moves to `src/credit_risk/`. `.env`, `configs/`, `sample_request.json` and `tests/` stay in the project root, and you run every command from there. `pyproject.toml` makes the package installable (`uv sync`) and puts `src/` on pytest's path. `decikit build` and `decikit serve` also put `./src` on the import path, so they work before the package is installed. Settings are the same in both layouts: `DECIKIT_API__PIPELINE=credit_risk.pipeline:build`.
+
 ## Request and response
 
 A JSON object is one record and takes the fast single-record path. Anything else is a frame. `content-type` (case and parameters such as `; charset=utf-8` are ignored; the charset must be UTF-8) can be `application/json` (object or array), `application/jsonl`, `text/csv`, `application/x-parquet` or Arrow. `accept` (a list with `q` values and `*/*` wildcards is understood) picks JSON, JSONL, CSV, Parquet or Arrow IPC for the response, which holds the input columns plus every pipeline output.

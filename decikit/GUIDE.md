@@ -559,7 +559,10 @@ curl -s -d @sample_request.json -H 'content-type: application/json' localhost:80
 ```
 
 The template writes a project directory that is itself the package (two
-projects on one path never shadow each other):
+projects on one path never shadow each other). `decikit template NAME --src`
+writes the `src/NAME/` layout `uv init --package` makes instead: `pipeline.py` and
+`inference.py` move to `src/NAME/`, a `pyproject.toml` is added, and the rest stays in
+the project root, where you run the commands:
 
 - `pipeline.py`: `build()` returns the pipeline; each argument of `build`
   receives the config document of that name.

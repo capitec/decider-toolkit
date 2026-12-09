@@ -16,6 +16,9 @@ __all__ = ["cli"]
 TEMPLATES = Path(__file__).parent / "templates"
 GUIDE = Path(__file__).parents[2] / "GUIDE.md"
 CPU_TARGET_FILE = "decikit-cpu-target.json"
+PACKAGE_FILES = {"__init__.py", "pipeline.py", "inference.py"}
+SRC_ONLY = {"src_pyproject.toml"}
+FLAT_ONLY = {"conftest.py"}
 
 
 def _settings(**overrides) -> settings_module.DecikitSettings:
@@ -193,14 +196,18 @@ def mcp(raw: bool) -> None:
 @cli.command()
 @click.argument("name")
 @click.argument("directory", required=False, type=click.Path(file_okay=False, path_type=Path))
-def template(name: str, directory: Path | None) -> None:
+@click.option("--src", "src_layout", is_flag=True,
+              help="Put the package under src/NAME with a pyproject.toml, the layout `uv init --package` makes.")
+def template(name: str, directory: Path | None, src_layout: bool) -> None:
     """Write a starter project called NAME into DIRECTORY (default: ./NAME).
 
     With a DIRECTORY, the package takes the directory's name (`-` becomes `_`), so
     `import` works from where the project is written.
 
-    The project directory is the package, so `import NAME` resolves to it and
-    the repository root goes on sys.path.
+    By default the project directory is the package, so `import NAME` resolves
+    to it and the repository root goes on sys.path. With --src the package is
+    src/NAME and the project root holds everything else, plus a pyproject.toml
+    (`uv sync` installs the package); run every command from the project root.
 
     \b
     pipeline.py        steps and a build() function returning the pipeline
@@ -222,8 +229,12 @@ def template(name: str, directory: Path | None) -> None:
     for src in sorted(TEMPLATES.rglob("*")):
         if src.is_file() and "__pycache__" not in src.parts:
             rel = src.relative_to(TEMPLATES).as_posix().replace("{{name}}", package)
+            if rel in SRC_ONLY and not src_layout or rel in FLAT_ONLY and src_layout:
+                continue
+            if src_layout and rel in PACKAGE_FILES:
+                rel = f"src/{package}/{rel}"
             # Stored as `env`: .gitignore, and so the wheel build, skips `.env`.
-            dest = target / (".env" if rel == "env" else rel)
+            dest = target / {"env": ".env", "src_pyproject.toml": "pyproject.toml"}.get(rel, rel)
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_text(src.read_text().replace("{{name}}", package))
             click.echo(f"created {dest}")

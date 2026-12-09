@@ -9,3 +9,9 @@ def project_root(start) -> Path | None:
         if (candidate / "configs").is_dir():
             return candidate
     return None
+
+
+def src_paths(project) -> list[str]:
+    """`project/src` as a one-item list when the project keeps its package there, else `[]`."""
+    src = Path(project) / "src"
+    return [str(src)] if src.is_dir() else []
