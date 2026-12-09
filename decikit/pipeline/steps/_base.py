@@ -298,15 +298,12 @@ def _compose(step: Step, kind: str, old: tuple, new: dict | None, known: set[str
     mapping = dict(old)
     current = {v: k for k, v in mapping.items()}
     for key, target in (new or {}).items():
-        if key in current:
-            mapping[current[key]] = target
-        elif key in mapping or known is None or key in known:
-            mapping[key] = target
-        else:
+        if key not in current and key not in mapping and known is not None and key not in known:
             raise WiringError(
                 f"{step.name or type(step).__name__}.relabel({kind}={{{key!r}: {target!r}}}): it {kind} no "
                 f"{key!r}; it {kind} {sorted(known)}.{hint(key, known)}"
             )
+        mapping[current.get(key, key)] = target
     return tuple(mapping.items())
 
 
