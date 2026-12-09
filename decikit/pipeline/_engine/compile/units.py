@@ -370,7 +370,6 @@ class Layout:
         self._flats = 0
         self._p = 0
         self._specs = 0
-        self._sinks = 0
 
     def source(self, v: NodeVersion, inp: Input | None = None) -> tuple:
         if v.id in self.produced:
@@ -427,9 +426,8 @@ class Layout:
             if ragged_item is not None:
                 # The wrapper's own signature is fixed arity (packed args, sink), not `*args`: a
                 # star-args callee has no per-argument type kernel.py's hand-rolled IR can bind to.
-                args = ((SrcKind.ROW, tuple(by_arg[a] for a in names)), (SrcKind.SINK, self._sinks))
+                args = ((SrcKind.ROW, tuple(by_arg[a] for a in names)), (SrcKind.SINK, len(self.sinks)))
                 self.sinks.append((call.writes[0], item_schema(ragged_item)))
-                self._sinks += 1
             else:
                 args = tuple(by_arg[a] for a in names)
         dtypes = tuple(output_dtype(o.annotation) for o in node.outputs)
