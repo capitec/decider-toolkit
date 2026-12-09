@@ -101,10 +101,11 @@ def test_a_str_input_arrives_as_dictionary_codes_with_the_exported_dictionary():
     other = pl.Series(["zzz", "public"]).cast(pl.Categorical)            # intern something first
     assert other.to_physical().to_list() is not None
     frame = pl.DataFrame({"s": ["public", "private", None, "public", "state"]})
-    ex = extract_frame(frame, [Input("s", str, NullPolicy.MISSING_AS, fill=-1)])
+    ex = extract_frame(frame, [Input("s", str, NullPolicy.OPTIONAL)])
     col = ex.columns["s"]
     cats = col.categories
-    assert [None if c < 0 else cats[c] for c in col.values.tolist()] == ["public", "private", None, "public", "state"]
+    assert col.validity.tolist() == [True, True, False, True, True]
+    assert [cats[c] if ok else None for c, ok in zip(col.values.tolist(), col.validity)] == ["public", "private", None, "public", "state"]
     assert len(cats) == 3
     assert frame.schema["s"] == pl.String                                # the caller's column was not re-typed
 
@@ -189,7 +190,7 @@ def test_an_all_null_null_dtype_column_fills_or_masks_like_any_other():
 
 def _shape_inputs():
     return [
-        Input("f", float), Input("i", int), Input("b", bool), Input("s", str, NullPolicy.MISSING_AS, fill=-1),
+        Input("f", float), Input("i", int), Input("b", bool), Input("s", str),
         Input("o", float | None, NullPolicy.OPTIONAL), Input("m", int, NullPolicy.MISSING_AS, fill=-9),
         Input("r", bytes, NullPolicy.OPTIONAL),
     ]
