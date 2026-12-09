@@ -6,8 +6,8 @@ notebook re-runs and processes, without ever serving machine code that no longer
 source. Fallback is the other half of the same decision: when numba refuses a step, that step runs
 in Python and says so, and the steps around it stay compiled.
 
-The code is in `decikit/pipeline/_engine/compile/njit.py` (`jit`, the salted disk cache, `compile_call`,
-`FALLBACK_ERRORS`), `compile/fingerprint.py` (`fingerprint`, `cpu_target`), `compile/kernel.py`
+The code is in `decikit/pipeline/_engine/compile/njit.py` (`jit`, `compile_call`, `FALLBACK_ERRORS`),
+`compile/disk_cache.py` (the salted disk cache, `cached_njit`), `compile/fingerprint.py` (`fingerprint`, `cpu_target`), `compile/kernel.py`
 (the fused kernel cache) and `compile/units.py` (`Fallback`). The [stepped runner](runners.md)
 turns fallbacks into warnings, `FusedEngine(strict_compile=True)` in `decikit/pipeline/_engine/run/engines.py`
 turns them into errors, and `decikit build` and `decikit serve` in `decikit/_tooling/cli/` record
@@ -107,6 +107,9 @@ editing one step recompiles only its kernel.
 `jit(fn)` returns `(key, dispatcher)`. The first time a content key is seen it wraps `njit(fn)` and
 attaches a `_SaltedCache`, a subclass of numba's `FunctionCache` whose index key appends `SALT` and
 `fingerprint(fn)` to numba's own `(signature, CPU target, sha256 of co_code and closure)`.
+The package's own shared kernels (`walk` for trees, `match` for tables, `string_spans`) use the same cache
+through `cached_njit(*directories)`, which also keys on the bytes of every file under the directories the
+kernel compiles from: a fingerprint cannot see an `@overload`, so content alone would miss an edit to one.
 numba writes the index and the machine code next to the step's source:
 
 ```text

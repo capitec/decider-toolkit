@@ -239,12 +239,10 @@ module, never a class.
     are the two keys in `PRIVATE_IMPORT`. A key naming a class (`..._engine.wiring.Plan`) matches nothing, so the import
     fails the test and the key is reported as stale.
 
-`KERNEL_DECORATOR` holds four files outside `decikit/types/`. Three are safe and say why: the fused kernel's body
+`KERNEL_DECORATOR` holds four files outside `decikit/types/`, each with the reason it is safe: the fused kernel's body
 intrinsic in `pipeline/_engine/compile/kernel.py` is never disk-cached, the scorecard's `@register_jitable` helper is
-covered by its callers' fingerprint, and the overloads in `analytics/tables/_matcher.py` inline only into `match` in the
-same file. The fourth, `analytics/trees/_walker.py`, is a known gap: `match` (cached by numba's own `cache=True`, keyed on
-`_matcher.py` alone) also compiles `_walker.py`'s `split`, `_compare` and `_matches`, so in an editable install an edit
-there keeps serving the old table code until `_matcher.py` changes.
+covered by its callers' fingerprint, and `analytics/tables/_matcher.py` and `analytics/trees/_walker.py` hold `match`
+and `walk`, whose `cached_njit` caches are keyed by every file of the directories they compile from.
 
 ## Extension points and entry-point groups
 

@@ -284,7 +284,7 @@ Why the inputs are ordered floats, ints, bools, strings: a row node gets its inp
 
 ## Walking: the compiled walker
 
-`walk(row, params, consts)` is decorated `@njit(cache=True, no_cpython_wrapper=True)`. It splits the row and params, unpacks the consts, finds the leaf, and picks every output. numba compiles it once per type of `(row, params, consts)`: the feature kinds and counts, the param names (the params bundle class), the output dtypes and count. Editing a threshold, adding a node or retuning a param changes only array contents or param values, so it reuses the compiled code. `test_the_tree_walker_is_a_disk_cache_hit_in_a_fresh_process` pins that the cache survives a process restart.
+`walk(row, params, consts)` is decorated `@cached_njit("analytics/trees", "pipeline/steps/expr", no_cpython_wrapper=True)`: numba's disk cache, keyed also by every file under those directories. It splits the row and params, unpacks the consts, finds the leaf, and picks every output. numba compiles it once per type of `(row, params, consts)`: the feature kinds and counts, the param names (the params bundle class), the output dtypes and count. Editing a threshold, adding a node or retuning a param changes only array contents or param values, so it reuses the compiled code. `test_the_tree_walker_is_a_disk_cache_hit_in_a_fresh_process` pins that the cache survives a process restart.
 
 ```mermaid
 flowchart TD

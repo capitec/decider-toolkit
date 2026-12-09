@@ -179,7 +179,7 @@ What each condition and output stores:
 
 ## Matching
 
-`match(row, params, consts)` is `@njit(cache=True)`:
+`match(row, params, consts)` is `@cached_njit("analytics/tables", "analytics/trees", "pipeline/steps/expr")`, so an edit to any file under those directories empties its disk cache:
 
 1. `split(row)` gives the float, bool and span inputs.
 2. `table(params, consts)` is an `overload` that resolves at typing time: when the node has no params, the rows are `consts[3]`; when it has a table param, they are `params[0]`.

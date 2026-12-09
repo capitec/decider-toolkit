@@ -220,7 +220,7 @@ goes through `extract_frame` as an ordinary column.
 
 Numba code calls the shim through function addresses passed in as `uint64` arguments
 (`GET_STRING_ADDR`), never as captured constants. A captured symbol address would
-make a `cache=True` kernel uncacheable; an argument keeps it cacheable, which
+make a disk-cached kernel uncacheable; an argument keeps it cacheable, which
 `tests/pipeline/_engine/boundary/test_shim.py` checks with a second process. The `load_u8`, `load_i64` and
 `load_f64` intrinsics in `_arrow/intrinsics.py`, which the span overloads, the tree walker, the
 table matcher and the expression evaluator use to read memory at an address, follow the same rule.
