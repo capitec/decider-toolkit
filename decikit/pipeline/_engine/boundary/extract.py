@@ -30,10 +30,8 @@ class ExtractedColumn(NamedTuple):
         the exported dictionary a `str` input's codes index, when it has one.
     """
 
-    name: str
     values: np.ndarray
     validity: np.ndarray | None
-    plan: ColumnPlan
     categories: tuple[str | None, ...] | None = None
 
 
@@ -49,28 +47,21 @@ class ExtractedFrame:
     kernel_frame: pl.DataFrame
 
 
-class _SchemaPlan:
-    __slots__ = ("plans", "casts", "frame_plan")
-
-    def __init__(self, inputs: Sequence[Input], columns: Sequence[str], dtypes: Sequence[pl.DataType]):
-        position = {name: k for k, name in enumerate(columns)}
-        self.plans: dict[str, ColumnPlan] = {}
-        casts, specs = [], []
-        for decl in inputs:
-            kind = feature_kind(decl.annotation)
-            scale = decimal_scale(decl.annotation)
-            plan = plan_column(decl.name, dtypes[position[decl.name]], kind, scale)
-            self.plans[decl.name] = plan
-            if plan.cast is not None:
-                casts.append((position[decl.name], plan))
-            specs.append((decl.name, kind))
-        self.casts = tuple(casts)
-        self.frame_plan = FramePlan(specs, columns) if specs else None
-
-
 # Keyed by the whole schema: a pipeline sees a handful of schemas in its life.
 # ponytail: unbounded, bound it if schemas ever vary per request.
-_schema_plan = lru_cache(maxsize=None)(_SchemaPlan)
+@lru_cache(maxsize=None)
+def _schema_plan(inputs: tuple[Input, ...], columns: tuple[str, ...], dtypes: tuple[pl.DataType, ...]
+                 ) -> tuple[tuple[tuple[int, ColumnPlan], ...], FramePlan | None]:
+    # The casts as (position, plan), and the frame plan of the declared columns.
+    position = {name: k for k, name in enumerate(columns)}
+    casts, specs = [], []
+    for decl in inputs:
+        kind = feature_kind(decl.annotation)
+        plan = plan_column(decl.name, dtypes[position[decl.name]], kind, decimal_scale(decl.annotation))
+        if plan.cast is not None:
+            casts.append((position[decl.name], plan))
+        specs.append((decl.name, kind))
+    return tuple(casts), FramePlan(specs, columns) if specs else None
 
 
 def _checkout(plan: FramePlan) -> FrameView:
@@ -101,10 +92,9 @@ def extract_frame(frame: pl.DataFrame, inputs: Sequence[Input], *, path: str = "
     ex.columns["bonus"].validity  # bool mask, or None without nulls
     ```
     """
-    sp = _schema_plan(tuple(inputs), tuple(frame.columns), tuple(frame.dtypes))
-    kernel_frame = cast_frame(frame, sp.casts) if sp.casts else frame
+    casts, fp = _schema_plan(tuple(inputs), tuple(frame.columns), tuple(frame.dtypes))
+    kernel_frame = cast_frame(frame, casts) if casts else frame
     columns: dict[str, ExtractedColumn] = {}
-    fp = sp.frame_plan
     if fp is None:
         return ExtractedFrame(columns, kernel_frame)
     view = _checkout(fp)
@@ -113,7 +103,7 @@ def extract_frame(frame: pl.DataFrame, inputs: Sequence[Input], *, path: str = "
         values, masks = view.columns()
         for decl, x, mask, (kind, _) in zip(inputs, values, masks, fp.places):
             cats = view.dictionary(decl.name) if kind == FeatureKind.CODE else None
-            columns[decl.name] = ExtractedColumn(decl.name, x, mask, sp.plans[decl.name], cats)
+            columns[decl.name] = ExtractedColumn(x, mask, cats)
     finally:
         _checkin(fp, view)
     return ExtractedFrame(columns, kernel_frame)

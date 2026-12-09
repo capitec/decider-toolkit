@@ -269,7 +269,7 @@ def test_a_pair_the_table_has_no_cast_for_is_refused_by_column_arrow_type_and_ki
 def test_a_decimal_column_crosses_as_its_int64_mantissa_at_the_declared_scale():
     frame = pl.DataFrame({"amount": pl.Series([Decimal("19.99"), Decimal("5.00")], dtype=pl.Decimal(18, 2))})
     col = extract_frame(frame, [Input("amount", Dec[18, 2])]).columns["amount"]
-    assert col.values.tolist() == [1999, 500] and col.values.dtype == np.int64 and col.plan.cast == pl.Int64()
+    assert col.values.tolist() == [1999, 500] and col.values.dtype == np.int64
     assert extract_frame(frame, [Input("amount", Currency)]).columns["amount"].values.tolist() == [199900, 50000]
     col = extract_frame(frame, [Input("amount", float)]).columns["amount"]
     assert col.values.tolist() == [19.99, 5.0]
@@ -297,7 +297,7 @@ def test_frame_views_are_pooled_per_thread_not_per_process():
     inputs = [Input("a", float)]
     frame = pl.DataFrame({"a": [1.0, 2.0]})
     extract_frame(frame, inputs)
-    plan = _schema_plan(tuple(inputs), tuple(frame.columns), tuple(frame.dtypes)).frame_plan
+    _, plan = _schema_plan(tuple(inputs), tuple(frame.columns), tuple(frame.dtypes))
     mine = _local.views[plan]
     seen = {}
 
