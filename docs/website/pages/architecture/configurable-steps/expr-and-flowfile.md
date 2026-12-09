@@ -190,7 +190,7 @@ The root document is a `RootDoc`: `flow` (its name), `components` (an import pat
 |---|---|---|
 | `step: name` | `as`, `suppress_checks`, `path_columns` | the component or document called `name`; `as` renames the step (its path), not its output |
 | `flow: name` | `steps` (optional), `id`, `suppress_checks` | an inline `flow(...)` with `steps`, or without them the file `flows/<name>.yaml`, `.yml` or `.json` |
-| `branch: name` | `when`, `modifies`, `then`, `else` (optional), `id`, `suppress_checks` | `branch(condition, then[, else], modifies=...)`; no `else` is a one-arm branch where false rows pass through |
+| `branch: name` | `when`, `modifies`, `then`, `else` (optional), `null_handling`, `id`, `suppress_checks` | `branch(condition, then[, else], modifies=...)`; no `else` is a one-arm branch where false rows pass through |
 | `loop: name` | `while`, `carries`, `max`, `steps`, `id`, `suppress_checks` | `loop(condition, body, carries=..., max_iterations=...)` |
 | `dag: name` | `steps`, `inputs`, `id`, `suppress_checks` | `dag(...)` |
 | `each: name` | `column`, `steps`, `output`, `id`, `suppress_checks` | `each(column, body, output=...)` |
