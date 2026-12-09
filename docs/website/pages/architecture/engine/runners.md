@@ -10,7 +10,7 @@ The code lives in `decikit/_engine/run/`:
 
 | File | Holds |
 |---|---|
-| `runners/base.py` | the `Runner` and `CompiledRunner` protocols, `Checkpoint` |
+| `runners/base.py` | the `Runner` protocol, `Checkpoint` |
 | `runners/interpreted.py` | `InterpretedRunner`, the driver: scopes, calls, branches, loops, scatter-gather, frame steps |
 | `runners/stepped.py` | `SteppedRunner`: compiled units under the same driver; the `Compiled` snapshot |
 | `runners/fused.py` | `FusedRunner`: fused sequences, packed branches and loops |

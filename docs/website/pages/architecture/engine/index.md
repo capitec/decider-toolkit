@@ -37,7 +37,7 @@ builds, and what happens on each call.
 | `params/` | `declare.py`, `harvest.py`, `models.py`, `bundles.py`, `validate.py`, `schema.py`, `tables.py` | `param()`, `missing_as()`, `param_table()`, per-node pydantic models, bundles, the validation cache | [Params](params.md) |
 | `run/` | `engine.py`, `params.py`, `state.py`, `representations.py`, `runners/` | `Engine`, `Executable`, `RunParams`, `State`, the three runners | [Runners](runners.md) |
 | `compile/` | `kernel.py`, `units.py`, `njit.py`, `fingerprint.py`, ... | numba compilation of calls into `Kernel` and `Fallback` units | [Compile](compile.md), [Kernels](kernels.md), [Cache](cache.md) |
-| `boundary/` | `extract.py`, `dtypes.py`, `nulls.py`, `_arrow/` | reading polars columns into typed arrays through Arrow, `MissingInputError` | [Boundary](boundary.md) |
+| `boundary/` | `extract.py`, `dtypes.py`, `_arrow/` | reading polars columns into typed arrays through Arrow | [Boundary](boundary.md) |
 | `debug/` | `session.py`, `edit.py`, `hot.py`, ... | `Session`, which drives a runner one checkpoint at a time | [Debug](debug.md) |
 | `trace/` | `envelope.py`, `sink.py` | `TraceSink` and the per-record events runners emit | [Trace](trace.md) |
 | `polars/` | `host.py` | `PolarsExecutable`, which `PolarsEngine` (in `run/engines.py`) binds: the fused segments of a pipeline run inside a polars `LazyFrame` plan | [Polars engine](polars.md) |
@@ -363,7 +363,7 @@ helper answers without it.
 A new engine is a subclass of `Engine` with a `type` tag, registered by an entry point in the `decikit.engines`
 group (the registry takes it from there). A numba engine subclasses `NumbaEngine` and supplies `_runner()`: a class with
 an `iterate(plan, state, params, trace=None, table=None)` generator method (the `Runner` protocol in
-`decikit/_engine/run/runners/base.py`). A compiled runner also implements `CompiledRunner`: `_compile(plan, lazy)` and `fallbacks()`. Subclassing `InterpretedRunner` and
+`decikit/_engine/run/runners/base.py`). A compiled runner subclasses `SteppedRunner`, which adds `_compile(plan, lazy)` and `fallbacks()`. Subclassing `InterpretedRunner` and
 overriding `_call` is how `SteppedRunner` does it.
 
 To see what the engine is doing, drive the generator yourself:

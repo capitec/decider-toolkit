@@ -315,8 +315,7 @@ Every input has a null policy, set by its declaration, and every runner applies 
 
 - `income: float` is REQUIRED: a null or absent column raises `MissingInputError` before any step
   runs.
-- `income: float = missing_as(0.0)` is MISSING_AS: the step sees the fill, written by the boundary
-  or by the driver.
+- `income: float = missing_as(0.0)` is MISSING_AS: the step sees the fill, written by the driver.
 - `bonus: float | None` is OPTIONAL: the step sees `None`, which in a kernel is a numba `Optional`
   built from a validity mask.
 

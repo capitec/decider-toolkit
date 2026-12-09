@@ -252,7 +252,7 @@ See [Config store](config-store.md).
 | `compile/outputs.py`, `rows.py`, `structs.py`, `sink.py` | output storage, `Columnar[Item]`, `Struct[Item]`, growable output buffers |
 | `compile/span.py`, `decimal_type.py` | the numba `SpanType` and `DecimalType` |
 | `compile/semantics/` | `numbers.py`, `strings.py`, `decimals.py`: overloads that make kernels answer as Python does; `SALT` |
-| `boundary/extract.py`, `dtypes.py`, `nulls.py`, `errors.py` | frame extraction, dtype rules, required-null checks, Arrow errors |
+| `boundary/extract.py`, `dtypes.py`, `errors.py` | frame extraction, dtype rules, Arrow errors |
 | `boundary/_arrow/` | the nanoarrow shim: `_build.py` (compile with `cc`), `_shim.py` (ctypes), `view.py`, `plan.py`, `kernels.py`, `intrinsics.py`, `nested.py`, `doctor.py`; `c/shim.c` and `vendor/nanoarrow/` |
 | `debug/session.py` | `Session` |
 | `debug/events.py` | events and `EVENT`, their JSON adapter |
