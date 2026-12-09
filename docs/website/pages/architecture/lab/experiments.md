@@ -454,9 +454,9 @@ A flow whose step reads a counter that changes between calls gives `RunStatus.NO
 - `environment` holds the Python version and the installed decider toolkit version from package metadata. `dependencies` is never filled by the runner.
 - `input` is an `InputFingerprint`. For an eager frame it comes from `LoadedData.from_frame(frame).summary`, with a content fingerprint. For a lazy frame it has the dataset name, the row count and the schema, and no fingerprint, so nothing scans the data twice. `dataset` is `input.dataset`, or the file name of `input.path`, or empty for a builder run.
 - `outputs` has one `ResultRef` per scenario when there is an `out_dir`.
-- `source`, `selection` and `overrides` keep their defaults; the runner does not fill them. Scenario overrides are on each `ScenarioResult` instead.
+- `source` is `SourceState(clean=False, dirty_paths=...)` from `git status --porcelain` when the working tree has uncommitted changes (untracked files count), and the default otherwise. `selection` and `overrides` keep their defaults; the runner does not fill them. Scenario overrides are on each `ScenarioResult` instead.
 
-`reproducible` is true when the revision resolved and `source.clean` is true. Since the runner leaves `source` at its default (`clean=True`), every run inside a git repository reports `reproducible=True`, including runs on a dirty working tree. The run above was one.
+`reproducible` is true when the revision resolved and `source.clean` is true. A run on a dirty working tree records `revision.resolved=None` and `source.clean=False`, so `reproducible` is false.
 
 `manifest_version` is `"1"`, and `check_manifest_version` refuses a newer major version. `manifest_schema()` returns the JSON Schema of `RunManifest` with every model it names under `$defs`.
 
