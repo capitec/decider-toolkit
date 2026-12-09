@@ -7,7 +7,11 @@ from fastapi import Request, Depends, status as http_status
 from fastapi.responses import RedirectResponse
 from dsp_decikit.settings import settings
 from dsp_decikit.httpx_client import httpx_client_factory
-from dsp_decikit.auth.sessions import put_login_state, take_login_state
+from dsp_decikit.auth.sessions import (
+    delete_user_sessions,
+    put_login_state,
+    take_login_state,
+)
 from dsp_decikit.exceptions import UnauthorizedException
 from .jwks import get_jwks_manager, JWKSManager
 from dsp_decikit.auth.authorization import (
@@ -16,7 +20,11 @@ from dsp_decikit.auth.authorization import (
 )
 from dsp_decikit.auth.models import UserInfo
 from dsp_decikit.auth.models import TeamRole
-from dsp_decikit.auth.db_service import find_user_by_email, get_user_teams
+from dsp_decikit.auth.db_service import (
+    clear_local_credentials,
+    find_user_by_email,
+    get_user_teams,
+)
 from fastapi import APIRouter
 from logging import getLogger
 import time
@@ -40,6 +48,9 @@ def apply_group_remapping(
     groups: t.List[str], remapping_rules: t.List
 ) -> t.List[t.Tuple[str, TeamRole]]:
     """Apply group remapping rules to convert OIDC groups to internal team names with roles"""
+    if not remapping_rules:
+        return [(group, TeamRole.MEMBER) for group in groups]
+
     mapped_team_roles = []
 
     for group in groups:
@@ -195,12 +206,9 @@ async def auth_oidc_redirect(
     groups = decoded_payload.get(provider_config.groups_field, [])
 
     # Apply OIDC-specific group remapping rules with roles
-    if len(provider_config.group_remapping_rules):
-        mapped_team_roles = apply_group_remapping(
-            groups, provider_config.group_remapping_rules
-        )
-    else:
-        mapped_team_roles = groups
+    mapped_team_roles = apply_group_remapping(
+        groups, provider_config.group_remapping_rules
+    )
     if not len(mapped_team_roles):
         raise UnauthorizedException(
             "The user did not belong to any groups or the users groups did not match any pattern in the group remapping rules."
@@ -209,6 +217,10 @@ async def auth_oidc_redirect(
     # Implement group preservation - merge with existing user groups instead of replacing
     existing_user = await find_user_by_email(user_info.email)
     if existing_user:
+        if existing_user.password_hash:
+            # The address was claimed before the identity provider vouched for it: drop what the claimant holds.
+            await clear_local_credentials(existing_user.id)
+            await delete_user_sessions(existing_user.id)
         # Get existing teams for the user
         existing_teams = await get_user_teams(existing_user.id)
         # Convert existing teams to team_roles with MEMBER role (preserving existing memberships)

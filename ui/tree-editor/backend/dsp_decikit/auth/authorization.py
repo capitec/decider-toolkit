@@ -116,6 +116,7 @@ async def handle_bearer_token_auth(bearer_token: str) -> SessionInfo | None:
                 last_activity=current_timestamp,
                 user_id=api_token.user_id,
                 expires_at=token_expires_at,
+                scopes=api_token.scopes,
             )
 
         except Exception as e:
@@ -184,6 +185,15 @@ async def security(
     if session_info.expires_at <= current_timestamp:
         raise HTTPException(
             status_code=http_status.HTTP_401_UNAUTHORIZED, detail="Session Expired"
+        )
+
+    if session_info.read_only and (
+        request.method not in ("GET", "HEAD", "OPTIONS")
+        or "/auth/tokens" in request.url.path
+    ):
+        raise HTTPException(
+            status_code=http_status.HTTP_403_FORBIDDEN,
+            detail="This API token is read-only",
         )
 
     return session_info

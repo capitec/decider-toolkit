@@ -1,7 +1,7 @@
 import typing as t
 import json
 from typing import Annotated
-from pydantic import Field, BaseModel, SecretStr, BeforeValidator, SecretBytes
+from pydantic import Field, BaseModel, SecretStr, BeforeValidator, SecretBytes, model_validator
 
 if t.TYPE_CHECKING:
     from fastapi import APIRouter
@@ -242,6 +242,17 @@ class AuthenticationSettings(BaseModel):
     api_key: _ApiKeyAuthorizerSettings = Field(
         default_factory=_ApiKeyAuthorizerSettings
     )
+
+    @model_validator(mode="after")
+    def _no_open_registration_beside_oidc(self):
+        # Anyone could otherwise register a colleague's address before that colleague first signs in.
+        if (
+            self.oidc.enabled
+            and self.basic.enabled
+            and "registration_enabled" not in self.basic.model_fields_set
+        ):
+            self.basic.registration_enabled = False
+        return self
 
     def init_provider(self, api_router: "APIRouter"):
         from fastapi import APIRouter
