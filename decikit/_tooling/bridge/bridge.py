@@ -434,17 +434,23 @@ class Bridge:
         requests: queue.Queue = queue.Queue()
 
         def read():
-            for line in stdin:
-                if not line.strip():
-                    continue
-                req = json.loads(line)
-                cmd = req.get("cmd")
-                if cmd == "pause" and self.session is not None:
-                    self.session.pause()
-                elif cmd == "cancel" and (job := self._jobs.get(req.get("target"))) is not None:
-                    job.cancel()
-                self._reply(req, {"ok": True, "result": {}}) if cmd in ("pause", "cancel") else requests.put(req)
-            requests.put(None)
+            try:
+                for line in stdin:
+                    if not line.strip():
+                        continue
+                    try:
+                        req = json.loads(line)
+                        cmd = req.get("cmd")
+                        if cmd == "pause" and self.session is not None:
+                            self.session.pause()
+                        elif cmd == "cancel" and (job := self._jobs.get(req.get("target"))) is not None:
+                            job.cancel()
+                    except Exception as e:  # noqa: BLE001  a bad line is answered, the next one still read
+                        self._reply({}, {"ok": False, "error": f"{type(e).__name__}: {e}"})
+                        continue
+                    self._reply(req, {"ok": True, "result": {}}) if cmd in ("pause", "cancel") else requests.put(req)
+            finally:
+                requests.put(None)
 
         threading.Thread(target=read, daemon=True).start()
         while (req := requests.get()) is not None:
