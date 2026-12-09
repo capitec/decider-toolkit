@@ -181,6 +181,18 @@ def test_a_raw_bytes_input_a_python_step_reads_is_refused_with_the_same_message_
                 Engine.resolve(mode)().bind(flow(over_blob_in_python, name="p")).run(FRAME)
 
 
+def test_a_bytes_input_gets_its_missing_as_fill_as_bytes_in_every_mode():
+    def fill_kind(blob: bytes = missing_as("none")) -> str:
+        return type(blob).__name__
+
+    frame = pl.DataFrame({"blob": ["ab", None]})
+    for mode in ("interpreted", *COMPILED):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", FallbackWarning)
+            out = Engine.resolve(mode)().bind(flow(fill_kind, name="p")).run(frame)
+        assert out["fill_kind"].to_list() == ["bytes", "bytes"], mode
+
+
 def test_a_step_mixing_an_opt_in_and_a_python_shape_still_agrees():
     def mixed(sector: Text, accounts: list[dict]) -> float:
         return (1.0 if sector == "private" else 0.0) + sum(a["balance"] for a in accounts)

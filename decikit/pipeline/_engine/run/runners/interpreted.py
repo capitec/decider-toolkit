@@ -365,7 +365,7 @@ def _forward_params(params: RunParams, node_path: str, hoist: tuple[tuple[str, s
 def _argument(state: State, version: NodeVersion, decl: Input, rows: np.ndarray | None, path: str,
               node_kind: str = "scalar") -> np.ndarray:
     values, valid = state.read(version, None)
-    span = False
+    span = encoded = False
     item = columnar_item(decl.annotation) if values.dtype == object else None
     if values.dtype == object:
         if item is not None:
@@ -383,6 +383,7 @@ def _argument(state: State, version: NodeVersion, decl: Input, rows: np.ndarray 
             elif kind is Representation.SEMANTIC_BYTES and node_kind == "scalar":
                 # `bytes` declares how a step reads a string column: as its UTF-8 bytes. A tree
                 # matches on the strings themselves, so only a scalar step is given the bytes.
+                encoded = True
                 values = state.representation(version, (kind, "encoded"),
                                               lambda v, s, a: _encoded(decl.name, v))
     if rows is not None:
@@ -399,8 +400,10 @@ def _argument(state: State, version: NodeVersion, decl: Input, rows: np.ndarray 
         # A null span carries its own -1 length, which None would lose.
         return values
     if decl.null_policy is NullPolicy.MISSING_AS:
-        # A null row of a `Columnar[...]` input already reads as a row with no items.
-        return values if rows_needs_no_fill(decl, item is not None) else fill_missing(values, valid, stored_fill(decl))
+        # A null row of a `Columnar[...]` input already reads as a row with no items. A `bytes` input's
+        # fill is read as bytes too, as the compiled engines read it.
+        fill = _encoded(decl.name, [stored_fill(decl)])[0] if encoded else stored_fill(decl)
+        return values if rows_needs_no_fill(decl, item is not None) else fill_missing(values, valid, fill)
     values = values.astype(object)
     values[missing] = None
     return values
