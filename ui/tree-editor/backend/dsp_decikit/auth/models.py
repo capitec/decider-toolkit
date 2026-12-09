@@ -33,6 +33,8 @@ class SessionInfo(BaseModel):
     last_activity: int = Field(default=0)  # When session was last used (unix timestamp)
     user_id: UUID
 
+    read_only: t.ClassVar[bool] = False
+
     @property
     def expires_at(self) -> int:
         """Calculate session expiry - whichever comes first: rolling expiry or max duration."""
@@ -49,6 +51,11 @@ class BearerTokenSessionInfo(SessionInfo):
     expires_at: int = Field(
         default_factory=lambda: int(time.time()) + 86400 * 365
     )  # Default 1 year
+    scopes: t.List[TokenScope] = Field(default_factory=lambda: [TokenScope.READ])
+
+    @property
+    def read_only(self) -> bool:
+        return TokenScope.WRITE not in self.scopes
 
 
 # These can be cleared or used to update the db models if needed
