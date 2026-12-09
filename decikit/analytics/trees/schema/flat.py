@@ -70,7 +70,7 @@ class CasesBranch(BaseModel):
 class _Cases(BaseModel):
     conditions: t.List[CasesBranch]
     otherwise: int
-    branches: t.List[RuleType]
+    branches: t.List[t.Optional[RuleType]]
 
     @model_validator(mode="after")
     def _indices(self) -> _Cases:
@@ -85,7 +85,10 @@ class _Cases(BaseModel):
 
 
 class CasesRangesRule(_Ranges, _Cases):
-    """A `CasesRanges` whose cases point into a nested `branches` list, with `otherwise` indexing it too."""
+    """A `CasesRanges` whose cases point into a nested `branches` list, with `otherwise` indexing it too.
+
+    A `null` branch selects the default row.
+    """
 
     node_type: t.ClassVar[type] = CasesRanges
 
