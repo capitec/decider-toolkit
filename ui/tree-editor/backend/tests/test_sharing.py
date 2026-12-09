@@ -46,3 +46,22 @@ async def test_users_are_found_by_name_and_a_one_character_query_is_refused(user
 
     assert [u["email"] for u in found] == [other.email]
     assert short.status_code == 400
+
+
+async def test_the_overview_lists_only_the_dataset_stores_the_users_teams_may_read(users, monkeypatch, tmp_path):
+    from dsp_decikit.dataset_stores.settings import DatasetStoresSettings
+    from dsp_decikit.settings import settings
+
+    sources = {
+        "open": {"type": "local", "directory_path": str(tmp_path)},
+        "secret": {"type": "local", "directory_path": str(tmp_path),
+                   "access": [{"teams": ["finance"], "permission": "read"}]},
+    }
+    monkeypatch.setattr(settings, "datasources", DatasetStoresSettings.model_validate({"sources": sources}))
+    user = await users()
+
+    stores = (await user.get("/api/v1/dataset-stores")).json()["dataset_stores"]
+    overview = (await user.get("/api/v1/overview")).json()
+
+    assert [s["name"] for s in overview["dataset_stores"]] == [s["name"] for s in stores] == ["open"]
+    assert overview["total_dataset_stores"] == 1

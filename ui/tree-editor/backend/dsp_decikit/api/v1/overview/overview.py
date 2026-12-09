@@ -9,13 +9,13 @@ from dsp_decikit.db.models.projects import Project, ProjectShare, AccessMode
 from dsp_decikit.db.models.users import Team
 from dsp_decikit.dataset_stores import DatasetStoreManager
 from dsp_decikit.dataset_stores.core import DatasetStoreInfo
-from dsp_decikit.settings import settings
 from dsp_decikit.auth.authorization import (
     get_current_user_session,
     get_user_teams,
     is_superadmin,
 )
 from dsp_decikit.auth.models import SessionInfo
+from dsp_decikit.api.v1.dataset_stores.dataset_stores import get_dataset_store_manager
 from dsp_decikit.api.v1.project.project import ProjectResponse
 from .routes import router
 
@@ -46,11 +46,6 @@ class OverviewResponse(BaseModel):
 
     # Activity timeline
     activity_summary: ActivitySummary
-
-
-def get_dataset_store_manager() -> DatasetStoreManager:
-    """Get dataset store manager instance"""
-    return DatasetStoreManager(settings.datasources)
 
 
 @router.get("", response_model=OverviewResponse)
