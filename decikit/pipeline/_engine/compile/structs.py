@@ -7,20 +7,19 @@ through the boundary an ordinary column uses.
 """
 from __future__ import annotations
 
+import functools
 from collections.abc import Mapping
 from typing import Any
 
 import numpy as np
 import polars as pl
 
-from decikit.pipeline._engine.concurrency import Cache, once
 from decikit.pipeline._engine.ir.decls import KIND_DTYPES, TYPED, Input, NullPolicy, feature_kind
 from decikit.exceptions import MissingInputError
 from decikit.pipeline._engine.types import item_schema
 
 Schema = tuple[tuple[str, Any], ...]
 
-_DTYPES = Cache()
 _MISSING = object()
 
 
@@ -34,6 +33,7 @@ def bad_field(schema: Schema) -> tuple[str, Any] | None:
     return next(((name, t) for name, t in schema if t not in TYPED), None)
 
 
+@functools.cache
 def struct_dtype(schema: Schema) -> np.dtype:
     """The record dtype of `schema`, one per distinct field name/type sequence.
 
@@ -43,11 +43,6 @@ def struct_dtype(schema: Schema) -> np.dtype:
     struct_dtype((("income", float), ("age", int)))
     ```
     """
-    # The get comes first so a warm call builds no closure.
-    return _DTYPES.get(schema) or once(_DTYPES, schema, lambda: _record_dtype(schema))
-
-
-def _record_dtype(schema: Schema) -> np.dtype:
     bad = bad_field(schema)
     if bad is not None:
         raise TypeError(f"Struct[...] field {bad[0]!r} is {bad[1]}; a record field must be float, int or "
