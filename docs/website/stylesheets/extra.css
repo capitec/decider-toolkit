@@ -347,3 +347,23 @@
   overflow: visible;
   text-overflow: clip;
 }
+
+/* Version dropdown that javascripts/version-switcher.js puts in the header; it takes the header's colours. */
+.version-switcher {
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  color: inherit;
+  cursor: pointer;
+  flex-shrink: 0;
+  font: inherit;
+  font-size: 0.7rem;
+  margin: 0 0.4rem;
+  padding: 0.15rem 0.4rem;
+}
+
+/* The open list is drawn by the browser on its own background, so give the options the page colours. */
+.version-switcher option {
+  background: var(--md-default-bg-color);
+  color: var(--md-default-fg-color);
+}
