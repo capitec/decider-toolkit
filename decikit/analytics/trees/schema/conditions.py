@@ -7,7 +7,7 @@ import typing as t
 from pydantic import BaseModel, BeforeValidator, Discriminator, Field, PrivateAttr, RootModel, Tag, model_validator
 
 from decikit.pipeline.steps import expr
-from decikit.pipeline.steps._values import ParamRef, Value
+from decikit.pipeline.steps import ParamRef, Value
 
 __all__ = [
     "CompositeCondition",

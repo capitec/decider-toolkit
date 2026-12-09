@@ -37,7 +37,7 @@ from decikit.analytics.trees._trace import counts, paths
 from decikit.analytics.trees._walker import (
     CMP_B, CMP_E, CMP_F, CMP_I, CONTAINS, EXACT, LEAF, MATCH, NULL_INT, PREFIX, SUFFIX, WIDTH,
 )
-from decikit.pipeline.steps._values import ParamRef
+from decikit.pipeline.steps import ParamRef
 
 KINDS = ("float", "int", "bool", "str")
 _MODES = {StringMatchType.exact: EXACT, StringMatchType.starts_with: PREFIX, StringMatchType.ends_with: SUFFIX,

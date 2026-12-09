@@ -3,7 +3,7 @@ import math
 import polars as pl
 
 from decikit._utils.function_dispatch import decikit_function
-from decikit.pipeline._engine.params import param
+from decikit.pipeline import param
 from decikit.types.data_frame import Expr, PandasSeries, PolarsSeries
 
 

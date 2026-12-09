@@ -8,7 +8,7 @@ from pydantic import AfterValidator, BeforeValidator, Field, field_validator, mo
 
 from decikit.pipeline._engine.ir.decls import Output
 from decikit.pipeline._engine.ir.nodes import CallNode
-from decikit.pipeline.steps._configurable import ConfigurableStep
+from decikit.pipeline.steps import ConfigurableStep
 from decikit.pipeline.steps._values import TableRef, TableValue
 from decikit.analytics.tables._impl import (
     Shape, check_columns, check_int_rows, check_rows, output_choices, dtype_name, dtypes, input_decl, kind, kind_of,
