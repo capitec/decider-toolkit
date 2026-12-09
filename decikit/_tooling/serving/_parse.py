@@ -70,21 +70,20 @@ def coerce_record(record: t.Dict[str, t.Any], dates: t.Dict[str, t.Any]) -> t.Di
 def coerce_frame(df: pl.DataFrame, dates: t.Dict[str, t.Any]) -> pl.DataFrame:
     # Every date column goes through the same validation as a single record, once per column.
     casts = []
-    for name, annotation in dates.items():
-        if name not in df.columns:
-            continue
-        base = base_annotation(annotation)
-        if df.schema[name] == pl.String and base in (dt.date, dt.datetime):
-            col = _coerce_nested(df.get_column(name), annotation)
-            casts.append(col.cast(pl.Date if base is dt.date else pl.Datetime) if col.dtype == pl.Null else col)
-        elif isinstance(df.schema[name], (pl.List, pl.Struct)):
-            casts.append(_coerce_nested(df.get_column(name), annotation))
-    if not casts:
-        return df
     try:
-        return df.with_columns(casts)
+        for name, annotation in dates.items():
+            if name not in df.columns:
+                continue
+            base = base_annotation(annotation)
+            if df.schema[name] == pl.String and base in (dt.date, dt.datetime):
+                col = _coerce_nested(df.get_column(name), annotation)
+                casts.append(col.cast(pl.Date if base is dt.date else pl.Datetime) if col.dtype == pl.Null else col)
+            elif isinstance(df.schema[name], (pl.List, pl.Struct)):
+                casts.append(_coerce_nested(df.get_column(name), annotation))
     except pl.exceptions.PolarsError as e:
-        raise InputParsingError(f"a date column isn't ISO formatted like \"2026-01-31\": {e}") from None
+        raise InputParsingError(f"a date column holds values one column can't, such as timestamps with and "
+                                f"without a time zone: {e}") from None
+    return df.with_columns(casts) if casts else df
 
 
 def _date_hint(e: ValidationError) -> str:

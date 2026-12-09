@@ -9,6 +9,7 @@ from decikit.pipeline.steps import flow
 from decikit.types import Columnar, Struct
 from decikit.pipeline.config import JsonFileStore
 from decikit._tooling.serving import RequestHandler
+from decikit.exceptions import DecikitError
 from decikit.analytics.trees import TreeConfig
 
 
@@ -194,3 +195,11 @@ def test_an_array_accepts_and_refuses_the_same_date_strings_as_a_record(tmp_path
             outcomes.append(type(e))
     single, many = outcomes
     assert many == ([single] * 2 if isinstance(single, float) else single)
+
+
+@PYTHON_PATH
+def test_an_array_mixing_timestamps_with_and_without_a_zone_is_a_parsing_error(tmp_path):
+    handler = _handler(tmp_path, day_month)
+    rows = [{"d": "2026-01-15", "ts": "2026-01-15T10:00:00"}, {"d": "2026-01-15", "ts": "2026-01-15T10:00:00Z"}]
+    with pytest.raises(DecikitError, match="time zone"):
+        _send(handler, rows)
