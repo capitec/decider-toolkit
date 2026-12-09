@@ -83,7 +83,14 @@ def test_intermediate_columns_are_dropped_as_fused_drops_them():
     assert lf.collect_schema().names() == ["income", "debt", "flag"] == fused(PIPE).columns
 
 
-def test_params_document_is_pruned_per_segment():
+def test_a_filter_slice_or_projection_on_the_plan_never_moves_below_a_frame_step():
+    lf, want = PolarsEngine().bind(PIPE).run(DF.lazy()), fused(PIPE)
+    assert_frame_equal(lf.filter(pl.col("income") > 50_000).collect(), want.filter(pl.col("income") > 50_000))
+    assert_frame_equal(lf.slice(40, 20).collect(), want.slice(40, 20))
+    assert_frame_equal(lf.select("flag").collect(), want.select("flag"))
+
+
+def test_every_segment_takes_the_whole_params_document():
     exe = PolarsEngine().bind(PIPE)
     doc = {"p": {"affordable": {"limit": 0.3}, "flag": {"min_rank": 50.0}}}
     assert_frame_equal(streamed(exe.run(DF.lazy(), doc)), fused(PIPE, params=doc))

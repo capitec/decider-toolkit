@@ -65,7 +65,7 @@ def _schema_plan(inputs: tuple[Input, ...], columns: tuple[str, ...], dtypes: tu
 _local = threading.local()
 
 
-def extract_frame(frame: pl.DataFrame, inputs: Sequence[Input], *, path: str = "") -> ExtractedFrame:
+def extract_frame(frame: pl.DataFrame, inputs: Sequence[Input]) -> ExtractedFrame:
     """Read every declared input out of a polars frame in one Arrow export.
 
     Every input must be a column of `frame`, and reads as OPTIONAL whatever

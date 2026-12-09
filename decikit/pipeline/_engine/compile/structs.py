@@ -16,16 +16,10 @@ import polars as pl
 
 from decikit.pipeline._engine.ir.decls import KIND_DTYPES, TYPED, Input, NullPolicy, feature_kind
 from decikit.exceptions import MissingInputError
-from decikit.pipeline._engine.types import item_schema
 
 Schema = tuple[tuple[str, Any], ...]
 
 _MISSING = object()
-
-
-def struct_schema(item: Any) -> Schema:
-    """`Item`'s fields in declaration order, as `(name, type)` pairs."""
-    return item_schema(item)
 
 
 def bad_field(schema: Schema) -> tuple[str, Any] | None:
@@ -92,7 +86,7 @@ def _from_arrow(schema: Schema, source: pl.Series, out: np.ndarray, name: str, p
     from decikit.pipeline._engine.boundary.extract import extract_frame
 
     declared = [Input(f"{name}.{f}", t, NullPolicy.OPTIONAL) for f, t in schema]
-    extracted = extract_frame(fields, declared, path=path)
+    extracted = extract_frame(fields, declared)
     # A null struct is a null column value, which each reader's null policy owns; polars pushes it
     # down into every child, so only the fields null on a row the struct itself has are the field's own.
     whole = source.is_not_null().to_numpy() if source.null_count() else None
