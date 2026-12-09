@@ -6,7 +6,8 @@ import numpy as np
 
 from decikit.pipeline._engine.boundary._arrow import _shim
 from decikit.pipeline._engine.boundary._arrow._shim import lib, stream_pointer
-from decikit.pipeline._engine.boundary._arrow.plan import STR, ArrowImportError, ArrowKindError, FramePlan
+from decikit.pipeline._engine.boundary._arrow.plan import STR, FramePlan
+from decikit.pipeline._engine.boundary.errors import ArrowImportError, ArrowKindError
 from decikit.pipeline._engine.ir.decls import KIND_DTYPES, FeatureKind
 
 

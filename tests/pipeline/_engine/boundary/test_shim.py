@@ -26,7 +26,8 @@ from decikit.pipeline._engine.boundary._arrow import _build  # noqa: E402
 from decikit.pipeline._engine.boundary._arrow._shim import GET_STRING_ADDR, lib  # noqa: E402
 from decikit.types.numba_intrinsics import load_f64, load_i64, load_u8  # noqa: E402
 from decikit.pipeline._engine.boundary._arrow.kernels import string_spans  # noqa: E402
-from decikit.pipeline._engine.boundary._arrow.plan import ArrowKindError, FramePlan  # noqa: E402
+from decikit.pipeline._engine.boundary._arrow.plan import FramePlan  # noqa: E402
+from decikit.pipeline._engine.boundary.errors import ArrowKindError  # noqa: E402
 from decikit.pipeline._engine.boundary._arrow.view import FrameView  # noqa: E402
 from decikit.pipeline._engine.ir.decls import FeatureKind as K  # noqa: E402
 

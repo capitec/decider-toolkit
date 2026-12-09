@@ -5,7 +5,6 @@ from typing import Iterable, Sequence
 import numpy as np
 
 from decikit.pipeline._engine.ir.decls import FeatureKind
-from decikit.pipeline._engine.boundary.errors import ArrowImportError, ArrowKindError  # noqa: F401  (re-exported)
 
 F64, I64, BOOL, CODE, STR = (
     FeatureKind.F64, FeatureKind.I64, FeatureKind.BOOL, FeatureKind.CODE, FeatureKind.STR,

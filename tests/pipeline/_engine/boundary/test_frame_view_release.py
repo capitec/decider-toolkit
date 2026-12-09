@@ -9,7 +9,8 @@ import pytest
 
 pytest.importorskip("decikit.pipeline._engine.boundary._arrow._shim", exc_type=ImportError, reason="the Arrow shim can't be built here (no C compiler)")
 
-from decikit.pipeline._engine.boundary._arrow.plan import ArrowImportError, FramePlan  # noqa: E402
+from decikit.pipeline._engine.boundary._arrow.plan import FramePlan  # noqa: E402
+from decikit.pipeline._engine.boundary.errors import ArrowImportError  # noqa: E402
 from decikit.pipeline._engine.boundary._arrow.view import _BORROW_ROWS, FrameView  # noqa: E402
 from decikit.pipeline._engine.ir.decls import FeatureKind  # noqa: E402
 

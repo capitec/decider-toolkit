@@ -15,8 +15,9 @@ import polars as pl
 
 from decikit.pipeline._engine.boundary._arrow._shim import GET_STRING_ADDR, lib
 from decikit.pipeline._engine.boundary._arrow.kernels import string_spans
-from decikit.pipeline._engine.boundary._arrow.plan import ArrowImportError, FramePlan
+from decikit.pipeline._engine.boundary._arrow.plan import FramePlan
 from decikit.pipeline._engine.boundary._arrow.view import FrameView, _Borrowed
+from decikit.pipeline._engine.boundary.errors import ArrowImportError
 from decikit.pipeline._engine.boundary.whole import refuse
 from decikit.pipeline._engine.compile.rows import NULL_STR, item_at, null_item
 from decikit.types.text._numba import SPAN_DTYPE, span_array

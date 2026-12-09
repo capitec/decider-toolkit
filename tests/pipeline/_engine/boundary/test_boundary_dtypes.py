@@ -5,7 +5,7 @@ import polars as pl
 import pytest
 
 import decikit.pipeline._engine.boundary.dtypes as dtypes_mod
-from decikit.pipeline._engine.boundary._arrow.plan import ArrowKindError
+from decikit.pipeline._engine.boundary.errors import ArrowKindError
 from decikit.pipeline._engine.boundary.dtypes import (
     NeedsKernelSplit, cast_frame, cast_series, plan_column,
 )

@@ -9,7 +9,7 @@ import pytest
 
 pytest.importorskip("decikit.pipeline._engine.boundary._arrow._shim", exc_type=ImportError, reason="the Arrow shim can't be built here")
 
-from decikit.pipeline._engine.boundary._arrow.plan import ArrowKindError  # noqa: E402
+from decikit.pipeline._engine.boundary.errors import ArrowKindError  # noqa: E402
 from decikit.pipeline._engine.boundary.dtypes import NeedsKernelSplit  # noqa: E402
 from decikit.pipeline._engine.boundary.extract import _local, _schema_plan, extract_frame  # noqa: E402
 from decikit.pipeline._engine.ir.decls import Input, NullPolicy  # noqa: E402
