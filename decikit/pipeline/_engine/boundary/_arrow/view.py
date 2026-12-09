@@ -5,7 +5,7 @@ import ctypes
 import numpy as np
 
 from decikit.pipeline._engine.boundary._arrow import _shim
-from decikit.pipeline._engine.boundary._arrow._shim import STORAGE_TYPE_NAMES, lib, stream_pointer
+from decikit.pipeline._engine.boundary._arrow._shim import lib, stream_pointer
 from decikit.pipeline._engine.boundary._arrow.plan import CODE, STR, ArrowImportError, ArrowKindError, FramePlan
 from decikit.pipeline._engine.ir.decls import KIND_DTYPES, FeatureKind
 
@@ -171,30 +171,6 @@ class FrameView:
             ln = lib.sm_get_string(d, i, ctypes.byref(p))
             out.append(None if ln < 0 else ctypes.string_at(p.value, ln).decode("utf-8"))
         return tuple(out)
-
-    def describe(self) -> list[dict]:
-        """One record per declared column: Arrow and storage type, kind, slot, offset, nulls, dictionary."""
-        self._require_bound()
-        out = []
-        for c, name in enumerate(self.plan.names):
-            v = self.child_view(name)
-            d = lib.sm_view_dictionary(v)
-            out.append({
-                "name": name,
-                "arrow_type": self.arrow_type(name),
-                "storage_type": STORAGE_TYPE_NAMES.get(lib.sm_view_storage_type(v), "?"),
-                "kind": FeatureKind(int(self.plan.kinds[c])).name,
-                "slot": int(self.plan.slots[c]),
-                "offset": lib.sm_view_offset(v),
-                "length": lib.sm_view_length(v),
-                "null_count": lib.sm_view_null_count(v),
-                "has_validity": bool(lib.sm_view_has_validity(v)),
-                "n_variadic_buffers": lib.sm_view_n_variadic_buffers(v),
-                "dictionary_length": lib.sm_view_length(d) if d else None,
-                "dictionary_storage_type": (STORAGE_TYPE_NAMES.get(lib.sm_view_storage_type(d), "?")
-                                            if d else None),
-            })
-        return out
 
     def columns(self) -> tuple[list[np.ndarray], list[np.ndarray | None]]:
         """Every declared column in plan order, and each one's validity mask (`None` when it has no nulls).

@@ -76,20 +76,6 @@ ERR_SIZE = lib.sm_sizeof_error()
 COLDESC_SIZE = lib.sm_sizeof_coldesc()
 PLAN_SIZE = lib.sm_sizeof_plan()
 
-# nanoarrow's `enum ArrowType` by value, for messages. Enum values are API, not layout.
-STORAGE_TYPE_NAMES = {
-    0: "uninitialized", 1: "null", 2: "bool", 3: "uint8", 4: "int8", 5: "uint16", 6: "int16",
-    7: "uint32", 8: "int32", 9: "uint64", 10: "int64", 11: "half_float", 12: "float",
-    13: "double", 14: "string", 15: "binary", 16: "fixed_size_binary", 17: "date32",
-    18: "date64", 19: "timestamp", 20: "time32", 21: "time64", 22: "interval_months",
-    23: "interval_day_time", 24: "decimal128", 25: "decimal256", 26: "list", 27: "struct",
-    28: "sparse_union", 29: "dense_union", 30: "dictionary", 31: "map", 32: "extension",
-    33: "fixed_size_list", 34: "duration", 35: "large_string", 36: "large_binary",
-    37: "large_list", 38: "interval_month_day_nano", 39: "run_end_encoded",
-    40: "binary_view", 41: "string_view", 42: "decimal32", 43: "decimal64", 44: "list_view",
-    45: "large_list_view",
-}
-
 _PyCapsule_GetPointer = ctypes.pythonapi.PyCapsule_GetPointer
 _PyCapsule_GetPointer.restype = ctypes.c_void_p
 _PyCapsule_GetPointer.argtypes = [ctypes.py_object, ctypes.c_char_p]

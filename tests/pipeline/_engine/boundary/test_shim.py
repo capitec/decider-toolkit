@@ -23,7 +23,7 @@ pytest.importorskip("decikit.pipeline._engine.boundary._arrow._shim", exc_type=I
 
 import decikit.pipeline._engine.boundary._arrow as arrow  # noqa: E402
 from decikit.pipeline._engine.boundary._arrow import _build  # noqa: E402
-from decikit.pipeline._engine.boundary._arrow._shim import GET_STRING_ADDR  # noqa: E402
+from decikit.pipeline._engine.boundary._arrow._shim import GET_STRING_ADDR, lib  # noqa: E402
 from decikit.types.numba_intrinsics import load_f64, load_i64, load_u8  # noqa: E402
 from decikit.pipeline._engine.boundary._arrow.kernels import string_lengths, string_spans  # noqa: E402
 from decikit.pipeline._engine.boundary._arrow.plan import ArrowKindError, FramePlan  # noqa: E402
@@ -62,6 +62,24 @@ def _view(df, kinds: dict) -> FrameView:
     return FrameView(FramePlan(kinds.items(), df.columns)).bind(df)
 
 
+_STORAGE = {3: "uint8", 7: "uint32", 8: "int32", 10: "int64", 41: "string_view"}   # nanoarrow's ArrowType
+
+
+def _describe(fv: FrameView) -> list[dict]:
+    out = []
+    for name in fv.plan.names:
+        v = fv.child_view(name)
+        d = lib.sm_view_dictionary(v)
+        out.append({
+            "name": name, "arrow_type": fv.arrow_type(name), "offset": lib.sm_view_offset(v),
+            "storage_type": _STORAGE.get(lib.sm_view_storage_type(v)),
+            "n_variadic_buffers": lib.sm_view_n_variadic_buffers(v),
+            "dictionary_length": lib.sm_view_length(d) if d else None,
+            "dictionary_storage_type": _STORAGE.get(lib.sm_view_storage_type(d)) if d else None,
+        })
+    return out
+
+
 def _nullable(values, valid):
     """Python-level view of a column: None where the validity bit was clear (`valid=None`: no nulls)."""
     values = values.tolist() if isinstance(values, np.ndarray) else values
@@ -80,7 +98,7 @@ def _strings(spans):
 def test_strings_round_trip_including_the_inline_boundary_empty_null_and_multibyte():
     df = pl.DataFrame({"s": STRINGS})
     with _view(df, {"s": K.STR}) as fv:
-        assert fv.describe()[0]["arrow_type"] == "string_view"       # polars 1.41 exports Utf8View
+        assert _describe(fv)[0]["arrow_type"] == "string_view"       # polars 1.41 exports Utf8View
         (spans,), (valid,) = fv.columns()
         assert _strings(spans) == _encoded(STRINGS)
         assert spans[:, 1].tolist() == [-1 if s is None else len(s.encode("utf-8")) for s in STRINGS]
@@ -115,7 +133,7 @@ def test_a_sliced_frame_carries_its_offset_on_each_child_and_reads_correctly(a, 
     sliced = df[a:b]
     with _view(sliced, {"s": K.STR, "f": K.F64, "i": K.I64, "b": K.BOOL}) as fv:
         assert fv.n == b - a
-        assert [d["offset"] for d in fv.describe()] == [a] * 4        # the struct is 0, the children carry it
+        assert [d["offset"] for d in _describe(fv)] == [a] * 4        # the struct is 0, the children carry it
         (s, f, i, bo), (_, fm, im, bm) = fv.columns()
         assert _strings(s) == _encoded(STRINGS[a:b])
         assert _nullable(f, fm) == df["f"].to_list()[a:b]
@@ -179,7 +197,7 @@ def test_a_million_long_strings_span_more_than_one_variadic_buffer():
     values = [f"merchant descriptor {i:07d}" for i in range(n)]       # 27 bytes: never inline
     df = pl.DataFrame({"s": values})
     with _view(df, {"s": K.STR}) as fv:
-        desc = fv.describe()[0]
+        desc = _describe(fv)[0]
         assert desc["n_variadic_buffers"] > 1, desc
         (spans,), _ = fv.columns()
         assert (spans[:, 1] == 27).all()
@@ -214,7 +232,7 @@ def test_every_dtype_of_the_ladder_lands_in_its_kind_without_a_cast():
                                      "date", "dt", "dur", "time")})
     kinds["bool"] = K.BOOL
     with _view(df, kinds) as fv:
-        desc = {d["name"]: d for d in fv.describe()}
+        desc = {d["name"]: d for d in _describe(fv)}
         assert desc["f64"]["arrow_type"] == "double" and desc["f32"]["arrow_type"] == "float"
         assert desc["i64"]["arrow_type"] == "int64" and desc["u64"]["arrow_type"] == "uint64"
         assert desc["bool"]["arrow_type"] == "bool"
@@ -254,7 +272,7 @@ def test_categorical_and_enum_expose_a_dictionary_view_of_the_right_length_and_i
         "e": pl.Series(["lo", "hi", "lo", None], dtype=pl.Enum(["lo", "hi", "mid"])),
     })
     with _view(df, {"c": K.CODE, "e": K.CODE}) as fv:
-        d = {x["name"]: x for x in fv.describe()}
+        d = {x["name"]: x for x in _describe(fv)}
         assert d["c"]["arrow_type"] == "dictionary(uint32)<string_view>"
         assert d["c"]["storage_type"] == "uint32" and d["c"]["dictionary_length"] == 2
         assert d["e"]["storage_type"] == "uint8" and d["e"]["dictionary_length"] == 3
