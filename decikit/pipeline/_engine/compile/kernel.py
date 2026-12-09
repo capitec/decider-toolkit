@@ -140,17 +140,16 @@ def fused_kernel(program: tuple, outputs: tuple[tuple, ...], variables: tuple[np
     kernel(n, (x,), (), (), (), (), (out,))
     ```
     """
-    trace = trace_refs is not None
     # A program holds each call's dispatcher, which `jit` shares by content, so equal programs are equal keys.
     key = (program, outputs, variables, trace_refs)
-    return once(_KERNELS, key, lambda: _build_kernel(program, outputs, variables, trace, trace_refs))
+    return once(_KERNELS, key, lambda: _build_kernel(program, outputs, variables, trace_refs))
 
 
 def _build_kernel(program: tuple, outputs: tuple[tuple, ...], variables: tuple[np.dtype, ...],
-                  trace: bool, trace_refs: tuple[int, ...] | None) -> Callable:
-    body = _row_body(program, outputs, variables, trace, trace_refs)
+                  trace_refs: tuple[int, ...] | None) -> Callable:
+    body = _row_body(program, outputs, variables, trace_refs)
 
-    if trace:
+    if trace_refs is not None:
 
         def run(n, cols, valids, params, flats, sinks, outs, header, cursor, offsets):
             for i in range(n):
@@ -166,14 +165,15 @@ def _build_kernel(program: tuple, outputs: tuple[tuple, ...], variables: tuple[n
 
 
 def _row_body(program: tuple, outputs: tuple[tuple, ...], variables: tuple[np.dtype, ...],
-              trace: bool = False, trace_refs: tuple[int, ...] = ()) -> Any:
+              trace_refs: tuple[int, ...] | None = None) -> Any:
     # Lowered straight to IR: each call goes through the same
     # get_call_type/get_function/cast sequence numba uses for a direct call in
     # jitted source, and results stay SSA values for the calls after it.
     # Forks and loops are plain LLVM blocks; values crossing them live in
-    # stack slots, which LLVM promotes back to registers. With `trace`, each
+    # stack slots, which LLVM promotes back to registers. With `trace_refs`, each
     # call also writes one `Kind.STEP` event into `header` (its ref in
     # `trace_refs`, its arm/iteration context) and advances `cursor`.
+    trace = trace_refs is not None
     i64 = types.int64
     ip = types.intp
 
@@ -182,11 +182,9 @@ def _row_body(program: tuple, outputs: tuple[tuple, ...], variables: tuple[np.dt
         # intrinsics, so it reads the types from the signature, not from a
         # typing function's parameters.
         cols, valids, params, flats, sinks, outs, i = sig.args[:7]
-        header = sig.args[7] if trace else None
-        cursor = sig.args[8] if trace else None
+        header, cursor = sig.args[7:9] if trace else (None, None)
         cols_v, valids_v, params_v, flats_v, sinks_v, outs_v, i_v = args[:7]
-        header_v = args[7] if trace else None
-        cursor_v = args[8] if trace else None
+        header_v, cursor_v = args[7:9] if trace else (None, None)
         results: list[list[tuple[Any, Any]]] = []
         vtypes = [from_dtype(d) for d in variables]
         # A record scalar is a pointer to its bytes; a carried record's slot holds the bytes so
