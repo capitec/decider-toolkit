@@ -28,7 +28,7 @@
 #
 # 4. an example of this repository (the other examples come along as importable packages; the pipeline is
 #    the <package>.pipeline:build named in the example's README; docker/smoke.sh does this for all of them):
-#      podman build --target project --build-arg PROJECT=examples/loan-granting-pricing \
+#      podman build --target project --build-arg PROJECT=docs/examples/loan-granting-pricing \
 #          --build-arg PIPELINE=loan_granting.pipeline:build -t loan-granting -f docker/Dockerfile .
 #
 # Run a baked image, wait for /ping, and ask:
@@ -42,7 +42,7 @@
 # Build arguments:
 #   VERSION       version recorded in the wheel (the build context has no .git), default 0.0.0
 #   PY            Python minor version of the base images, default 3.14
-#   PROJECT       examples/<name> to bake in (target project)
+#   PROJECT       docs/examples/<name> to bake in (target project)
 #   PIPELINE      pipeline entry string of the baked project, default pipeline:build
 #   CPU_TARGET    generic (default) or host: see the CPU caveat
 #
@@ -111,7 +111,7 @@ ENTRYPOINT ["decikit", "serve"]
 # Empty unless --build-context app=<dir> is given.
 FROM scratch AS app
 FROM scratch AS examples
-COPY examples /
+COPY docs/examples /
 
 # NUMBA_CPU_NAME must not be set to an empty string (numba then names an empty CPU but keeps host features),
 # so the choice is a stage, not a variable.

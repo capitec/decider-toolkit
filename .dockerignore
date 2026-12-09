@@ -6,10 +6,10 @@
 !/pyproject.toml
 !/README.md
 
-# In-repo example projects (PROJECT=examples/<name>), without their tests and generators
-!/examples
-/examples/*/tests
-/examples/*/scripts
+# In-repo example projects (PROJECT=docs/examples/<name>), without their tests and generators
+!/docs/examples
+/docs/examples/*/tests
+/docs/examples/*/scripts
 
 # Docker helpers
 !/docker/bake.sh

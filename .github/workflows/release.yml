@@ -22,6 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.get.outputs.version }}
+      prerelease: ${{ steps.get.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -40,7 +41,9 @@ jobs:
         run: |
           uv sync --group dev
           VERSION=$(uv run python -c "from importlib.metadata import version; print(version('decikit'))")
+          PRERELEASE=$(uv run python -c "import sys; from packaging.version import Version; print(str(Version(sys.argv[1]).is_prerelease).lower())" "$VERSION")
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "prerelease=${PRERELEASE}" >> "$GITHUB_OUTPUT"
 
   # ── 2a. Build wheel → PyPI ─────────────────────────────────────────────────
   publish-pypi:
@@ -127,6 +130,7 @@ jobs:
           cache-to:   type=gha,mode=max
 
       - name: Re-tag as latest
+        if: needs.version.outputs.prerelease != 'true'
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -170,7 +174,7 @@ jobs:
           push: true
           tags: |
             ${{ env.TREE_EDITOR_IMAGE }}:${{ needs.version.outputs.version }}
-            ${{ env.TREE_EDITOR_IMAGE }}:latest
+            ${{ needs.version.outputs.prerelease != 'true' && format('{0}:latest', env.TREE_EDITOR_IMAGE) || '' }}
           cache-from: type=gha,scope=tree-editor
           cache-to:   type=gha,mode=max,scope=tree-editor
 
@@ -204,6 +208,7 @@ jobs:
       - name: Restore docs from previous release
         env:
           GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
         run: |
           mkdir -p _site
           PREV=$(gh release list --limit 1 --json tagName -q '.[0].tagName' 2>/dev/null || echo "")
@@ -213,6 +218,8 @@ jobs:
               mkdir -p /tmp/prev-site
               tar -xzf /tmp/prev-docs/docs-site.tar.gz -C /tmp/prev-site
               # Only the earlier versions' folders: the root is this build, so pages it dropped don't linger there.
+              # A pre-release leaves the site root (the newest final release) as it was.
+              [ "$PRERELEASE" = true ] && cp -r /tmp/prev-site/. _site/
               for v in $(jq -r '.[] | select(. != "latest")' /tmp/prev-site/versions.json); do
                 [ -d "/tmp/prev-site/$v" ] && cp -r "/tmp/prev-site/$v" _site/
               done
@@ -224,25 +231,27 @@ jobs:
       - name: Build docs for this version
         env:
           VERSION: ${{ needs.version.outputs.version }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
         run: |
           uv run jupyter nbconvert --to markdown docs/notebooks/*.ipynb --output-dir docs/website/pages/tutorials
           uv run zensical build --strict
           mkdir -p _site/$VERSION
           cp -r site/. _site/$VERSION/
-          cp -r site/. _site/
+          [ "$PRERELEASE" = true ] || cp -r site/. _site/
 
       - name: Write versions.json
         env:
           VERSION: ${{ needs.version.outputs.version }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
         run: |
           # Start from the previous versions.json if present, otherwise empty list.
           PREV=[]
           if [ -f _site/versions.json ]; then
             PREV=$(cat _site/versions.json)
           fi
-          # Prepend "latest" and the new version, deduplicating any prior entries.
+          # Prepend "latest" (final releases only) and the new version, deduplicating any prior entries.
           echo "$PREV" \
-            | jq --arg v "$VERSION" '["latest", $v] + (. | map(select(. != "latest" and . != $v)))' \
+            | jq --arg v "$VERSION" --arg pre "$PRERELEASE" '(if $pre == "true" then (if .[0] == "latest" then ["latest"] else [] end) else ["latest"] end) + [$v] + (. | map(select(. != "latest" and . != $v)))' \
             > _site/versions.json
           cat _site/versions.json
 
@@ -303,6 +312,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.version.outputs.version }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
         run: |
+          if [ "$PRERELEASE" = true ]; then KIND=--prerelease; else KIND=--latest; fi
           gh release create "v${VERSION}" dist/* /tmp/docs-bundle/docs-site.tar.gz \
-            --title "Release ${VERSION}" --generate-notes
+            --title "Release ${VERSION}" --generate-notes "$KIND"
