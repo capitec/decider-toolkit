@@ -218,6 +218,9 @@ def _row_body(program: tuple, outputs: tuple[tuple, ...], variables: tuple[np.dt
             getitem = context.get_function(operator.getitem, signature(arr.dtype, arr, i))
             return getitem(builder, (builder.extract_value(tup_v, j), i_v)), arr.dtype
 
+        # Slices a call's loads made: each holds a reference to its flat array, released after the call.
+        owned: list[tuple[Any, Any]] = []
+
         def rag(schema, base):
             # Row i's items: each flat field array sliced `lo[i]:hi[i]`. The field types come
             # from the arrays themselves, never from a probe: read straight out of Arrow they
@@ -229,7 +232,9 @@ def _row_body(program: tuple, outputs: tuple[tuple, ...], variables: tuple[np.dt
             views = [context.compile_internal(builder, _slice, signature(at, at, index, index),
                                               [builder.extract_value(flats_v, base + 2 + k), lo, hi])
                      for k, at in enumerate(fields)]
-            return context.make_tuple(builder, ty, views), ty
+            made = context.make_tuple(builder, ty, views)
+            owned.append((ty, made))
+            return made, ty
 
         def load(src):
             kind = src[0]
@@ -341,6 +346,9 @@ def _row_body(program: tuple, outputs: tuple[tuple, ...], variables: tuple[np.dt
             call_sig = fnty.get_call_type(context.typing_context, tuple(t for _, t in loaded), {})
             impl = context.get_function(fnty, call_sig)
             res = impl(builder, [context.cast(builder, v, t, want) for (v, t), want in zip(loaded, call_sig.args)])
+            for ty, made in owned:
+                context.nrt.decref(builder, ty, made)
+            owned.clear()
             rt = call_sig.return_type
             parts = ([(builder.extract_value(res, k), rt.types[k]) for k in range(len(spec.dtypes))]
                      if spec.unpack else [(res, rt)])
