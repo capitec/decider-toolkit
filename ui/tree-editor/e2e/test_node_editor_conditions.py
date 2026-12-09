@@ -77,7 +77,6 @@ def test_negative_decimal_and_very_large_thresholds_are_saved_exactly(signed_in:
     assert run(export_document(signed_in, project), amount=amounts) == outcome(expected)
 
 
-@pytest.mark.xfail(strict=True, reason="inf, -inf or nan typed in a threshold is saved as 0, with no message")
 @pytest.mark.parametrize("text", ["inf", "-inf", "nan"])
 def test_special_number_typed_in_a_threshold_is_not_silently_saved_as_zero(signed_in: Page, text):
     project = open_tree(signed_in, two_leaves(unary("root", threshold=5)))
