@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
 from decikit.pipeline import PolarsSchema
 from decikit.pipeline.registry import BaseRegistryModule
-from .datasets import Dataset
+from dsp_decikit.datasets import Dataset
 
 
 @dataclass

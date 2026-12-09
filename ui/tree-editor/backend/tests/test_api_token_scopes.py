@@ -72,3 +72,28 @@ async def test_a_read_token_only_reads_on_the_live_socket(api):
     project = await api.post("/api/v1/projects", json={"name": "live"})
     socket = SimpleNamespace(cookies={}, headers={"authorization": reader["Authorization"]})
     assert (await _access(uuid.UUID(project.json()["id"]), socket))[0] == AccessMode.READ
+
+
+@db
+@pytest.mark.asyncio
+async def test_a_read_token_cannot_rerun_a_saved_query(api, tmp_path):
+    import polars as pl
+
+    from dsp_decikit.api.v1.dataset_stores.dataset_stores import get_dataset_store_manager
+    from dsp_decikit.asgi import app
+    from dsp_decikit.dataset_stores import DatasetStoreManager
+    from dsp_decikit.dataset_stores.settings import DatasetStoresSettings
+
+    (tmp_path / "t").mkdir()
+    pl.DataFrame({"a": [1]}).write_parquet(tmp_path / "t" / "data.parquet")
+    settings = DatasetStoresSettings.model_validate({"sources": {
+        "src": {"type": "local", "directory_path": str(tmp_path), "access": [{"teams": ["risk"], "permission": "edit"}]}}})
+    app.dependency_overrides[get_dataset_store_manager] = lambda: DatasetStoreManager(settings, frozenset({"risk"}))
+    try:
+        reader = await token_for(api, "read")
+        url = "/api/v1/dataset-stores/src/tables/t/preview"
+        async with bearer_client(api) as bearer:
+            assert (await bearer.get(url, headers=reader)).status_code == 200
+            assert (await bearer.get(url, params={"refresh": "true"}, headers=reader)).status_code == 403
+    finally:
+        app.dependency_overrides.pop(get_dataset_store_manager, None)

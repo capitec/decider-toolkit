@@ -197,6 +197,9 @@ async def auth_oidc_redirect(
     except ValueError as e:
         raise UnauthorizedException(str(e))
 
+    if str(decoded_payload.get("email_verified", True)).lower() == "false":
+        raise UnauthorizedException("The identity provider has not verified this e-mail address")
+
     # Extract user information from token
     user_info = UserInfo(
         name=decoded_payload.get("name", ""), email=decoded_payload.get("email", "")

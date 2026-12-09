@@ -11,7 +11,7 @@ from pydantic import ConfigDict, Field
 from sqlglot import exp
 
 from decikit.pipeline.registry import BaseRegistryModule
-from .datasets import FolderDataset, S3Storage
+from dsp_decikit.datasets import FolderDataset, S3Storage
 
 from .core import DatasetStoreError
 

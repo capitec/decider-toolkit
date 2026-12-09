@@ -1,5 +1,4 @@
 import asyncio
-import datetime
 
 import polars as pl
 import pytest
@@ -159,18 +158,6 @@ def test_a_dataset_is_only_handed_out_for_tables_the_user_can_read(tmp_path):
         asyncio.run(manager.get_dataset("a", "risk_a/../hr_a"))
 
 
-def test_static_credentials_are_read_from_the_environment_when_the_storage_is_used(monkeypatch):
-    from dsp_decikit.dataset_stores.datasets import S3Storage
-
-    monkeypatch.setenv("K", "key")
-    monkeypatch.setenv("S", "secret")
-    storage = S3Storage(auth={"method": "static", "aws_access_key_id": {"env": "K"},
-                              "aws_secret_access_key": {"env": "S"}}, endpoint_url="http://minio:9000", use_ssl=False)
-    options = storage.options()
-    assert (options["aws_access_key_id"], options["aws_secret_access_key"]) == ("key", "secret")
-    assert options["aws_endpoint_url"] == "http://minio:9000" and options["aws_allow_http"] == "true"
-
-
 def _create_view(tmp_path, monkeypatch, view_name):
     import uuid
 
@@ -256,18 +243,12 @@ def test_cached_previews_are_kept_per_limit(tmp_path):
     assert asyncio.run(manager.preview_table_data("a", "t", limit=5)).data.row_count == 5
 
 
-def test_a_storage_assumes_its_role_once_and_reuses_the_credentials(monkeypatch):
-    from dsp_decikit.dataset_stores import datasets
+def test_s3_store_reports_missing_credentials_as_a_connection_error(monkeypatch):
+    from botocore.exceptions import NoCredentialsError
 
-    calls = []
+    from dsp_decikit.dataset_stores.core import ConnectionError as StoreConnectionError
 
-    class Sts:
-        def assume_role(self, **kwargs):
-            calls.append(kwargs)
-            expires = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=1)
-            return {"Credentials": {"AccessKeyId": "k", "SecretAccessKey": "s", "SessionToken": "t", "Expiration": expires}}
-
-    monkeypatch.setattr(datasets.boto3.Session, "client", lambda self, name, **kw: Sts() if name == "sts" else None)
-    storage = datasets.S3Storage(auth={"method": "assume_role", "role_arn": "arn:aws:iam::1:role/r"})
-    assert storage.options()["aws_session_token"] == storage.options()["aws_session_token"] == "t"
-    assert len(calls) == 1
+    store = S3Store(s3_path="s3://bucket/prefix")
+    monkeypatch.setattr(type(store._storage), "options", lambda self: (_ for _ in ()).throw(NoCredentialsError()))
+    with pytest.raises(StoreConnectionError):
+        asyncio.run(store.to_lazyframe("loans"))

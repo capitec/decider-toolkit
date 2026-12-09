@@ -17,7 +17,7 @@ from .core import (
 )
 from dsp_decikit.cache.keys import CacheKeys
 from decikit.pipeline import PolarsSchema
-from .datasets import AWSAuth, DefaultAWSAuth, Dataset, FolderDataset, S3Storage
+from dsp_decikit.datasets import AWSAuth, DefaultAWSAuth, Dataset, FolderDataset, S3Storage
 
 
 class S3Store(DatasetStore):
@@ -224,7 +224,11 @@ class S3Store(DatasetStore):
         # Use glob pattern for better performance - Polars can handle this natively
         table_prefix = f"{self._prefix}{table_name}/"
         s3_glob_pattern = f"s3://{self._bucket}/{table_prefix}*.parquet"
-        return pl.scan_parquet(s3_glob_pattern, storage_options=self._storage.options())
+        try:
+            options = self._storage.options()
+        except NoCredentialsError as e:
+            raise ConnectionError(f"Failed to create S3 client: {e}")
+        return pl.scan_parquet(s3_glob_pattern, storage_options=options)
 
     async def get_columns(self, table_name: str) -> PolarsSchema:
         """Get the column names and types for a table as a PolarsSchema"""
