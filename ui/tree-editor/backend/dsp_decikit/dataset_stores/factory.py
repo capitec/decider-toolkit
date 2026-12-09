@@ -225,6 +225,8 @@ class DatasetStoreManager:
                 f"Dataset store '{dataset_store_name}' is not configured"
             )
 
+        limit = min(limit, dataset_store_config.max_preview_rows)
+
         # Check cache first (if caching is enabled)
         cache_key = CacheKeys.dataset_store_preview(dataset_store_name, table_name, limit)
         if dataset_store_config.cache_ttl_seconds > 0 and not refresh:
@@ -246,7 +248,7 @@ class DatasetStoreManager:
             # Use faster sampling method if available, otherwise fallback to regular method
 
             lazy_frame = await dataset_store.to_lazyframe(table_name, refresh=True) if refresh else await dataset_store.to_lazyframe(table_name)
-            preview_df = lazy_frame.limit(dataset_store_config.max_preview_rows).collect()
+            preview_df = lazy_frame.limit(limit).collect()
 
             # Convert to structured data format with JSON serialization
             def make_json_serializable(value):
