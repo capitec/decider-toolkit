@@ -141,3 +141,11 @@ def test_a_shared_entry_that_is_not_a_mapping_raises_params_error(shared):
 
     with pytest.raises(ParamsError, match=r"'shared' is a mapping.*got"):
         FusedEngine().bind(priced).run(SMALL, params={"shared": shared})
+
+
+@pytest.mark.parametrize("bad", [[], 0, ""])
+def test_a_falsy_non_mapping_document_is_refused_after_a_default_run(bad):
+    exe = FusedEngine().bind(pipeline)
+    exe.run(SMALL)
+    with pytest.raises(ParamsError, match="a params document is a mapping"):
+        exe.run(SMALL, params=bad)

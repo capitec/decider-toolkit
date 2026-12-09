@@ -55,7 +55,7 @@ class RunParams:
         self.nodes = nodes
         self.lazy = lazy
         self.doc = doc
-        self.key = cache.key(doc) if doc else _EMPTY_KEY
+        self.key = _EMPTY_KEY if isinstance(doc, Mapping) and not doc else cache.key(doc)
         self.cache = cache
         self.report = RunReport()
 
