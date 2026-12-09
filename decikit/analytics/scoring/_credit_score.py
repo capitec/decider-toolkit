@@ -118,6 +118,7 @@ def _credit_score_expr(
     base_score: int = 660,
     base_odds: int = 15,
 ) -> Expr:
+    probability_default = probability_default.cast(pl.Float64).fill_nan(None)
     factor: pl.Expr = pl.lit(factor_value := pdo / math.log(2))
     offset: pl.Expr = pl.lit(base_score - (math.log(base_odds) * factor_value))
     return (

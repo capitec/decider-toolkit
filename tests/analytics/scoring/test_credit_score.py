@@ -73,3 +73,17 @@ test.add_test(
     ),
     expected=PandasSeries([85, 62]),
 )
+
+
+def test_nan_is_missing_in_every_form():
+    import math
+
+    import pandas as pd
+    import polars as pl
+
+    nan = math.nan
+    assert credit_score(nan) is None
+    assert credit_score(pl.Series("p", [0.05, nan, None])).is_null().to_list() == [False, True, True]
+    frame = pl.DataFrame({"p": [0.05, nan]}).select(credit_score(pl.col("p")))
+    assert frame["p"].is_null().to_list() == [False, True]
+    assert credit_score(pd.Series([0.05, nan])).isna().tolist() == [False, True]
