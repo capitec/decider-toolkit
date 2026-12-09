@@ -379,13 +379,13 @@ def _argument(state: State, version: NodeVersion, decl: Input, rows: np.ndarray 
             span = kind is Representation.RAW_BYTES
             if span:
                 values = state.representation(version, (kind, "objects"),
-                                              lambda v, s, a: _texts(decl.name, v))
+                                              lambda v, s, a: _string_input(decl.name, span_objects, v))
             elif kind is Representation.SEMANTIC_BYTES and node_kind == "scalar":
                 # `bytes` declares how a step reads a string column: as its UTF-8 bytes. A tree
                 # matches on the strings themselves, so only a scalar step is given the bytes.
                 encoded = True
                 values = state.representation(version, (kind, "encoded"),
-                                              lambda v, s, a: _encoded(decl.name, v))
+                                              lambda v, s, a: _string_input(decl.name, _encoded, v))
     if rows is not None:
         values = values[rows]
         valid = None if valid is None else valid[rows]
@@ -402,25 +402,23 @@ def _argument(state: State, version: NodeVersion, decl: Input, rows: np.ndarray 
     if decl.null_policy is NullPolicy.MISSING_AS:
         # A null row of a `Columnar[...]` input already reads as a row with no items. A `bytes` input's
         # fill is read as bytes too, as the compiled engines read it.
-        fill = _encoded(decl.name, [stored_fill(decl)])[0] if encoded else stored_fill(decl)
+        fill = _string_input(decl.name, _encoded, [stored_fill(decl)])[0] if encoded else stored_fill(decl)
         return values if rows_needs_no_fill(decl, item is not None) else fill_missing(values, valid, fill)
     values = values.astype(object)
     values[missing] = None
     return values
 
 
-def _encoded(name: str, values: np.ndarray) -> np.ndarray:
+def _string_input(name: str, convert: Callable[..., np.ndarray], *args: Any) -> np.ndarray:
+    # A value a string read cannot take (bytes where text is read, a number) names the input it came from.
     try:
-        return np.array([v if v is None or isinstance(v, bytes) else str.encode(v) for v in values], object)
+        return convert(*args)
     except TypeError as e:
         raise TypeError(f"'{name}' is a string input: {e}") from None
 
 
-def _texts(name: str, values: np.ndarray) -> np.ndarray:
-    try:
-        return span_objects(values)
-    except TypeError as e:
-        raise TypeError(f"'{name}' is a string input: {e}") from None
+def _encoded(values: np.ndarray) -> np.ndarray:
+    return np.array([v if v is None or isinstance(v, bytes) else str.encode(v) for v in values], object)
 
 
 def _absent(state: State, version: NodeVersion) -> bool:
