@@ -70,7 +70,8 @@ class TraceSink:
         redact, enrich or export); the sink always retains events for
         inspection, so leaving it unset is a pass-through.
     max_events : int | None
-        drop events past this many (reported as `dropped`), so a
+        retain at most this many events, whether or not the adapter
+        accepts them; the rest are reported as `dropped`, so a
         high-volume batch run cannot grow unbounded.
     sample_rate : float
         keep this fraction of events (a deterministic 1-in-N
@@ -151,7 +152,7 @@ class TraceSink:
         if self.sample_rate < 1.0 and self._seen % max(1, round(1 / self.sample_rate)) != 0:
             self._dropped += 1
             return
-        if self.max_events is not None and self._delivered >= self.max_events:
+        if self.max_events is not None and len(self._events) >= self.max_events:
             self._dropped += 1
             return
         self._events.append(event)

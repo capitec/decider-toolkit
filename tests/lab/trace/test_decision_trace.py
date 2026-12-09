@@ -223,3 +223,14 @@ def test_batch_capture_is_bounded_and_loss_is_reported():
     exe.run(FRAME, trace=sink)
     assert sink.status()["delivered"] == 5
     assert sink.status()["dropped"] > 0
+
+
+def test_max_events_bounds_the_sink_when_the_adapter_raises():
+    def boom(events):
+        raise RuntimeError("downstream is down")
+
+    sink = TraceSink(boom, max_events=10)
+    for i in range(1000):
+        sink.emit(Kind.STEP, Origin("a", "m:1"), step=1, record=i)
+    assert len(sink.events()) == 10
+    assert sink.status() == {"delivered": 0, "dropped": 990, "failed": 10, "errors": 10}
