@@ -88,10 +88,8 @@ class TraceSink:
         self.strict = strict
         self._events: list[TraceEvent] = []
         self._seen = 0
-        self._delivered = 0
         self._dropped = 0
         self._failed = 0
-        self._errors = 0
 
     def emit(self, kind: Kind, origin, *, step: int = 0, arm: int | None = None,
              iteration: int | None = None, record: int | None = None) -> None:
@@ -133,8 +131,8 @@ class TraceSink:
 
     def status(self) -> dict[str, int]:
         """Delivery and loss counters: `{delivered, dropped, failed, errors}`."""
-        return {"delivered": self._delivered, "dropped": self._dropped,
-                "failed": self._failed, "errors": self._errors}
+        return {"delivered": len(self._events) - self._failed, "dropped": self._dropped,
+                "failed": self._failed, "errors": self._failed}
 
     def _append(self, event: TraceEvent) -> None:
         self._seen += 1
@@ -146,14 +144,11 @@ class TraceSink:
             return
         self._events.append(event)
         if self.adapter is None:
-            self._delivered += 1
             return
         try:
             self.adapter((event,))
-            self._delivered += 1
         except Exception:
             self._failed += 1
-            self._errors += 1
 
 
 class ByRecord:
