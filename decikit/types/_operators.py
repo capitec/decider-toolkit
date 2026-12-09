@@ -2,9 +2,8 @@
 # NaN, an infinity or a value beyond int64 into INT64_MIN. CPython's `int(1e300)` is an exact big int; a kernel
 # holds an int64, so a finite value out of range raises OverflowError.
 #
-# `n ** k` (int n, int k): CPython gives a float for a negative k (`2 ** -1` is `0.5`) where numba's int power
-# gives 0. A literal k >= 0 keeps the exact int power; any other signed k is a float, since a kernel cannot
-# type its result by the exponent's value.
+# `n ** k` (int n, int k) is an exact int64 power, literal k or not. A kernel types the result once, so a negative
+# k (a float in CPython) raises instead, and a result beyond int64 raises OverflowError (CPython gives a big int).
 import math
 import operator
 
@@ -44,29 +43,40 @@ def _round(x, ndigits=None):
         return lambda x, ndigits=None: np.int64(np.rint(_checked(x)))
 
 
+_INT_MIN = np.int64(-9223372036854775808)
+
+
+@register_jitable
+def _checked_mul(a, b):
+    if a == -1:
+        if b == _INT_MIN:
+            raise OverflowError("int power is out of the int64 range")
+        return -b
+    p = np.int64(np.uint64(a) * np.uint64(b))
+    if a != 0 and p // a != b:
+        raise OverflowError("int power is out of the int64 range")
+    return p
+
+
 @register_jitable
 def _int_power(x, n):
-    r = 1
-    while n:
+    if n < 0:
+        if x == 0:
+            raise ZeroDivisionError("0 cannot be raised to a negative power")
+        raise ValueError("int ** negative int has no int result; convert one side to float")
+    r = np.int64(1)
+    while True:
         if n & 1:
-            r *= x
-        x *= x
+            r = _checked_mul(r, x)
         n >>= 1
-    return r
-
-
-@register_jitable
-def _float_power(x, n):
-    if x == 0 and n < 0:
-        raise ZeroDivisionError("0 cannot be raised to a negative power")
-    return float(x) ** float(n)
+        if not n:
+            return r
+        x = _checked_mul(x, x)
 
 
 def _int_pow(x, n):
-    if isinstance(x, types.Integer) and isinstance(n, types.Integer) and n.signed:
-        if isinstance(n, types.IntegerLiteral) and n.literal_value >= 0:
-            return lambda x, n: _int_power(x, n)
-        return lambda x, n: _float_power(x, n)
+    if isinstance(x, types.Integer) and isinstance(n, types.Integer):
+        return lambda x, n: _int_power(np.int64(x), np.int64(n))
 
 
 overload(operator.pow, target="cpu", prefer_literal=True)(_int_pow)
