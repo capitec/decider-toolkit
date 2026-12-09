@@ -68,9 +68,9 @@ class Spec(NamedTuple):
     args: tuple
     dtypes: tuple[np.dtype, ...]
     unpack: bool
-    nullable: tuple[bool, ...] = ()
-    structs: tuple[bool, ...] = ()
-    scales: tuple[int | None, ...] = ()
+    nullable: tuple[bool, ...]
+    structs: tuple[bool, ...]
+    scales: tuple[int | None, ...]
 
 
 class Fork(NamedTuple):
@@ -136,7 +136,8 @@ def fused_kernel(program: tuple, outputs: tuple[tuple, ...], variables: tuple[np
     Examples
     --------
     ```python
-    kernel = fused_kernel((Spec(key, fn, (("col", 0),), (np.dtype("f8"),), False),), (("res", 0, 0),))
+    kernel = fused_kernel((Spec(key, fn, (("col", 0),), (np.dtype("f8"),), False, (False,), (False,), (None,)),),
+                          (("res", 0, 0),))
     kernel(n, (x,), (), (), (), (), (out,))
     ```
     """
@@ -339,9 +340,7 @@ def _row_body(program: tuple, outputs: tuple[tuple, ...], variables: tuple[np.dt
             rt = call_sig.return_type
             parts = ([(builder.extract_value(res, k), rt.types[k]) for k in range(len(spec.dtypes))]
                      if spec.unpack else [(res, rt)])
-            nullable = spec.nullable or (False,) * len(spec.dtypes)
-            structs = spec.structs or (False,) * len(spec.dtypes)
-            wants = [types.Optional(from_dtype(d)) if o else from_dtype(d) for d, o in zip(spec.dtypes, nullable)]
+            wants = [types.Optional(from_dtype(d)) if o else from_dtype(d) for d, o in zip(spec.dtypes, spec.nullable)]
             for k, scale in enumerate(spec.scales):
                 if scale is not None:
                     parts[k] = stored(parts[k], scale)
@@ -358,7 +357,7 @@ def _row_body(program: tuple, outputs: tuple[tuple, ...], variables: tuple[np.dt
                 return v, w
 
             results.append([struct_value(v, t, w) if f else (_cast(context, builder, v, t, w), w)
-                            for (v, t), w, f in zip(parts, wants, structs)])
+                            for (v, t), w, f in zip(parts, wants, spec.structs)])
             if trace:
                 # The STEP event: this call's ref, its arm and iteration context.
                 base = context.get_constant(i64, pack(Kind.STEP, trace_refs[len(results) - 1], arm, 0))

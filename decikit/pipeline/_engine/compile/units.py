@@ -438,9 +438,7 @@ class Layout:
         scales = tuple(decimal_scale(o.annotation) for o in node.outputs)
         s, self._specs = self._specs, self._specs + 1
         self.produced.update((v.id, (SrcKind.RES, s, k)) for k, v in enumerate(call.writes))
-        return Spec(key, fn, args, dtypes, node.kind == "row" or len(dtypes) > 1,
-                    nulls if any(nulls) else (), structs if any(structs) else (),
-                    scales if any(sc is not None for sc in scales) else ())
+        return Spec(key, fn, args, dtypes, node.kind == "row" or len(dtypes) > 1, nulls, structs, scales)
 
 
 def _kernel(compiled: list, keep) -> Kernel:
@@ -457,7 +455,7 @@ def _kernel(compiled: list, keep) -> Kernel:
             # whether or not anything else in the plan reads that version.
             ragged = columnar_item(base_annotation(call.node.outputs[k].annotation)) is not None
             if ragged or keep is None or v.id in keep[0] or keep[1].get(v.id, set()) - ids:
-                if spec.nullable and spec.nullable[k]:
+                if spec.nullable[k]:
                     masked.append(len(writes))
                 outputs.append(lay.produced[v.id])
                 writes.append((v, spec.dtypes[k]))
