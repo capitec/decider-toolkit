@@ -79,7 +79,7 @@ The owner chose option A for the frame-step pipelines and kept E for row-step pi
 - The array path does what the record path does for the same pipeline. Row steps only: each offset kept (E). Any frame step: one vectorised parse to a typed `Datetime(UTC)` column, nested fields typed as before.
 - Zone-aware and naive timestamps in one column are refused (400) at any depth; different offsets that are all aware stay allowed in row-step pipelines.
 - A datetime output is never typed from its first row: aware outputs of a row-step plan are kept as objects, naive ones typed, a mix is an error. The reply writes aware echoes and outputs as ISO text in every format.
-- Not done, a follow-up: making a record keep its offset beside a frame step (F21 in `FEATURES.md`); until then a frame-step pipeline sees UTC from both paths.
+- Not done, a follow-up: making a record keep its offset beside a frame step; until then a frame-step pipeline sees UTC from both paths.
 
 Cost of the shipped parse, `coerce_frame` on a `date` and a `datetime` column, median ms (original code `2344d9c6`, row-step pipeline, frame-step pipeline):
 
