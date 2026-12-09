@@ -111,7 +111,7 @@ def load_flow(path: str | Path | Mapping[str, Any], *, components: str | ModuleT
     the file's own `components:` key. `documents` maps a name to a parsed
     tree, table or scorecard document that `step:` can reference instead.
     `path` may also be the parsed flow itself, a mapping, in which case `project_dir`
-    is where `flows/` and relative components resolve from.
+    is where `flows/` and relative components resolve from (default: the working directory).
 
     Examples
     --------
@@ -121,7 +121,7 @@ def load_flow(path: str | Path | Mapping[str, Any], *, components: str | ModuleT
     ```
     """
     if isinstance(path, Mapping):
-        raw, path = path, Path(project_dir) / "<inline flow>"
+        raw, path = path, Path(project_dir or Path.cwd()) / "<inline flow>"
     else:
         path = Path(path)
         raw = read_flow(path)
