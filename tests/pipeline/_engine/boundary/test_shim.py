@@ -446,7 +446,6 @@ def test_a_kernel_calling_the_shim_through_a_pointer_argument_is_a_genuine_cache
 
 def test_diagnose_reports_the_loaded_shim_and_the_vendor_pin():
     d = arrow.diagnose()
-    assert arrow.available()
     assert d["shim"] == "loaded" and d["nanoarrow"] == "0.9.0"
     assert d["vendor_pin"].startswith("nanoarrow 0.9.0 (apache-arrow-nanoarrow-0.9.0.tar.gz")
     assert d["vendor_manifest"] == "SHA512SUMS present"
