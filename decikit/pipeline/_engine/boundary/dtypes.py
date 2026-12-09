@@ -100,7 +100,7 @@ def cast_series(series: pl.Series, plan: ColumnPlan) -> pl.Series:
     """Apply `plan.cast` to one column; a failed cast raises `NeedsKernelSplit` naming it."""
     if plan.cast is None:
         return series
-    if plan.cast == pl.Int64 and series.dtype.is_float():
+    if plan.cast == pl.Int64 and plan.scale is None and (series.dtype.is_float() or series.dtype == pl.Decimal):
         check_series(series)
     try:
         base = series.dtype.base_type()

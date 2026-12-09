@@ -1,4 +1,6 @@
 """A float where an `int` is declared must be whole: 7.0 is accepted, 7.5, NaN and inf are refused, in every mode."""
+from decimal import Decimal
+
 import polars as pl
 import pytest
 
@@ -55,6 +57,22 @@ def test_a_frame_input_declared_int_refuses_a_float_that_is_not_whole(bind, valu
     exe = bind(flow(to_int, name="p"))
     with pytest.raises(NotIntegralError, match="input 'x'"):
         exe.run(pl.DataFrame({"x": [1.0, value]}))
+
+
+@pytest.mark.parametrize("value", [Decimal("1.4"), Decimal("1.5"), Decimal("-2.5")])
+def test_a_decimal_input_declared_int_refuses_a_fraction_as_a_record_and_a_frame(bind, value):
+    exe = bind(flow(to_int, name="p"))
+    with pytest.raises(NotIntegralError, match="input 'x'"):
+        exe.run({"x": value})
+    with pytest.raises(NotIntegralError, match="input 'x'"):
+        exe.run(pl.DataFrame({"x": pl.Series([Decimal("1"), value], dtype=pl.Decimal(10, 2))}))
+
+
+def test_a_whole_decimal_is_accepted_for_an_int_input_as_a_record_and_a_frame(bind):
+    exe = bind(flow(to_int, name="p"))
+    assert exe.run({"x": Decimal("3.00")})["to_int"] == 3
+    frame = pl.DataFrame({"x": pl.Series([Decimal("3.00"), Decimal("-4")], dtype=pl.Decimal(10, 2))})
+    assert exe.run(frame)["to_int"].to_list() == [3, -4]
 
 
 def test_a_whole_float_is_accepted_for_an_int_input_as_a_record_and_a_frame(bind):
