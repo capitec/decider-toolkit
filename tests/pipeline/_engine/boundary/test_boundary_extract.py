@@ -73,9 +73,9 @@ def test_an_int64_above_2_53_survives_exactly_in_int64_and_uint64():
 
 
 def test_floats_stay_floats_ints_stay_ints_bools_stay_bools():
-    frame = pl.DataFrame({"f": [1.5], "i": [7], "b": [True], "s": ["k"], "c": pl.Series(["k"], dtype=pl.Categorical)})
-    ex = extract_frame(frame, [Input("f", float), Input("i", int), Input("b", bool), Input("s", str), Input("c", str)])
-    assert [ex.columns[n].values.dtype for n in ("f", "i", "b", "s", "c")] == [np.float64, np.int64, np.bool_, np.int32, np.int32]
+    frame = pl.DataFrame({"f": [1.5], "i": [7], "b": [True]})
+    ex = extract_frame(frame, [Input("f", float), Input("i", int), Input("b", bool)])
+    assert [ex.columns[n].values.dtype for n in ("f", "i", "b")] == [np.float64, np.int64, np.bool_]
     for ec in ex.columns.values():
         assert ec.values.flags.writeable is False and ec.values.flags.c_contiguous
 
@@ -91,32 +91,6 @@ def test_a_string_column_declared_bytes_arrives_as_spans_into_polars_memory():
     assert col.values[3].tolist() == [0, -1]                                                        # the null span
     del frame
     assert _spans(col.values)[6] == b"a" * 100                                                  # kernel_frame keeps the bytes alive
-
-
-def test_a_str_input_arrives_as_dictionary_codes_with_the_exported_dictionary():
-    # The categories are the exported dictionary, not `cat.get_categories()`:
-    # polars' physical codes are process-global, its Arrow dictionary is per batch.
-    other = pl.Series(["zzz", "public"]).cast(pl.Categorical)            # intern something first
-    assert other.to_physical().to_list() is not None
-    frame = pl.DataFrame({"s": ["public", "private", None, "public", "state"]})
-    ex = extract_frame(frame, [Input("s", str, NullPolicy.OPTIONAL)])
-    col = ex.columns["s"]
-    cats = col.categories
-    assert col.validity.tolist() == [True, True, False, True, True]
-    assert [cats[c] if ok else None for c, ok in zip(col.values.tolist(), col.validity)] == ["public", "private", None, "public", "state"]
-    assert len(cats) == 3
-    assert frame.schema["s"] == pl.String                                # the caller's column was not re-typed
-
-
-def test_categorical_and_enum_inputs_read_their_dictionary_indices_and_dictionaries():
-    frame = pl.DataFrame({
-        "c": pl.Series(["x", "y", None, "x"], dtype=pl.Categorical),
-        "e": pl.Series(["lo", "hi", "lo", None], dtype=pl.Enum(["lo", "mid", "hi"])),
-    })
-    ex = extract_frame(frame, [Input("c", str, NullPolicy.OPTIONAL), Input("e", str, NullPolicy.OPTIONAL)])
-    c, e = ex.columns["c"], ex.columns["e"]
-    assert [None if not ok else c.categories[v] for v, ok in zip(c.values.tolist(), c.validity)] == ["x", "y", None, "x"]
-    assert e.categories == ("lo", "mid", "hi") and e.values.tolist()[:3] == [0, 2, 0] and not e.validity[3]
 
 
 # --- nulls per kind and per policy --------------------------------------------
@@ -170,7 +144,7 @@ def test_an_all_null_null_dtype_column_masks_like_any_other():
 
 def _shape_inputs():
     return [
-        Input("f", float), Input("i", int), Input("b", bool), Input("s", str),
+        Input("f", float), Input("i", int), Input("b", bool), Input("c", float),
         Input("o", float | None, NullPolicy.OPTIONAL), Input("m", int, NullPolicy.MISSING_AS, fill=-9),
         Input("r", bytes, NullPolicy.OPTIONAL),
     ]
@@ -182,7 +156,7 @@ def _shape_frame(n=12, seed=3):
         "f": rng.uniform(-1e6, 1e6, n),
         "i": rng.integers(-(2 ** 62), 2 ** 62, n, dtype=np.int64),
         "b": rng.integers(0, 2, n).astype(bool),
-        "s": rng.choice(["private", "public", "government"], n),
+        "c": rng.integers(-1000, 1000, n).astype(np.int32),
         "o": [None if k % 4 == 1 else float(k) for k in range(n)],
         "m": [None if k in (0, n - 1) else k * 1_000_000_007 for k in range(n)],   # the null on row 0 AND the last row
         "r": [None if k % 5 == 2 else f"row {k} " + "x" * (k % 15) for k in range(n)],
@@ -190,13 +164,11 @@ def _shape_frame(n=12, seed=3):
 
 
 def _canonical(ex, n):
-    """Every extracted column as plain Python values, spans decoded, codes mapped to text."""
+    """Every extracted column as plain Python values, spans decoded."""
     out = {}
     for name, ec in ex.columns.items():
         if ec.values.ndim == 2:                                             # STR: (address, length) spans
             out[name] = _spans(ec.values)
-        elif ec.categories is not None:
-            out[name] = [None if c < 0 else ec.categories[c] for c in ec.values.tolist()]
         else:
             out[name] = ec.values.tolist()
         if ec.validity is not None:
@@ -221,13 +193,13 @@ def test_fresh_sliced_and_multi_chunk_frames_extract_identically():
     assert multi.n_chunks() == 3
     got = _canonical(extract_frame(multi, _shape_inputs()), 12)
     assert got == reference
-    # `s: str` needs a frame-tier cast, so the export ran on a clone and the
+    # `c: float` over Int32 needs a frame-tier cast, so the export ran on a clone and the
     # caller's frame kept its chunks; without a cast polars rechunks the
     # caller's frame in place. Both halves pinned, so a polars change is noticed.
     assert multi.n_chunks("all") == [3] * multi.width
-    no_cast = [decl for decl in _shape_inputs() if decl.name != "s"]
+    no_cast = [decl for decl in _shape_inputs() if decl.name != "c"]
     got = _canonical(extract_frame(multi, no_cast), 12)
-    assert got == {k: v for k, v in reference.items() if k not in ("s", "__valid__s")}
+    assert got == {k: v for k, v in reference.items() if k not in ("c", "__valid__c")}
     assert multi.n_chunks("all") == [1] * multi.width
 
 
@@ -242,7 +214,7 @@ def test_a_zero_row_frame_extracts_zero_length_columns_of_the_right_dtype():
     ex = extract_frame(_shape_frame().clear(), _shape_inputs())
     assert ex.kernel_frame.height == 0
     assert {n: (ec.values.shape, ec.values.dtype.name) for n, ec in ex.columns.items()} == {
-        "f": ((0,), "float64"), "i": ((0,), "int64"), "b": ((0,), "bool"), "s": ((0,), "int32"),
+        "f": ((0,), "float64"), "i": ((0,), "int64"), "b": ((0,), "bool"), "c": ((0,), "float64"),
         "o": ((0,), "float64"), "m": ((0,), "int64"), "r": ((0, 2), "int64"),
     }
 

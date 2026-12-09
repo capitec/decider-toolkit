@@ -6,7 +6,7 @@ import numpy as np
 
 from decikit.pipeline._engine.boundary._arrow import _shim
 from decikit.pipeline._engine.boundary._arrow._shim import lib, stream_pointer
-from decikit.pipeline._engine.boundary._arrow.plan import CODE, STR, ArrowImportError, ArrowKindError, FramePlan
+from decikit.pipeline._engine.boundary._arrow.plan import STR, ArrowImportError, ArrowKindError, FramePlan
 from decikit.pipeline._engine.ir.decls import KIND_DTYPES, FeatureKind
 
 
@@ -154,24 +154,6 @@ class FrameView:
         self._require_bound()
         return lib.sm_view_child(self._p[3], self.plan.columns.index(name))
 
-    def dictionary(self, name: str) -> tuple[str | None, ...] | None:
-        """The exported dictionary of a Categorical/Enum column in index order, or `None`.
-
-        A CODE value indexes this, not `Series.cat.get_categories()`: polars'
-        physical codes are process-global but its Arrow export carries a
-        per-batch dictionary.
-        """
-        self._require_bound()
-        d = lib.sm_view_dictionary(self.child_view(name))
-        if not d:
-            return None
-        p = ctypes.c_void_p()
-        out = []
-        for i in range(lib.sm_view_length(d)):
-            ln = lib.sm_get_string(d, i, ctypes.byref(p))
-            out.append(None if ln < 0 else ctypes.string_at(p.value, ln).decode("utf-8"))
-        return tuple(out)
-
     def columns(self) -> tuple[list[np.ndarray], list[np.ndarray | None]]:
         """Every declared column in plan order, and each one's validity mask (`None` when it has no nulls).
 
@@ -217,8 +199,4 @@ def _mismatch_message(name: str, kind: FeatureKind, arrow_type: str) -> str:
         hint = " Cast Decimal to a scaled integer in the frame tier before the boundary."
     elif arrow_type.startswith(("list", "struct", "fixed_size_list", "large_list", "map")):
         hint = " Nested columns do not enter the kernel; split the kernel around them."
-    elif arrow_type.startswith("dictionary") and kind is STR:
-        hint = " A Categorical/Enum column is read by its dictionary codes; declare it `str` (CODE)."
-    elif arrow_type.startswith(("string", "large_string")) and kind is CODE:
-        hint = " A String column is a STR feature; CODE is a dictionary index."
     return f"column {name!r} is Arrow {arrow_type} but is declared {kind.name}, which cannot read it.{hint}"

@@ -39,7 +39,7 @@ def test_extracted_readonly_arrays_feed_a_real_njit_kernel_matching_polars(n):
 def _mixed_inputs():
     return [
         Input("balance", float), Input("days", int), Input("active", bool),
-        Input("sector", str), Input("bonus", float | None, NullPolicy.OPTIONAL),
+        Input("bonus", float | None, NullPolicy.OPTIONAL),
         Input("arrears", int, NullPolicy.MISSING_AS, fill=0),
     ]
 
@@ -50,7 +50,6 @@ def _mixed_frame(n=24, seed=5):
         "balance": rng.uniform(-1e5, 1e5, n),
         "days": rng.integers(2 ** 53, 2 ** 62, n, dtype=np.int64),
         "active": rng.integers(0, 2, n).astype(bool),
-        "sector": rng.choice(["private", "public", "government"], n),
         "bonus": [None if k % 4 == 1 else float(k) for k in range(n)],
         "arrears": [None if k in (0, n - 1) else k for k in range(n)],
     })
@@ -60,8 +59,6 @@ def _decoded(ex):
     out = {}
     for name, col in ex.columns.items():
         values = col.values.tolist()
-        if col.categories is not None:
-            values = [col.categories[c] for c in values]
         if col.validity is not None:
             values = [v if ok else None for v, ok in zip(values, col.validity)]
         out[name] = values

@@ -8,7 +8,7 @@ import polars as pl
 
 from decikit.pipeline._engine.boundary._arrow.plan import BOOL, CODE, F64, I64, STR
 from decikit.pipeline._engine.ir.decls import FeatureKind
-from decikit.pipeline._engine.boundary.errors import NeedsKernelSplit
+from decikit.pipeline._engine.boundary.errors import ArrowKindError, NeedsKernelSplit
 from decikit.pipeline._engine.boundary.whole import check_series
 
 
@@ -37,12 +37,9 @@ _NATIVE: dict[FeatureKind, tuple] = {
     # UInt64 is not native: its values above 2**63 - 1 would wrap negative, so it takes the strict Int64 cast.
     I64: tuple(t for t in _INTEGERS if t is not pl.UInt64) + _TEMPORAL,
     BOOL: (pl.Boolean,),
-    CODE: (pl.Categorical, pl.Enum),
     STR: (pl.String,),
 }
-_CANONICAL: dict[FeatureKind, pl.DataType] = {
-    F64: pl.Float64(), I64: pl.Int64(), BOOL: pl.Boolean(), CODE: pl.Categorical(), STR: pl.String(),
-}
+_CANONICAL: dict[FeatureKind, pl.DataType] = {F64: pl.Float64(), I64: pl.Int64(), BOOL: pl.Boolean(), STR: pl.String()}
 _NO_FLAT_FORM = (pl.Object, pl.Binary, pl.Unknown)
 
 
@@ -52,11 +49,15 @@ def plan_column(name: str, dtype: pl.DataType, kind: FeatureKind, scale: int | N
     A pair with no cast (a String declared `float`) is left for the import to
     refuse by Arrow type. Nested and object dtypes raise `NeedsKernelSplit`.
     A Decimal input (`scale` set) reads a polars Decimal or integer column as
-    its int64 mantissa at that scale.
+    its int64 mantissa at that scale. A `str` input is refused: its values
+    stay Python strings.
 
     >>> plan_column("amount", pl.Float64(), FeatureKind.I64).cast
     Int64
     """
+    if kind is CODE:
+        raise ArrowKindError(f"column {name!r} is declared str; the boundary reads float, int, bool, Decimal "
+                             "and bytes inputs")
     base = dtype.base_type()
     if dtype.is_nested() or base in _NO_FLAT_FORM:
         raise NeedsKernelSplit(name, dtype, reason="nested/object columns do not enter the kernel")
@@ -66,7 +67,7 @@ def plan_column(name: str, dtype: pl.DataType, kind: FeatureKind, scale: int | N
         return ColumnPlan(name, None)
     castable = (base is pl.Null
                 or kind in (F64, I64, BOOL) and (dtype.is_numeric() or base is pl.Boolean or base in _TEMPORAL)
-                or kind is CODE and base is pl.String or kind is STR and base in _NATIVE[CODE])
+                or kind is STR and base in (pl.Categorical, pl.Enum))
     return ColumnPlan(name, _CANONICAL[kind] if castable else None)
 
 

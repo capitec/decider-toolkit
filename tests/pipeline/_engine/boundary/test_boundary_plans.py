@@ -14,7 +14,6 @@ _KIND_CASES = {
     K.F64: (float, pl.Series([1.5, None, 3.0]), -1.0, -1.0),
     K.I64: (int, pl.Series([2 ** 62 + 1, None, 3]), -7, -7),
     K.BOOL: (bool, pl.Series([False, None, True]), True, True),
-    K.CODE: (str, pl.Series(["a", None, "b"]), None, None),
 }
 
 
@@ -29,8 +28,7 @@ def test_optional_masks_and_never_fills(kind):
     annotation, series, _, _ = _KIND_CASES[kind]
     col = extract_frame(pl.DataFrame({"x": series}), [Input("x", annotation, NullPolicy.OPTIONAL)]).columns["x"]
     assert col.validity.tolist() == [True, False, True]
-    if kind is not K.CODE:
-        assert col.values[0] == series[0]
+    assert col.values[0] == series[0]
 
 
 def test_a_bytes_input_has_no_fill_and_reports_null_spans():

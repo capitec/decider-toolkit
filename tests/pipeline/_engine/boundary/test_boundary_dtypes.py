@@ -26,7 +26,7 @@ def test_an_annotation_lands_in_its_feature_kind_and_optional_int_is_f64(annotat
     (pl.Int8(), K.I64), (pl.Int16(), K.I64), (pl.Int32(), K.I64), (pl.Int64(), K.I64),
     (pl.UInt8(), K.I64), (pl.UInt16(), K.I64), (pl.UInt32(), K.I64),
     (pl.Date(), K.I64), (pl.Datetime("us"), K.I64), (pl.Duration("ms"), K.I64), (pl.Time(), K.I64),
-    (pl.Boolean(), K.BOOL), (pl.Categorical(), K.CODE), (pl.Enum(["a"]), K.CODE), (pl.String(), K.STR),
+    (pl.Boolean(), K.BOOL), (pl.String(), K.STR),
 ])
 def test_a_dtype_nanoarrow_reads_natively_gets_no_cast(dtype, kind):
     plan = plan_column("x", dtype, kind)
@@ -43,10 +43,8 @@ def test_a_dtype_nanoarrow_reads_natively_gets_no_cast(dtype, kind):
     (pl.Int64(), K.BOOL, pl.Boolean()),
     (pl.Decimal(18, 2), K.I64, pl.Int64()),
     (pl.Decimal(18, 2), K.F64, pl.Float64()),
-    (pl.String(), K.CODE, pl.Categorical()),
     (pl.Categorical(), K.STR, pl.String()),
     (pl.Null(), K.F64, pl.Float64()),
-    (pl.Null(), K.CODE, pl.Categorical()),
 ])
 def test_a_castable_mismatch_gets_exactly_one_frame_tier_cast(dtype, kind, cast):
     plan = plan_column("x", dtype, kind)
@@ -69,12 +67,18 @@ def test_needs_kernel_split_is_an_arrow_kind_error():
 
 
 @pytest.mark.parametrize("dtype,kind", [
-    (pl.String(), K.F64), (pl.String(), K.I64), (pl.Categorical(), K.I64), (pl.Float64(), K.CODE),
+    (pl.String(), K.F64), (pl.String(), K.I64), (pl.Categorical(), K.I64),
     (pl.Int64(), K.STR),
 ])
 def test_a_pair_with_no_cast_is_left_for_the_import_to_refuse(dtype, kind):
     plan = plan_column("x", dtype, kind)
     assert plan.cast is None
+
+
+@pytest.mark.parametrize("dtype", [pl.String(), pl.Categorical(), pl.Float64()])
+def test_a_str_input_is_refused_by_name_whatever_its_column(dtype):
+    with pytest.raises(ArrowKindError, match=r"column 'x' is declared str"):
+        plan_column("x", dtype, K.CODE)
 
 
 def mantissa(series, scale):
@@ -143,11 +147,11 @@ def test_temporal_columns_declared_float_cast_through_their_storage_integer():
 
 
 def test_cast_frame_returns_a_new_frame_and_never_retypes_the_callers_columns():
-    frame = pl.DataFrame({"a": [1.0, 2.0], "s": ["x", "y"], "k": [3, 4]})
-    casts = [(0, plan_column("a", pl.Float64(), K.I64)), (1, plan_column("s", pl.String(), K.CODE))]
+    frame = pl.DataFrame({"a": [1.0, 2.0], "s": pl.Series(["x", "y"], dtype=pl.Categorical), "k": [3, 4]})
+    casts = [(0, plan_column("a", pl.Float64(), K.I64)), (1, plan_column("s", pl.Categorical(), K.STR))]
     out = cast_frame(frame, casts)
-    assert out.dtypes == [pl.Int64, pl.Categorical, pl.Int64] and out.columns == frame.columns
-    assert frame.dtypes == [pl.Float64, pl.String, pl.Int64]
+    assert out.dtypes == [pl.Int64, pl.String, pl.Int64] and out.columns == frame.columns
+    assert frame.dtypes == [pl.Float64, pl.Categorical, pl.Int64]
     assert out["a"].to_list() == [1, 2] and out["k"].to_list() == [3, 4]
 
 

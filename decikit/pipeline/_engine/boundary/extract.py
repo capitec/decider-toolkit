@@ -11,7 +11,7 @@ import polars as pl
 from decikit.pipeline._engine.boundary._arrow.plan import FramePlan
 from decikit.pipeline._engine.boundary._arrow.view import FrameView
 from decikit.pipeline._engine.boundary.dtypes import ColumnPlan, cast_frame, plan_column
-from decikit.pipeline._engine.ir.decls import FeatureKind, Input, feature_kind
+from decikit.pipeline._engine.ir.decls import Input, feature_kind
 from decikit.pipeline._engine.types import decimal_scale
 
 
@@ -22,17 +22,14 @@ class ExtractedColumn(NamedTuple):
     Parameters
     ----------
     values : np.ndarray
-        float64 / int64 / bool / int32 codes, or an `(n, 2)` int64 table
-        of `(address, byte length)` spans for a `bytes` input (length -1 for a null).
+        float64 / int64 / bool, or an `(n, 2)` int64 table of
+        `(address, byte length)` spans for a `bytes` input (length -1 for a null).
     validity : np.ndarray | None
         the per-row mask, `None` when the column has no nulls.
-    categories : tuple[str | None, ...] | None
-        the exported dictionary a `str` input's codes index, when it has one.
     """
 
     values: np.ndarray
     validity: np.ndarray | None
-    categories: tuple[str | None, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -97,9 +94,8 @@ def extract_frame(frame: pl.DataFrame, inputs: Sequence[Input], *, path: str = "
     try:
         view.bind(kernel_frame)
         values, masks = view.columns()
-        for decl, x, mask, (kind, _) in zip(inputs, values, masks, fp.places):
-            cats = view.dictionary(decl.name) if kind == FeatureKind.CODE else None
-            columns[decl.name] = ExtractedColumn(x, mask, cats)
+        for decl, x, mask in zip(inputs, values, masks):
+            columns[decl.name] = ExtractedColumn(x, mask)
     finally:
         view.release()
         views[fp] = view
