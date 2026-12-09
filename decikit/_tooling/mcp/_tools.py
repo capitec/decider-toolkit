@@ -3,7 +3,7 @@
 These are the read and confirmation-gated actions an agent drives over `decikit`
 core. They are plain functions (no FastMCP), so they test without a server; the
 server in `decikit._tooling.mcp._server` wraps each one as a tool. Flows are named by
-import path (`module:qualname`) and built the way `decikit serve` builds them, and every returned step carries the contract's stable `flow_id`/`step_id`.
+import path (`module:qualname`; a file outside a package, by its path: `/abs/pipeline.py:qualname`) and built the way `decikit serve` builds them, and every returned step carries the contract's stable `flow_id`/`step_id`.
 """
 from __future__ import annotations
 
@@ -47,8 +47,9 @@ def discover_flows(root: str = ".") -> dict:
         except Exception as e:  # noqa: BLE001  an unimportable candidate is reported, not fatal
             flows.append({"file": str(path), "error": f"{type(e).__name__}: {e}"})
             continue
+        module = mod.__name__ if "." in mod.__name__ else str(path)  # a plain file is named by its path, not a stem
         for p in pipelines:
-            flows.append({"name": p["name"], "entry": f"{mod.__name__}:{p['name']}",
+            flows.append({"name": p["name"], "entry": f"{module}:{p['name']}",
                           "file": str(path), "line": p["line"], "kind": p["kind"]})
     return {"flows": flows}
 
@@ -221,14 +222,17 @@ def _flow(entry: str):
     The module is imported fresh, so edits since the last call count; a `build(...)` taking config
     documents gets its project's latest config version, and the params are that version's.
     """
-    module, _, qualname = entry.partition(":")
-    spec = importlib.util.find_spec(module)
-    if spec is None or not spec.origin:
-        raise ModuleNotFoundError(f"no module {module!r} for entry {entry!r}; run the server from the project directory")
-    target = load_module(spec.origin)
+    module, _, qualname = entry.rpartition(":")
+    origin = module
+    if not module.endswith(".py"):
+        spec = importlib.util.find_spec(module)
+        if spec is None or not spec.origin:
+            raise ModuleNotFoundError(f"no module {module!r} for entry {entry!r}; run the server from the project directory")
+        origin = spec.origin
+    target = load_module(origin)
     for part in qualname.split("."):
         target = getattr(target, part)
-    step, params, _ = build_step(target, spec.origin)
+    step, params, _ = build_step(target, origin)
     return step, params
 
 

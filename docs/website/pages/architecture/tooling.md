@@ -295,7 +295,7 @@ Every structural tool starts from `describe(import_flow(entry))`, which returns 
 - `inspect_step(entry, path)` resolves one node with `resolve_step(desc, StepRef(path=path))` and adds `edges_in`, `edges_out` and the node's file and line from `source_location`.
 - `lineage(entry, name)` lists the slots for `name`, their paths as writers and the targets of data edges carrying `name` as readers.
 - `source_context(entry, path)` adds up to eleven lines of source around the step.
-- `discover_flows(root)` walks `*.py` files (skipping `.git`, virtualenvs, `node_modules`, caches, `dist`, `build` and dot-directories), keeps those with a top-level assignment or a `def build`, imports each with the bridge's `load_module` and lists its pipelines with the bridge's `find_pipelines`. A file that fails to import is reported with its error instead of being skipped.
+- `discover_flows(root)` walks `*.py` files (skipping `.git`, virtualenvs, `node_modules`, caches, `dist`, `build` and dot-directories), keeps those with a top-level assignment or a `def build`, imports each with the bridge's `load_module` and lists its pipelines with the bridge's `find_pipelines`. A file inside a package is named by its dotted module (`pkg.pipeline:build`); a file outside one by its absolute path (`/ws/alpha/pipeline.py:build`), so two projects that each hold a `pipeline.py` keep distinct entries. A file that fails to import is reported with its error instead of being skipped.
 
 `lineage` on the loan example, which has a `term_cap` value written at five places:
 
