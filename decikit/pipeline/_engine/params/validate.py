@@ -4,13 +4,14 @@ import decimal
 import hashlib
 import json
 from dataclasses import dataclass
-from typing import Any, Mapping
+from typing import Any, Iterable, Mapping
+from warnings import warn
 
 from pydantic import ValidationError
 
 from decikit.pipeline._engine.params.models import NodeParams
 from decikit.pipeline._engine.params.tables import rows_like
-from decikit.exceptions import ParamsError
+from decikit.exceptions import ParamsError, ShadowedTableWarning
 from decikit.types import Decimal
 from decikit._utils.suggest import hint, suggest
 
@@ -62,6 +63,27 @@ def _message(node: NodeParams, by_name: dict, err: dict) -> str:
     got = "" if at and err["type"] == "missing" else f" (got {err['input']!r})"
     text = f"{node.path}: {where}: {at}{err['msg']}{got}"
     return text + (f"; {like}" if like and like not in text else "")
+
+
+def warn_shadowed_tables(nodes: Iterable[NodeParams], doc: Mapping | None) -> None:
+    """Warn once per seeded table that params document `doc` sets, naming the table, its config document and the key."""
+    if not isinstance(doc, Mapping):
+        return  # validation reports a document that is not a mapping
+    shared = doc.get("shared")
+    shared = shared if isinstance(shared, Mapping) else {}
+    for node in nodes:
+        local = _local_view(doc, node.path)
+        for d in node.decls:
+            if d.seeded_from is None or d.allow_override:
+                continue
+            key = "".join(f'["{part}"]' for part in (["shared", d.shared_key] if d.shared_key else [*node.path.split("/"), d.name]))
+            if (d.shared_key in shared) if d.shared_key else (isinstance(local, Mapping) and d.name in local):
+                warn(
+                    f"params key {key} sets table `{d.name}` of {node.path}, whose default rows come from config document "
+                    f"`{d.seeded_from}`; the params rows replace the document's. Remove the key to use the document, or "
+                    "silence this: warnings.filterwarnings(\"ignore\", category=ShadowedTableWarning), "
+                    "DECIKIT_BUILD__WARN_SHADOWED_TABLES=false, or param_table(..., allow_override=True).",
+                    ShadowedTableWarning)
 
 
 def validate_node(node: NodeParams, doc: Mapping) -> Validation:
