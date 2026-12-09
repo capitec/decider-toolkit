@@ -185,3 +185,48 @@ def test_a_record_optimise_compiles_without_a_fallback():
     exe = FusedEngine(strict_compile=True).bind(record_pipeline())
     assert exe.fallbacks() == {}
     assert exe.run({"items": [{"price": 2.0, "weight": 1.0}]})["record"] == {"total": 2.0, "weight": 1.0}
+
+
+def test_a_renamed_score_composes_with_a_record():
+    evaluate = flow(total_with_offer.relabel(writes={"score": "margin"}), name="evaluate")
+    frame = pl.DataFrame({"items": [[{"price": 5.0, "weight": 1.0}, {"price": -2.0, "weight": 1.0}]],
+                          "score": [99.0]})
+    p = flow(optimise(bundles, evaluate, score="margin", max_candidates=1 << 8, name="best", record=Offer),
+             name="order")
+    out = assert_equivalent(p, frame)
+    assert out["best_index"].to_list() == [1]
+    assert out["record"].to_list() == [{"total": 5.0, "weight": 1.0}]
+
+
+def test_a_record_follows_a_winner_scoring_minus_infinity():
+    @step(output="count")
+    def _one() -> int:
+        return 1
+
+    @step(outputs=("score", "record"))
+    def _floor(index: int) -> tuple[float, Struct[Offer]]:
+        return float("-inf"), (42.0, 1.0)
+
+    p = flow(optimise(_one, flow(_floor, name="e"), max_candidates=1, name="best", record=Offer), name="p")
+    out = assert_equivalent(p, pl.DataFrame([{}]))
+    assert out["best_index"].to_list() == [1]
+    assert out["record"].to_list() == [{"total": 42.0, "weight": 1.0}]
+
+
+@pytest.mark.parametrize("with_record", [False, True])
+def test_a_nan_score_never_wins_and_is_counted_as_disqualified(with_record):
+    @step(output="count")
+    def _three() -> int:
+        return 3
+
+    @step(outputs=("score", "record"))
+    def _nan_first(index: int) -> tuple[float, Struct[Offer]]:
+        return (float("nan") if index == 1 else float(index)), (float(index), 0.0)
+
+    kwargs = {"record": Offer} if with_record else {}
+    p = flow(optimise(_three, flow(_nan_first, name="e"), max_candidates=3, name="best", **kwargs), name="p")
+    out = assert_equivalent(p, pl.DataFrame([{}]))
+    assert out.select("best_index", "best_score", "evaluated", "disqualified").to_dicts() == [
+        {"best_index": 3, "best_score": 3.0, "evaluated": 2, "disqualified": 1}]
+    if with_record:
+        assert out["record"].to_list() == [{"total": 3.0, "weight": 0.0}]

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import inspect
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Callable, Sequence
 
@@ -40,7 +41,8 @@ class FunctionStep(DataclassStep, Bindable):
         harvest(self.fn, self.written)
 
     def __call__(self, *args: Any, **kwargs: Any) -> Any:
-        defaults = {k: v for k, v in self.bound if not isinstance(v, InputRef)}
+        taken = list(inspect.signature(self.fn).parameters)[:len(args)]
+        defaults = {k: v for k, v in self.bound if k not in taken and not isinstance(v, InputRef)}
         return call_with_defaults(self.fn, *args, **{**defaults, **kwargs})
 
     @property

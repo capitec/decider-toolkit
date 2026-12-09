@@ -49,7 +49,7 @@ def _no_reject() -> bool:
 @step(outputs=("best_index", "best_score", "evaluated", "disqualified"), name="keep")
 def _keep(index: int, best_index: int, best_score: float, evaluated: int, disqualified: int,
           score: float, reject: bool) -> tuple[int, float, int, int]:
-    if reject:
+    if reject or score != score:
         disqualified += 1
     else:
         evaluated += 1
@@ -103,12 +103,17 @@ class OptimiseStep(DataclassStep):
 
         seed_record.__annotations__ = {"return": Struct[item]}
 
-        def keep_record(best_record: Struct[item], score: float, best_score: float, reject: bool,
-                        record: Struct[item]) -> Struct[item]:
-            return record if not reject and score > best_score else best_record
+        def keep_record(best_record: Struct[item], best_index: int, score: float, best_score: float,
+                        reject: bool, record: Struct[item]) -> Struct[item]:
+            better = score > best_score or best_index == -1
+            return record if better and not (reject or score != score) else best_record
 
-        keep_record.__annotations__ = {"best_record": Struct[item], "score": float, "best_score": float,
-                                       "reject": bool, "record": Struct[item], "return": Struct[item]}
+        keep_record.__annotations__ = {"best_record": Struct[item], "best_index": int, "score": float,
+                                       "best_score": float, "reject": bool, "record": Struct[item],
+                                       "return": Struct[item]}
+        track = step(keep_record, output="best_record", name="keep_record")
+        if self.score != "score":
+            track = track.relabel(reads={"score": self.score})
 
         def found(best_index: int) -> bool:
             return best_index >= 0
@@ -121,8 +126,7 @@ class OptimiseStep(DataclassStep):
         def pass_index(best_index: int) -> int:
             return best_index
 
-        body = flow(self.evaluate, dq, step(keep_record, output="best_record", name="keep_record"),
-                    keep, _advance, name="body")
+        body = flow(self.evaluate, dq, track, keep, _advance, name="body")
         search = loop(_more, body, carries=(*_CARRIES, "best_record"),
                       max_iterations=self.max_candidates, name="search")
         return SequenceNode(ctx.origin(self), (inner.build(_write_as(self.count, "count")),
@@ -148,8 +152,9 @@ def optimise(count: Any, evaluate: Any, *, score: str = "score", disqualify: Any
     wins; negate the score to minimise. A tie keeps the earlier candidate.
 
     `disqualify` is an optional bool step run after `evaluate`; a disqualified
-    candidate is counted and excluded. To skip expensive work, have `evaluate`
-    return `-inf` for a candidate you reject cheaply and disqualify `-inf`.
+    candidate is counted and excluded, and so is one with a NaN score. To skip
+    expensive work, have `evaluate` return `-inf` for a candidate you reject cheaply and
+    disqualify `-inf`.
 
     The winner is `best_index` (`-1` when no candidate survived), its score
     `best_score` (`-1e300` when there is no winner), and the counts `evaluated`
