@@ -6,8 +6,7 @@ from dataclasses import replace
 import polars as pl
 from pydantic import AfterValidator, BeforeValidator, Field, field_validator, model_validator
 
-from decikit.pipeline._engine.ir.decls import Output
-from decikit.pipeline._engine.ir.nodes import CallNode
+from decikit.pipeline.ir import CallNode, Output
 from decikit.pipeline.steps import ConfigurableStep
 from decikit.pipeline.steps._values import TableRef, TableValue
 from decikit.analytics.tables._impl import (

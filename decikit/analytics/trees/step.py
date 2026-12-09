@@ -3,7 +3,7 @@ import typing as t
 from pydantic import Field, field_validator
 from pydantic.json_schema import SkipJsonSchema
 
-from decikit.pipeline._engine.ir.nodes import CallNode, IRNode, SequenceNode
+from decikit.pipeline.ir import CallNode, IRNode, SequenceNode
 from decikit.pipeline.steps import ConfigurableStep
 from decikit.analytics.trees._impl import (
     DEFAULT_PART_OUTPUTS, Route, Visit, encode, expr_condition, feature_kinds, kind_of, python_row, reference, split,
