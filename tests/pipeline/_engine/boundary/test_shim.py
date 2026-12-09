@@ -25,7 +25,7 @@ import decikit.pipeline._engine.boundary._arrow as arrow  # noqa: E402
 from decikit.pipeline._engine.boundary._arrow import _build  # noqa: E402
 from decikit.pipeline._engine.boundary._arrow._shim import GET_STRING_ADDR, lib  # noqa: E402
 from decikit.types.numba_intrinsics import load_f64, load_i64, load_u8  # noqa: E402
-from decikit.pipeline._engine.boundary._arrow.kernels import string_lengths, string_spans  # noqa: E402
+from decikit.pipeline._engine.boundary._arrow.kernels import string_spans  # noqa: E402
 from decikit.pipeline._engine.boundary._arrow.plan import ArrowKindError, FramePlan  # noqa: E402
 from decikit.pipeline._engine.boundary._arrow.view import FrameView  # noqa: E402
 from decikit.pipeline._engine.ir.decls import FeatureKind as K  # noqa: E402
@@ -108,9 +108,9 @@ def test_strings_round_trip_including_the_inline_boundary_empty_null_and_multiby
 def test_get_string_through_the_accessor_pointer_matches_lengths_and_nulls():
     df = pl.DataFrame({"s": STRINGS})
     with _view(df, {"s": K.STR}) as fv:
-        out = np.empty(fv.n, np.int64)
-        string_lengths(np.uint64(GET_STRING_ADDR), np.uint64(fv.child_view("s")), fv.n, out)
-    assert out.tolist() == [-1 if s is None else len(s.encode()) for s in STRINGS]
+        pairs = np.empty((fv.n, 2), np.int64)
+        string_spans(np.uint64(GET_STRING_ADDR), np.uint64(fv.child_view("s")), 0, fv.n, pairs)
+    assert pairs[:, 1].tolist() == [-1 if s is None else len(s.encode()) for s in STRINGS]
 
 
 def test_get_string_out_of_range_answers_minus_two_instead_of_reading_past_the_column():
@@ -386,7 +386,7 @@ _CACHE_CHILD = textwrap.dedent(
     warnings.filterwarnings("ignore")
     import numpy as np, polars as pl
     from decikit.pipeline._engine.boundary._arrow._shim import GET_STRING_ADDR
-    from decikit.pipeline._engine.boundary._arrow.kernels import string_lengths
+    from decikit.pipeline._engine.boundary._arrow.kernels import string_spans
     from decikit.pipeline._engine.boundary._arrow.plan import FramePlan
     from decikit.pipeline._engine.boundary._arrow.view import FrameView
     from decikit.pipeline._engine.ir.decls import FeatureKind as K
@@ -395,8 +395,9 @@ _CACHE_CHILD = textwrap.dedent(
     with contextlib.redirect_stdout(log):
         fv = FrameView(FramePlan([("s", K.STR), ("f", K.F64)], df.columns)).bind(df)
         (spans, f), (_, fm) = fv.columns()
-        lens = np.empty(fv.n, np.int64)
-        string_lengths(np.uint64(GET_STRING_ADDR), np.uint64(fv.child_view("s")), fv.n, lens)
+        pairs = np.empty((fv.n, 2), np.int64)
+        string_spans(np.uint64(GET_STRING_ADDR), np.uint64(fv.child_view("s")), 0, fv.n, pairs)
+        lens = pairs[:, 1]
         strings = [None if ln < 0 else ctypes.string_at(int(a), int(ln)) for a, ln in spans.tolist()]
         fv.release()
     lines = log.getvalue().splitlines()
@@ -433,7 +434,7 @@ def test_a_kernel_calling_the_shim_through_a_pointer_argument_is_a_genuine_cache
         assert r["lens"] == r["span_lens"] == [3, -1, 33]
         assert r["strings"] == ["dog", None, "a much longer merchant descriptor"]
         assert r["f"] == [1.0, None, 3.0]
-    ours = ("string_lengths",)
+    ours = ("string_spans",)
     cold_saved = [n for n in cold["saved"] if any(k in n for k in ours)]
     warm_loaded = [n for n in warm["loaded"] if any(k in n for k in ours)]
     assert len(cold_saved) >= 1 and not [n for n in cold["loaded"] if any(k in n for k in ours)], cold
