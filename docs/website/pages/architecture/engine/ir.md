@@ -357,7 +357,8 @@ bodies. `Step.walk()` is the authoring tree instead: named members of flows and 
 `reads` otherwise, so a step can read its own earlier output under its new name. For a frame step with declared
 columns, the function is wrapped so it sees the old names and returns the new ones (copies, since the frame may
 already hold a column with the target name). A frame step of unknown lineage cannot be relabelled. `_relabel`
-handles calls, sequences, branches and loops, and raises `TypeError` for any other node type.
+handles calls, sequences, branches and loops, and raises `TypeError` for any other node type, such as the
+`ScatterGatherNode` an `each` builds.
 
 ### The build cache
 

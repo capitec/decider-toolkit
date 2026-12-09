@@ -364,7 +364,7 @@ and `Step.relabel` to reject a name the step neither reads nor writes.
 
 `interface` has no case for `ScatterGatherNode`, so it walks into the child and reports the item fields the child
 reads instead of the list column. `relabel(reads={"items": "basket"})` on a flow holding `each("items", ...)` is
-refused with `WiringError: p.relabel(reads={'items': 'basket'}): it reads no 'items'; it reads ['amount']`.
+accepted, and building the IR then fails with `TypeError: can't relabel ScatterGatherNode`.
 
 ## Where wiring fails, and when
 
