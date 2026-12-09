@@ -176,6 +176,17 @@ def test_generate_keeps_the_file_mode(repo: Path, mode: int):
     assert (repo / "pipeline.py").stat().st_mode & 0o777 == mode
 
 
+def test_generate_refuses_a_git_ignored_file(repo: Path):
+    (repo / "pipeline.py").write_text(PIPELINE)
+    (repo / "scratch_local.py").write_text(PIPELINE)
+    (repo / ".gitignore").write_text("scratch_local.py\n")
+    _commit(repo)
+    with pytest.raises(IdError, match="scratch_local.py"):
+        generate(repo)
+    assert (repo / "pipeline.py").read_text() == PIPELINE
+    assert (repo / "scratch_local.py").read_text() == PIPELINE
+
+
 def test_generate_refuses_a_dirty_tree(repo: Path):
     (repo / "pipeline.py").write_text(PIPELINE)
     _commit(repo)

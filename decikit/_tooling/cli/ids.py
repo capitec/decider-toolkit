@@ -245,6 +245,19 @@ def _require_clean(root: Path) -> None:
         )
 
 
+def _require_tracked(root: Path, files: list[Path]) -> None:
+    r = _git(root, "ls-files", "-z")
+    if r.returncode != 0:
+        raise IdError("git ls-files failed", "check that git works in this directory")
+    tracked = {(root / name).resolve() for name in r.stdout.split("\0") if name}
+    untracked = [str(f) for f in files if f.resolve() not in tracked]
+    if untracked:
+        raise IdError(
+            "refusing to rewrite files git does not track (nothing could restore them):\n  " + "\n  ".join(untracked),
+            "`git add -f` and commit them, or point `decikit ids` at a path that excludes them",
+        )
+
+
 def _validate(decls: dict[Path, list[_Decl]]) -> None:
     for path, ds in decls.items():
         for d in ds:
@@ -318,6 +331,7 @@ def generate(path: str | Path = ".", *, fix: bool = False, check: bool = False) 
     root = _git_root(dir_)
     _require_clean(root)
     files = _py_files(Path(path))
+    _require_tracked(root, files)
     contents = {f: _read(f) for f in files}
     trees: dict[Path, ast.AST] = {}
     for f, src in contents.items():
