@@ -14,6 +14,8 @@ from decikit.exceptions import RegistryError
 
 from decikit._utils.suggest import hint
 
+__all__ = ["BaseRegistryModule", "import_path", "ref"]
+
 R = t.TypeVar("R", bound="BaseRegistryModule")
 
 

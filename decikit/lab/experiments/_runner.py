@@ -29,7 +29,7 @@ import polars as pl
 from decikit.lab._describe import describe
 from decikit.lab import checks
 from decikit.lab._load import LoadedData
-from decikit.pipeline._engine.run import FusedEngine, SteppedEngine
+from decikit.pipeline import FusedEngine, SteppedEngine
 from decikit.pipeline._engine.params import merge
 from decikit.pipeline.ir import base_annotation
 from decikit.pipeline._engine.run.state import State, dtype_of

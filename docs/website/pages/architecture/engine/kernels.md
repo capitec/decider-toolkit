@@ -28,20 +28,33 @@ plain `@njit` function written outside any pipeline gets them too. Every overloa
 own type (`DecimalType`, `SpanType`) or on float operands, so plain int arithmetic, tuples and
 arrays keep numba's own behaviour.
 
-The same import computes `SALT`, a sha256 over the bytes of every file that registers overloads or
-intrinsics: every `_numba.py` and `_operators.py` under `decikit/types/`, plus `numba_intrinsics.py`.
-The file list is found by walking, so a new type's files are covered without anyone listing them. `SALT`
-is the package version, a dash and that sha256. A sample (the hash changes with the code):
+The same import computes `SALT`, a sha256 over the bytes of every `.py` file under `decikit/types/` (`_FILES`):
+the overloads and intrinsics, and the jitted bodies a type's own module holds, such as the `@register_jitable`
+functions in `decimal/__init__.py`. The file list is found by walking, so a new type's files are covered without anyone
+listing them, and `tests/test_conventions.py` fails if a numba overload, intrinsic, jitable helper or type registration
+lands in a file outside it. `SALT` is the package version, a dash and that sha256. A sample (the hash changes with the
+code), then `_FILES`:
 
 ```text
-0.3.2-d2e6d87356cbcef0c1a7f5e0e7f48017735649d57d93fed827b50dd61fca7995
+0.3.2.dev357+g26aca31a-71b6c6f43a5d4e140e51999e89f740149a99a5aed1f5b1a54bf30d2015653f4e
+decikit/types/__init__.py
 decikit/types/_numba.py
 decikit/types/_operators.py
+decikit/types/_serde/__init__.py
+decikit/types/_serde/frame.py
+decikit/types/_serde/schema.py
+decikit/types/bins.py
+decikit/types/data_frame.py
+decikit/types/decimal/__init__.py
 decikit/types/decimal/_numba.py
 decikit/types/decimal/_operators.py
+decikit/types/measures.py
+decikit/types/nested.py
 decikit/types/numba_intrinsics.py
+decikit/types/text/__init__.py
 decikit/types/text/_numba.py
 decikit/types/text/_operators.py
+decikit/types/variables.py
 ```
 
 numba's disk cache keys a step by the step's own bytecode, so an edit to an overload would
@@ -50,7 +63,7 @@ cache index key, and [the cache page](cache.md) shows where.
 
 ```mermaid
 flowchart TD
-    files["types/**/_numba.py, _operators.py,<br/>numba_intrinsics.py"]:::foundation --> imp["import decikit.types._numba"]:::engine
+    files["every .py file<br/>under decikit/types/"]:::foundation --> imp["import decikit.types._numba"]:::engine
     imp --> reg["@overload(..., target='cpu')<br/>registered process-wide"]:::engine
     imp --> salt["SALT = sha256(file bytes)"]:::engine
     reg --> step["every njit step and kernel<br/>compiled afterwards"]:::engine
@@ -387,7 +400,7 @@ copies has no validity, so a null in it sends that launch down the unpacked path
 ## Extending
 
 A new overload goes in the `_operators.py` of its type under `decikit/types/`, keyed on its own numba type so it captures
-nothing else, with a `@register_jitable` body shared with the Python side where possible. Any `_numba.py`
-or `_operators.py` under `decikit/types/` is in `SALT` without further work. Add a test that runs the operation in every mode and compares
+nothing else, with a `@register_jitable` body shared with the Python side where possible. Any `.py` file under
+`decikit/types/` is in `SALT` without further work. Add a test that runs the operation in every mode and compares
 with the Python answer over an edge corpus, as `tests/pipeline/_engine/compile/test_decimal_kernels.py` does for
 decimals.

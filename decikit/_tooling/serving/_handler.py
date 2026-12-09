@@ -22,7 +22,7 @@ from decikit._tooling.serving._errors import (InputParsingError, OutputFormattin
 from decikit._settings import get_settings
 from decikit._utils.project import src_paths
 from decikit.pipeline.config import ConfigStore, Version
-from decikit.pipeline._engine.run import Engine, Executable, FusedEngine, NumbaEngine
+from decikit.pipeline import Engine, Executable, FusedEngine, NumbaEngine
 from decikit.pipeline._engine.run.zones import row_steps_only
 from decikit.pipeline.ir import base_annotation, has_optional_key
 from decikit.pipeline.steps import ConfigurableStep, Step

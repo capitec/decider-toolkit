@@ -26,7 +26,7 @@ from decikit.analytics.trees.schema import (
 )
 from decikit.analytics.trees._trace import SEP
 from decikit.analytics.trees._walker import NULL_INT
-from decikit.pipeline.steps._values import ParamRef
+from decikit.pipeline.steps import ParamRef
 
 _COMPARE = {"<": operator.lt, "<=": operator.le, "==": operator.eq, ">": operator.gt, ">=": operator.ge,
             "!=": operator.ne}

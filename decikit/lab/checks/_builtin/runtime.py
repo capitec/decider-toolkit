@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Iterator, Literal
 
-from decikit.pipeline._engine.run import InterpretedEngine
+from decikit.pipeline import InterpretedEngine
 from decikit.lab.checks._base import Check, CheckContext
 from decikit.lab.checks._report import Finding, Severity, SkippedCheck
 from decikit.lab.testing import assert_equivalent, corpus

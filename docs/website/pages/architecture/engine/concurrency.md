@@ -182,7 +182,7 @@ The call then carries `compiled` in its `_Context`, so every node of the call se
 
 A `FallbackWarning` from a launch-time split therefore fires at run time, once, from whichever request or polars thread launches the kernel first. On GIL builds `warnings.catch_warnings()` in another thread is process-wide and can swallow it, so serving sees it in the logs only.
 
-Nothing checks rule 1 mechanically: keep every class in `decikit/pipeline/_engine/run/engine.py` and `decikit/pipeline/_engine/run/runners/` from assigning to `self.<attr>`, assigning through a subscript of `self` or calling a mutating method (`update`, `pop`, `append`, `setdefault`, ...) on something reached from `self`, outside `__init__`, `_compile`, `_build` and `with self._lock:` blocks. The one exception is `Executable._params`, which writes a `threading.local`.
+`tests/test_conventions.py::test_runners_and_executable_keep_no_per_call_state` checks rule 1: no class in `decikit/pipeline/_engine/run/engine.py`, `run/engines.py`, `run/runners/` or `decikit/pipeline/_engine/polars/` may assign to `self.<attr>`, assign through a subscript of `self` or call a mutating method (`update`, `pop`, `append`, `setdefault`, ...) on something reached from `self`, outside `__init__`, `_compile`, `_build` and `with self._lock:` blocks. The one exception, listed in `SHARED_STATE` in `tests/conventions_allowlists.py`, is `Executable._params`, which writes a `threading.local`.
 
 ## Per-thread report
 
@@ -259,16 +259,32 @@ sequenceDiagram
 
 ## The tests that pin it
 
-Races are probabilistic, so a failure is a real bug and a pass is only evidence. These tests exercise shared executables from several threads:
+Races are probabilistic, so a failure is a real bug and a pass is only evidence. The stress tests are in `tests/_tooling/serving/test_concurrency.py`: the interpreter switches threads every microsecond, threads are released together through a barrier or run on a 16-thread pool, and every answer is compared with the one a single thread gets.
+
+| Race | Test in `test_concurrency.py` | Covers |
+|---|---|---|
+| 1 | `test_str_params_on_the_span_path_survive_concurrent_first_use` | a new long `str` param each round, stepped and fused, so threads race on a cold `converted` entry |
+| 2 | `test_concurrent_first_calls_on_a_cold_executable_agree_with_one_thread`, `test_concurrent_first_frame_runs_on_a_cold_executable_agree_with_one_thread` | sixteen first calls, record or frame, on a cold executable in every mode |
+| 3 | `test_each_traced_call_gets_exactly_its_own_events` | traced and untraced calls overlap, and each sink holds exactly its own call's events |
+| 4 | `test_report_is_the_latest_call_on_the_calling_thread`, `test_a_thread_that_has_not_called_yet_has_an_empty_report`, `test_a_param_in_the_record_warns_once_however_many_threads_see_it` | `exe.report` is per thread; a param found in the input warns once |
+| 5 | `test_concurrent_first_validations_of_one_document_share_one_result` | threads validating one node of a new document all get the first result |
+| 6 | `test_concurrent_jit_of_one_function_gives_one_dispatcher`, `test_concurrent_row_layouts_of_one_schema_are_one_class`, `test_cold_executables_sharing_a_kernel_compile_at_once_and_agree` | one dispatcher, row layout and kernel per key, however many threads ask |
+| 7 | `test_arm_out_of_range_under_load_raises_for_those_rows_only_and_keeps_the_kernel`, `test_a_packed_kernel_numba_refuses_is_dropped_once_and_every_call_still_answers` | a packed branch keeps its kernel on `ArmOutOfRange` and drops a refused one once |
+| 8 | `test_a_session_opened_on_a_shared_executable_neither_disturbs_nor_is_disturbed` | a session opened on a cold executable while fifteen threads serve from it |
+| 9 | `test_registry_resolves_a_lazy_module_and_lists_while_classes_register` | `resolve` misses and a `lazy` import while another thread registers classes |
+| 10 | `test_the_default_dates_of_a_live_version_cannot_be_changed` | the shared default is read-only; no threads needed |
+| 11 | `test_each_under_concurrent_first_calls_agrees_with_one_thread` | the code of the race is gone; this covers `each` as a `ScatterGather` on cold first calls in every mode |
+
+Every race in the list above has a test. These other tests also call shared code from several threads:
 
 | Test | Covers |
 |---|---|
 | `tests/pipeline/_engine/run/test_concurrent_record_runs.py::test_concurrent_record_runs_are_correct` | four threads call `run(record)` on one fused executable and every answer is checked |
+| `tests/pipeline/_engine/run/test_run_record.py::test_sixteen_threads_run_records_concurrently_with_no_cross_talk` | sixteen threads run records on one warm stepped or fused executable |
+| `tests/pipeline/_engine/boundary/test_boundary_integration.py::test_sixteen_threads_extracting_at_once_agree_with_a_single_threaded_oracle` | the per-thread `FrameView` pool under sixteen threads |
 | `tests/pipeline/_engine/polars/test_polars_host.py::test_two_threads_share_one_polars_executable` | two threads run one polars executable with different params and each gets its own answer |
 | `tests/_tooling/serving/test_serving.py::test_concurrent_requests_during_swaps_each_see_one_version` | four clients score while the handler rolls back, stages and activates, and every answer is one of the versions' |
 | `tests/test_dispatchers.py::test_a_concurrent_first_call_sees_every_overload` | a call from another thread in the middle of overload resolution still sees every overload |
-
-The other races in the list above have no test of their own.
 
 A separate audit on 2026-10-11 (scripts on branch `audit/thread-safety`; every script sets the switch interval to 1 µs and compares each answer with a single-thread reference) ran about 9,000 concurrent comparisons on 3 examples with 0 failures: warm and cold executables, launch-time splits, never-compiled code on the default engine, the polars engine in memory and streaming, the default engine per thread and per task. It did not cover the consolidation example on the stepped, interpreted and polars engines, or the other 9 examples.
 
@@ -276,5 +292,5 @@ A separate audit on 2026-10-11 (scripts on branch `audit/thread-safety`; every s
 
 - A cache that is built once and read forever: a module-level `Cache()` filled with `once`.
 - Scratch a call reuses: a per-thread pool like `extract_frame`'s, popping the item while in use.
-- Anything that varies per call: pass it down (in the `State`, the `RunParams` or the `_Context`), never on `self`. Nothing checks it, so a deliberate exception needs a comment saying why it is safe.
+- Anything that varies per call: pass it down (in the `State`, the `RunParams` or the `_Context`), never on `self`. In the runner and executable files `test_runners_and_executable_keep_no_per_call_state` fails otherwise; a deliberate exception goes in `SHARED_STATE` with the reason it is safe.
 - Anything that hands an address to a kernel: keep the owning buffer in the same object as the address, so the address cannot outlive it.

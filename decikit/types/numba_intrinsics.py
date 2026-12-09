@@ -6,6 +6,8 @@ from numba import types
 from numba.core import cgutils
 from numba.extending import intrinsic
 
+__all__ = ["call_get_string", "load_f64", "load_i64", "load_u8"]
+
 _INT_TYPES = (types.uint64, types.int64, types.intp, types.uintp)
 _I8P = ir.IntType(8).as_pointer()
 _I64 = ir.IntType(64)

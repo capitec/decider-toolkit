@@ -325,7 +325,7 @@ def test_the_cache_salt_reads_the_decimal_files():
     from decikit import __version__
     from decikit.types import _numba
 
-    for name in ("decimal/_numba.py", "decimal/_operators.py", "numba_intrinsics.py"):
+    for name in ("decimal/__init__.py", "decimal/_numba.py", "decimal/_operators.py", "numba_intrinsics.py"):
         assert any(str(p).endswith(name) for p in _numba._FILES), name
     digest = hashlib.sha256(b"".join(Path(p).read_bytes() for p in _numba._FILES)).hexdigest()
     assert _numba.SALT == f"{__version__}-{digest}"

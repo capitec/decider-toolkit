@@ -5,6 +5,7 @@ from numba import njit, types
 from numba.extending import overload
 
 from decikit.types.numba_intrinsics import load_f64, load_i64
+from decikit.pipeline._engine.compile.disk_cache import cached_njit
 from decikit.analytics.tables._encode import (
     BETWEEN,
     BETWEEN_I,
@@ -217,7 +218,7 @@ def _read_b(rows, slot, r):
     return _i(rows[0], _i(rows[0], 2 * slot) + rows[3] + r) != 0
 
 
-@njit(cache=True)
+@cached_njit("analytics/tables", "analytics/trees", "pipeline/steps/expr")
 def match(row, params, consts):
     """The outputs of the first table row `row` matches: `row` laid out floats, ints, bools, spans; `consts` from `encode`.
 

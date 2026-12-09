@@ -19,7 +19,7 @@ from decikit._tooling.bridge.building import build_step
 from decikit._tooling.bridge.describing import find_pipelines
 from decikit.lab._load import read
 from decikit._tooling.bridge.loading import load_module
-from decikit.pipeline._engine.run import InterpretedEngine
+from decikit.pipeline import InterpretedEngine
 from decikit.lab.trace import TraceSink
 from decikit._tooling.bridge.replay import trace as run_trace
 from decikit.lab.experiments import ExperimentDef, ExperimentResult, run
