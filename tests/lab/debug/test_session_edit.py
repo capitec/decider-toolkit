@@ -5,7 +5,7 @@ from collections import Counter
 import polars as pl
 import pytest
 
-from decikit.pipeline.steps import ConfigurableStep, Value, allow_fallback, branch, flow, step
+from decikit.pipeline.steps import ConfigurableStep, Value, allow_fallback, branch, each, flow, step
 from decikit.pipeline._engine.run import SteppedEngine
 from decikit.pipeline._engine.debug import COMMAND, EVENT_LOG, Delete, Edited, Paused, Replace
 from decikit.exceptions import WiringError
@@ -205,6 +205,49 @@ def test_replace_a_branch_arm(mode):
     s.replace("by_length/cap_at_48", step(term_cap, name="cap_at_48", output="term_cap"))
     s.resume()
     assert s.output()["instalment_months"].to_list() == [54.0, 50.0, 54.0]
+
+
+def doubled(weight: float) -> float:
+    return weight * 2.0
+
+
+@step(output="doubled")
+def tripled(weight: float) -> float:
+    return weight * 3.0
+
+
+def total(requested_term: float) -> float:
+    return requested_term + 1.0
+
+
+@step(output="total")
+def total_plus_100(requested_term: float) -> float:
+    return requested_term + 100.0
+
+
+in_items = flow(each("items", flow(doubled, name="item"), name="items"), total, name="p")
+ITEMS = TERMS.with_columns(items=pl.Series([[{"weight": 1.0}], [{"weight": 2.0}, {"weight": 3.0}], []]))
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize(("pause", "path", "new", "expected"), [
+    ("p/items", "p/total", total_plus_100,
+     flow(each("items", flow(doubled, name="item"), name="items"), total_plus_100.named("total"), name="p")),
+    ("p/total", "p/total", total_plus_100,
+     flow(each("items", flow(doubled, name="item"), name="items"), total_plus_100.named("total"), name="p")),
+    ("p/items", "p/items/item/doubled", tripled,
+     flow(each("items", flow(tripled.named("doubled"), name="item"), name="items"), total, name="p")),
+])
+def test_edits_after_and_inside_an_each_rerun_from_the_edit(mode, pause, path, new, expected):
+    s = in_items.session(ITEMS, engine=mode)
+    s.break_at(pause)
+    s.resume()
+    if pause == "p/items":
+        s.step()   # paused just after the each
+    s.clear_break(pause)
+    s.replace(path, new)
+    s.resume()
+    assert s.output().equals(expected.run(ITEMS))
 
 
 def scale(x: float, factor: float) -> float:

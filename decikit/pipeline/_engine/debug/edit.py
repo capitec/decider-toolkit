@@ -7,7 +7,8 @@ from decikit.pipeline._engine.debug.events import Edited, Paused, ReloadFailed
 from decikit.pipeline._engine.debug.hot import ModuleWatcher, keys, same
 from decikit.pipeline._engine.ir.nodes import CallNode, iter_nodes
 from decikit.pipeline._engine.wiring import resolve
-from decikit.pipeline._engine.wiring.plan import Branch, Call, Loop, Plan, Resolved, Sequence, NodeVersion
+from decikit.pipeline._engine.wiring.plan import (Branch, Call, Loop, NodeVersion, Plan, Resolved, ScatterGather, Sequence,
+                                                 children)
 from decikit.exceptions import WiringError
 
 if TYPE_CHECKING:
@@ -15,7 +16,7 @@ if TYPE_CHECKING:
     from decikit.pipeline.steps import Step
 
 # Fields through which a step holds its members.
-_MEMBERS = ("steps", "arms", "condition", "body")
+_MEMBERS = ("steps", "arms", "condition", "body", "item")
 
 
 class Edits:
@@ -295,16 +296,6 @@ def _check_producers(plan: Plan, old: Plan, path: str) -> None:
                       "keep a step that writes it, or edit the reader too")
 
 
-def _children(r: Resolved) -> tuple[Resolved, ...]:
-    if isinstance(r, Sequence):
-        return r.children
-    if isinstance(r, Branch):
-        return (r.condition, *r.arms)
-    if isinstance(r, Loop):
-        return (r.condition, r.body)
-    return ()
-
-
 def _order(root: Resolved) -> tuple[dict[tuple[str, str], int], dict[Resolved, tuple[int, int]]]:
     # Every checkpoint in plan order, as if every arm ran and every loop ran once, and each node's span in it.
     order: dict[tuple[str, str], int] = {}
@@ -313,7 +304,7 @@ def _order(root: Resolved) -> tuple[dict[tuple[str, str], int], dict[Resolved, t
     def walk(r: Resolved) -> None:
         path = r.node.origin.path
         begin = order[("before", path)] = len(order)
-        for child in _children(r):
+        for child in children(r):
             walk(child)
         spans[r] = (begin, len(order))
         order[("after", path)] = len(order)
@@ -339,9 +330,10 @@ def _skips(r: Resolved, stop: int, spans: dict, units: dict, skip: dict, done: l
         skip[r] = _passes(r, units)
         done.append(r.node.origin.path)
         return
+    # An item body runs on its own per-item state, so it runs again whole.
     # ponytail: a loop around the edit runs again from its first iteration; pass over iterations once runners can seek.
-    if not isinstance(r, Loop):
-        for child in _children(r):
+    if not isinstance(r, (Loop, ScatterGather)):
+        for child in children(r):
             _skips(child, stop, spans, units, skip, done)
 
 
@@ -356,6 +348,8 @@ def _passes(r: Resolved, units: dict) -> list[NodeVersion]:
         return [v for c in r.children for v in _passes(c, units)]
     if isinstance(r, Branch):
         return [m.version for m in r.merges]
+    if isinstance(r, ScatterGather):
+        return [r.out]
     return [c.version for c in r.carries]
 
 
