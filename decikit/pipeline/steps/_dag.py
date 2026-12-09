@@ -81,7 +81,7 @@ def dag(*steps: Any, name: str | None = None, inputs: Sequence[str] | None = Non
     """
     if not steps:
         raise WiringError("dag() needs at least one step")
-    if len(steps) == 1 and name is None and id is None and not suppress_checks:
+    if len(steps) == 1 and name is None and id is None and not suppress_checks and not inputs:
         return as_step(steps[0])
     return DagStep(tuple(map(as_step, steps)), name=name, inputs=tuple(inputs or ()), id=id,
                    suppress_checks=tuple(suppress_checks))
