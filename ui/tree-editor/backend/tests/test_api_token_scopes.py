@@ -58,3 +58,17 @@ async def test_a_write_token_can_create_a_project(api):
     async with bearer_client(api) as bearer:
         reply = await bearer.post("/api/v1/projects", json={"name": "by write token"}, headers=writer)
     assert reply.status_code == 200
+
+
+@db
+@pytest.mark.asyncio
+async def test_a_read_token_only_reads_on_the_live_socket(api):
+    from types import SimpleNamespace
+
+    from dsp_decikit.api.v1.project.live import _access
+    from dsp_decikit.db.models.projects import AccessMode
+
+    reader = await token_for(api, "read")
+    project = await api.post("/api/v1/projects", json={"name": "live"})
+    socket = SimpleNamespace(cookies={}, headers={"authorization": reader["Authorization"]})
+    assert (await _access(uuid.UUID(project.json()["id"]), socket))[0] == AccessMode.READ
