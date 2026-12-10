@@ -42,6 +42,15 @@ def test_the_first_matching_row_wins(run):
     assert run(table, pl.DataFrame({"k": ["a", "b", "c"]}))["pts"].to_list() == [1, 3, 0]
 
 
+@pytest.mark.parametrize("mode", ["interpreted", "stepped", "fused", "polars"])
+def test_a_string_variable_given_a_number_column_is_a_type_error_naming_it(mode):
+    table = DecisionTableConfig(
+        name="first", columns={"key": "String", "pts": "Int64"}, rows=[{"key": "5", "pts": 1}],
+        expression={"type": "eq", "variable": "k", "value_column": "key"}, outputs=["pts"], default=[0])
+    with pytest.raises(TypeError, match="'k' is a string input"):
+        Engine.resolve(mode)().bind(table).run(pl.DataFrame({"k": [5, 7]}))
+
+
 def test_or_of_two_bands(run):
     table = DecisionTableConfig(
         name="either", columns={"lo": "Float64", "hi": "Float64", "alt_lo": "Float64", "alt_hi": "Float64",

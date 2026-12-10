@@ -79,6 +79,10 @@ class State:
                 # ponytail: a string column becomes Python objects even when only kernels read it
                 # (as spans, from `source`); convert on first Python read if big string batches matter.
                 series = frame.get_column(v.name)
+                if base_annotation(v.annotation) is bytes and (series.dtype.is_numeric() or series.dtype == pl.Boolean):
+                    # A kernel would read each number as a null string; a record holding one is refused too.
+                    raise ArrowKindError(f"'{v.name}' is a string input, but its column is {series.dtype}; "
+                                         "cast it to a string, or declare the type the data has")
                 values, valid = from_series(series)
                 if has_optional_key(v.annotation):
                     for i, x in enumerate(values):
