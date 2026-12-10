@@ -18,7 +18,7 @@ overloads with `target="cpu"`, which outrank numba's generic builtins for the sa
 
 | Module | Registers |
 |---|---|
-| `types/_operators.py` | `int`, `math.floor`, `math.ceil`, `math.trunc` and one-argument `round` on a float, which raise where CPython does; `n ** k` and `n **= k` on two ints |
+| `types/_operators.py` | `int`, `math.floor`, `math.ceil`, `math.trunc` and one-argument `round` on a float, which raise where CPython does; `n ** k` and `n **= k` on two ints; `~` on a bool, which it refuses, so the step runs in Python and gives CPython's -2 or -1 |
 | `types/decimal/_operators.py` | every operator, `abs`, `min`, `max`, `float`, `int`, `bool`, the `Decimal(...)` and `Currency(...)` constructors, `.raw`, and `decimal.round` on `DecimalType`; also `round(x, n)` and `x ** n` on a float |
 | `types/text/_operators.py` | `==`, `!=`, `len`, `in`, `startswith`, `endswith` and `[]` on `SpanType` |
 

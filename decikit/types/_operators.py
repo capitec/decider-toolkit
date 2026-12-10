@@ -4,6 +4,9 @@
 #
 # `n ** k` (int n, int k) is an exact int64 power, literal k or not. A kernel types the result once, so a negative
 # k (a float in CPython) raises instead, and a result beyond int64 raises OverflowError (CPython gives a big int).
+#
+# `~flag` on a bool is the int -2 or -1 in CPython and the negation in numba, so a kernel refuses it and the step
+# runs in Python, with the reason in its FallbackWarning.
 import math
 import operator
 
@@ -81,3 +84,10 @@ def _int_pow(x, n):
 
 overload(operator.pow, target="cpu", prefer_literal=True)(_int_pow)
 overload(operator.ipow, target="cpu", prefer_literal=True)(_int_pow)
+
+
+@overload(operator.invert, target="cpu")
+def _bool_invert(x):
+    if isinstance(x, types.Boolean):
+        # Not a TypingError: that only rejects this overload, and numba's own `~` then answers.
+        raise TypeError("`~` on a bool is the int -2 or -1 in Python, not its negation: write `not x`")
