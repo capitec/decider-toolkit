@@ -145,6 +145,14 @@ def test_an_item_field_may_be_float_int_or_bool():
     assert out["taxed_total"].to_list() == [6.0, 3.0, 0.0]
 
 
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("field, text", [("price", "1.5"), ("qty", "2"), ("taxed", "False")])
+def test_text_in_an_item_field_declared_a_number_is_refused(mode, field, text):
+    exe = Engine.resolve(mode)().bind(flow(taxed_total, name="p"))
+    with pytest.raises(TypeError, match=f"'{field}'"):
+        exe.run({"items": [{"price": 2.0, "qty": 3, "taxed": True, field: text}]})
+
+
 class Optional(TypedDict):
     price: float
     discount: float | None

@@ -12,7 +12,7 @@ from decikit.pipeline._engine.boundary.whole import check_series, int64_array, r
 from decikit.exceptions import MissingInputError
 from decikit.pipeline._engine.compile.declared import check_output
 from decikit.pipeline._engine.compile.rows import build_rows, rows_needs_no_fill
-from decikit.pipeline._engine.compile.structs import whole_ints
+from decikit.pipeline._engine.compile.structs import check_fields
 from decikit.pipeline._engine.ir.decls import Input, NullPolicy, base_annotation, stored_fill
 from decikit.pipeline._engine.params.validate import _local_view
 from decikit.pipeline._engine.run.params import RunParams
@@ -370,7 +370,7 @@ def _argument(state: State, version: NodeVersion, decl: Input, rows: np.ndarray 
             values = state.representation(version, ("rows", schema),
                                           lambda v, s, a: build_rows(v, schema, s, a))
         elif (struct := struct_item(decl.annotation)) is not None:
-            whole_ints(item_schema(struct), values, decl.name)
+            check_fields(item_schema(struct), values, decl.name)
         elif base_annotation(decl.annotation) in (str, bytes):
             # Never the row-only span/code shape here: interpreted trees keep real str/bytes values.
             kind = representation_for(decl.annotation, row=False)

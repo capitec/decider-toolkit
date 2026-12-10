@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import decimal
 from numbers import Real
-from typing import Callable, Iterable
+from typing import Callable, Collection
 
 import numpy as np
 import polars as pl
@@ -13,6 +13,8 @@ from decikit.pipeline._engine.boundary.errors import ArrowKindError
 from decikit.types.decimal import Decimal
 
 _NUMBERS = (Real, np.bool_, Decimal, decimal.Decimal)
+# An ABC's isinstance costs a few hundred nanoseconds; the plain types answer first, in one C-level pass.
+_PLAIN = frozenset((float, int, bool, type(None)))
 
 
 def refuse(subject: str, value: object) -> NotIntegralError:
@@ -20,7 +22,7 @@ def refuse(subject: str, value: object) -> NotIntegralError:
                             "(7.0), and is never truncated; round it in a step, or declare the value float")
 
 
-def refuse_text(values: Iterable, dtype: np.dtype, subject: Callable[[int], str]) -> None:
+def refuse_text(values: Collection, dtype: np.dtype, subject: Callable[[int], str]) -> None:
     """Refuse a value that is not a number before numpy casts it to `dtype`, which reads `"False"` as True.
 
     Examples
@@ -29,6 +31,8 @@ def refuse_text(values: Iterable, dtype: np.dtype, subject: Callable[[int], str]
     refuse_text([True, "False"], np.dtype(bool), lambda i: "input 'vip'")   # ArrowKindError
     ```
     """
+    if _PLAIN.issuperset(map(type, values)):
+        return
     for i, x in enumerate(values):
         if x is not None and not isinstance(x, _NUMBERS):
             raise ArrowKindError(f"{subject(i)} is declared {dtype.name} but got {type(x).__name__} {x!r}")
