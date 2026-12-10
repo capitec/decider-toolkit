@@ -281,7 +281,10 @@ class _Resolver:
 
     def loop(self, node: LoopNode, scope: _Scope) -> Loop:
         path = node.origin.path
-        initials = [self.lookup(c, scope, path) for c in node.carries]
+        for start, c in zip(node.initial, node.carries):
+            # A relabelled start is the carry under another name, so an input column of that name has its type.
+            self.annotations.setdefault(start, self.annotations.get(c))
+        initials = [self.lookup(c, scope, path) for c in node.initial or node.carries]
         carried = [self.new(c, path, v.annotation or self.annotations.get(c)) for c, v in zip(node.carries, initials)]
         inner = scope.child()
         inner.names.update(zip(node.carries, carried))

@@ -5,7 +5,7 @@ import pytest
 from decikit.pipeline.steps import branch, flow, loop, step
 from decikit.pipeline import missing_as
 from decikit.pipeline._engine.params import param
-from decikit.pipeline._engine import FusedEngine
+from decikit.pipeline._engine import FusedEngine, to_ir
 from decikit.exceptions import WiringError
 from decikit.lab.testing import assert_equivalent
 
@@ -220,3 +220,37 @@ def test_a_loop_leaves_the_nulls_of_the_value_it_started_from_alone(engine):
     assert out["balance@p/start"].to_list() == [None, 3.0]
     assert out["balance"].to_list() == [8.0, 6.0]
     assert exe.run({"x": -1.0})["balance@p/start"] is None
+
+
+# --- relabel ------------------------------------------------------------------------------
+
+
+def unpaid(balance: float) -> bool:
+    return balance > 0.0
+
+
+@step(output="balance")
+def pay(balance: float) -> float:
+    return balance - 40.5
+
+
+@step(output="months")
+def tick(months: int) -> int:
+    return months + 1
+
+
+repay = loop(unpaid, flow(pay, tick, name="month"), carries=["balance", "months"], max_iterations=50, name="repay")
+
+
+@pytest.mark.parametrize("reads, writes, column, out", [
+    ({}, {"balance": "closing"}, "balance", "closing"),
+    ({"balance": "opening"}, {}, "opening", "balance"),
+    ({"balance": "opening"}, {"balance": "closing"}, "opening", "closing"),
+])
+def test_a_relabelled_carry_starts_from_its_read_name_and_leaves_under_its_written_name(reads, writes, column, out):
+    renamed = repay.relabel(reads=reads, writes=writes)
+    # An int column: the start is read at the carry's type, as without the relabel.
+    got = assert_equivalent(renamed, pl.DataFrame({column: [100, 0], "months": [0, 0]}))
+    assert got[out].to_list() == [-21.5, 0.0]
+    assert got["months"].to_list() == [3, 0]
+    assert to_ir(renamed).interface() == ({column, "months"}, {out, "months"})

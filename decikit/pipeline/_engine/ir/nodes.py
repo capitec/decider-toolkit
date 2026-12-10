@@ -133,20 +133,25 @@ class BranchNode(IRNode):
 
 @dataclass(frozen=True, slots=True, eq=False)
 class LoopNode(IRNode):
-    """Runs `body` while `condition` holds, at most `max_iterations` times, carrying `carries`."""
+    """Runs `body` while `condition` holds, at most `max_iterations` times, carrying `carries`.
+
+    Each carry starts from the value of its `initial` name, which a relabel may
+    make differ from the carry's; empty means the carries' own names.
+    """
 
     origin: Origin
     condition: CallNode
     body: IRNode
     carries: tuple[str, ...]
     max_iterations: int
+    initial: tuple[str, ...] = ()
 
     def children(self) -> tuple[IRNode, ...]:
         return (self.condition, self.body)
 
     def interface(self) -> tuple[set[str], set[str]]:
         reads, _ = _in_order(self.children())
-        return reads | set(self.carries), set(self.carries)
+        return (reads - set(self.carries)) | set(self.initial or self.carries), set(self.carries)
 
 @dataclass(frozen=True, slots=True, eq=False)
 class ScatterGatherNode(IRNode):
