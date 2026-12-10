@@ -79,14 +79,15 @@ class _CPBinning:
         self.cfg = method
 
     def fit(self, x: np.ndarray, y: np.ndarray, w: np.ndarray | None, n_pre_bins: int) -> list[float]:
-        x = np.asarray(x, dtype=float)
-        y = np.asarray(y)
+        y = np.asarray(y, dtype=float)
+        labelled = (y == 0) | (y == 1)
+        x, y = np.asarray(x, dtype=float)[labelled], y[labelled]
         if len(x) == 0 or len(np.unique(y)) < 2:
             return []
         if w is None:
             weights = np.ones(len(x))
         else:
-            weights = np.asarray(w, dtype=float)
+            weights = np.asarray(w, dtype=float)[labelled]
             if not weights.any():
                 return []
             # Counts are in rows of the typical weight (sum w^2 / sum w), so only relative weights matter;
