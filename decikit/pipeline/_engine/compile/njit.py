@@ -3,7 +3,6 @@ from __future__ import annotations
 import datetime as dt
 import dis
 import inspect
-import os
 import types as py_types
 from typing import Any, Callable, Literal, get_args, get_origin
 
@@ -11,26 +10,27 @@ import numpy as np
 import typing_extensions as te
 from numba import from_dtype, njit, typeof
 from numba.core import types
-from numba.core.caching import FunctionCache, IndexDataCacheFile, NullCache
+from numba.core.caching import NullCache
 from numba.core.dispatcher import Dispatcher
 from numba.core.errors import NumbaError, UnsupportedBytecodeError
 
 # Importing `types._numba` registers the overloads that make kernel arithmetic and span operations answer
-# as CPython does; its SALT keys numba's disk cache.
-from decikit.types._numba import SALT
+# as CPython does.
+import decikit.types._numba  # noqa: F401
 from decikit.pipeline._engine.concurrency import Cache, once
 from decikit.pipeline._engine.compile.declared import tuple_mismatch
+from decikit.pipeline._engine.compile.disk_cache import attach_cache
 from decikit.pipeline._engine.compile.fingerprint import fingerprint
 from decikit.pipeline._engine.compile.rows import rows_probe
 from decikit.types.text._numba import SPAN
-from decikit.pipeline._engine.compile.structs import FIELD_TYPES, bad_field, struct_dtype, struct_schema
-from decikit.pipeline._engine.ir.decls import (KIND_DTYPES, FeatureKind, Input, NullPolicy, Output, base_annotation,
-                                     feature_kind, nullable)
+from decikit.pipeline._engine.compile.structs import bad_field, struct_dtype
+from decikit.pipeline._engine.ir.decls import (KIND_DTYPES, TYPED, FeatureKind, Input, NullPolicy, Output,
+                                               base_annotation, feature_kind, nullable)
 from decikit.pipeline._engine.ir.nodes import CallNode
 from decikit.pipeline._engine.params import NodeParams
 from decikit.pipeline.steps._helpers import allows_fallback, helper_signatures
+from decikit.types.decimal._numba import DecimalType
 from decikit.types.nested import struct_item
-from decikit.pipeline._engine.compile.lowering import lower
 from decikit.pipeline._engine.types import decimal_scale, is_raw, columnar_item, item_schema
 
 # UnsupportedBytecodeError (e.g. an `import` inside a step) isn't a NumbaError.
@@ -38,35 +38,16 @@ FALLBACK_ERRORS = (NumbaError, UnsupportedBytecodeError)
 
 # Compiling runs no step code, so any of these is numba's own refusal: a NotImplementedError from its
 # bytecode reader meeting an opcode it lacks, a bare assert from its lowering (a list of int and
-# float), or a TypeError from boxing a literal it can't hash (dicts of mixed value types in a list).
+# float), a TypeError from boxing a literal it can't hash (dicts of mixed value types in a list), or a
+# ValueError from freezing a global it can't (a datetime64 array).
 # Runtime failures keep the narrower FALLBACK_ERRORS, which never swallows a step's own error.
-_COMPILE_ERRORS = (*FALLBACK_ERRORS, NotImplementedError, AssertionError, TypeError)
+_COMPILE_ERRORS = (*FALLBACK_ERRORS, NotImplementedError, AssertionError, TypeError, ValueError)
 
 _DECLARED_CALLEE = "calls the @allow_fallback function"
 
 # ponytail: unbounded, one entry per distinct function content; add eviction if a long session edits steps thousands of times.
 _DISPATCHERS = Cache()
 _REASONS = Cache()
-
-
-class _TolerantIndexFile(IndexDataCacheFile):
-    def _load_index(self):
-        # An index from another decikit version can name a type that has since moved; numba
-        # unpickles the whole index before it compares keys, so treat any failure as empty.
-        try:
-            return super()._load_index()
-        except Exception:
-            return {}
-
-
-class _SaltedCache(FunctionCache):
-    def __init__(self, py_func):
-        super().__init__(py_func)
-        f = self._cache_file
-        self._cache_file = _TolerantIndexFile(f._cache_path, self._impl.filename_base, f._source_stamp)
-
-    def _index_key(self, sig, codegen):
-        return (*super()._index_key(sig, codegen), SALT, fingerprint(self._py_func))
 
 
 def numpy_dtype(annotation: Any) -> np.dtype:
@@ -96,22 +77,14 @@ def jit(fn: Callable) -> tuple[str, Dispatcher]:
     key = fingerprint(fn)
     if isinstance(fn, Dispatcher):
         return key, _DISPATCHERS.setdefault(key, fn)
-    dispatcher = once(_DISPATCHERS, key, lambda: _attach_cache(njit(fn), fn))
+    dispatcher = once(_DISPATCHERS, key, lambda: attach_cache(njit(fn), fn))
     # Dispatchers are shared by content, so the first sight of this code may have been a notebook
     # cell or an exec'd block: attach the cache as soon as any copy of it does have a file, or a
     # step stays uncacheable for the life of the process and `decikit build` warms nothing for it.
     if isinstance(dispatcher._cache, NullCache):
         with _DISPATCHERS.lock:
-            _attach_cache(dispatcher, fn)
+            attach_cache(dispatcher, fn)
     return key, dispatcher
-
-
-def _attach_cache(dispatcher: Dispatcher, fn: Callable) -> Dispatcher:
-    # numba's disk cache needs a real source file and never hits for a closure. Attached before the
-    # dispatcher is shared, so no thread compiles through it half set up.
-    if isinstance(dispatcher._cache, NullCache) and fn.__closure__ is None and os.path.isfile(fn.__code__.co_filename):
-        dispatcher._cache = _SaltedCache(fn)
-    return dispatcher
 
 
 def _refused(compile: Callable, *args: Any) -> str | None:
@@ -247,7 +220,7 @@ def _unstored(name: str, annotation: Any) -> str:
     typed = annotation if te.is_typeddict(annotation) else args[0] if origin is list and args else None
     held = ([t for _, t in item_schema(typed)] if te.is_typeddict(typed) else
             args[1:] if origin is dict else args if origin in (tuple, list) else ())
-    if any(t not in FIELD_TYPES for t in held):
+    if any(t not in TYPED for t in held):
         # A str or nested value has no record field or kernel column, so no declared form compiles.
         fix = "no compiled step returns one; accept it with @allow_fallback"
     elif origin is dict or te.is_typeddict(annotation):
@@ -280,7 +253,7 @@ def _ragged_reason(output: Output, item: Any, dispatcher: Dispatcher, sig: tuple
     if nullable(output.annotation):
         return (f"writes '{output.name}' as Columnar[...] | None, which no kernel stores; "
                 "return a plain Columnar[...] instead")
-    schema = struct_schema(item)
+    schema = item_schema(item)
     bad = bad_field(schema)
     if bad is not None:
         return (f"writes '{output.name}' item field '{bad[0]}' as {bad[1]}, which no kernel stores; "
@@ -312,7 +285,7 @@ def _struct_reason(node: CallNode, inputs: list[Input]) -> str | None:
     # A record has no per-field validity and no variable-length field, so a fill, an
     # Optional or a field of another type keeps the step on the Python path it has today.
     for inp in inputs:
-        schema = struct_schema(struct_item(inp.annotation))
+        schema = item_schema(struct_item(inp.annotation))
         bad = bad_field(schema)
         if bad is not None:
             return (f"reads field '{inp.name}.{bad[0]}' as {bad[1]}, which no kernel record holds; "
@@ -399,15 +372,19 @@ def _why(e: BaseException) -> str:
     return f"{type(e).__name__}: {str(e) or 'numba could not compile this step'}"
 
 
+def _lower(annotation: Any, optional: bool = False) -> Any | None:
+    # The type a kernel holds a Decimal (its int64) or a `bytes` value (a span) as; None for a float, int or bool.
+    # `optional` when a null reaches the kernel as `None`; a null span has length -1, so a span never is.
+    if (scale := decimal_scale(annotation)) is not None:
+        return types.Optional(DecimalType(scale)) if optional else DecimalType(scale)
+    return SPAN if base_annotation(annotation) is bytes else None
+
+
 def _numba_type(annotation: type) -> Any:
-    if (lowered := lower(annotation)) is not None:
+    if (lowered := _lower(annotation)) is not None:
         return lowered
-    if annotation is float:
-        return types.float64
-    if annotation is int:
-        return types.int64
-    if annotation is bool:
-        return types.boolean
+    if annotation in TYPED:
+        return from_dtype(numpy_dtype(annotation))
     raise TypeError(f"unsupported @helper signature type {annotation!r}; use float, int, bool, Text or a Decimal")
 
 
@@ -438,8 +415,8 @@ def _input_type(inp: Input) -> Any:
         return typeof(rows_probe(item_schema(item)))
     item = struct_item(inp.annotation)
     if item is not None:
-        return from_dtype(struct_dtype(struct_schema(item)))
-    if (lowered := lower(inp.annotation, optional=inp.null_policy is NullPolicy.OPTIONAL)) is not None:
+        return from_dtype(struct_dtype(item_schema(item)))
+    if (lowered := _lower(inp.annotation, optional=inp.null_policy is NullPolicy.OPTIONAL)) is not None:
         return lowered
     # An OPTIONAL `T | None` arrives as T's array plus a mask, so it is typed `Optional(T)`.
     t = from_dtype(numpy_dtype(base_annotation(inp.annotation)))
@@ -448,7 +425,7 @@ def _input_type(inp: Input) -> Any:
 
 def _param_type(decl: Any, value: Any) -> Any:
     # Only a decimal param is lowered; a `bytes` param reaches the kernel as the `bytes` it is.
-    return typeof(value) if decimal_scale(decl.annotation) is None else lower(decl.annotation)
+    return typeof(value) if decimal_scale(decl.annotation) is None else _lower(decl.annotation)
 
 
 def _has_span(ins: list) -> bool:

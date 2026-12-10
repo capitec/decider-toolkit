@@ -1,11 +1,11 @@
 from __future__ import annotations
 
+import inspect
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Callable, Sequence
 
 from pydantic.fields import FieldInfo
 
-from decikit._utils.function_dispatch import CompileProperties
 from decikit.pipeline._engine.ir.decls import Input, NullPolicy, ParamDecl
 from decikit.pipeline._engine.ir.nodes import CallNode
 from decikit.pipeline._engine.params import InputRef, ParamSpec, call_with_defaults, harvest
@@ -40,7 +40,8 @@ class FunctionStep(DataclassStep, Bindable):
         harvest(self.fn, self.written)
 
     def __call__(self, *args: Any, **kwargs: Any) -> Any:
-        defaults = {k: v for k, v in self.bound if not isinstance(v, InputRef)}
+        taken = list(inspect.signature(self.fn).parameters)[:len(args)]
+        defaults = {k: v for k, v in self.bound if k not in taken and not isinstance(v, InputRef)}
         return call_with_defaults(self.fn, *args, **{**defaults, **kwargs})
 
     @property
@@ -122,20 +123,6 @@ class FunctionStep(DataclassStep, Bindable):
             if kinds[k] == "param" and isinstance(v, InputRef):
                 raise TypeError(f"{self.name}.bind(): '{k}' is a param; give it a value or param(...), not input()")
         return replace(self, bound=tuple({**dict(self.bound), **values}.items()))
-
-    def with_compile(self, properties: CompileProperties | None = None, /, **changes: Any) -> FunctionStep:
-        """A copy compiled with `properties`, or with this step's own after `changes`.
-
-        Examples
-        --------
-        ```python
-        fast = ratio.bind().with_compile(nogil=True)
-        safe = ratio.bind().with_compile(SAFE_PROPERTIES, nogil=False)
-        ```
-        """
-        current = properties or CompileProperties(self.nogil, tuple(self.suppress_checks))
-        made = replace(current, **changes)
-        return replace(self, nogil=made.nogil, suppress_checks=tuple(made.suppress_checks))
 
     def to_ir(self, ctx: IRContext) -> CallNode:
         inputs, params, outputs = harvest(self.fn, self.written)

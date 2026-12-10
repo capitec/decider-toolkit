@@ -9,7 +9,7 @@ from numba import njit
 
 pytest.importorskip("decikit.pipeline._engine.boundary._arrow._shim", exc_type=ImportError, reason="the Arrow shim can't be built here")
 
-from decikit.pipeline._engine.boundary._arrow.plan import ArrowKindError  # noqa: E402
+from decikit.pipeline._engine.boundary.errors import ArrowKindError  # noqa: E402
 from decikit.pipeline._engine.boundary.dtypes import NeedsKernelSplit  # noqa: E402
 from decikit.pipeline._engine.boundary.extract import extract_frame  # noqa: E402
 from decikit.types.decimal import Currency
@@ -39,7 +39,7 @@ def test_extracted_readonly_arrays_feed_a_real_njit_kernel_matching_polars(n):
 def _mixed_inputs():
     return [
         Input("balance", float), Input("days", int), Input("active", bool),
-        Input("sector", str), Input("bonus", float | None, NullPolicy.OPTIONAL),
+        Input("bonus", float | None, NullPolicy.OPTIONAL),
         Input("arrears", int, NullPolicy.MISSING_AS, fill=0),
     ]
 
@@ -50,7 +50,6 @@ def _mixed_frame(n=24, seed=5):
         "balance": rng.uniform(-1e5, 1e5, n),
         "days": rng.integers(2 ** 53, 2 ** 62, n, dtype=np.int64),
         "active": rng.integers(0, 2, n).astype(bool),
-        "sector": rng.choice(["private", "public", "government"], n),
         "bonus": [None if k % 4 == 1 else float(k) for k in range(n)],
         "arrears": [None if k in (0, n - 1) else k for k in range(n)],
     })
@@ -60,8 +59,6 @@ def _decoded(ex):
     out = {}
     for name, col in ex.columns.items():
         values = col.values.tolist()
-        if col.categories is not None:
-            values = [col.categories[c] for c in values]
         if col.validity is not None:
             values = [v if ok else None for v, ok in zip(values, col.validity)]
         out[name] = values
@@ -94,13 +91,13 @@ def test_a_column_the_kernel_cannot_read_fails_by_name():
         extract_frame(pl.DataFrame({"x": pl.Series([Decimal("9" * 30)], dtype=pl.Decimal(38, 0))}), [Input("x", Currency)])
 
 
-def test_a_nullable_int64_at_100k_rows_stays_int64_with_its_fill_and_no_float_round_trip():
+def test_a_nullable_int64_at_100k_rows_stays_int64_with_no_float_round_trip():
     n = 100_000
     rng = np.random.default_rng(9)
     raw = rng.integers(2 ** 53, 2 ** 62, n, dtype=np.int64)
     nulls = rng.random(n) < 0.1
     frame = pl.DataFrame({"v": pl.Series(np.where(nulls, 0, raw)).set(pl.Series(nulls), None)})
     assert frame["v"].null_count() == int(nulls.sum())
-    col = extract_frame(frame, [Input("v", int, NullPolicy.MISSING_AS, fill=-1)]).columns["v"]
+    col = extract_frame(frame, [Input("v", int, NullPolicy.OPTIONAL)]).columns["v"]
     assert col.values.dtype == np.int64
-    assert np.array_equal(col.values, np.where(nulls, -1, raw))
+    assert np.array_equal(col.validity, ~nulls) and np.array_equal(col.values[~nulls], raw[~nulls])

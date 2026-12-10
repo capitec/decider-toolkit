@@ -265,7 +265,7 @@ def test_a_dotted_handler_in_a_package_is_used_and_a_missing_one_falls_back(
     package.mkdir()
     (package / "__init__.py").write_text("")
     (package / "pipeline.py").write_text(PIPELINE.format(name="mine"))
-    (package / "inference.py").write_text("from decikit._tooling.serving import RequestHandler\n\n"
+    (package / "inference.py").write_text("from decikit.serving import RequestHandler\n\n"
                                           "class Handler(RequestHandler):\n    pass\n")
     store = JsonFileStore(basepath=str(tmp_path / "configs"))
     store.create_version({"params": {}})

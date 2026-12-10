@@ -16,7 +16,7 @@ from .core import (
 )
 from dsp_decikit.cache.keys import CacheKeys
 from decikit.pipeline import PolarsSchema
-from decikit.lab.data import Dataset, FolderDataset
+from dsp_decikit.datasets import Dataset, FolderDataset
 
 
 class LocalStore(DatasetStore):

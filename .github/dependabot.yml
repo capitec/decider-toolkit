@@ -19,7 +19,8 @@ updates:
       interval: weekly
 
   - package-ecosystem: github-actions
-    directory: /
+    # The composite actions under .github/actions/ pin actions too.
+    directories: ["/", "/.github/actions/*"]
     target-branch: dev
     schedule:
       interval: weekly

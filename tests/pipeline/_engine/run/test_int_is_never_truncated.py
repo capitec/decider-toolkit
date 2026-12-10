@@ -1,8 +1,10 @@
 """A float where an `int` is declared must be whole: 7.0 is accepted, 7.5, NaN and inf are refused, in every mode."""
+from decimal import Decimal
+
 import polars as pl
 import pytest
 
-from decikit.pipeline.steps import allow_fallback, flow
+from decikit.pipeline.steps import allow_fallback, each, flow
 from decikit.exceptions import DecikitError, NotIntegralError
 from decikit.analytics.trees import TreeConfig
 
@@ -55,6 +57,38 @@ def test_a_frame_input_declared_int_refuses_a_float_that_is_not_whole(bind, valu
     exe = bind(flow(to_int, name="p"))
     with pytest.raises(NotIntegralError, match="input 'x'"):
         exe.run(pl.DataFrame({"x": [1.0, value]}))
+
+
+@pytest.mark.parametrize("value", [Decimal("1.4"), Decimal("1.5"), Decimal("-2.5")])
+def test_a_decimal_input_declared_int_refuses_a_fraction_as_a_record_and_a_frame(bind, value):
+    exe = bind(flow(to_int, name="p"))
+    with pytest.raises(NotIntegralError, match="input 'x'"):
+        exe.run({"x": value})
+    with pytest.raises(NotIntegralError, match="input 'x'"):
+        exe.run(pl.DataFrame({"x": pl.Series([Decimal("1"), value], dtype=pl.Decimal(10, 2))}))
+
+
+@pytest.mark.parametrize("copies", [1, 700], ids=["python-path", "vectorised-path"])
+def test_a_decimal_item_field_declared_int_refuses_a_fraction_on_every_each_path(bind, copies):
+    items = pl.Series([[{"x": Decimal("2")}, {"x": Decimal("1.50")}]] * copies,
+                      dtype=pl.List(pl.Struct({"x": pl.Decimal(10, 2)})))
+    exe = bind(flow(each("items", flow(to_int, name="item"), name="items"), name="p"))
+    with pytest.raises(NotIntegralError, match="'x'.* got Decimal"):
+        exe.run(pl.DataFrame({"items": items}))
+
+
+@pytest.mark.parametrize("value", ["NaN", "Infinity", "-Infinity", "sNaN"])
+def test_a_decimal_that_is_not_finite_for_an_int_record_input_is_refused(bind, value):
+    exe = bind(flow(to_int, name="p"))
+    with pytest.raises(NotIntegralError, match="input 'x'"):
+        exe.run({"x": Decimal(value)})
+
+
+def test_a_whole_decimal_is_accepted_for_an_int_input_as_a_record_and_a_frame(bind):
+    exe = bind(flow(to_int, name="p"))
+    assert exe.run({"x": Decimal("3.00")})["to_int"] == 3
+    frame = pl.DataFrame({"x": pl.Series([Decimal("3.00"), Decimal("-4")], dtype=pl.Decimal(10, 2))})
+    assert exe.run(frame)["to_int"].to_list() == [3, -4]
 
 
 def test_a_whole_float_is_accepted_for_an_int_input_as_a_record_and_a_frame(bind):

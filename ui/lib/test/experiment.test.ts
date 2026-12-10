@@ -10,6 +10,7 @@ import {
   plotTypesFor,
   reportOf,
   scenarioDefSummary,
+  sourceWarning,
   statusLabel,
   summaryTable,
   typedFields,
@@ -45,6 +46,12 @@ describe("experiment run states", () => {
     expect(experimentHeadline(completed("non_reproducible"))).toContain("non-reproducible");
     expect(experimentHeadline(completed("partial"))).toContain("partial");
     expect(experimentHeadline(completed("cancelled"))).toContain("cancelled");
+  });
+
+  it("says a run on a dirty source tree is not reproducible, naming the first three files", () => {
+    const dirty = { ...completed(), manifest: { source: { clean: false, dirty_paths: ["a.py", "b.py", "c.py", "results/"] } } };
+    expect(sourceWarning(dirty)).toContain("(a.py, b.py, c.py and 1 more), so this run is not reproducible");
+    expect(sourceWarning({ ...completed(), manifest: { source: { clean: true, dirty_paths: [] } } })).toBeNull();
   });
 
   it("labels each status with its own word", () => {

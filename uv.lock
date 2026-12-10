@@ -511,7 +511,7 @@ requires-dist = [
     { name = "pandas", specifier = ">=3.1.1" },
     { name = "pandas", marker = "extra == 'all'" },
     { name = "pandas", marker = "extra == 'pandas'" },
-    { name = "polars" },
+    { name = "polars", specifier = ">=2.2" },
     { name = "pydantic", specifier = ">=2" },
     { name = "pydantic-settings" },
     { name = "pytest", marker = "extra == 'all'" },

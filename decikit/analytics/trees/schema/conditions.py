@@ -7,7 +7,7 @@ import typing as t
 from pydantic import BaseModel, BeforeValidator, Discriminator, Field, PrivateAttr, RootModel, Tag, model_validator
 
 from decikit.pipeline.steps import expr
-from decikit.pipeline.steps._values import ParamRef, Value
+from decikit.pipeline.steps import ParamRef, Value
 
 __all__ = [
     "CompositeCondition",
@@ -299,7 +299,8 @@ def validate_range_conditions(conditions: t.Sequence[RangeCondition], strict: bo
     for (i, lo, hi), (j, next_lo, _) in zip(static, static[1:]):
         if lo is not None and next_lo is not None and lo >= next_lo:
             raise ValueError(f"Ranges must be in sorted order. Range {i} has min={lo}, but range {j} has min={next_lo}.")
-        if hi is not None and next_lo is not None and hi != next_lo:
+        # Only neighbours must touch: a param band between two literal ones is not checked.
+        if j == i + 1 and hi is not None and next_lo is not None and hi != next_lo:
             raise ValueError(
                 f"Ranges are not continuous in strict mode. Range {i} ends at {hi} but range {j} starts at {next_lo}."
             )

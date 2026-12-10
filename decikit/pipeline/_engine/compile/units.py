@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from itertools import groupby
 from typing import Any, Iterator, Mapping, Union
 
 import numpy as np
@@ -11,14 +12,15 @@ from decikit.pipeline._engine.compile.kernel import Spec, SrcKind, fused_kernel
 from decikit.pipeline._engine.compile.njit import FALLBACK_ERRORS, compile_call, parameters
 from decikit.pipeline._engine.compile.outputs import CodeTable, coded, coded_values, output_dtype
 from decikit.pipeline._engine.compile.rows import Ragged
-from decikit.pipeline._engine.compile.sink import Sink
+from decikit.pipeline._engine.compile.sink import Sink, items
 from decikit.pipeline._engine.compile.structs import Schema
-from decikit.pipeline._engine.ir.decls import Input, NullPolicy, base_annotation, is_typed, nullable
-from decikit.pipeline._engine.wiring.plan import Branch, Call, Loop, Plan, Resolved, ScatterGather, Sequence, NodeVersion
+from decikit.pipeline._engine.ir.decls import Input, NullPolicy, base_annotation, is_typed, nullable, read_key
+from decikit.pipeline._engine.wiring.plan import (Branch, Call, Loop, NodeVersion, Plan, Resolved, ScatterGather,
+                                                  Sequence, children, walk)
 from decikit.types.nested import struct_item
 from decikit.pipeline._engine.types import columnar_item, decimal_scale, item_schema
 
-Values = dict[int, np.ndarray]
+Values = dict[Any, np.ndarray]
 
 
 class Kernel:
@@ -56,7 +58,7 @@ class Kernel:
         self.declared: tuple[bool, ...] = declared or (False,) * len(calls)
         self.on_split = None
         self.fn = fn
-        self.reads: tuple[NodeVersion, ...] = reads
+        self.reads: tuple[int | tuple[int, str], ...] = reads
         self.optional: tuple[NodeVersion, ...] = optional
         self.ragged: tuple[NodeVersion, ...] = ragged
         self.sinks: tuple[tuple[NodeVersion, Schema], ...] = sinks
@@ -81,7 +83,7 @@ class Kernel:
             for fallback in self._python:
                 fallback.run(values, valid, bundles, n)
             return False
-        cols = tuple([values[v.id] for v in self.reads])
+        cols = tuple([values[k] for k in self.reads])
         # One shared all-valid mask: a tree can read dozens of nullable columns, and one allocation each showed in a record's run.
         ones = np.ones(n, np.bool_) if self.optional else None
         valids = tuple([valid.get(v.id, ones) for v in self.optional])
@@ -171,7 +173,7 @@ class Fallback:
         call = self.calls[0]
         node = call.node
         bundle = bundles[call.id] if node.params else ()
-        cols = [(i.arg, _per_row(values[v.id], self._python),
+        cols = [(i.arg, _per_row(values[k if (k := read_key(v, i)) in values else v.id], self._python),
                  valid.get(v.id) if i.null_policy is NullPolicy.OPTIONAL else None) for i, v in zip(node.inputs, call.reads)]
         outs = [np.empty(n, dtype) for _, dtype in self.writes]
         masks: list = [None] * len(outs)  # made when a null turns up
@@ -227,9 +229,7 @@ def _ragged_values(hi: np.ndarray, sink: Sink, schema: Schema) -> np.ndarray:
     lo[1:] = hi[:-1]
     out = np.empty(len(hi), object)
     for r in range(len(hi)):
-        out[r] = [{name: (bool(v) if t is bool else int(v) if t is int else float(v))
-                   for (name, t), v in zip(schema, item)}
-                  for item in sink.data[lo[r]:hi[r]]]
+        out[r] = items(sink, schema, lo[r], hi[r])
     return out
 
 
@@ -275,16 +275,12 @@ def compile_plan(plan: Plan, *, fuse: bool = True, python: Mapping[int, str] = {
     for run in (part for whole in _runs(plan.root, fuse) for part in _split_at_nulls(whole)):
         compiled = [(call, None, getattr(call.node.fn, "py_func", call.node.fn), python[call.id], False)
                     if call.id in python else (call, *compile_call(call.node)) for call in run]
-        start = 0
-        for k, (call, _, fn, reason, declared) in enumerate(compiled + [(None, None, None, "end", False)]):
-            if reason is None:
-                continue
-            if start < k:
-                unit = _kernel(compiled[start:k], keep)
+        for compiles, group in groupby(compiled, lambda c: c[3] is None):
+            if compiles:
+                unit = _kernel(list(group), keep)
                 units.update((c.id, unit) for c in unit.calls)
-            if call is not None:
-                units[call.id] = Fallback(call, fn, reason, declared)
-            start = k + 1
+            else:
+                units.update((c.id, Fallback(c, fn, reason, declared)) for c, _, fn, reason, declared in group)
     return units
 
 
@@ -293,28 +289,15 @@ def _runs(r: Resolved, fuse: bool) -> Iterator[list[Call]]:
         if r.node.kind != "frame":
             yield [r]
     elif isinstance(r, Sequence):
-        run: list[Call] = []
-        for child in r.children:
-            if fuse and isinstance(child, Call) and child.node.kind == "scalar":
-                run.append(child)
-                continue
-            if run:
-                yield run
-                run = []
-            yield from _runs(child, fuse)
-        if run:
-            yield run
-    elif isinstance(r, Branch):
-        yield from _runs(r.condition, fuse)
-        for arm in r.arms:
-            yield from _runs(arm, fuse)
-    elif isinstance(r, Loop):
-        yield from _runs(r.condition, fuse)
-        yield from _runs(r.body, fuse)
+        for fused, group in groupby(r.children, lambda c: fuse and isinstance(c, Call) and c.node.kind == "scalar"):
+            if fused:
+                yield list(group)
+            else:
+                for child in group:
+                    yield from _runs(child, fuse)
     else:
-        yield from _runs(r.body, fuse)
-        if r.accumulate is not None:
-            yield from _runs(r.accumulate, fuse)
+        for child in children(r):
+            yield from _runs(child, fuse)
 
 
 def _split_at_nulls(run: list[Call]) -> Iterator[list[Call]]:
@@ -346,26 +329,15 @@ def _kept(plan: Plan) -> tuple[set[int], dict[int, set[int]]] | None:
     if any(c.reads is None for c in plan.calls):
         return None
     pinned = {v.id for v in plan.outputs.values()}
-    stack: list[Resolved] = [plan.root]
-    while stack:
-        r = stack.pop()
-        if isinstance(r, Sequence):
-            stack += r.children
-        elif isinstance(r, Branch):
+    for r in walk(plan.root):
+        if isinstance(r, Branch):
             pinned |= {v.id for m in r.merges for v in (m.version, m.prior, *m.arms) if v is not None}
             pinned.add(r.condition.writes[0].id)
-            stack += r.arms
         elif isinstance(r, Loop):
             pinned |= {v.id for c in r.carries for v in (c.version, c.initial, c.last)}
             pinned.add(r.condition.writes[0].id)
-            stack.append(r.body)
         elif isinstance(r, ScatterGather):
-            pinned |= {v.id for v in r.new_fields}
-            pinned.add(r.column.id)
-            pinned.add(r.out.id)
-            stack.append(r.body)
-            if r.accumulate is not None:
-                stack.append(r.accumulate)
+            pinned |= {r.column.id, r.out.id, *(v.id for v in r.new_fields)}
     readers: dict[int, set[int]] = {}
     for c in plan.calls:
         for v in c.reads:
@@ -386,19 +358,18 @@ class Layout:
     """
 
     def __init__(self) -> None:
-        self.reads: list[NodeVersion] = []
+        self.reads: list[int | tuple[int, str]] = []
         self.optional: list[NodeVersion] = []
         self.ragged: list[NodeVersion] = []
         self.sinks: list[tuple[NodeVersion, Schema]] = []
         self.layout: list[tuple] = []
         self.produced: dict[int, tuple] = {}
-        self._cols: dict[int, int] = {}
+        self._cols: dict[Any, int] = {}
         self._masks: dict[int, int] = {}
         self._rag: dict[int, tuple] = {}
         self._flats = 0
         self._p = 0
         self._specs = 0
-        self._sinks = 0
 
     def source(self, v: NodeVersion, inp: Input | None = None) -> tuple:
         if v.id in self.produced:
@@ -415,16 +386,16 @@ class Layout:
                 raise TypeError(f"'{v.name}' is read as Columnar[...] with two different Item types in one "
                                 "kernel; read it with one Item type")
             return source
-        if v.id not in self._cols:
-            self._cols[v.id] = len(self.reads)
-            self.reads.append(v)
+        if (key := read_key(v, inp)) not in self._cols:
+            self._cols[key] = len(self.reads)
+            self.reads.append(key)
         # A null `bytes` value is a span of length -1, so it needs no mask.
         if inp is None or inp.null_policy is not NullPolicy.OPTIONAL or base_annotation(inp.annotation) is bytes:
-            return (SrcKind.COL, self._cols[v.id])
+            return (SrcKind.COL, self._cols[key])
         if v.id not in self._masks:
             self._masks[v.id] = len(self.optional)
             self.optional.append(v)
-        return (SrcKind.OPT, self._cols[v.id], self._masks[v.id])
+        return (SrcKind.OPT, self._cols[key], self._masks[v.id])
 
     def spec(self, call: Call, key: str, fn) -> Spec:
         node = call.node
@@ -455,9 +426,8 @@ class Layout:
             if ragged_item is not None:
                 # The wrapper's own signature is fixed arity (packed args, sink), not `*args`: a
                 # star-args callee has no per-argument type kernel.py's hand-rolled IR can bind to.
-                args = ((SrcKind.ROW, tuple(by_arg[a] for a in names)), (SrcKind.SINK, self._sinks))
+                args = ((SrcKind.ROW, tuple(by_arg[a] for a in names)), (SrcKind.SINK, len(self.sinks)))
                 self.sinks.append((call.writes[0], item_schema(ragged_item)))
-                self._sinks += 1
             else:
                 args = tuple(by_arg[a] for a in names)
         dtypes = tuple(output_dtype(o.annotation) for o in node.outputs)
@@ -466,9 +436,7 @@ class Layout:
         scales = tuple(decimal_scale(o.annotation) for o in node.outputs)
         s, self._specs = self._specs, self._specs + 1
         self.produced.update((v.id, (SrcKind.RES, s, k)) for k, v in enumerate(call.writes))
-        return Spec(key, fn, args, dtypes, node.kind == "row" or len(dtypes) > 1,
-                    nulls if any(nulls) else (), structs if any(structs) else (),
-                    scales if any(sc is not None for sc in scales) else ())
+        return Spec(key, fn, args, dtypes, node.kind == "row" or len(dtypes) > 1, nulls, structs, scales)
 
 
 def _kernel(compiled: list, keep) -> Kernel:
@@ -485,7 +453,7 @@ def _kernel(compiled: list, keep) -> Kernel:
             # whether or not anything else in the plan reads that version.
             ragged = columnar_item(base_annotation(call.node.outputs[k].annotation)) is not None
             if ragged or keep is None or v.id in keep[0] or keep[1].get(v.id, set()) - ids:
-                if spec.nullable and spec.nullable[k]:
+                if spec.nullable[k]:
                     masked.append(len(writes))
                 outputs.append(lay.produced[v.id])
                 writes.append((v, spec.dtypes[k]))

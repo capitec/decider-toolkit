@@ -3,7 +3,7 @@ import math
 import polars as pl
 
 from decikit._utils.function_dispatch import decikit_function
-from decikit.pipeline._engine.params import param
+from decikit.pipeline import param
 from decikit.types.data_frame import Expr, PandasSeries, PolarsSeries
 
 
@@ -118,6 +118,7 @@ def _credit_score_expr(
     base_score: int = 660,
     base_odds: int = 15,
 ) -> Expr:
+    probability_default = probability_default.cast(pl.Float64).fill_nan(None)
     factor: pl.Expr = pl.lit(factor_value := pdo / math.log(2))
     offset: pl.Expr = pl.lit(base_score - (math.log(base_odds) * factor_value))
     return (

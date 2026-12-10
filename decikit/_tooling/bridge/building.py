@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 
-from decikit.pipeline._engine.run import InterpretedEngine
+from decikit.pipeline import InterpretedEngine
 from decikit.pipeline.config import JsonFileStore
 from decikit.pipeline._engine.params import merge
 from decikit._tooling.serving import RequestHandler

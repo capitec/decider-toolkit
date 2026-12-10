@@ -7,7 +7,7 @@ import pytest
 from decikit.pipeline import FusedEngine
 from decikit.pipeline.config import JsonFileStore
 from decikit.lab.testing import assert_equivalent
-from decikit._tooling.serving import RequestHandler
+from decikit.serving import RequestHandler
 
 from business_nested.pipeline import DECISION_OUTPUTS, build
 from business_nested.records import parse_dates

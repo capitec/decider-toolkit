@@ -146,6 +146,36 @@ async def get_folder_shares(
     return shares_with_source
 
 
+async def get_shared_folder_modes(
+    session: AsyncSession, user_id: uuid.UUID
+) -> t.Dict[uuid.UUID, AccessMode]:
+    """Map every folder the user can reach through a folder share to their highest mode there.
+
+    A share on a folder covers all its sub-folders, as in `get_effective_folder_permissions`.
+    """
+    team_ids = await get_user_teams(session, user_id)
+    stmt = select(FolderShare).where(
+        or_(
+            (FolderShare.share_type == ShareType.USER) & (FolderShare.user_id == user_id),
+            (FolderShare.share_type == ShareType.TEAM) & FolderShare.team_id.in_(team_ids),
+        )
+    )
+    modes: t.Dict[uuid.UUID, AccessMode] = {}
+    for share in (await session.execute(stmt)).scalars():
+        modes[share.folder_id] = resolve_access_mode([modes.get(share.folder_id, share.access_mode), share.access_mode])
+
+    frontier = dict(modes)
+    while frontier:
+        stmt = select(Folder.id, Folder.parent_id).where(Folder.parent_id.in_(frontier))
+        rows = (await session.execute(stmt)).all()
+        frontier = {}
+        for folder_id, parent_id in rows:
+            mode = resolve_access_mode([modes[parent_id], modes.get(folder_id, modes[parent_id])])
+            if modes.get(folder_id) != mode:
+                modes[folder_id] = frontier[folder_id] = mode
+    return modes
+
+
 def resolve_access_mode(modes: t.List[AccessMode]) -> AccessMode:
     """Return the highest permission from a list of access modes.
 

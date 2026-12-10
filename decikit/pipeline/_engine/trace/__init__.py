@@ -11,10 +11,10 @@ result columns, kept for population aggregation). It adds the event-level
 decision evidence those two don't carry: durable step identity, branch/loop
 flow context, and a numeric payload per event.
 """
-from decikit.pipeline._engine.trace.envelope import (SCHEMA_VERSION, Kind, StepTable, TraceEvent, bitcast, decode, pack, unpack)
-from decikit.pipeline._engine.trace.sink import Adapter, PassThroughAdapter, TraceLossError, TraceSink
+from decikit.pipeline._engine.trace.envelope import (SCHEMA_VERSION, Kind, TraceEvent, decode, pack, unpack)
+from decikit.pipeline._engine.trace.sink import Adapter, TraceLossError, TraceSink
 
 __all__ = [
-    "Adapter", "Kind", "PassThroughAdapter", "SCHEMA_VERSION", "StepTable", "TraceEvent", "TraceLossError",
-    "TraceSink", "bitcast", "decode", "pack", "unpack",
+    "Adapter", "Kind", "SCHEMA_VERSION", "TraceEvent", "TraceLossError",
+    "TraceSink", "decode", "pack", "unpack",
 ]

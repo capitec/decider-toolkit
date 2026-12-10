@@ -3,6 +3,7 @@ import math
 import random
 
 import polars as pl
+import pytest
 from numba import njit
 
 from decikit.pipeline.steps import flow
@@ -65,3 +66,92 @@ def test_float_to_an_int_power_matches_cpython_in_every_mode():
     want = [annual_rate(x) for x in frame["monthly"]]
     for mode in ("interpreted", "stepped", "fused"):
         assert Engine.resolve(mode)().bind(flow(annual_rate)).run(frame)["annual_rate"].to_list() == want, mode
+
+
+def inverse(n: int) -> float:
+    return n ** -1
+
+
+def power(n: int, k: int) -> int:
+    return n ** k
+
+
+def square(n: int) -> int:
+    return n ** 2
+
+
+def high_power(n: int) -> int:
+    return n ** 39
+
+
+def over_power(n: int) -> int:
+    return n ** 40
+
+
+def float_power(x: float, k: int) -> float:
+    return x ** k
+
+
+def float_result_power(n: int, k: int) -> float:
+    return n ** k
+
+
+def power_bits(n: int, k: int) -> int:
+    return (n ** k) & 255
+
+
+COMPILED = ["stepped", "fused"]
+ALL_MODES = ["interpreted", *COMPILED]
+
+
+def run_mode(mode, fn, frame, **kwargs):
+    return Engine.resolve(mode)(**kwargs).bind(flow(fn)).run(frame)[fn.__name__].to_list()
+
+
+@pytest.mark.parametrize("mode", COMPILED)
+def test_an_int_to_an_int_power_is_exact_above_2_to_53_in_the_kernel(mode):
+    frame = pl.DataFrame({"n": [3, -3], "k": [39, 39]})
+    assert run_mode(mode, high_power, frame, strict_compile=True) == [3 ** 39, (-3) ** 39]
+    assert run_mode(mode, power, frame, strict_compile=True) == [3 ** 39, (-3) ** 39]
+    assert run_mode(mode, power_bits, frame, strict_compile=True) == [3 ** 39 & 255, (-3) ** 39 & 255]
+    assert run_mode(mode, square, frame, strict_compile=True) == [9, 9]
+
+
+@pytest.mark.parametrize("mode", COMPILED)
+def test_int_power_edge_values_match_cpython_in_the_kernel(mode):
+    frame = pl.DataFrame({"n": [0, 1, -1, 2, -2, 5, 2], "k": [0, 10 ** 12, 10 ** 12 + 1, 62, 63, 0, 1]})
+    assert run_mode(mode, power, frame) == [1, 1, -1, 2 ** 62, -2 ** 63, 1, 2]
+
+
+@pytest.mark.parametrize("mode", COMPILED)
+@pytest.mark.parametrize("fn,n,k", [(over_power, 3, 40), (power, 3, 40), (power, 2, 63), (power, -2, 64), (power, 10 ** 10, 2)])
+def test_an_int_power_beyond_int64_raises_in_the_kernel(mode, fn, n, k):
+    with pytest.raises(OverflowError):
+        run_mode(mode, fn, pl.DataFrame({"n": [n], "k": [k]}))
+
+
+@pytest.mark.parametrize("mode", COMPILED)
+@pytest.mark.parametrize("fn", [inverse, power])
+def test_an_int_to_a_negative_int_power_raises_in_the_kernel(fn, mode):
+    with pytest.raises(ValueError, match="no int result"):
+        run_mode(mode, fn, pl.DataFrame({"n": [2], "k": [-1]}))
+
+
+def test_an_int_to_a_negative_int_power_is_a_float_when_interpreted():
+    frame = pl.DataFrame({"n": [2, -7, 5], "k": [-1, -1, -2]})
+    # CPython semantics: the kernels refuse instead, since an int power cannot also be a float.
+    assert run_mode("interpreted", float_result_power, frame) == [0.5, -7 ** -1, 0.04]
+
+
+@pytest.mark.parametrize("mode", ALL_MODES)
+@pytest.mark.parametrize("fn", [inverse, power])
+def test_zero_to_a_negative_int_power_raises_in_every_mode(fn, mode):
+    with pytest.raises(ZeroDivisionError):
+        run_mode(mode, fn, pl.DataFrame({"n": [0], "k": [-1]}))
+
+
+def test_a_float_to_an_int_power_keeps_the_float_result_in_every_mode():
+    frame = pl.DataFrame({"x": [2.0, 0.5, -1.5], "k": [-2, 3, 5]})
+    want = [x ** k for x, k in zip(frame["x"], frame["k"])]
+    for mode in ALL_MODES:
+        assert run_mode(mode, float_power, frame) == want, mode

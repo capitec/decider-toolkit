@@ -1,6 +1,6 @@
 import typing as t
 from pydantic import BeforeValidator
-from decikit._registry import ref
+from decikit.pipeline.registry import ref
 from .core import DatasetStore
 
 # Built-ins load on first use; installed packages can add types via the `decikit.dataset_stores` entry point.

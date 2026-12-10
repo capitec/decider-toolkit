@@ -4,7 +4,7 @@ import polars as pl
 import pytest
 from decikit.pipeline.config import JsonFileStore
 from decikit.lab.testing import assert_equivalent
-from decikit._tooling.serving import RequestHandler
+from decikit.serving import RequestHandler
 
 from governance.pipeline import build
 

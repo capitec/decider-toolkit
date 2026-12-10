@@ -1,6 +1,7 @@
 """A step calling the standard library or an installed package is keyed by that function's name and version, not walked."""
 import contextlib
 import importlib
+import importlib.metadata
 import importlib.util
 import json
 import os
@@ -55,6 +56,11 @@ def test_a_library_function_a_step_calls_is_keyed_by_name_and_package_version(mo
     assert first != fingerprint(calling(statistics.median))
     monkeypatch.setattr(fp, "_version", lambda module: "99.0")
     assert fingerprint(calling(statistics.mean)) != first
+
+
+def test_a_library_installed_under_another_name_is_keyed_by_its_distribution_version():
+    pytest.importorskip("yaml")
+    assert fp._version("yaml.constructor") == importlib.metadata.version("PyYAML")
 
 
 def test_the_toolkits_own_functions_are_still_walked():

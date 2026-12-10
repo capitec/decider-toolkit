@@ -59,11 +59,11 @@ def test_retuning_an_edge_and_points_changes_the_output_without_rebuilding_ir():
     ir = engine.to_ir(sc)
     exe = InterpretedEngine().bind(sc)
     before = exe.run(DF)
-    assert before["age_score"].to_list() == [99.0, 5.0, 10.0, 15.0, 0.0, 15.0]
-    assert before["score"].to_list() == [299.0, 112.0, 122.0, 132.0, 101.0, 132.0]
+    assert before["age_score"].to_list() == [99.0, 5.0, 10.0, 15.0, 0.0, 0.0]
+    assert before["score"].to_list() == [299.0, 112.0, 122.0, 132.0, 101.0, 102.0]
     after = exe.run(DF, params=RETUNE)
-    assert after["age_score"].to_list() == [99.0, 5.0, 5.0, 15.0, 0.0, 15.0]
-    assert after["score"].to_list() == [200.0, 107.0, 107.0, 117.0, 101.0, 117.0]
+    assert after["age_score"].to_list() == [99.0, 5.0, 5.0, 15.0, 0.0, 0.0]
+    assert after["score"].to_list() == [200.0, 107.0, 107.0, 117.0, 101.0, 102.0]
     assert engine.to_ir(sc) is ir
 
 

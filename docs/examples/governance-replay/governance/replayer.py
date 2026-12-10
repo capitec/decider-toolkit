@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 
-from decikit._tooling.serving import RequestHandler
+from decikit.serving import RequestHandler
 
 
 class _Tap:

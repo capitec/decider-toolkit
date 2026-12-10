@@ -1,8 +1,10 @@
-import re
 import typing as t
 
+import sqlglot
+from sqlglot import exp
+
 from decikit.pipeline import PolarsSchema
-from decikit.lab.data import Dataset
+from dsp_decikit.datasets import Dataset
 
 from .core import (
     DatasetStore,
@@ -53,6 +55,8 @@ class DatasetStoreManager:
         """
         store = self.settings.sources.get(name)
         have = store.permission(self.teams, table) if store else Permission.NONE
+        if table is not None and ("/" in table or "\\" in table):
+            have = Permission.NONE
         if have == Permission.NONE:
             if table is None or not store:
                 raise DatasetStoreNotFoundError(f"Dataset store '{name}' is not configured")
@@ -60,10 +64,32 @@ class DatasetStoreManager:
         if have < need:
             raise AccessDeniedError(f"You only have read access to {table or name!r} in '{name}'")
 
-    def check_sql(self, sql: str) -> None:
-        # Polars SQL can read arbitrary files via read_csv(...)/read_parquet(...), bypassing the table checks.
-        if self.teams is not None and re.search(r"\bread_\w+\s*\(", sql, re.IGNORECASE):
-            raise AccessDeniedError("File-reading functions are not allowed in SQL")
+    def check_sql(self, sql: str, table: str) -> None:
+        """Raise unless a restricted user's `sql` is one SELECT that reads only `table`.
+
+        File readers (read_csv, read_parquet, ...) and any other table function would bypass the table checks.
+        """
+        if self.teams is None:
+            return
+        try:
+            statements = sqlglot.parse(sql)
+        except sqlglot.errors.SqlglotError as e:
+            raise AccessDeniedError(f"Could not parse the query: {e}") from e
+        if len(statements) != 1 or not isinstance(statements[0], exp.Query):
+            raise AccessDeniedError("Only a single SELECT statement is allowed")
+        tree = statements[0]
+        ctes = {cte.alias for cte in tree.find_all(exp.CTE)}
+        for node in tree.find_all(exp.Table, exp.Unnest, exp.Lateral):
+            alias = node.args.get("alias")
+            # Polars reads a quoted name it cannot resolve (and E'...') as a file, so only `table` may be quoted.
+            if not (
+                isinstance(node, exp.Table)
+                and isinstance(node.this, exp.Identifier)
+                and not node.args.get("db")
+                and (node.name == table or (node.name in ctes and not node.this.quoted))
+                and not (alias and alias.this and alias.this.quoted)
+            ):
+                raise AccessDeniedError(f"SQL may only read the table '{table}'")
 
     def get_dataset_store(self, name: str) -> DatasetStore:
         """Get a configured dataset store by name"""
@@ -204,6 +230,8 @@ class DatasetStoreManager:
                 f"Dataset store '{dataset_store_name}' is not configured"
             )
 
+        limit = min(limit, dataset_store_config.max_preview_rows)
+
         # Check cache first (if caching is enabled)
         cache_key = CacheKeys.dataset_store_preview(dataset_store_name, table_name, limit)
         if dataset_store_config.cache_ttl_seconds > 0 and not refresh:
@@ -225,7 +253,7 @@ class DatasetStoreManager:
             # Use faster sampling method if available, otherwise fallback to regular method
 
             lazy_frame = await dataset_store.to_lazyframe(table_name, refresh=True) if refresh else await dataset_store.to_lazyframe(table_name)
-            preview_df = lazy_frame.limit(dataset_store_config.max_preview_rows).collect()
+            preview_df = lazy_frame.limit(limit).collect()
 
             # Convert to structured data format with JSON serialization
             def make_json_serializable(value):

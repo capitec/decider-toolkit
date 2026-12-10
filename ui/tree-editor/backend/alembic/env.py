@@ -1,6 +1,7 @@
 from logging.config import fileConfig
 import asyncio
 from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import async_engine_from_config
 from alembic import context
 from sqlmodel import SQLModel
@@ -17,7 +18,7 @@ if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 # Set the SQLAlchemy URL from our settings
-print(f"Using database: {settings.db.database_url}")
+print(f"Using database: {make_url(settings.db.database_url).render_as_string(hide_password=True)}")
 print(f"Using schema: {settings.db.pg_schema}")
 # config.set_main_option("sqlalchemy.url", settings.db.sync_database_url)
 # Don't use set_main_option to avoid ConfigParser interpolation issues with % characters
@@ -47,7 +48,7 @@ def run_migrations_offline() -> None:
     """
     # Use the properly configured database URL with authentication
     url = settings.db.database_url
-    print(f"Offline migration URL: {url}")
+    print(f"Offline migration URL: {make_url(url).render_as_string(hide_password=True)}")
     context.configure(
         url=url,
         target_metadata=target_metadata,

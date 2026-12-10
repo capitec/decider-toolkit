@@ -27,8 +27,9 @@ import polars as pl
 
 from decikit._tooling.bridge.describing import (assignment_lines, field_metadata, find_pipelines, formula, key_column,
                                          node_json, values_file)
-from decikit.pipeline._engine.run import InterpretedEngine
+from decikit.pipeline import InterpretedEngine
 from decikit.pipeline._engine.debug import EVENT
+from decikit._tooling._nonfinite import spell
 from decikit._tooling.bridge.controls import Controls
 from decikit.pipeline._engine.debug.edit import swap
 from decikit._tooling.bridge.lineage import attribution, latest, lineage, names as column_names, written as written_versions
@@ -425,7 +426,7 @@ class Bridge:
 
     def _reply(self, req, payload):
         with self.lock:
-            self.out.write(json.dumps({"id": req.get("id"), **payload}, default=str) + "\n")
+            self.out.write(json.dumps(spell({"id": req.get("id"), **payload}), default=str) + "\n")
             self.out.flush()
 
     def serve(self, stdin=sys.stdin):
@@ -433,17 +434,23 @@ class Bridge:
         requests: queue.Queue = queue.Queue()
 
         def read():
-            for line in stdin:
-                if not line.strip():
-                    continue
-                req = json.loads(line)
-                cmd = req.get("cmd")
-                if cmd == "pause" and self.session is not None:
-                    self.session.pause()
-                elif cmd == "cancel" and (job := self._jobs.get(req.get("target"))) is not None:
-                    job.cancel()
-                self._reply(req, {"ok": True, "result": {}}) if cmd in ("pause", "cancel") else requests.put(req)
-            requests.put(None)
+            try:
+                for line in stdin:
+                    if not line.strip():
+                        continue
+                    try:
+                        req = json.loads(line)
+                        cmd = req.get("cmd")
+                        if cmd == "pause" and self.session is not None:
+                            self.session.pause()
+                        elif cmd == "cancel" and (job := self._jobs.get(req.get("target"))) is not None:
+                            job.cancel()
+                    except Exception as e:  # noqa: BLE001  a bad line is answered, the next one still read
+                        self._reply({}, {"ok": False, "error": f"{type(e).__name__}: {e}"})
+                        continue
+                    self._reply(req, {"ok": True, "result": {}}) if cmd in ("pause", "cancel") else requests.put(req)
+            finally:
+                requests.put(None)
 
         threading.Thread(target=read, daemon=True).start()
         while (req := requests.get()) is not None:

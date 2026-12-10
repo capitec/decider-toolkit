@@ -28,7 +28,6 @@ Decorators and combinators that turn functions into steps and steps into flows.
             - loop
             - each
             - optimise
-            - EachMode
 
 ## Fallback
 

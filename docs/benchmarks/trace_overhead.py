@@ -10,8 +10,8 @@ import time
 import polars as pl
 
 from decikit.pipeline import flow, param
-from decikit._engine import FusedEngine
-from decikit._engine.trace import TraceSink
+from decikit.pipeline._engine import FusedEngine
+from decikit.pipeline._engine.trace import TraceSink
 
 
 def ratio(income: float, debt: float) -> float:

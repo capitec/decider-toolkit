@@ -44,7 +44,7 @@ Impact: a served tree with many nullable features pays a compile per new pattern
 
 ## Numbers
 
-**int64 arithmetic wraps silently.** Kernels do not saturate, and interpreted mode raises `OverflowError` where fused wraps.
+**int64 arithmetic wraps silently.** Kernels do not saturate, and interpreted mode raises `OverflowError` where fused wraps. A float turned into an int inside a step (`int(x)`, `round(x)`, `math.floor/ceil/trunc`) raises `ValueError` for NaN and `OverflowError` for inf or a value beyond int64 in a kernel, where interpreted mode returns a big int for the latter.
 Workaround: `Decimal` / `Currency` for money, and the `int64_overflow` check (DCD101).
 
 **`decimal.round` is approximate in two corners.** It is one ulp off on rare halfway cases just past 2^53, and approximate beyond 22 digits (`ops/decimal.py`).
@@ -52,6 +52,9 @@ Impact: only matters for very large or very precise values.
 
 **A literal `x ** 2` can differ from libm `pow` by one ulp** because LLVM folds it into `x * x` (`types/decimal/_operators.py`).
 Workaround: write a variable exponent if bit-equality with CPython matters.
+
+**`n ** k` with int `n` and `k` is an exact int64 power in a kernel, so two Python results are errors there.** A kernel types the result once, so a negative `k` raises `ValueError` (CPython gives a float) and a result beyond int64 raises `OverflowError` (CPython gives a big int); `0 ** negative` raises `ZeroDivisionError` as in Python. The same holds for a literal or a variable `k` (`types/_operators.py`); interpreted runs keep Python's results.
+Workaround: `float(n) ** k` where a float result is wanted.
 
 **Decimal does not mix with floats freely.** `float / Decimal` and `Decimal ± float` are errors in Python and kernels; a float may multiply or divide a decimal.
 Workaround: `float(d)` for ratios; see the [types guide](../guides/types-and-money.md).
@@ -70,7 +73,7 @@ Workaround: run such a pipeline on the numba engines, and read money from record
 **Frame-step `writes` dtypes are not verified or cast.** A declared dtype is kept when the step returns it, but a different dtype is accepted as-is (only missing columns and row-count changes raise).
 Impact: a wrong dtype surfaces later, at the reader; declare `writes={"col": pl.Float64}` and return exactly that.
 
-**An all-null output of a type polars cannot name comes back `Null`.** An all-null or empty output takes its declared dtype when the annotation names one: numbers, `str`, `bytes`, `date`, `datetime`, `time`, a `Literal` of strings, `list[T]` of those, `Struct[...]`, `Columnar[...]` and a `TypedDict` of numbers, text and bools. A bare `dict` or `list`, `list[dict]`, `dict[str, T]`, `Any`, `timedelta`, a `Literal` of numbers and a `TypedDict` with a field outside those take their dtype from the values (`declared_dtype` and `_typed_dtype` in `_engine/run/state.py`). So does an `each`'s gathered list whose item or body output has no declared type, or whose items hold a field the declaration lacks. The polars engine types the others from the declaration, so it differs from the numba engines there only, and `assert_equivalent` accepts that.
+**An all-null output of a type polars cannot name comes back `Null`.** An all-null or empty output takes its declared dtype when the annotation names one: numbers, `str`, `bytes`, `date`, `datetime`, `time`, a `Literal` of strings, `list[T]` of those, `Struct[...]`, `Columnar[...]` and a `TypedDict` of numbers, text and bools. A bare `dict` or `list`, `list[dict]`, `dict[str, T]`, `Any`, `timedelta`, a `Literal` of numbers and a `TypedDict` with a field outside those take their dtype from the values (`declared_dtype` and `annotated_dtype` in `_engine/run/state.py`). So does an `each`'s gathered list whose item or body output has no declared type, or whose items hold a field the declaration lacks. The polars engine types the others from the declaration, so it differs from the numba engines there only, and `assert_equivalent` accepts that.
 Impact: such a column's dtype depends on the data; declare a typed shape where a consumer needs a fixed schema.
 
 **An output with no return annotation, or `-> Any`, is stored differently by a kernel.** A step numba compiles writes it into a float64 column with no null mask (`numpy_dtype` reads an unknown annotation as float), while the interpreted engine, and a step running in Python, keep the value as it is. A step returning an int gives `Int64` and `3` from `run(record)` on the interpreted engine, but `Float64` and `3.0` on the stepped and fused engines; one returning `None` on some rows gives a null on the interpreted engine and raises `TypeError: expected int64, got None` (`float64` for a float) on the other two.
@@ -82,7 +85,7 @@ Impact: compare such outputs by value with missing keys read as `None`, or decla
 **A `param_table` value is a numpy scalar in interpreted mode.** Arithmetic on it follows numpy, so `x / t.d[0]` with a zero gives `inf` and a warning where fused raises `ZeroDivisionError`.
 Workaround: convert with `float(t.d[0])` in the step, or guard the divisor.
 
-**Flow files cannot express everything.** `optimise(record=...)` takes a `TypedDict` class, so it is Python only; `each(execution_mode=...)` is accepted in Python but has no flow-file key (both modes run the same scatter and gather).
+**Flow files cannot express everything.** `optimise(record=...)` takes a `TypedDict` class, so it is Python only.
 Workaround: write those steps in Python.
 
 **A debug `Session` is a replay, not a live run.** Frame steps read inputs from the frame so they miss an input override, and an edit inside a loop reruns the loop from its first iteration (`_engine/debug/session.py`, `edit.py`).
@@ -138,6 +141,12 @@ Workaround: set `serve.workers` explicitly in restricted containers.
 
 **Arrow request bodies reach the kernels without a full validation pass.** `serving/_parse.py` reads Arrow IPC with polars, and the boundary shim reads string views with nanoarrow's unchecked accessor, so a malformed view that polars accepts could crash the worker. Whether polars rejects such views was not tested.
 Workaround: accept Arrow bodies only from trusted callers, or serve JSON.
+
+**A zone-aware timestamp in a request is a column of Python objects, unless the pipeline has a frame step.** `coerce_frame` keeps each offset a JSON, JSONL or CSV array was sent with, which no polars column can hold (one zone per column, and no `-05:30`), so in a pipeline of row steps such a `datetime` input, and a zone-aware `datetime` output, is a `pl.Object` column; naive timestamps and dates stay typed. A step gets exactly what a record gives. The reply writes the column as ISO text in every format (a `String` in Arrow and parquet, where a naive batch's is a `Datetime`), and a custom `output_fn` that writes the frame itself must do the same. `exe.run(frame)` returns such an output as an object column too, not `Datetime(tz)`, unless every value shares one zone polars can name (a `ZoneInfo` from a typed input column, or UTC).
+Impact: in a pipeline with a frame step, a record's offsets are already turned into UTC (the engine builds a polars frame from it), so an array gets UTC too and the two agree; a record in a row-step pipeline keeps its offset. Making a record keep its offset beside a frame step is not done.
+Workaround: convert in the first step (`ts.astimezone(...)`) to one zone, or read the timestamp in a row step.
+
+**Zone-aware and naive timestamps cannot share a column.** A request input that mixes them, between the rows of a batch or inside one record's list or struct, is refused (a 400), and so is a batch whose `datetime` output (top level or nested) mixes them at one place (an `EngineError`), because a polars column has one zone or none. A declared `list[datetime]` output (or another declared list holding a `datetime`) is built with polars' naive type, so its aware values come back as naive UTC times (`10:00+02:00` as `08:00`, no offset) when they share one named zone, as from a typed `Datetime(tz)` input, and always in a frame-step pipeline; offsets from a request in a row-step pipeline are kept.
 
 ## Tree editor dataset stores
 

@@ -81,3 +81,12 @@ def test_bound_step_matches_the_direct_call(engine):
     # In a pipeline a missing input reads as NaN, so the loops around the step still pack into one kernel.
     assert got[:3] == [82.5, 0.0, 565.0]
     assert math.isnan(got[3])
+
+
+test.add_test(
+    name="missing_cap_is_no_cap",
+    description="Verifies a missing cap in a column leaves the fee uncapped, in every form.",
+    parameters=Parameters(amount={"amount": [5000.0, 5000.0]}, bracket=1000.0, first_rate=0.165, excess_rate=0.1,
+                          cap={"cap": [None, 0.0]}),
+    expected={"amount": [565.0, 0.0]},
+)

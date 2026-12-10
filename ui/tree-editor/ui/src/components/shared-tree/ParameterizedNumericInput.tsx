@@ -283,7 +283,8 @@ export const ParameterizedNumericInput: React.FC<ParameterizedNumericInputProps>
           <>
             <NumericInput
               value={numericValue}
-              onChange={(val) => onChange(typeof val === 'number' ? val : allowEmpty ? null : 0)}
+              // 'inf', '-inf' and 'nan' travel as strings (JSON has no Infinity or NaN) though the declared type says number
+              onChange={(val) => onChange(typeof val === 'number' || val === 'inf' || val === '-inf' || val === 'nan' ? (val as number) : allowEmpty ? null : 0)}
               step={step}
               placeholder={placeholder}
               className="h-8 flex-1"

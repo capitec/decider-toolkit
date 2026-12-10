@@ -5,7 +5,7 @@ from pathlib import Path
 import polars as pl
 import pytest
 from decikit.pipeline.config import JsonFileStore
-from decikit._tooling.serving import RequestHandler
+from decikit.serving import RequestHandler
 
 from fraud_interdiction.backtest import backtest, summarise
 

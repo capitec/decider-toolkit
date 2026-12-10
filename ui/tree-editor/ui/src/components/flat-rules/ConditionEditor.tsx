@@ -57,6 +57,7 @@ export const ConditionEditor: React.FC<ConditionEditorProps> = ({
       const updateNodeRecursively = (node: any): any => {
         if (node.branches) {
           const updatedBranches = node.branches.map((branch: any) => {
+            if (!branch) return branch;
             if (branch.id === branchId && branch.when) {
               const currentCondition = branch.when;
               const newCondition = createDefaultCondition(nodeType);
@@ -105,6 +106,7 @@ export const ConditionEditor: React.FC<ConditionEditorProps> = ({
       const updateNodeRecursively = (node: any): any => {
         if (node.branches) {
           const updatedBranches = node.branches.map((branch: any) => {
+            if (!branch) return branch;
             if (branch.id === branchId && branch.when && Array.isArray(branch.when)) {
               const updatedConditions = branch.when.filter((_: any, index: number) => index !== conditionIndex);
               

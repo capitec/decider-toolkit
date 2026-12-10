@@ -117,7 +117,7 @@ export const NodeBlock: React.FC<NodeBlockProps> = ({
         if (node.type === 'cases') {
           return {
             ...node,
-            branches: node.branches?.map(branch => updateNodeRecursively(branch)),
+            branches: node.branches?.map(branch => (branch ? updateNodeRecursively(branch) : branch)),
             otherwise: typeof node.otherwise === 'number' ? node.otherwise : undefined
           } as RuleTableRow;
         }
@@ -1129,6 +1129,7 @@ export const NodeBlock: React.FC<NodeBlockProps> = ({
                         <Trash2 className="w-2.5 h-2.5" />
                       </Button>
                     </div>
+                    {branch ? (
                     <NodeBlock
                       node={branch}
                       treeId={treeId}
@@ -1146,6 +1147,9 @@ export const NodeBlock: React.FC<NodeBlockProps> = ({
                       nodeErrors={nodeErrors}
                       basePath={[...basePath, 'branches', branchIdx]}
                     />
+                    ) : (
+                      <div className="text-xs italic text-gray-500">No rule (selects the default row)</div>
+                    )}
                   </div>
                 ))}
 

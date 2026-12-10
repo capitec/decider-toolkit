@@ -47,9 +47,32 @@ $ curl -s -d @sample_request.json -H 'content-type: application/json' localhost:
 
 The template's tests pass straight away (`pytest -q` in the project). They show one `FallbackWarning`, because `month_end` reads a `date`, which no kernel holds. See [compile and fallback](compile-and-fallback.md).
 
+## Project layout
+
+By default the project directory is the package: `pipeline.py`, `inference.py`, `.env`, `configs/` and `tests/` sit side by side, and `import credit_risk` resolves to the directory. Run `decikit build` and `decikit serve` from it.
+
+If you prefer the `src/` layout that `uv init --package` makes, add `--src`:
+
+```bash
+$ decikit template credit_risk --src
+created credit_risk/.env
+created credit_risk/README.md
+created credit_risk/configs/0.0.0/params.json
+created credit_risk/pyproject.toml
+created credit_risk/sample_request.json
+created credit_risk/src/credit_risk/__init__.py
+created credit_risk/src/credit_risk/inference.py
+created credit_risk/src/credit_risk/pipeline.py
+created credit_risk/tests/test_pipeline.py
+```
+
+Only the package moves to `src/credit_risk/`. `.env`, `configs/`, `sample_request.json` and `tests/` stay in the project root, and you run every command from there. `pyproject.toml` makes the package installable (`uv sync`) and puts `src/` on pytest's path. `decikit build` and `decikit serve` also put `./src` on the import path, so they work before the package is installed. Settings are the same in both layouts: `DECIKIT_API__PIPELINE=credit_risk.pipeline:build`.
+
 ## Request and response
 
-A JSON object is one record and takes the fast single-record path. Anything else is a frame. `content-type` can be `application/json` (object or array), `application/jsonl`, `text/csv`, `application/x-parquet` or Arrow. `accept` picks JSON, JSONL, CSV, Parquet or Arrow IPC for the response, which holds the input columns plus every pipeline output.
+A JSON object is one record and takes the fast single-record path. Anything else is a frame. `content-type` (case and parameters such as `; charset=utf-8` are ignored; the charset must be UTF-8) can be `application/json` (object or array), `application/jsonl`, `text/csv`, `application/x-parquet` or Arrow. `accept` (a list with `q` values and `*/*` wildcards is understood) picks JSON, JSONL, CSV, Parquet or Arrow IPC for the response, which holds the input columns plus every pipeline output.
+
+A `date` or `datetime` input arrives as an ISO string, in a record or in an array alike (`"2026-01-31"`, `"2026-01-31T10:00:00"`); anything else is a 400 naming the input. A time zone reaches the step as a single record gives it: `"2026-01-15T10:00:00+02:00"` is `ts.hour == 10` with a `+02:00` offset, a `Z` timestamp is UTC, and an array may hold different offsets, each row its own. The exception is a pipeline with a frame step: a record already goes through a polars frame there, which turns every offset into UTC, so the array does too. A step that needs one zone converts it itself, for example `ts.astimezone(ZoneInfo("Africa/Johannesburg"))`. A timestamp without an offset stays naive (nothing is assumed), a `date` input refuses a timestamp, and one column mixing zone-aware and naive timestamps is a 400. In a pipeline of row steps a zone-aware timestamp is echoed as ISO text in every response format; beside a frame step it is a UTC `Datetime`, as a record's is.
 
 Errors raised by the toolkit come back as `{"message": ...}` with their status. A missing input is a 400:
 

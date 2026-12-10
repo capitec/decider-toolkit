@@ -68,6 +68,8 @@ async def _access(project_id: uuid.UUID, ws: WebSocket) -> t.Tuple[t.Optional[Ac
         async with db_session() as session:
             with contextlib.suppress(PermissionError, ValueError):
                 mode = (await get_effective_project_permissions(session, project_id, user))[1]
+    if user is not None and user.read_only and mode in (AccessMode.WRITE, AccessMode.ADMIN):
+        mode = AccessMode.READ
     if mode is None:
         await ws.close(POLICY_VIOLATION, NO_ACCESS if user else SIGNED_OUT)
     return mode, token, user

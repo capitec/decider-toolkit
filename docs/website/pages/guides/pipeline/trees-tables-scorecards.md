@@ -89,7 +89,7 @@ Each document loads from a dict, a JSON string or a `.json` path. Save the JSON 
 2. `name` is the step's name and the key of its params in the params document.
 3. A tree's leaf `result_idx` picks a row of `output.data`. A branch with no leaf, or `-1`, picks `output.default`.
 4. A table row is `[lo, hi)` by default. A null input matches no row, so it takes `default`.
-5. A scored variable's bins are `lower < x <= upper`. A null, or a value no bin holds, scores the variable's `default`.
+5. A scored variable's bins are `lower < x <= upper`. A null or NaN scores the `missing` points if set, else the `default`; a value no bin holds scores the `default`. Set `"nan_handling": "error"` on the variable to raise on a NaN instead (it was formerly scored as the top open bin, so served scores for NaN inputs changed). A literal bound of `0` counts as missing: it is taken from the neighbouring bin, or is open at the ends. To keep a bound at zero, write it as a param with a default of `0`.
 
 ## Which one to use
 
@@ -125,6 +125,60 @@ with no_recompile():
 ```
 
 Table rows can be a param too: write `"rows": {"table": "card"}` and pass the rows in the params document. A `String` output of such a table must be declared as an `Enum` with its categories.
+
+## Reading the path a record took
+
+To report why a tree answered, read the answer from the tree instead of copying its thresholds into Python, where they drift when the tree is retuned.
+
+| Field | Adds a column holding |
+|---|---|
+| `path_output` | the id of the leaf that answered, null when the default row answered |
+| `trace_output` | the ids of every node walked, joined with `>`, such as `root>decline` |
+| `path_columns` | whatever a function of your own returns for the route the record took |
+
+`path_output` and `trace_output` are names you set on the document. `path_columns` is a function `fn(route, tree) -> dict`, set in Python (a document never holds it), whose keys become output columns. It runs once per route when the step is built, not per row. `route.visits` lists the nodes passed, each with `node_id` and `branch`, and `route.result_idx` is the output row it ends at, `-1` for the default row. In a `"mode": "all"` tree, `path_output` and `trace_output` give one column per rule, `<rule>.<name>`.
+
+```python
+import json
+import polars as pl
+from decikit.pipeline import TreeConfig
+
+doc = json.load(open("risk_tree.json"))
+df = pl.DataFrame({"debt_ratio": [0.62, 0.30]})
+
+traced = TreeConfig.load({**doc, "path_output": "leaf", "trace_output": "trace"})
+print(traced.run(df).drop("debt_ratio"))
+
+
+def last_test(route, tree):
+    visit = route.visits[-1]
+    return {"tested": visit.node_id, "branch": visit.branch}
+
+
+custom = TreeConfig.load(doc).model_copy(update={"path_columns": last_test})
+print(custom.run(df).drop("debt_ratio"))
+```
+
+```text
+shape: (2, 3)
+┌──────────┬─────────┬──────────────┐
+│ decision ┆ leaf    ┆ trace        │
+│ ---      ┆ ---     ┆ ---          │
+│ str      ┆ str     ┆ str          │
+╞══════════╪═════════╪══════════════╡
+│ decline  ┆ decline ┆ root>decline │
+│ approve  ┆ approve ┆ root>approve │
+└──────────┴─────────┴──────────────┘
+shape: (2, 3)
+┌──────────┬────────┬────────┐
+│ decision ┆ tested ┆ branch │
+│ ---      ┆ ---    ┆ ---    │
+│ str      ┆ str    ┆ i64    │
+╞══════════╪════════╪════════╡
+│ decline  ┆ root   ┆ 0      │
+│ approve  ┆ root   ┆ 1      │
+└──────────┴────────┴────────┘
+```
 
 ## Common mistakes
 

@@ -69,7 +69,7 @@ Read this before changing how lists of records, structs or strings inside record
 ## Outputs compile when the step returns tuples
 
 - `Struct[Item]` output: return a tuple of fields; a dict or `Struct | None` runs in Python with a reason. A `Struct` can be a loop carry, which gives `optimise(record=Item)`.
-- `Columnar[Item]` output: return `list[tuple]` (fields `float`/`int`/`bool`); it drains into a `Sink`, a doubling float64 buffer shared by all schemas (`SrcKind.SINK`).
+- `Columnar[Item]` output: return `list[tuple]` (fields `float`/`int`/`bool`); it drains into a `Sink`, a doubling float64 buffer with an int64 twin, shared by all schemas (`SrcKind.SINK`).
 - Why tuples: numba can't type a returned dict as a record. Declared dtypes (`pl.Struct`, `pl.List(pl.Struct)`) keep empty frames typed. No `Columnar` carry.
 - See: `compile/sink.py`, `steps/_optimise.py`, [compile](../../architecture/engine/compile.md)
 

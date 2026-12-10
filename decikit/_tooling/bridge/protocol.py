@@ -66,7 +66,7 @@ class Capabilities(BaseModel):
 
 def capabilities() -> Capabilities:
     """The capabilities of the installed decikit."""
-    from decikit.pipeline._engine.run import Engine, NumbaEngine  # imports numba
+    from decikit.pipeline import Engine, NumbaEngine  # imports numba
 
     return Capabilities(
         modes=tuple(sorted(tag for tag, cls in Engine.registered().items() if issubclass(cls, NumbaEngine))),

@@ -39,6 +39,10 @@ CACHES = {
 }
 
 
+EMAIL_VERIFIED_BY_CODE_PREFIX = {"unverified-": False, "stringfalse-": "false", "verified-": True,
+                                 "null-": None, "zero-": 0, "blank-": "", "uppertrue-": "TRUE"}
+
+
 class FakeIdentityProvider(BaseHTTPRequestHandler):
     """Discovery, keys and a token endpoint that signs an id_token for whatever code it is given."""
 
@@ -62,6 +66,11 @@ class FakeIdentityProvider(BaseHTTPRequestHandler):
         now = int(time.time())
         claims = {"iss": ISSUER, "aud": CLIENT_ID, "sub": form["code"][0], "iat": now, "exp": now + 300,
                   "email": f"{form['code'][0]}@example.com", "name": "Oidc User", "groups": ["oidc-team"]}
+        for prefix, value in EMAIL_VERIFIED_BY_CODE_PREFIX.items():
+            if form["code"][0].startswith(prefix):
+                claims["email_verified"] = value
+        if form["code"][0].startswith("noemail-"):
+            del claims["email"]
         self._json({"id_token": jwt.encode(claims, SECRET, algorithm="HS256", headers={"kid": "k1"})})
 
     def _json(self, body):
@@ -91,7 +100,8 @@ def node_env(cache) -> dict:
     }}}
     env = {**os.environ, "DSP_AUTH__COOKIE__SECURE": "false", "DSP_AUTH__STATUS_COOKIE__SECURE": "false",
            "DSP_AUTH__SESSION_ROLLING_DURATION_S": str(ROLLING_S),
-           "DSP_AUTH__SESSION_RENEWAL_THRESHOLD_S": str(ROLLING_S - 1), "DSP_AUTH__OIDC": json.dumps(oidc)}
+           "DSP_AUTH__SESSION_RENEWAL_THRESHOLD_S": str(ROLLING_S - 1), "DSP_AUTH__OIDC": json.dumps(oidc),
+           "DSP_AUTH__BASIC": json.dumps({"enabled": True, "registration_enabled": True})}
     env.pop("DSP_CACHE", None)
     if cache:
         env["DSP_CACHE"] = json.dumps(cache)

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 
 import numpy as np
@@ -26,8 +25,9 @@ class QuantileBinning:
     Quantiles are taken at ``i / n_bins`` for ``i`` in ``1 .. n_bins - 1`` with
     Polars' ``"nearest"`` interpolation, so every cut is a value of the feature.
     Integers are kept as integers. With a ``weight`` the same rule runs over
-    cumulative weight, so a row of weight 2 counts as the row twice and weights of 1
-    give the unweighted cuts.
+    cumulative weight, so only the weights' ratios matter: equal weights give the
+    unweighted cuts, and a weight near 0 cuts as a weight of 0, which leaves the row
+    out. A NaN, negative or infinite weight raises a ``ValueError``.
 
     Changed from Credit Crate: replaces ``find_bin_buckets(strategy="q_binning",
     bin_count=...)``, so ``fit_bins`` always takes a method object.
@@ -52,13 +52,22 @@ class QuantileBinning:
         if weight is None:
             cuts = [values.quantile(q, interpolation="nearest") for q in quantiles]
         else:
-            # Polars' "nearest" picks index floor(q * (n - 1) + 0.5) of the sorted values; weighted, the same
-            # index runs over cumulative weight, so a weight of 2 is the row twice and all weights 1 is unweighted.
+            # Polars' "nearest" takes the sorted value at position q * (n - 1) + 0.5, each row 1 wide. Weighted,
+            # each row is its weight wide and the position is q * (total - unit) + unit / 2, the unit being the
+            # mean row weight per unit of weight (sum w^2 / sum w): equal weights give the unweighted cuts, and
+            # the cuts move smoothly as any weight goes to 0. Weights are scaled to a largest of 1 first.
             order = np.argsort(values.to_numpy(), kind="stable")
             sorted_values = values.to_numpy()[order]
-            cumulative = np.cumsum(weight.to_numpy()[order].astype(float))
+            weights = weight.to_numpy()[order].astype(float)
+            if not (np.isfinite(weights) & (weights >= 0)).all():
+                raise ValueError("weight must be finite and not negative")
+            if not weights.any():
+                return []
+            weights /= weights.max()
+            cumulative = np.cumsum(weights)
             total = cumulative[-1]
-            cuts = [sorted_values[min(np.searchsorted(cumulative, math.floor(q * (total - 1) + 0.5), side="right"),
+            unit = weights @ weights / total
+            cuts = [sorted_values[min(np.searchsorted(cumulative, q * (total - unit) + unit / 2, side="right"),
                                       len(cumulative) - 1)] for q in quantiles]
         cuts = [c for c in cuts if c is not None]
         if values.dtype.is_integer():

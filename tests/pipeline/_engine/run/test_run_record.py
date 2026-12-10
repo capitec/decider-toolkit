@@ -3,6 +3,8 @@ import gc
 import threading
 import time
 
+import numpy as np
+import polars as pl
 import pytest
 
 from decikit.pipeline.steps import flow
@@ -109,3 +111,47 @@ def test_fused_flagship_record_p50_is_within_60_microseconds():
         if p50s[-1] <= 60.0:
             return
     pytest.fail(f"fused flagship run(record) p50 over 60 µs in every round: {[round(x, 1) for x in p50s]}")
+
+
+@pytest.mark.parametrize("declared, text", [(bool, "false"), (float, "5000"), (int, "5")])
+def test_a_record_refuses_text_where_a_number_is_declared(bind, declared, text):
+    def echo(x: declared) -> declared:
+        return x
+
+    exe = bind(flow(echo))
+    with pytest.raises(TypeError, match="'x'"):
+        exe.run({"x": text})
+    with pytest.raises(TypeError):
+        exe.run(pl.DataFrame({"x": [text]}))
+
+
+def test_a_record_reads_a_decikit_decimal_given_for_a_number(bind):
+    from decikit.exceptions import NotIntegralError
+    from decikit.types import Currency, Decimal
+
+    def half(x: float) -> float:
+        return x / 2
+
+    def tenfold(k: int) -> int:
+        return k * 10
+
+    assert bind(flow(half)).run({"x": Currency("1.50")})["half"] == 0.75
+    assert bind(flow(tenfold)).run({"k": Decimal("3")})["tenfold"] == 30
+    with pytest.raises(NotIntegralError, match="input 'k'"):
+        bind(flow(tenfold)).run({"k": Decimal("1.5")})
+
+
+@pytest.mark.parametrize("value", [np.str_("false"), np.bytes_(b"1"), np.datetime64("2026-01-01"), 1 + 2j])
+def test_a_record_refuses_a_numpy_string_a_date_or_a_complex_where_a_bool_is_declared(bind, value):
+    def echo(x: bool) -> bool:
+        return x
+
+    with pytest.raises(TypeError, match="'x'"):
+        bind(flow(echo)).run({"x": value})
+
+
+def test_a_record_reads_numpy_scalars_for_numbers(bind):
+    def add(a: float, n: int, ok: bool) -> float:
+        return a + n if ok else 0.0
+
+    assert bind(flow(add)).run({"a": np.float32(1.5), "n": np.int16(2), "ok": np.bool_(True)})["add"] == 3.5

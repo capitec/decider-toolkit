@@ -46,7 +46,7 @@ A `Snapshot` holds no live objects: digests, strings and the pydantic `FlowDescr
 
 ### Parts of a call node
 
-A `CallNode` gets five digests. `code` covers the call kind, `nogil` and the content fingerprint of the function, from `decikit._engine.compile.fingerprint` (the same function the [numba cache](../engine/cache.md) keys on). That fingerprint covers the bytecode with its constants, the argument layout, closure values and the globals the function reads, and leaves out the function's name, file and line numbers. Two functions with the same body and different names fingerprint the same.
+A `CallNode` gets five digests. `code` covers the call kind, `nogil` and the content fingerprint of the function, from `decikit.pipeline._engine.compile.fingerprint` (the same function the [numba cache](../engine/cache.md) keys on). That fingerprint covers the bytecode with its constants, the argument layout, closure values and the globals the function reads, and leaves out the function's name, file and line numbers. Two functions with the same body and different names fingerprint the same.
 
 `consts` covers the constant values the call is built with. Trees and decision tables pass their packed arrays as raw memory addresses, which change from one build to the next. The hash replaces each address with the position of its array in the step's reference twin and hashes the arrays' bytes instead, so two builds of one tree hash the same. `inputs`, `outputs` and `params` hash the value names read, the value names written and the `ParamDecl`s.
 
@@ -502,7 +502,7 @@ The parts of the encoding:
 - String matches support `exact`, `starts_with`, `ends_with` and `contains`, case-sensitive and untrimmed. A string match on a null is a plain true or false, set by `null_handling`.
 - A decision table needs inline rows. Its `between` bands come from the same `bounds` and `groups` helpers the table step uses, a null input never matches, and the first matching row wins, which is the fold of `z3.If` from the last row upwards.
 
-`differ` raises `Unencodable` for anything outside that list: params anywhere in the step, `null_handling="error"`, `trace_output`, regex or case-insensitive matches, rows from params, a leaf that points past the output rows, mismatched output columns between versions, and a tree against a table. The full statement of what is modelled is the `_smt` module docstring, which `SmtEvidence.modelled` carries in every z3 result.
+`differ` raises `Unencodable` for anything outside that list: params anywhere in the step, `null_handling="error"`, `trace_output`, `path_columns`, regex or case-insensitive matches, rows from params, a leaf that points past the output rows, mismatched output columns between versions, and a tree against a table. The full statement of what is modelled is the `_smt` module docstring, which `SmtEvidence.modelled` carries in every z3 result.
 
 `_reproduces` builds a one-row frame from the model, runs both real steps, and only returns the row if their outputs differ. A model that does not reproduce means the encoding and the step disagree. That is treated as "can't tell" (`Unencodable`), never reported as a counterexample. `test_the_verdict_matches_running_both_trees_over_every_region_of_the_inputs` checks the verdict against brute force: up to 25 random tree pairs, run over a grid that reaches every region between their whole-number thresholds, nulls included.
 

@@ -77,6 +77,11 @@ def test_plain_int_product_is_a_warning_and_float_or_constant_products_are_quiet
     quiet(constants, "int64_overflow")
 
 
+def test_an_int_power_is_flagged_as_raising_past_int64():
+    message = fires(sq, "int64_overflow").message
+    assert "a power in int64, which raises OverflowError" in message and "wraps" not in message
+
+
 def test_a_running_int_total_in_a_loop_is_flagged():
     assert fires(running_total, "int64_overflow").detail["expression"] == "total += cents"
 

@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from decikit._utils.optional_imports import wrap_import_errors
+from decikit._utils.project import src_paths
 from decikit._tooling.mcp import _configs as configs
 from decikit._tooling.mcp import _params as params
 from decikit._tooling.mcp import _scorecards as scorecards
@@ -22,7 +23,7 @@ from decikit._tooling.mcp import _tables as tables
 from decikit._tooling.mcp import _tools as tools
 from decikit._tooling.mcp import _trees as trees
 from decikit._tooling.mcp._editor import EditorBridge
-from decikit._tooling.mcp._nonfinite import spelled
+from decikit._tooling._nonfinite import spelled
 from decikit._tooling.mcp._policy import REDACTED, Policy
 
 with wrap_import_errors("mcp"):
@@ -297,5 +298,5 @@ def run_stdio(raw: bool = False) -> None:
     here = root = Path.cwd()
     while (root / "__init__.py").exists():
         root = root.parent
-    sys.path[:0] = list(dict.fromkeys([str(root), str(here)]))
+    sys.path[:0] = list(dict.fromkeys([*src_paths(here), str(root), str(here)]))
     build_server(Policy(raw=raw), EditorBridge()).run(transport="stdio", show_banner=False)

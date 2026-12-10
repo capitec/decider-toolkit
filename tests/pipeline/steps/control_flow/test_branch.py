@@ -2,7 +2,7 @@
 import polars as pl
 import pytest
 
-from decikit.pipeline.steps import branch, dag, flow, frame_step, step
+from decikit.pipeline.steps import branch, dag, each, flow, frame_step, loop, step
 from decikit.pipeline._engine.params import param
 from decikit.pipeline._engine import Engine, FusedEngine
 from decikit.exceptions import WiringError
@@ -120,6 +120,116 @@ def test_an_int_condition_out_of_range_is_an_error_naming_the_branch(mode):
     rules = branch(band_of, band0, band1, modifies=["price"], name="rules")
     with pytest.raises(ValueError, match="branch rules: the condition picked arm 2 on 1 row"):
         Engine.resolve(mode)().bind(rules).run(BANDS)
+
+
+def optional_band(score: float | None) -> int | None:
+    return None if score is None else int(score < 700)
+
+
+def optional_flag(score: float | None) -> bool | None:
+    return None if score is None else score >= 700
+
+
+@step(output="rate")
+def low_rate(base: float) -> float:
+    return 0.1
+
+
+@step(output="rate")
+def high_rate(base: float) -> float:
+    return 0.2
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("condition", [optional_band, optional_flag])
+def test_a_null_condition_is_an_error_naming_the_branch(mode, condition):
+    exe = Engine.resolve(mode)().bind(flow(branch(condition, low_rate, high_rate, modifies=["rate"], name="rules")))
+    with pytest.raises(ValueError, match="branch rules: the condition was null on 1 row"):
+        exe.run(pl.DataFrame({"score": [800.0, None], "base": [1.0, 1.0]}))
+    with pytest.raises(ValueError, match="branch rules: the condition was null on 1 row"):
+        exe.run({"score": None, "base": 1.0})
+
+
+SCORES = pl.DataFrame({"score": [800.0, 600.0, None], "base": [1.0, 1.0, 1.0]})
+
+
+def optional_three_way(score: float | None) -> int | None:
+    return None if score is None else int(score < 700)
+
+
+@step(output="rate")
+def mid_rate(base: float) -> float:
+    return 0.15
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("condition", [optional_band, optional_flag])
+@pytest.mark.parametrize("null_handling, expected", [("otherwise", 0.2), ("low_rate", 0.1), ("high_rate", 0.2)])
+def test_null_handling_routes_a_null_condition_to_the_chosen_arm(mode, condition, null_handling, expected):
+    rules = branch(condition, low_rate, high_rate, modifies=["rate"], name="rules", null_handling=null_handling)
+    exe = Engine.resolve(mode)().bind(flow(rules))
+    assert exe.run(SCORES)["rate"].to_list()[2] == expected
+    assert exe.run({"score": None, "base": 1.0})["rate"] == expected
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_null_handling_otherwise_is_the_last_arm_of_an_int_condition(mode):
+    rules = branch(optional_three_way, low_rate, mid_rate, high_rate, modifies=["rate"], name="rules",
+                   null_handling="otherwise")
+    assert Engine.resolve(mode)().bind(flow(rules)).run(SCORES)["rate"].to_list() == [0.1, 0.15, 0.2]
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_null_handling_otherwise_on_a_single_arm_runs_nothing(mode):
+    rules = branch(optional_flag, low_rate, modifies=["rate"], name="rules", null_handling="otherwise")
+    frame = SCORES.with_columns(rate=pl.Series([9.0, 9.0, 9.0]))
+    assert Engine.resolve(mode)().bind(flow(rules)).run(frame)["rate"].to_list() == [0.1, 9.0, 9.0]
+
+
+def test_null_handling_names_an_unknown_arm_at_declaration():
+    with pytest.raises(WiringError, match=r"branch 'rules': null_handling='nope'.*'low_rate', 'high_rate'"):
+        branch(optional_flag, low_rate, high_rate, modifies=["rate"], name="rules", null_handling="nope")
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_null_handling_applies_inside_each_and_loop_bodies(mode):
+    inner = branch(optional_flag_of_weight, light, modifies=["fee"], name="inner", null_handling="otherwise")
+    exe = Engine.resolve(mode)().bind(flow(each("items", flow(inner, name="item"), name="items"), name="p"))
+    out = exe.run(pl.DataFrame({"items": [[{"weight": 5.0, "fee": 9.0}, {"weight": None, "fee": 9.0}]]}))
+    assert [i["fee"] for i in out["items"][0]] == [1.0, 9.0]
+
+    body = flow(branch(optional_flag_of_n, bump, jump, modifies=["n"], name="inner", null_handling="otherwise"),
+                name="body")
+    counted = loop(below_three, body, carries=["n"], max_iterations=10, name="count")
+    out = Engine.resolve(mode)().bind(flow(counted)).run(pl.DataFrame({"n": [0.0, 1.0]}))
+    assert out["n"].to_list() == [11.0, 11.0]
+
+
+def optional_flag_of_weight(weight: float | None) -> bool | None:
+    return None if weight is None else weight < 10
+
+
+@step(output="fee")
+def light(fee: float) -> float:
+    return 1.0
+
+
+def optional_flag_of_n(n: float) -> bool | None:
+    return None if n == 1 else True
+
+
+def below_three(n: float) -> bool:
+    return n < 3
+
+
+@step(output="n")
+def bump(n: float) -> float:
+    return n + 1
+
+
+@step(output="n")
+def jump(n: float) -> float:
+    return n + 10
 
 
 def test_a_branch_needs_modifies():
@@ -258,3 +368,22 @@ def test_a_branch_with_a_nullable_output_inside_runs_unpacked():
     rules = branch(is_employed, maybe, flat_limit, modifies=["limit"], name="rules")
     assert assert_equivalent(flow(rules), EMPLOYMENT)["limit"].to_list() == [4000.0, 1000.0, None]
     assert packed(flow(rules), EMPLOYMENT) == []
+
+
+FLAGS = pl.DataFrame({"flag": [True, False, None], "base": [1.0, 1.0, 1.0]}, schema={"flag": pl.Boolean, "base": pl.Float64})
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("null_handling, expected", [("otherwise", 0.2), ("low_rate", 0.1), ("high_rate", 0.2)])
+def test_null_handling_routes_a_null_in_a_column_named_condition(mode, null_handling, expected):
+    rules = branch("flag", low_rate, high_rate, modifies=["rate"], name="rules", null_handling=null_handling)
+    exe = Engine.resolve(mode)().bind(flow(rules))
+    assert exe.run(FLAGS)["rate"].to_list() == [0.1, 0.2, expected]
+    assert exe.run({"flag": None, "base": 1.0})["rate"] == expected
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_null_in_a_column_named_condition_is_an_error_naming_the_branch(mode):
+    exe = Engine.resolve(mode)().bind(flow(branch("flag", low_rate, high_rate, modifies=["rate"], name="rules")))
+    with pytest.raises(ValueError, match="branch rules: the condition was null on 1 row"):
+        exe.run(FLAGS)

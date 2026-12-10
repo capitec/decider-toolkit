@@ -1,29 +1,28 @@
 # The data boundary
 
-A kernel reads typed, contiguous numpy arrays: float64, int64, bool, int32 codes and
-`(address, length)` string spans. Data arrives as a polars frame (Arrow memory) or as a Python dict
-for one record. The boundary moves values from one to the other with one export per frame and as
-few copies and Python calls as it can, applies each input's null policy, and refuses what it
-cannot read by naming the column.
+A kernel reads typed, contiguous numpy arrays: float64, int64, bool and `(address, length)` string
+spans. Data arrives as a polars frame (Arrow memory) or as a Python dict for one record. The
+boundary moves values from one to the other with one export per frame and as few copies and Python
+calls as it can, hands back each column's nulls as a mask for the runner's null policy, and refuses
+what it cannot read by naming the column.
 
-It lives in `decikit/_engine/boundary/`:
+It lives in `decikit/pipeline/_engine/boundary/`:
 
 | File | What it holds |
 |---|---|
-| `boundary/dtypes.py` | which polars dtypes each kind reads natively, which need one cast, which can't cross (`plan_column`, `cast_frame`, `decimal_mantissa`), and the `explain_boundary` diagnostic |
+| `boundary/dtypes.py` | which polars dtypes each kind reads natively, which need one cast, which can't cross (`plan_column`, `cast_frame`, `decimal_mantissa`) |
 | `boundary/extract.py` | `extract_frame`: every declared input of a frame in one Arrow export |
-| `boundary/nulls.py` | `check_required`: the REQUIRED check for direct callers |
 | `boundary/errors.py` | `ArrowKindError`, `NeedsKernelSplit`, `ArrowImportError` |
 | `boundary/_arrow/_build.py` | builds the C shim with `cc` into a content-keyed cache |
 | `boundary/_arrow/_shim.py` | loads it with `ctypes` and declares every function's signature |
-| `boundary/_arrow/plan.py` | `FramePlan`, `ColumnSpec`: what depends only on the declared columns |
+| `boundary/_arrow/plan.py` | `FramePlan`: what depends only on the declared columns |
 | `boundary/_arrow/view.py` | `FrameView`: binds one frame at a time, reads its columns |
 | `boundary/_arrow/nested.py` | `read_nested`: a `list<struct>` column as flat field arrays plus offsets |
 | `boundary/_arrow/kernels.py`, `intrinsics.py` | numba loops and intrinsics that call the shim through raw addresses |
-| `boundary/_arrow/doctor.py` | `available()` and `diagnose()` |
+| `boundary/_arrow/doctor.py` | `diagnose()` |
 | `boundary/_arrow/c/shim.c`, `vendor/` | the C shim and vendored nanoarrow 0.9.0 |
 
-The runners call it from `State.from_frame` in `decikit/_engine/run/state.py`, from the span
+The runners call it from `State.from_frame` in `decikit/pipeline/_engine/run/state.py`, from the span
 builder in `run/representations.py`, and from `build_struct` and `build_ragged` in
 `compile/structs.py` and `compile/rows.py`. What the kernel does with the arrays is on
 [compilation](compile.md); what a span or a decimal means inside it is on [kernel
@@ -45,25 +44,21 @@ policy later, in the runner. Every other input column (a `str`, a list, a struct
 Python objects, together with the polars Series it came from, so a `Text` or `Columnar[...]` reader
 can still read that column's Arrow buffers in place (`State.source`).
 
-`extract_frame(frame, inputs, path=...)` does this:
+`extract_frame(frame, inputs)` does this:
 
-1. `check_required` raises `MissingInputError` for the first REQUIRED input that is null on any
-   row or absent. One `frame.null_count()` covers every column.
-2. An absent column is added as an all-null literal, so it takes the same fill or mask path as a
-   column of nulls.
-3. `_schema_plan(inputs, columns, dtypes)` is cached by the whole schema. For each input,
-   `plan_column` decides from the dtype alone whether its kind reads it natively, needs one
-   frame-tier cast, or cannot read it.
-4. `cast_frame` applies the casts to a clone with `replace_column`, which the source comment puts
+1. `_schema_plan(inputs, columns, dtypes)` is cached by the whole schema. For each input, which
+   must be a column of the frame, `plan_column` decides from the dtype alone whether its kind
+   reads it natively, needs one frame-tier cast, or cannot read it.
+2. `cast_frame` applies the casts to a clone with `replace_column`, which the source comment puts
    at about 10 µs a column against about 40 µs through `with_columns`. The caller's frame is
    never re-typed.
-5. A `FrameView` for the plan is checked out of a per-thread pool, bound to the frame, and asked
+3. A `FrameView` for the plan is taken from a per-thread pool, bound to the frame, and asked
    for its columns: one export, three C calls, one allocation.
-6. Each column becomes an `ExtractedColumn(name, values, validity, plan, categories, has_nulls)`.
-   An OPTIONAL column with no nulls gets one shared, read-only all-true mask.
+4. Each column becomes an `ExtractedColumn(values, validity)`. Every input reads as OPTIONAL,
+   whatever its declared policy: a null keeps its kind's default value and clears its bit in
+   `validity`, which is `None` for a column with no nulls.
 
-`explain_boundary(frame, inputs)` reports the same decisions without raising, one `ColumnPlan` per
-column with the Arrow type nanoarrow saw. For a loan frame:
+For a loan frame:
 
 ```python
 df = pl.DataFrame({
@@ -71,32 +66,15 @@ df = pl.DataFrame({
     "age": pl.Series([34, 51, 29], dtype=pl.Int32),
     "employed": [True, False, True],
     "employer": ["GOV HEALTH", None, "acme"],
-    "channel": pl.Series(["web", "branch", "web"], dtype=pl.Categorical),
     "principal": pl.Series([Std("1000.50"), Std("2.5"), Std("12.345")], dtype=pl.Decimal(18, 3)),
 })
 inputs = [Input("net_income", float, NullPolicy.OPTIONAL), Input("age", int),
           Input("employed", bool), Input("employer", bytes, NullPolicy.OPTIONAL),
-          Input("channel", str), Input("principal", Currency)]
-for p in explain_boundary(df, inputs):
-    print(p.name, p.dtype, p.kind.name, p.cast, p.arrow_type, p.note)
+          Input("principal", Currency)]
+ex = extract_frame(df, inputs)
 ```
 
-```text
-net_income  Float64        F64   cast=None   arrow='double'
-            native: nanoarrow reads the frame's own buffers
-age         Int32          I64   cast=None   arrow='int32'
-            native: nanoarrow reads the frame's own buffers
-employed    Boolean        BOOL  cast=None   arrow='bool'
-            native: nanoarrow reads the frame's own buffers
-employer    String         STR   cast=None   arrow='string_view'
-            native: nanoarrow reads the frame's own buffers
-channel     Categorical    CODE  cast=None   arrow='dictionary(uint32)<string_view>'
-            native: nanoarrow reads the frame's own buffers
-principal   Decimal(18,3)  I64   cast=Int64  arrow='int64'
-            Decimal: Decimal(precision=18, scale=3) -> int64 mantissa at scale 4
-```
-
-And what `extract_frame` hands back for the same frame:
+`ex.columns` holds:
 
 ```text
 net_income  dtype=float64 shape=(3,)   validity=[True, True, False]
@@ -107,8 +85,6 @@ employed    dtype=bool    shape=(3,)   validity=None
             values [True, False, True]
 employer    dtype=int64   shape=(3, 2) validity=[True, False, True]
             values [[140283828757300, 10], [0, -1], [140283828757332, 4]]
-channel     dtype=int32   shape=(3,)   validity=None   cats=('web', 'branch')
-            values [0, 1, 0]
 principal   dtype=int64   shape=(3,)   validity=None
             values [10005000, 25000, 123450]
 ```
@@ -127,7 +103,7 @@ Each declared input has a `FeatureKind`, from its annotation:
 | F64 | `float`, and any annotation not listed here | float64 | Float64, Float32 | other numerics, Boolean, temporals (by storage integer) |
 | I64 | `int`, `Decimal`, `Currency` | int64 | every integer width, Date, Datetime, Duration, Time | other numerics, Boolean; a Decimal or integer column for a `Decimal` input |
 | BOOL | `bool` | bool | Boolean | numerics |
-| CODE | `str` | int32 dictionary index | Categorical, Enum | String |
+| CODE | `str` | none: `plan_column` refuses it | none | none |
 | STR | `bytes`, `Text` | `(n, 2)` int64 spans | String (exported as `string_view`) | Categorical, Enum |
 
 A List, Struct, Array, Object, Binary or Unknown column raises `NeedsKernelSplit` before any
@@ -139,9 +115,8 @@ ArrowKindError : column 'x' is Arrow string_view but is declared F64,
   which cannot read it.
 NeedsKernelSplit : column 'x' (List(Float64)) has no flat-array extraction;
   needs the kernel-split escape (nested/object columns do not enter the kernel)
-MissingInputError : input 'x' of step 'p/step' is required but column 'x'
-  has 1 null row(s) of 2. Fix the data, or declare `x: T = missing_as(fill)`
-  or `x: T | None`.
+ArrowKindError : column 'x' is declared str; the boundary reads float, int,
+  bool, Decimal and bytes inputs
 ```
 
 A failed cast (a Rust panic included, which surfaces as pyo3's `PanicException`, not an
@@ -153,16 +128,15 @@ A `Decimal[p, s]` or `Currency` input reads a polars Decimal or integer column a
 mantissa at the declared scale: the column is cast to `Decimal(38, s)` (polars rescales half-even,
 and an integer column is whole units) and then to its physical int64. A value that does not fit
 int64 at that scale fails by name: `a value does not fit a Decimal at scale 2 in int64 (at most
-...)`. A float column declared a Decimal is refused. A `missing_as`
-fill on a Decimal input is stored as its int64 too.
+...)`. A float column declared a Decimal is refused. The runner stores a
+`missing_as` fill on a Decimal input as its int64 too (`stored_fill`).
 
 ### Codes and code tables
 
-A CODE column is a dictionary index, and the dictionary it indexes is the one in the Arrow export:
-`ExtractedColumn.categories` holds it in index order (`('web', 'branch')` above). It is not
-`Series.cat.get_categories()`: polars' physical codes are process-global, while its export carries a
-dictionary per batch. A null code takes the fill -1. A `str` input with a string `missing_as` fill
-is refused, since the fill must be an int code.
+A `str` input does not cross the boundary: `plan_column` refuses it before any export. A
+Categorical or Enum column declared `bytes` is cast to String first and read as spans. The shim
+can still read a dictionary-encoded column as CODE indices (-1 for a null), but nothing in the
+engine declares one.
 
 The engine's runners no longer send a semantic `str` input into a kernel as a code. A step reading
 `str` runs in Python, and one reading `Text` gets spans (see [kernel semantics](kernels.md) for the
@@ -185,8 +159,7 @@ hands out comes from a nanoarrow field or accessor; nothing in it decodes an Arr
   It returns the first column that does not match, which `FrameView` turns into an `ArrowKindError`
   naming the column, the Arrow type and the kind.
 - `sm_columns` reads every column of the batch, one column at a time, into one buffer. A null
-  slot never has its value read: it gets the fill (NaN, 0, False, -1 for CODE, a `missing_as`
-  value), the same values the per-row `sm_gather_row` writes.
+  slot never has its value read: it gets its kind's default (NaN, 0, False, -1 for CODE).
 
 <div class="diagram" markdown>
 ![The sm_columns buffer: a header of three int64 rows per column (null count, values offset, in-place address), then the F64, I64, STR, CODE and BOOL regions with n values per column, then one validity row of n bytes per column](../../../assets/diagrams/engine-boundary-buffer.svg)
@@ -220,13 +193,8 @@ per thread and popped while in use.
 
 A STR column comes out of the same call as an `(n, 2)` int64 table of `(address, byte length)`
 pairs into the frame's own string buffers, length -1 for a null. The bytes are never copied, only
-the 16-byte pairs. `FrameView.describe()` shows what nanoarrow saw:
-
-```text
-{'name': 'employer', 'arrow_type': 'string_view', 'storage_type': 'string_view',
- 'kind': 'STR', 'slot': 0, 'offset': 0, 'length': 3, 'null_count': 1, 'has_validity': True,
- 'n_variadic_buffers': 0, 'dictionary_length': None, 'dictionary_storage_type': None}
-```
+the 16-byte pairs. `FrameView.arrow_type("employer")` names the Arrow type nanoarrow saw:
+`'string_view'`, which is how polars exports a String.
 
 The runner builds spans for a `Text` input with `spans()` in `run/representations.py`. Up to 32
 values (one record's run) it encodes each value and points at that `bytes` object's own buffer,
@@ -251,10 +219,10 @@ goes through `extract_frame` as an ordinary column.
 ### Calling the shim from numba
 
 Numba code calls the shim through function addresses passed in as `uint64` arguments
-(`GATHER_ADDR`, `GET_STRING_ADDR`), never as captured constants. A captured symbol address would
-make a `cache=True` kernel uncacheable; an argument keeps it cacheable, which
-`tests/boundary/test_shim.py` checks with a second process. The `load_u8`, `load_i64` and
-`load_f64` intrinsics in `_arrow/intrinsics.py`, which the span overloads, the tree walker, the
+(`GET_STRING_ADDR`), never as captured constants. A captured symbol address would
+make a disk-cached kernel uncacheable; an argument keeps it cacheable, which
+`tests/pipeline/_engine/boundary/test_shim.py` checks with a second process. The `load_u8`, `load_i64` and
+`load_f64` intrinsics in `decikit/types/numba_intrinsics.py`, which the span overloads, the tree walker, the
 table matcher and the expression evaluator use to read memory at an address, follow the same rule.
 
 ## Building the shim
@@ -298,9 +266,8 @@ There is no pure-Python path for the boundary. A machine without a C compiler ge
 `ImportError`: `decikit's compiled Arrow shim could not be loaded on <platform> / <interpreter>
 (<machine>): <cause>. There is no pure-Python path for the data boundary. Install a C compiler (set
 CC to choose one) so the shim is built on first import.` Nothing is re-exported from
-`decikit._engine.boundary`, so importing the package does not build the shim; `extract`,
-`explain_boundary`, `view` and `kernels` need it, while `plan`, `nulls`, `intrinsics` and
-`diagnose()` do not.
+`decikit.pipeline._engine.boundary`, so importing the package does not build the shim; `extract`,
+`view` and `kernels` need it, while `plan`, `intrinsics` and `diagnose()` do not.
 
 The build explains the choice. The package builds with hatchling, which has no
 C-extension support, and a build on first import needs only a compiler, not the CPython headers
@@ -310,7 +277,7 @@ Windows (MSVC) is not supported by the first-import build. Old builds are not re
 cache directory: each source change leaves one `.so` of about 86 KB behind.
 
 The vendored sources are pinned: `vendor/VERSION` names the release and its sha512, and
-`vendor/SHA512SUMS` lists each kept file, which `tests/boundary/test_shim.py` checks against the
+`vendor/SHA512SUMS` lists each kept file, which `tests/pipeline/_engine/boundary/test_shim.py` checks against the
 files and the header's version.
 
 ## One record: `run(record)`
@@ -383,12 +350,12 @@ through `run(record)`.
 
 ## Debugging the boundary
 
-- `explain_boundary(df, inputs)` shows each column's kind, cast and Arrow type, and the reason a
-  column cannot cross, without raising.
-- `FrameView(FramePlan(...)).bind(df).describe()` shows storage type, offset, null count,
-  validity, variadic buffers and dictionary per column.
-- `decikit._engine.boundary._arrow.diagnose()` shows whether the shim loaded, from which file, and
+- `plan_column(name, dtype, kind)` shows the cast a column takes, or raises naming why it cannot
+  cross.
+- `FrameView(FramePlan(...)).bind(df).arrow_type(name)` shows the Arrow type nanoarrow saw, and
+  `child_view(name)` the `ArrowArrayView` the `sm_view_*` accessors read.
+- `decikit.pipeline._engine.boundary._arrow.diagnose()` shows whether the shim loaded, from which file, and
   the vendored nanoarrow pin.
 - A column that is wrong only on a sliced or multi-chunk frame points at offsets: the shim reads
-  each child's own offset, and `tests/boundary/test_boundary_extract.py` pins that fresh, sliced
+  each child's own offset, and `tests/pipeline/_engine/boundary/test_boundary_extract.py` pins that fresh, sliced
   and multi-chunk frames extract identically.

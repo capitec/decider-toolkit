@@ -110,12 +110,16 @@ class SequenceNode(IRNode):
 
 @dataclass(frozen=True, slots=True, eq=False)
 class BranchNode(IRNode):
-    """Runs the arm `condition` picks per row: a bool picks arm 0 (true) or 1, an int picks by index."""
+    """Runs the arm `condition` picks per row: a bool picks arm 0 (true) or 1, an int picks by index.
+
+    `null_arm` is the arm a null condition picks; None makes a null an error.
+    """
 
     origin: Origin
     condition: CallNode
     arms: tuple[IRNode, ...]
     modifies: tuple[str, ...]
+    null_arm: int | None = None
 
     def children(self) -> tuple[IRNode, ...]:
         return (self.condition, *self.arms)
@@ -164,27 +168,10 @@ class ScatterGatherNode(IRNode):
     hoist: tuple[tuple[str, str], ...] = ()  # (param name, child path) so the runner forwards hoisted params
 
     def children(self) -> tuple[IRNode, ...]:
-        if self.accumulate is None:
-            return (self.each,)
-        return (self.each, self.accumulate)
+        return (self.each,) if self.accumulate is None else (self.each, self.accumulate)
 
     def interface(self) -> tuple[set[str], set[str]]:
         return {self.column}, {self.output}
-
-
-@dataclass(frozen=True, slots=True, eq=False)
-class FiniteStateMachineNode(IRNode):
-    """Runs the transition_function to return the index of the child sequence to run. Continues till the transition_function returns < 0."""
-
-    origin: Origin
-    transition_function: CallNode
-    child_sequences: tuple[IRNode, ...]
-
-    def children(self) -> tuple[IRNode, ...]:
-        return (self.transition_function, *self.child_sequences)
-
-    def interface(self) -> tuple[set[str], set[str]]:
-        return _in_order(self.children())
 
 
 def iter_nodes(node: IRNode) -> Iterator[IRNode]:

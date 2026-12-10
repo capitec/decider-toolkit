@@ -153,11 +153,18 @@ class JobProgress(Callback):
 class WriteOutputs(Callback):
     """Writes each scenario's output to `<out_dir>/<scenario>/<batch>.parquet`.
 
-    Read one back with `pl.scan_parquet(f"{out_dir}/baseline/*.parquet")`.
+    A run first deletes the batch files an earlier run left in its scenarios'
+    folders. Read one back with `pl.scan_parquet(f"{out_dir}/baseline/*.parquet")`.
     """
 
     def __init__(self, out_dir: str | Path):
         self.root = Path(out_dir)
+
+    def on_run_start(self, run: Run) -> None:
+        for scenario in run.scenarios:
+            for stale in (self.root / scenario).glob("*.parquet"):
+                if stale.stem.isdigit():
+                    stale.unlink()
 
     def on_batch_end(self, batch: Batch) -> None:
         folder = self.root / batch.scenario

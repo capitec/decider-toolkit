@@ -5,7 +5,7 @@ import inspect
 import warnings
 from typing import Any
 
-from decikit.pipeline.ir import (BranchNode, CallNode, FiniteStateMachineNode, IRNode, LoopNode, ScatterGatherNode, SequenceNode,
+from decikit.pipeline.ir import (BranchNode, CallNode, IRNode, LoopNode, ScatterGatherNode, SequenceNode,
                         iter_nodes, to_ir)
 from decikit.lab._refs import EdgeRef, FlowDescription, FlowRef, StepRef, ValueSlotRef
 from decikit.pipeline._engine.wiring import Plan, resolve
@@ -16,7 +16,6 @@ _NODE_TYPE = {
     BranchNode: "branch",
     LoopNode: "loop",
     ScatterGatherNode: "scatter_gather",
-    FiniteStateMachineNode: "state_machine",
 }
 
 

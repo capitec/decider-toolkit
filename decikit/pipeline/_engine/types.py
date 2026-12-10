@@ -7,7 +7,6 @@ from types import UnionType
 from typing import Annotated, Any, NamedTuple, Union, get_args, get_origin, get_type_hints
 
 import numpy as np
-import typing_extensions as te
 
 from decikit.types.measures import DecimalSpec
 from decikit.types.nested import Columnar
@@ -20,18 +19,6 @@ class Representation(Enum):
     SEMANTIC_STRING = "semantic_string"
     SEMANTIC_BYTES = "semantic_bytes"
     RAW_BYTES = "raw_bytes"
-
-
-class RepresentationKey(NamedTuple):
-    base_type: type
-    raw_annotation: bool
-
-
-REPRESENTATIONS: dict[RepresentationKey, Representation] = {
-    RepresentationKey(str, False): Representation.SEMANTIC_STRING,
-    RepresentationKey(bytes, False): Representation.SEMANTIC_BYTES,
-    RepresentationKey(bytes, True): Representation.RAW_BYTES,
-}
 
 
 def plain_annotation(annotation: Any) -> Any:
@@ -97,36 +84,6 @@ def item_schema(item: Any) -> tuple[tuple[str, Any], ...]:
     return tuple(get_type_hints(item).items())
 
 
-def pydantic_ready(annotation: Any, _seen: tuple = ()) -> Any:
-    """`annotation` with each `typing.TypedDict` in it rebuilt from `typing_extensions`, which pydantic takes on
-    every Python; it refuses `typing`'s before 3.12.
-
-    Examples
-    --------
-    ```python
-    TypeAdapter(list[pydantic_ready(Offer)]).validate_python([{"v": 1.0}])
-    ```
-    """
-    if te.is_typeddict(annotation):
-        if annotation in _seen:  # a TypedDict that holds itself stays as declared
-            return annotation
-        hints = te.get_type_hints(annotation, include_extras=True)
-        ready = {k: pydantic_ready(v, (*_seen, annotation)) for k, v in hints.items()}
-        if type(annotation).__module__ != "typing" and ready == hints:
-            return annotation
-        return te.TypedDict(annotation.__name__, {
-            k: v if get_origin(v) in (te.Required, te.NotRequired) or k in annotation.__required_keys__
-            else te.NotRequired[v] for k, v in ready.items()})
-    args = get_args(annotation)
-    ready = tuple(pydantic_ready(a, _seen) for a in args)
-    if ready == args:
-        return annotation
-    origin = get_origin(annotation)
-    if origin is Annotated:
-        return Annotated[(ready[0], *annotation.__metadata__)]
-    return Union[ready] if origin in (Union, UnionType) else origin[ready if len(ready) > 1 else ready[0]]
-
-
 @annotation_cache
 def is_raw(annotation: Any) -> bool:
     if annotation is Text or get_origin(annotation) is Columnar:
@@ -152,20 +109,14 @@ def raw_base(annotation: Any) -> Any:
 
 
 @annotation_cache
-def representation_key(annotation: Any, *, row: bool = False) -> RepresentationKey:
+def representation_for(annotation: Any, *, row: bool = False) -> Representation:
     args = [arg for arg in get_args(annotation) if arg is not type(None)]
     base = raw_base(args[0]) if len(args) == 1 else raw_base(annotation)
-    raw = is_raw(annotation) or (row and base is bytes)
-    return RepresentationKey(base, raw)
-
-
-@annotation_cache
-def representation_for(annotation: Any, *, row: bool = False) -> Representation:
-    key = representation_key(annotation, row=row)
-    try:
-        return REPRESENTATIONS[key]
-    except KeyError:
-        raise TypeError(f"no representation for {key}") from None
+    if base is bytes:
+        return Representation.RAW_BYTES if row or is_raw(annotation) else Representation.SEMANTIC_BYTES
+    if base is str and not is_raw(annotation):
+        return Representation.SEMANTIC_STRING
+    raise TypeError(f"no representation for {annotation!r}")
 
 
 def cast_values(name: str, value: Any, dtype: np.dtype, n: int) -> tuple[np.ndarray, np.ndarray | None]:

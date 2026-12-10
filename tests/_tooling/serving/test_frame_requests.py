@@ -9,6 +9,7 @@ from decikit.pipeline.steps import flow
 from decikit.types import Columnar, Struct
 from decikit.pipeline.config import JsonFileStore
 from decikit._tooling.serving import RequestHandler
+from decikit.exceptions import DecikitError
 from decikit.analytics.trees import TreeConfig
 
 
@@ -41,13 +42,13 @@ def maybe(accounts: list[Account], bonus: float | None, kind: str) -> str:
     return f"{kind}:{bonus}:{len(accounts)}"
 
 
-def _handler(tmp_path, *steps, sample=None):
+def _handler(tmp_path, *steps, sample=None, engine="fused"):
     store = JsonFileStore(basepath=str(tmp_path / "configs"))
     store.create_version({"params": {}})
     if sample is not None:
         (tmp_path / "sample.json").write_text(json.dumps(sample))
     handler = RequestHandler(store, lambda: flow(*steps, name="f"),
-                             sample_request=None if sample is None else str(tmp_path / "sample.json"))
+                             sample_request=None if sample is None else str(tmp_path / "sample.json"), engine=engine)
     handler.stage()
     handler.activate()
     return handler
@@ -169,3 +170,41 @@ def test_an_array_feeding_a_split_tree_from_not_required_keys_matches_records(tm
     hits = [f"R{k}.hit" for k in range(5)]
     assert len([c for c in handler.module_fn().executable.plan.calls if "part_" in c.node.origin.path]) == 3
     assert [[r[h] for h in hits] for r in _send(handler, rows)] == [[_send(handler, r)[h] for h in hits] for r in rows]
+
+
+def day_month(d: dt.date, ts: dt.datetime) -> float:
+    return d.day * 100.0 + d.month
+
+
+@PYTHON_PATH
+@pytest.mark.parametrize("record", [
+    {"d": "03/04/2026", "ts": "2026-01-15T10:00:00"},
+    {"d": "2026-1-5", "ts": "2026-01-15T10:00:00"},
+    {"d": "2026-01-15", "ts": "2026-01-15T10:00:00Z"},
+    {"d": "2026-01-15", "ts": "2026-01-15T10:00:00+02:00"},
+    {"d": "2026-01-15", "ts": "2026-01-15T10:00:00"},
+    {"d": "2026-01-15", "ts": "2026-01-15 10:00:00+02:00"},
+    {"d": "2026-01-15", "ts": "2026-01-15T10:00:00.1234567Z"},
+    {"d": "2026-01-15", "ts": "2026-13-01T10:00:00"},
+    {"d": "2026-01-15", "ts": "2026-01-15T23:59:60"},
+    {"d": "2026-02-30", "ts": "2026-01-15T10:00:00"},
+])
+def test_an_array_accepts_and_refuses_the_same_date_strings_as_a_record(tmp_path, record):
+    handler = _handler(tmp_path, day_month)
+    outcomes = []
+    for body in (record, [record, record]):
+        try:
+            out = _send(handler, body)
+            outcomes.append(out["day_month"] if isinstance(out, dict) else [r["day_month"] for r in out])
+        except Exception as e:
+            outcomes.append(type(e))
+    single, many = outcomes
+    assert many == ([single] * 2 if isinstance(single, float) else single)
+
+
+@PYTHON_PATH
+def test_an_array_mixing_timestamps_with_and_without_a_zone_is_a_parsing_error(tmp_path):
+    handler = _handler(tmp_path, day_month)
+    rows = [{"d": "2026-01-15", "ts": "2026-01-15T10:00:00"}, {"d": "2026-01-15", "ts": "2026-01-15T10:00:00Z"}]
+    with pytest.raises(DecikitError, match="time zone"):
+        _send(handler, rows)

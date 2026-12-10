@@ -133,7 +133,7 @@ class CheckContext:
         `None` when the run crashes, with the exception in `crash`; the run-error check reports it,
         so checks that need outputs stay quiet.
         """
-        from decikit.pipeline._engine.run import InterpretedEngine
+        from decikit.pipeline import InterpretedEngine
 
         producers = {o.name: n for n in self.nodes if isinstance(n, CallNode) for o in n.outputs or ()}
         try:

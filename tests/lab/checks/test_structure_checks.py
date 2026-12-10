@@ -72,6 +72,22 @@ def test_constant_condition_leaves_an_arm_unreachable():
     assert f.code == "DCD201" and f.detail["index"] == 1 and "term/pick/low" in f.message and f.line
 
 
+def test_an_optional_bool_condition_picks_arms_as_a_bool():
+    def always(x: float) -> bool | None:
+        return True
+
+    @step(output="y")
+    def low(x: float) -> float:
+        return x
+
+    @step(output="y")
+    def high(x: float) -> float:
+        return x + 1
+
+    (f,) = _found(flow(branch(always, high, low, modifies=["y"], name="pick"), name="term"), "unreachable_branch")
+    assert f.detail["index"] == 1 and "term/pick/low" in f.message
+
+
 def test_a_condition_that_depends_on_data_keeps_both_arms():
     def big(x: float) -> bool:
         return x > 5
@@ -117,6 +133,13 @@ def test_a_tree_branch_no_input_can_take_is_reported():
     (f,) = _found(flow(tree, name="term"), "unreachable_branch")
     assert (f.code, f.detail["tree_node"], f.detail["branch"]) == ("DCD201", "n2", 0)
     assert f.step.path == "term/t"
+
+
+def test_a_tree_with_path_columns_still_has_its_branches_checked():
+    pytest.importorskip("z3")
+    tree = _tree((_gt(5), 1, (_gt(10), 1, 0))).model_copy(update={"path_columns": lambda route, tree: {"why": "x"}})
+    (f,) = _found(flow(tree, name="term"), "unreachable_branch")
+    assert (f.detail["tree_node"], f.detail["branch"]) == ("n2", 0)
 
 
 def test_a_tree_whose_branches_all_matter_is_quiet():
@@ -345,3 +368,20 @@ def test_structure_checks_are_in_standard_and_suppressible_by_code():
     (f,) = [f for f in report.findings if f.code == "DCD204"]
     assert f.suppressed is not None
     assert not [f for f in report.findings if f.code == "DCD403"]
+
+
+def test_an_overlap_example_is_one_the_named_row_wins():
+    pytest.importorskip("z3")
+    rows = [{"lo": 0.0, "hi": 10.0, "band": "a"}, {"lo": 5.0, "hi": 15.0, "band": "b"},
+            {"lo": 8.0, "hi": 20.0, "band": "c"}]
+    table = DecisionTableConfig.load({
+        "type": "decision_table", "name": "bands", "columns": {"lo": "Float64", "hi": "Float64", "band": "String"},
+        "rows": rows, "outputs": ["band"], "default": None,
+        "expression": {"type": "between", "variable": "score", "lower_bound_column": "lo",
+                       "upper_bound_column": "hi", "allow_gaps": True}})
+    overlaps = [f for f in checks.run(flow(table, name="term"), ["unreachable_branch"]).findings
+                if f.code == "DCD207"]
+    assert overlaps
+    for f in overlaps:
+        winner = table.run(pl.DataFrame({"score": [f.detail["example"]["score"]]}))["band"][0]
+        assert winner == rows[f.detail["rows"][0]]["band"]

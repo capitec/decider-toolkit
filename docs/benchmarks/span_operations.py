@@ -12,8 +12,8 @@ import numpy as np
 import polars as pl
 
 from decikit.pipeline import flow, param
-from decikit.ops import Text
-from decikit._engine import FusedEngine
+from decikit.types import Text
+from decikit.pipeline._engine import FusedEngine
 
 N = 200_000
 CALLS = 3000

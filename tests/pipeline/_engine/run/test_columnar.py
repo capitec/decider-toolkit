@@ -248,7 +248,7 @@ def first_price(items: Columnar[Item]) -> float:
 
 
 def test_a_null_list_is_required_like_any_other_input():
-    from decikit.pipeline._engine.boundary.nulls import MissingInputError
+    from decikit.exceptions import MissingInputError
 
     exe = SteppedEngine().bind(flow(total, name="p"))
     with pytest.raises(MissingInputError, match="'items'"):
@@ -396,3 +396,18 @@ def test_rows_keeps_its_representation_when_the_step_runs_in_python():
     with pytest.warns(FallbackWarning, match="runs in Python"):
         out = assert_equivalent(flow(bundle_count, name="p"), FRAME)
     assert out["bundle_count"].to_list() == [2.0, 1.0, 0.0]
+
+
+@pytest.mark.parametrize("engine", ["stepped", "fused"])
+def test_repeated_runs_release_their_arrow_frames(engine):
+    from decikit.pipeline._engine.boundary._arrow.view import FrameView
+
+    exe = flow(total, name="p").compile(engine)
+    frame = _wide(ARROW_ROWS + 4)
+    exe.run(frame)
+    gc.collect()
+    before = sum(type(o) is FrameView for o in gc.get_objects())
+    for _ in range(10):
+        exe.run(frame)
+    gc.collect()
+    assert sum(type(o) is FrameView for o in gc.get_objects()) - before <= 1

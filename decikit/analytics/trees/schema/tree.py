@@ -10,7 +10,7 @@ from decikit.types._serde.schema import ExplicitType, handle_type
 from decikit.analytics.trees.schema.conditions import SchemaModel
 from decikit.analytics.trees.schema.nodes import NodeData, arity
 from decikit.analytics.trees.schema._output_types import LISTS, resolve
-from decikit.pipeline.steps._values import ParamRef
+from decikit.pipeline.steps import ParamRef
 
 __all__ = [
     "Node",

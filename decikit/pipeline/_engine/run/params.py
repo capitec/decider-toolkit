@@ -3,8 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
-# check_namespaces is re-exported: it lives with the rest of params validation.
-from decikit.pipeline._engine.params import NodeParams, ParamsCache, Status, bundle_class, check_namespaces, document_key  # noqa: F401
+from decikit.pipeline._engine.params import NodeParams, ParamsCache, bundle_class, document_key
 
 _NO_PARAMS = bundle_class(())()
 _EMPTY_KEY = document_key({})
@@ -55,7 +54,7 @@ class RunParams:
         self.nodes = nodes
         self.lazy = lazy
         self.doc = doc
-        self.key = cache.key(doc) if doc else _EMPTY_KEY
+        self.key = _EMPTY_KEY if isinstance(doc, Mapping) and not doc else cache.key(doc)
         self.cache = cache
         self.report = RunReport()
 
@@ -64,12 +63,12 @@ class RunParams:
         node = self.nodes.get(call_id)
         if node is None:
             return _NO_PARAMS
-        fresh = self.cache.status(self.key, node.path) is Status.UNKNOWN
+        fresh = self.cache.get(self.key, node.path) is None
         result = self.cache.validate(self.key, self.doc, node)
         if fresh:
             self.report.validated.append(node.path)
             self.report.warnings += result.warnings
-        if result.status is Status.INVALID:
+        if result.errors:
             self.report.invalid.append(node.path)
         return result.check(rows=rows).bundle
 

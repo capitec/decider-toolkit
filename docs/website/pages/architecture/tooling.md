@@ -56,10 +56,10 @@ Commands:
   build       Stage config VERSION (default: the latest) exactly as...
   check       Run the checks over the pipeline ENTRY (module:factory);...
   diff        Compare the pipeline ENTRY (module:factory) at git...
-  experiment  Run experiments.
   guide       Print the getting-started guide: concepts, examples,...
   ids         Add durable `id=` tokens to every step and named flow...
   mcp         Serve the FastMCP server over stdio for an MCP host (e.g.
+  run         Score every file under s3 SOURCE with the pipeline and write...
   serve       Serve the latest config version: POST /invocations, GET /ping.
   template    Write a starter project called NAME into DIRECTORY...
 ```
@@ -98,9 +98,9 @@ sequenceDiagram
 
 Prints `decikit/GUIDE.md`, the single user guide that ships inside the wheel. Every Python block in it runs in `tests/test_guide.py`, so it cannot drift from the API.
 
-### `template NAME [DIRECTORY]`
+### `template NAME [DIRECTORY] [--src]`
 
-Copies every file under `decikit/_tooling/cli/templates/` into `DIRECTORY` (default `./NAME`), replacing `{{name}}` in paths and contents with the package name. The name is sanitised first (`re.sub(r"\W+", "_", name).strip("_")`) and must then be a Python identifier, else `ClickException: 'NAME' can't name a Python package; start it with a letter, e.g. 'fraud_rules'`. A non-empty target directory is refused. The `.env` file is stored in the package as `env` and renamed on copy, because `.gitignore` (and so the wheel build) skips files named `.env`.
+Copies every file under `decikit/_tooling/cli/templates/` into `DIRECTORY` (default `./NAME`), replacing `{{name}}` in paths and contents with the package name. With a `DIRECTORY` the package takes the directory's name, so the generated imports resolve from where the project sits. The name is sanitised first (`re.sub(r"\W+", "_", name).strip("_")`) and must then be a Python identifier, else `ClickException: 'NAME' can't name a Python package; start it with a letter, e.g. 'fraud_rules'`. With `--src` the package files (`__init__.py`, `pipeline.py`, `inference.py`) go to `src/NAME/`, `conftest.py` is left out, and `pyproject.toml` is added (`uv_build` backend, `decikit[serve-starlette]` dependency, `pythonpath = ["src"]` for pytest); everything else stays in the project root, which is where the commands run. `build`, `serve` and `mcp` add `./src` to `sys.path` when it exists. A non-empty target directory is refused. The `.env` file is stored in the package as `env` and renamed on copy, because `.gitignore` (and so the wheel build) skips files named `.env`.
 
 ```text
 $ decikit template loan_check
@@ -261,7 +261,7 @@ The module docstrings describe a capability policy with three classes of data:
 2. Raw record and trace data is off by default. `raw_record` and `raw_trace` check `policy.raw` first and return ``{"redacted": "raw data disabled: start `decikit mcp` with --raw (or DECIKIT_MCP_RAW=1) to return it"}`` when it is off. They never return a made-up value in place of the real one.
 3. Actions that run code or write files carry the MCP annotation `destructiveHint: True`. Confirmation is the client's job: the host asks the user before calling the tool, and the server does not ask again.
 
-`run_summary` runs the flow but is ungated because it returns only per-output value counts, never a record:
+`run_summary` runs the flow but is ungated because it returns only per-output value counts, never a record. An output with more than 20 distinct values (a score, an amount) is summarised as one `{"distinct", "count", "min", "max"}` entry (`min`/`max` only for numbers and dates) instead of listing its values:
 
 ```text
 {"entry": "loan:pipeline", "rows": 2, "outputs": {"affordable": [{"value": true, "count": 2}],
@@ -295,7 +295,7 @@ Every structural tool starts from `describe(import_flow(entry))`, which returns 
 - `inspect_step(entry, path)` resolves one node with `resolve_step(desc, StepRef(path=path))` and adds `edges_in`, `edges_out` and the node's file and line from `source_location`.
 - `lineage(entry, name)` lists the slots for `name`, their paths as writers and the targets of data edges carrying `name` as readers.
 - `source_context(entry, path)` adds up to eleven lines of source around the step.
-- `discover_flows(root)` walks `*.py` files (skipping `.git`, virtualenvs, `node_modules`, caches, `dist`, `build` and dot-directories), keeps those with a top-level assignment or a `def build`, imports each with the bridge's `load_module` and lists its pipelines with the bridge's `find_pipelines`. A file that fails to import is reported with its error instead of being skipped.
+- `discover_flows(root)` walks `*.py` files (skipping `.git`, virtualenvs, `node_modules`, caches, `dist`, `build` and dot-directories), keeps those with a top-level assignment or a `def build`, imports each with the bridge's `load_module` and lists its pipelines with the bridge's `find_pipelines`. A file inside a package is named by its dotted module (`pkg.pipeline:build`); a file outside one by its absolute path (`/ws/alpha/pipeline.py:build`), so two projects that each hold a `pipeline.py` keep distinct entries. A file that fails to import is reported with its error instead of being skipped.
 
 `lineage` on the loan example, which has a `term_cap` value written at five places:
 

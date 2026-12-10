@@ -6,9 +6,7 @@ from typing import Any
 
 import polars as pl
 
-from decikit.pipeline._engine.ir.decls import base_annotation
-from decikit.pipeline._engine.run.state import declared_dtype
-from decikit.pipeline._engine.types import item_schema
+from decikit.pipeline._engine.run.state import annotated_dtype
 from decikit.pipeline._engine.wiring.plan import NodeVersion, ScatterGather
 from decikit.exceptions import EngineError
 
@@ -49,40 +47,30 @@ def version_dtype(v: NodeVersion, gathers: dict, known: dict, schema: Any) -> pl
     return annotated_dtype(v.annotation)
 
 
-def annotated_dtype(annotation: Any) -> Any:
-    if isinstance(annotation, pl.DataType) or (isinstance(annotation, type) and issubclass(annotation, pl.DataType)):
-        return annotation
-    t = base_annotation(annotation)
-    if typing.is_typeddict(t):
-        fields = {name: annotated_dtype(ft) for name, ft in item_schema(t)}
-        return None if None in fields.values() else pl.Struct(fields)
-    if typing.get_origin(t) is list and (inner := annotated_dtype(typing.get_args(t)[0])) is not None:
-        return pl.List(inner)
-    return declared_dtype(annotation)
-
-
 def named(annotation: Any) -> str:
     # `list[dict].__name__` is "list".
     return str(annotation) if typing.get_args(annotation) else getattr(annotation, "__name__", str(annotation))
 
 
-def fitted(s: pl.Series, dtype: pl.DataType) -> pl.Series:
-    """`s` cast to `dtype` when that only adds null fields, reorders fields or widens values; else `s` itself."""
-    if s.dtype == dtype or not _within(s.dtype, dtype):
+def fitted(s: pl.Series, dtype: pl.DataType, exact: bool = False) -> pl.Series | None:
+    """`s` cast to `dtype` if that only widens values and, unless `exact`, adds null fields or reorders them."""
+    if s.dtype == dtype:
         return s
+    if not _within(s.dtype, dtype, exact):
+        return None
     # polars casts a struct by field name, and a float to an int by truncation; casting back shows any loss.
     cast = s.cast(dtype, strict=False)
-    return cast if cast.cast(s.dtype, strict=False).equals(s) else s
+    return cast if cast.cast(s.dtype, strict=False).equals(s) else None
 
 
-def _within(got: pl.DataType, want: pl.DataType) -> bool:
+def _within(got: pl.DataType, want: pl.DataType, exact: bool) -> bool:
     if got == pl.Null:
         return True
     if isinstance(want, pl.Struct):
         fields = {f.name: f.dtype for f in want.fields}
-        return isinstance(got, pl.Struct) and all(f.name in fields and _within(f.dtype, fields[f.name])
-                                                  for f in got.fields)
+        return (isinstance(got, pl.Struct) and (not exact or [f.name for f in got.fields] == list(fields))
+                and all(f.name in fields and _within(f.dtype, fields[f.name], exact) for f in got.fields))
     if isinstance(want, (pl.List, pl.Array)):
-        return isinstance(got, (pl.List, pl.Array)) and _within(got.inner, want.inner)
+        return isinstance(got, (pl.List, pl.Array)) and _within(got.inner, want.inner, exact)
     # A cast between time zones keeps the instant but not the wall clock a reader sees.
     return not got.is_nested() and getattr(got, "time_zone", None) == getattr(want, "time_zone", None)

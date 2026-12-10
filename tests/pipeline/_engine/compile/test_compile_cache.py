@@ -199,8 +199,9 @@ _STEP = "def half(x: float) -> float:\n    return round(x * 0.5, 1)\n"
 _CHILD = """
 import json, sys
 import step
+import decikit.pipeline._engine.compile.disk_cache as disk_cache
 import decikit.pipeline._engine.compile.njit as njit
-njit.SALT = sys.argv[1]
+disk_cache.SALT = sys.argv[1]
 _, kernel = njit.jit(step.half)
 print(json.dumps([kernel(3.0), len(kernel.stats.cache_hits), len(kernel.stats.cache_misses)]))
 """
@@ -346,3 +347,22 @@ def test_an_unreadable_disk_cache_index_is_a_miss_and_is_rewritten(tmp_path):
     index.write_bytes(stale)
     run()
     assert index.read_bytes() != stale
+
+
+def test_a_shared_kernels_cache_is_keyed_by_the_files_it_compiles_from(tmp_path, monkeypatch):
+    from decikit.analytics.tables._matcher import match
+    from decikit.analytics.trees._walker import walk
+    from decikit.pipeline._engine.compile import disk_cache
+
+    assert set(match._cache._sources) == {"analytics/tables", "analytics/trees", "pipeline/steps/expr"}
+    assert set(walk._cache._sources) == {"analytics/trees", "pipeline/steps/expr"}
+    (tmp_path / "decikit/kernels").mkdir(parents=True)
+    helper = tmp_path / "decikit/kernels/helper.py"
+    helper.write_text("A = 1\n")
+    monkeypatch.setattr(disk_cache, "__file__", str(tmp_path / "decikit/pipeline/_engine/compile/disk_cache.py"))
+    disk_cache._digest.cache_clear()
+    before = disk_cache._digest(("kernels",))
+    helper.write_text("A = 2\n")
+    disk_cache._digest.cache_clear()
+    assert disk_cache._digest(("kernels",)) != before != ""
+    disk_cache._digest.cache_clear()

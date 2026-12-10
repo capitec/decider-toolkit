@@ -17,10 +17,10 @@ import numpy as np
 import polars as pl
 
 from decikit.types.text._numba import SPAN_DTYPE, span_array, spans_of
+from decikit.pipeline._engine.boundary.whole import int64_array
 from decikit.pipeline._engine.concurrency import Cache, once
+from decikit.pipeline._engine.compile.structs import Schema
 from decikit.pipeline._engine.ir.decls import NullPolicy, base_annotation
-
-Schema = tuple[tuple[str, Any], ...]
 
 # Above this, reading the Arrow buffers beats iterating the Python values; below it the export
 # costs more than it saves.
@@ -202,11 +202,15 @@ NULL_FLOAT = "`float | None` to read a null as NaN"
 NULL_STR = "`str | None` to read a null as a null span"
 
 
+def item_at(at: int, starts) -> str:
+    row = bisect_right(starts, at) - 1
+    return f"item {at - starts[row]} of row {row}"
+
+
 def null_item(name: str, at: int, starts, optional: str = NULL_FLOAT) -> ValueError:
     """The error for a null in `Item` field `name`, at flat item index `at`."""
-    row = bisect_right(starts, at) - 1
     return ValueError(
-        f"'{name}' is null in item {at - starts[row]} of row {row}; a Columnar[Item] field cannot hold a "
+        f"'{name}' is null in {item_at(at, starts)}; a Columnar[Item] field cannot hold a "
         f"null. Declare it {optional}, or fill the column in the frame.")
 
 
@@ -225,4 +229,6 @@ def _flat(values: np.ndarray, name: str, dtype: np.dtype, optional: bool) -> np.
     # tenth of a microsecond on one row, where `np.isnan(...).any()` costs four.
     if not optional and None in items:
         raise null_item(name, items.index(None), item_starts(values))
+    if dtype == np.int64:
+        return int64_array(items, lambda k: f"field '{name}' in {item_at(k, item_starts(values))}")
     return np.fromiter(items, dtype, len(items))

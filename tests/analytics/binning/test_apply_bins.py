@@ -1,5 +1,6 @@
 """`apply_bins` maps values to the WOE, label or index of their bin, the same for every input type and as a step."""
 import math
+import re
 
 import pandas as pd
 import polars as pl
@@ -7,7 +8,7 @@ import pytest
 
 from decikit.analytics.binning import apply_bins
 from decikit.pipeline.steps.scorecard import BinsStep
-from decikit.types.bins import Bins
+from decikit.types.bins import Bin, Bins
 from tests.testing import Parameters, TestCase
 
 BINS = Bins.from_cuts([600, 650], special_values=[-999], feature="score").with_woe([-1.0, 0.0, 1.0, 2.0, 3.0])
@@ -65,6 +66,27 @@ def test_nan_is_missing():
     assert apply_bins(pd.Series([math.nan], name="score"), BINS).tolist() == [3.0]
 
 
+def test_nan_without_a_missing_bin_is_null_and_nan_handling_error_raises():
+    bins = Bins(feature="score", bins=[{"upper_bound": 600}, {"lower_bound": 600}]).with_woe([-1.0, 1.0])
+
+    assert apply_bins(pl.Series("score", [math.nan, 700.0, None]), bins).to_list() == [None, 1.0, None]
+    with pytest.raises(Exception, match="'score' holds a NaN"):
+        apply_bins(pl.Series("score", [700.0, math.nan]), BINS, nan_handling="error")
+    with pytest.raises(ValueError, match="NaN"):
+        apply_bins(math.nan, BINS, nan_handling="error")
+    assert apply_bins(None, BINS, nan_handling="error") == 3.0
+
+
+def test_the_bins_step_gives_apply_bins_answers_for_nan():
+    df = pl.DataFrame({"score": [550.0, math.nan, None, 700.0]})
+
+    for to in ("woe", "index"):
+        step = apply_bins.bind(bins=BINS, to=to).run(df)[f"score_{to}"].to_list()
+        assert step == pytest.approx(df.select(apply_bins(pl.col("score"), BINS, to=to))["score"].to_list())
+    with pytest.raises(ValueError, match="input 'score' is NaN"):
+        apply_bins.bind(bins=BINS, nan_handling="error").run(df)
+
+
 def test_left_closed_bins_put_the_edge_in_the_upper_bin():
     bins = Bins.from_cuts([600], closed="left").with_woe([1.0, 2.0, 0.0])
 
@@ -88,6 +110,16 @@ def test_pandas_keeps_name_and_index():
 def test_woe_needs_fitted_bins():
     with pytest.raises(ValueError, match="have no WOE"):
         apply_bins(pl.Series("x", [1]), Bins.from_cuts([0]))
+
+
+def test_the_unfitted_woe_error_names_each_bin_by_its_label():
+    bins = Bins(feature="age", bins=[Bin(upper_bound=25), Bin(lower_bound=25)])
+    named = re.escape("bins ['(-inf, 25]', '(25, inf]'] have no WOE")
+
+    with pytest.raises(ValueError, match=named):
+        apply_bins(pl.Series("age", [1.0]), bins)
+    with pytest.raises(ValueError, match=named):
+        BinsStep.from_bins(bins)
 
 
 def test_bind_makes_a_bins_step_that_matches_the_expression():

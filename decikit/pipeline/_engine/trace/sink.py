@@ -13,46 +13,33 @@ PII-bearing capture on.
 """
 from __future__ import annotations
 
-from typing import Protocol, Sequence
+from math import floor
+from typing import Any, Callable, Sequence
 
 import numpy as np
 
-from decikit.pipeline._engine.trace.envelope import SCHEMA_VERSION, Kind, StepTable, TraceEvent, decode
+from decikit.pipeline._engine.ir.origin import Origin
+from decikit.pipeline._engine.trace.envelope import SCHEMA_VERSION, Kind, TraceEvent, decode
 
 
 class TraceLossError(RuntimeError):
     """A kernel emitted fewer trace events than its program declares: evidence was dropped."""
 
 
-class Adapter(Protocol):
-    """What a `TraceSink` hands decoded events to.
+Adapter = Callable[[Sequence[TraceEvent]], None]
+"""What a `TraceSink` hands decoded events to: any callable taking a sequence of events.
 
-    Called synchronously on the request path (conservation runs there too),
-    but a client may enqueue the events and deliver them on another thread or
-    process. It must not raise for the run to go on; an exception is counted
-    in the sink's manifest and the run proceeds.
-    """
+Called synchronously on the request path; it may enqueue the events and deliver
+them from another thread or process. An exception is counted in `status()` as
+`failed` and the run goes on.
 
-    def accept(self, events: Sequence[TraceEvent]) -> None: ...
-
-
-class PassThroughAdapter:
-    """Collects every event it receives, for inspection; a named pass-through.
-
-    Examples
-    --------
-    ```python
-    adapter = PassThroughAdapter()
-    exe.run(df, trace=TraceSink(adapter))
-    adapter.events[0].kind
-    ```
-    """
-
-    def __init__(self) -> None:
-        self.events: list[TraceEvent] = []
-
-    def accept(self, events: Sequence[TraceEvent]) -> None:
-        self.events.extend(events)
+Examples
+--------
+```python
+exported = []
+exe.run(df, trace=TraceSink(exported.extend))
+```
+"""
 
 
 class TraceSink:
@@ -66,18 +53,21 @@ class TraceSink:
     Parameters
     ----------
     adapter : Adapter | None
-        an `Adapter` that also receives each event (to transform,
+        a callable that also receives each event (to transform,
         redact, enrich or export); the sink always retains events for
         inspection, so leaving it unset is a pass-through.
     max_events : int | None
-        drop events past this many (reported as `dropped`), so a
+        retain at most this many events, whether or not the adapter
+        accepts them; the rest are reported as `dropped`, so a
         high-volume batch run cannot grow unbounded.
     sample_rate : float
-        keep this fraction of events (a deterministic 1-in-N
-        sample), for batch runs where full capture is not wanted.
+        keep this fraction of events, evenly spread and
+        deterministic (0.25 keeps every 4th, 0.75 keeps 3 of every 4), for
+        batch runs where full capture is not wanted.
     strict : bool
         raise `TraceLossError` when a kernel emits fewer events than it
-        declared (conservation); when false, count it as `dropped` instead.
+        declared (conservation); when false, count the missing ones as
+        `dropped` and keep the rest.
 
     Examples
     --------
@@ -92,32 +82,32 @@ class TraceSink:
                  sample_rate: float = 1.0, strict: bool = True):
         if not 0.0 < sample_rate <= 1.0:
             raise ValueError(f"sample_rate must be in (0, 1], not {sample_rate!r}")
+        if adapter is not None and not callable(adapter):
+            raise TypeError(f"adapter must be a callable taking a sequence of events, such as obj.accept, "
+                            f"not a {type(adapter).__name__}")
         self.adapter = adapter
         self.max_events = max_events
         self.sample_rate = sample_rate
         self.strict = strict
         self._events: list[TraceEvent] = []
         self._seen = 0
-        self._delivered = 0
         self._dropped = 0
         self._failed = 0
-        self._errors = 0
 
     def emit(self, kind: Kind, origin, *, step: int = 0, arm: int | None = None,
-             iteration: int | None = None, record: int | None = None,
-             value: int | float | None = None) -> None:
-        """Record one driver-emitted event (a Python step, a frame step, an override)."""
-        self._append(TraceEvent(SCHEMA_VERSION, kind, step, origin, arm, iteration, record, value))
+             iteration: int | None = None, record: int | None = None) -> None:
+        """Record one driver-emitted event (a Python step, a branch arm, a loop iteration, a frame step)."""
+        self._append(TraceEvent(SCHEMA_VERSION, kind, step, origin, arm, iteration, record))
 
-    def drain_kernel(self, headers: np.ndarray, offsets: np.ndarray, table: StepTable,
-                     written: int, expected: int | None = None) -> None:
+    def drain_kernel(self, headers: np.ndarray, offsets: np.ndarray, table: tuple[Origin, ...],
+                     written: int, expected: int | None = None, record_of: np.ndarray | None = None) -> None:
         """Decode a kernel's raw events, verify conservation, and hand them to the adapter.
 
         `headers` is the kernel's int64 buffer; `offsets[i]` is the cursor at
         the end of row `i`, so each event resolves to the record it belongs to.
         Conservation runs before the adapter: if `expected` is set and `written`
         falls short, evidence was dropped and (when `strict`) this raises rather
-        than let redaction downstream hide it.
+        than let redaction downstream hide it. `record_of[i]`, when given, is the record row `i` stands for.
         """
         if expected is not None and written != expected:
             self._dropped += max(0, expected - written)
@@ -125,7 +115,6 @@ class TraceSink:
                 raise TraceLossError(
                     f"trace conservation failed: {written} of {expected} declared events were captured; "
                     "an optimisation dropped a trace point")
-            return
         if written == 0:
             return
         records = np.empty(written, np.int64)
@@ -134,6 +123,8 @@ class TraceSink:
             hi = int(hi)
             records[prev:hi] = i
             prev = hi
+        if record_of is not None:
+            records = record_of[records]
         for event in decode(headers[:written], table, records):
             self._append(event)
 
@@ -143,24 +134,37 @@ class TraceSink:
 
     def status(self) -> dict[str, int]:
         """Delivery and loss counters: `{delivered, dropped, failed, errors}`."""
-        return {"delivered": self._delivered, "dropped": self._dropped,
-                "failed": self._failed, "errors": self._errors}
+        return {"delivered": len(self._events) - self._failed, "dropped": self._dropped,
+                "failed": self._failed, "errors": self._failed}
 
     def _append(self, event: TraceEvent) -> None:
         self._seen += 1
-        if self.sample_rate < 1.0 and self._seen % max(1, round(1 / self.sample_rate)) != 0:
+        if self.sample_rate < 1.0 and floor(self._seen * self.sample_rate) == floor((self._seen - 1) * self.sample_rate):
             self._dropped += 1
             return
-        if self.max_events is not None and self._delivered >= self.max_events:
+        if self.max_events is not None and len(self._events) >= self.max_events:
             self._dropped += 1
             return
         self._events.append(event)
         if self.adapter is None:
-            self._delivered += 1
             return
         try:
-            self.adapter.accept((event,))
-            self._delivered += 1
+            self.adapter((event,))
         except Exception:
             self._failed += 1
-            self._errors += 1
+
+
+class ByRecord:
+    # A sink seen from inside an `each` body: its rows are items, and an event belongs to the item's record.
+    __slots__ = ("sink", "record_of")
+
+    def __init__(self, sink: Any, record_of: np.ndarray):
+        self.sink = sink
+        self.record_of = record_of
+
+    def emit(self, *args: Any, record: int, **kwargs: Any) -> None:
+        self.sink.emit(*args, record=int(self.record_of[record]), **kwargs)
+
+    def drain_kernel(self, headers, offsets, table, written, expected=None, record_of=None) -> None:
+        mapped = self.record_of if record_of is None else self.record_of[record_of]
+        self.sink.drain_kernel(headers, offsets, table, written, expected, mapped)

@@ -68,9 +68,9 @@ class Spec(NamedTuple):
     args: tuple
     dtypes: tuple[np.dtype, ...]
     unpack: bool
-    nullable: tuple[bool, ...] = ()
-    structs: tuple[bool, ...] = ()
-    scales: tuple[int | None, ...] = ()
+    nullable: tuple[bool, ...]
+    structs: tuple[bool, ...]
+    scales: tuple[int | None, ...]
 
 
 class Fork(NamedTuple):
@@ -136,20 +136,21 @@ def fused_kernel(program: tuple, outputs: tuple[tuple, ...], variables: tuple[np
     Examples
     --------
     ```python
-    kernel = fused_kernel((Spec(key, fn, (("col", 0),), (np.dtype("f8"),), False),), (("res", 0, 0),))
+    kernel = fused_kernel((Spec(key, fn, (("col", 0),), (np.dtype("f8"),), False, (False,), (False,), (None,)),),
+                          (("res", 0, 0),))
     kernel(n, (x,), (), (), (), (), (out,))
     ```
     """
-    trace = trace_refs is not None
-    key = (_key(program), outputs, variables, trace, trace_refs)
-    return once(_KERNELS, key, lambda: _build_kernel(program, outputs, variables, trace, trace_refs))
+    # A program holds each call's dispatcher, which `jit` shares by content, so equal programs are equal keys.
+    key = (program, outputs, variables, trace_refs)
+    return once(_KERNELS, key, lambda: _build_kernel(program, outputs, variables, trace_refs))
 
 
 def _build_kernel(program: tuple, outputs: tuple[tuple, ...], variables: tuple[np.dtype, ...],
-                  trace: bool, trace_refs: tuple[int, ...] | None) -> Callable:
-    body = _row_body(program, outputs, variables, trace, trace_refs)
+                  trace_refs: tuple[int, ...] | None) -> Callable:
+    body = _row_body(program, outputs, variables, trace_refs)
 
-    if trace:
+    if trace_refs is not None:
 
         def run(n, cols, valids, params, flats, sinks, outs, header, cursor, offsets):
             for i in range(n):
@@ -164,27 +165,16 @@ def _build_kernel(program: tuple, outputs: tuple[tuple, ...], variables: tuple[n
     return njit(nogil=True)(run)
 
 
-def _key(program: tuple) -> tuple:
-    out = []
-    for x in program:
-        if isinstance(x, Spec):
-            out.append((x.key, x.args, x.dtypes, x.unpack, x.nullable, x.structs, x.scales))
-        elif isinstance(x, Fork):
-            out.append(("fork", x.test, tuple(_key(a) for a in x.arms), x.merges))
-        else:
-            out.append(("repeat", x.carries, _key(x.condition), x.test, _key(x.body), x.updates, x.max_iterations))
-    return tuple(out)
-
-
 def _row_body(program: tuple, outputs: tuple[tuple, ...], variables: tuple[np.dtype, ...],
-              trace: bool = False, trace_refs: tuple[int, ...] = ()) -> Any:
+              trace_refs: tuple[int, ...] | None = None) -> Any:
     # Lowered straight to IR: each call goes through the same
     # get_call_type/get_function/cast sequence numba uses for a direct call in
     # jitted source, and results stay SSA values for the calls after it.
     # Forks and loops are plain LLVM blocks; values crossing them live in
-    # stack slots, which LLVM promotes back to registers. With `trace`, each
+    # stack slots, which LLVM promotes back to registers. With `trace_refs`, each
     # call also writes one `Kind.STEP` event into `header` (its ref in
     # `trace_refs`, its arm/iteration context) and advances `cursor`.
+    trace = trace_refs is not None
     i64 = types.int64
     ip = types.intp
 
@@ -193,11 +183,9 @@ def _row_body(program: tuple, outputs: tuple[tuple, ...], variables: tuple[np.dt
         # intrinsics, so it reads the types from the signature, not from a
         # typing function's parameters.
         cols, valids, params, flats, sinks, outs, i = sig.args[:7]
-        header = sig.args[7] if trace else None
-        cursor = sig.args[8] if trace else None
+        header, cursor = sig.args[7:9] if trace else (None, None)
         cols_v, valids_v, params_v, flats_v, sinks_v, outs_v, i_v = args[:7]
-        header_v = args[7] if trace else None
-        cursor_v = args[8] if trace else None
+        header_v, cursor_v = args[7:9] if trace else (None, None)
         results: list[list[tuple[Any, Any]]] = []
         vtypes = [from_dtype(d) for d in variables]
         # A record scalar is a pointer to its bytes; a carried record's slot holds the bytes so
@@ -218,6 +206,9 @@ def _row_body(program: tuple, outputs: tuple[tuple, ...], variables: tuple[np.dt
             getitem = context.get_function(operator.getitem, signature(arr.dtype, arr, i))
             return getitem(builder, (builder.extract_value(tup_v, j), i_v)), arr.dtype
 
+        # Slices a call's loads made: each holds a reference to its flat array, released after the call.
+        owned: list[tuple[Any, Any]] = []
+
         def rag(schema, base):
             # Row i's items: each flat field array sliced `lo[i]:hi[i]`. The field types come
             # from the arrays themselves, never from a probe: read straight out of Arrow they
@@ -229,7 +220,9 @@ def _row_body(program: tuple, outputs: tuple[tuple, ...], variables: tuple[np.dt
             views = [context.compile_internal(builder, _slice, signature(at, at, index, index),
                                               [builder.extract_value(flats_v, base + 2 + k), lo, hi])
                      for k, at in enumerate(fields)]
-            return context.make_tuple(builder, ty, views), ty
+            made = context.make_tuple(builder, ty, views)
+            owned.append((ty, made))
+            return made, ty
 
         def load(src):
             kind = src[0]
@@ -341,12 +334,13 @@ def _row_body(program: tuple, outputs: tuple[tuple, ...], variables: tuple[np.dt
             call_sig = fnty.get_call_type(context.typing_context, tuple(t for _, t in loaded), {})
             impl = context.get_function(fnty, call_sig)
             res = impl(builder, [context.cast(builder, v, t, want) for (v, t), want in zip(loaded, call_sig.args)])
+            for ty, made in owned:
+                context.nrt.decref(builder, ty, made)
+            owned.clear()
             rt = call_sig.return_type
             parts = ([(builder.extract_value(res, k), rt.types[k]) for k in range(len(spec.dtypes))]
                      if spec.unpack else [(res, rt)])
-            nullable = spec.nullable or (False,) * len(spec.dtypes)
-            structs = spec.structs or (False,) * len(spec.dtypes)
-            wants = [types.Optional(from_dtype(d)) if o else from_dtype(d) for d, o in zip(spec.dtypes, nullable)]
+            wants = [types.Optional(from_dtype(d)) if o else from_dtype(d) for d, o in zip(spec.dtypes, spec.nullable)]
             for k, scale in enumerate(spec.scales):
                 if scale is not None:
                     parts[k] = stored(parts[k], scale)
@@ -363,7 +357,7 @@ def _row_body(program: tuple, outputs: tuple[tuple, ...], variables: tuple[np.dt
                 return v, w
 
             results.append([struct_value(v, t, w) if f else (_cast(context, builder, v, t, w), w)
-                            for (v, t), w, f in zip(parts, wants, structs)])
+                            for (v, t), w, f in zip(parts, wants, spec.structs)])
             if trace:
                 # The STEP event: this call's ref, its arm and iteration context.
                 base = context.get_constant(i64, pack(Kind.STEP, trace_refs[len(results) - 1], arm, 0))
@@ -433,12 +427,6 @@ def _row_body(program: tuple, outputs: tuple[tuple, ...], variables: tuple[np.dt
             setitem = context.get_function(operator.setitem, signature(types.none, arr, i, ty))
             setitem(builder, (builder.extract_value(outs_v, k), i_v, value))
 
-        def store_record(k, value, ty):
-            # `value` is a record scalar; `outs[k]` is the record array it is stored into.
-            arr = outs.types[k]
-            setitem = context.get_function(operator.setitem, signature(types.none, arr, i, arr.dtype))
-            setitem(builder, (builder.extract_value(outs_v, k), i_v, value))
-
         run(program)
         masks = len(outputs)
         for k, src in enumerate(outputs):
@@ -449,8 +437,6 @@ def _row_body(program: tuple, outputs: tuple[tuple, ...], variables: tuple[np.dt
                 store(k, builder.select(opt.valid, opt.data, zero), t.type)
                 store(masks, opt.valid, types.boolean)
                 masks += 1
-            elif isinstance(outs.types[k].dtype, types.Record):
-                store_record(k, v, t)
             else:
                 store(k, v, t)
         return context.get_dummy_value()

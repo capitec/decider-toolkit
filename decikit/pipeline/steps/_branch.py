@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Sequence
 
+from decikit.pipeline._engine.ir.decls import base_annotation
 from decikit.pipeline._engine.ir.nodes import BranchNode, CallNode
 from decikit.exceptions import IRError, WiringError
 from decikit.pipeline.steps._base import DataclassStep, Step, as_step
@@ -21,13 +22,19 @@ def condition_node(ctx: IRContext, condition: Step, where: str) -> CallNode:
     return node
 
 
-def _column_condition(name: str) -> Step:
-    """A bare column name as a condition: an identity step reading that bool column."""
+def _column_condition(name: str, nullable: bool = False) -> Step:
+    """A bare column name as a condition: an identity step reading that bool column.
+
+    `nullable` passes a null on for the caller to route; without it a null is a missing input.
+    """
 
     def identity(value: bool) -> bool:
         return value
 
-    return step(identity, name=name, output=name).relabel(reads={"value": name})
+    def nullable_identity(value: bool | None) -> bool | None:
+        return value
+
+    return step(nullable_identity if nullable else identity, name=name, output=name).relabel(reads={"value": name})
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -41,26 +48,34 @@ class BranchStep(DataclassStep):
     arms: tuple[Step, ...]
     modifies: tuple[str, ...]
     implicit_else: bool = False
+    null_handling: str = "error"
 
     def to_ir(self, ctx: IRContext) -> BranchNode:
         inner = ctx.child(self.name)
         condition = condition_node(inner, self.condition, f"branch {self.name!r}")
-        if condition.outputs[0].annotation is bool:
+        if base_annotation(condition.outputs[0].annotation) is bool:
             if len(self.arms) != 2:
                 raise WiringError(f"branch {self.name!r}: a bool condition takes 2 arms, got {len(self.arms)}")
         elif self.implicit_else:
             raise WiringError(f"branch {self.name!r}: a single arm needs a bool condition, not int")
-        return BranchNode(ctx.origin(self), condition, tuple(inner.build(a) for a in self.arms), self.modifies)
+        null_arm = None if self.null_handling == "error" else self._null_arm()
+        return BranchNode(ctx.origin(self), condition, tuple(inner.build(a) for a in self.arms), self.modifies, null_arm)
+
+    def _null_arm(self) -> int:
+        if self.null_handling == "otherwise":
+            return len(self.arms) - 1
+        return [a.name for a in self.arms].index(self.null_handling)
 
 
 def branch(condition: Any, *arms: Any, modifies: Sequence[str], name: str, id: str | None = None,
-           suppress_checks: Sequence[str] = ()) -> BranchStep:
+           null_handling: str = "error", suppress_checks: Sequence[str] = ()) -> BranchStep:
     """Run one arm per row: a bool condition picks the first arm (true) or the second; an int picks by index.
 
     A bool condition sends `True` to arm 0, while an int picks arm `i`, so
     switching a flag from bool to 0/1 swaps the arms. An arm may be one step
     or a flow of several; the arms of one branch must agree on the type of
-    each name they modify. A single arm is allowed for a bool condition: the
+    each name they modify, and a name an arm leaves alone must still match its
+    earlier type. A single arm is allowed for a bool condition: the
     false rows run nothing and keep their earlier `modifies` values, or null
     when there is none, so a later step reading it needs `missing_as`.
 
@@ -76,6 +91,13 @@ def branch(condition: Any, *arms: Any, modifies: Sequence[str], name: str, id: s
         (or the condition) writes stays inside the branch: reading it
         after the branch, or emitting it by bare name, is an error, but
         `.emit("name@path")` on the enclosing flow still outputs it.
+    null_handling : str
+        what a null condition (a condition step returning `None`) does:
+        `"error"` (the default) raises `ValueError` naming the branch;
+        `"otherwise"` runs the last arm (the false arm of a bool condition,
+        or nothing for a single arm); or the name of an arm to run it. An
+        anonymous arm is named `arm0`, `arm1` and so on by position. A loop's
+        null condition always stops the loop.
     suppress_checks : Sequence[str]
         check aliases or codes to silence for every step inside.
 
@@ -91,11 +113,14 @@ def branch(condition: Any, *arms: Any, modifies: Sequence[str], name: str, id: s
     if not modifies:
         raise WiringError(f"branch {name!r} needs modifies=[...]: the names its arms may change")
     if isinstance(condition, str):
-        condition = _column_condition(condition)
+        condition = _column_condition(condition, nullable=True)
     # An anonymous arm would share the branch's path, so it is named by position.
     steps = tuple(a if a.name is not None else a.named(f"arm{i}") for i, a in enumerate(map(as_step, arms)))
     implicit_else = len(steps) == 1
     if implicit_else:
         steps += (SequentialStep((), name="arm1"),)
+    if null_handling not in ("error", "otherwise") and null_handling not in [a.name for a in steps]:
+        raise WiringError(f"branch {name!r}: null_handling={null_handling!r} is not 'error', 'otherwise' or an arm "
+                          f"name ({', '.join(repr(a.name) for a in steps)})")
     return BranchStep(as_step(condition), steps, tuple(modifies), name=name, id=id, implicit_else=implicit_else,
-                      suppress_checks=tuple(suppress_checks))
+                      null_handling=null_handling, suppress_checks=tuple(suppress_checks))

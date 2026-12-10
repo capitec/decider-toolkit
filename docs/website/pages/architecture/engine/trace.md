@@ -8,15 +8,15 @@ How to turn tracing on and read the result is in [Tracing](../../guides/pipeline
 
 | File | What it holds |
 |---|---|
-| `decikit/_engine/trace/envelope.py` | `Kind`, `pack`/`unpack`, the bit layout, `TraceEvent`, `StepTable`, `decode`, `bitcast`, `SCHEMA_VERSION` |
-| `decikit/_engine/trace/sink.py` | `TraceSink`, `Adapter`, `PassThroughAdapter`, `TraceLossError` |
-| `decikit/trace.py` | the public facade: `TraceSink`, `Kind`, `TraceEvent`, `Adapter`, `PassThroughAdapter`, `TraceLossError` |
-| `decikit/_engine/compile/kernel.py` | the traced variant of a fused kernel: writes one envelope per call into a header buffer |
-| `decikit/_engine/compile/units.py` | `Kernel.run` with a sink: allocates the buffers, runs the traced kernel, calls `drain_kernel` |
-| `decikit/_engine/compile/packed.py` | `_trace_factor`: the buffer capacity of a packed branch or loop |
-| `decikit/_engine/run/runners/interpreted.py` | `_emit_rows` and the driver-side events: `STEP`, `BRANCH_ARM`, `LOOP_ITERATION`, `FRAME` |
-| `decikit/_engine/run/runners/stepped.py` | picks between the in-kernel capture and driver-side events per unit |
-| `decikit/_engine/run/engine.py` | `Executable._trace_table` and `_iterate`, which pass the sink and table to the runner |
+| `decikit/pipeline/_engine/trace/envelope.py` | `Kind`, `pack`/`unpack`, the bit layout, `TraceEvent`, `decode`, `SCHEMA_VERSION` |
+| `decikit/pipeline/_engine/trace/sink.py` | `TraceSink`, `Adapter` (the callable type), `TraceLossError` |
+| `decikit/lab/trace.py` | the public facade: `TraceSink`, `Kind`, `TraceEvent`, `Adapter`, `TraceLossError` |
+| `decikit/pipeline/_engine/compile/kernel.py` | the traced variant of a fused kernel: writes one envelope per call into a header buffer |
+| `decikit/pipeline/_engine/compile/units.py` | `Kernel.run` with a sink: allocates the buffers, runs the traced kernel, calls `drain_kernel` |
+| `decikit/pipeline/_engine/compile/packed.py` | `_trace_factor`: the buffer capacity of a packed branch or loop |
+| `decikit/pipeline/_engine/run/runners/interpreted.py` | `_emit_rows` and the driver-side events: `STEP`, `BRANCH_ARM`, `LOOP_ITERATION`, `FRAME` |
+| `decikit/pipeline/_engine/run/runners/stepped.py` | picks between the in-kernel capture and driver-side events per unit |
+| `decikit/pipeline/_engine/run/engine.py` | `Executable._trace_table` and `_iterate`, which pass the sink and table to the runner |
 
 ## Three records of a run
 
@@ -37,24 +37,26 @@ The session is covered in [Debug sessions](debug.md). The tree columns belong to
 A compiled kernel can only write fixed-width numbers. So a trace event inside a kernel is one int64, and everything with a name (path, source, durable id) is joined later in Python.
 
 <div class="diagram" markdown>
-![Bit layout of one int64 trace event: iteration in bits 44 to 63, arm plus one in bits 28 to 43, step ref in bits 8 to 27, kind in bits 0 to 7, with pack(Kind.STEP, 3, 2, 4) decoded into a TraceEvent through the StepTable](../../../assets/diagrams/engine-trace-envelope.svg)
+![Bit layout of one int64 trace event: iteration in bits 44 to 63, arm plus one in bits 28 to 43, step ref in bits 8 to 27, kind in bits 0 to 7, with pack(Kind.STEP, 3, 2, 4) decoded into a TraceEvent through the step table](../../../assets/diagrams/engine-trace-envelope.svg)
 </div>
 
 `pack(kind, step, arm, iteration)` puts the fields together and `unpack` takes them apart:
 
 ```python
-from decikit._engine.trace import Kind, pack, unpack
+from decikit.pipeline._engine.trace import Kind, pack, unpack
 
 print(pack(Kind.STEP, 3, 2, 4), unpack(pack(Kind.STEP, 3, 2, 4)))
 ```
 
 ```text
-70369281049344 (0, 3, 2, 4)
+70369281049344 (np.int64(0), np.int64(3), np.int64(2), np.int64(4))
 ```
 
 The field widths bound what can be traced: 2^20 step refs per plan, 2^16 − 1 arms, 2^20 iterations. Zero means "none" in every field: step 0 is no step, an arm field of 0 is "not in an arm" (so arm k is stored as k + 1 and `decode` subtracts one), iteration 0 is "not in a loop".
 
-The step ref is an index into the run's `StepTable`. `Executable.__init__` builds it once per bound pipeline as `StepTable(tuple(c.node.origin for c in plan.calls))`, so ref k is call id k − 1. Decoding joins each ref to the step's `Origin`, which has the path, the source and the optional durable id (see [the IR](ir.md) for ids). Both the envelope and the table carry `SCHEMA_VERSION` (1); bumping it is how a reader is told that an older layout cannot be decoded.
+`unpack` also takes an array of envelopes and returns one array per field. The arm comes back as stored, plus one.
+
+The step ref is an index into the run's step table, a tuple of origins. `Executable.__init__` builds it once per bound pipeline as `tuple(c.node.origin for c in plan.calls)`, so ref k is call id k − 1. Decoding joins each ref to the step's `Origin`, which has the path, the source and the optional durable id (see [the IR](ir.md) for ids). Every decoded event carries `SCHEMA_VERSION` (1); bumping it is how a reader is told that an older layout cannot be decoded.
 
 `TraceEvent` is the decoded form, a frozen dataclass:
 
@@ -67,13 +69,10 @@ The step ref is an index into the run's `StepTable`. `Executable.__init__` build
 | `arm` | the branch arm from 0, or `None` |
 | `iteration` | the loop iteration from 1, or `None` |
 | `record` | the row index within the run the event belongs to |
-| `value` | a numeric payload for the kinds that carry one, else `None` |
-
-`bitcast(x)` turns a float64 into its int64 bits losslessly, so a float payload can ride in an int64 slot.
 
 ## Kinds
 
-`Kind` is an `IntEnum` with eleven members. Four are emitted today:
+`Kind` is an `IntEnum` with four members:
 
 | Kind | Value | Emitted by | Means |
 |---|---|---|---|
@@ -81,10 +80,8 @@ The step ref is an index into the run's `StepTable`. `Executable.__init__` build
 | `BRANCH_ARM` | 1 | the Python branch driver | this record entered arm `arm` of a branch |
 | `LOOP_ITERATION` | 2 | the Python loop driver | this record started iteration `iteration` |
 | `FRAME` | 3 | the frame-step driver | a frame step ran over this record |
-| `TABLE_ROW`, `TREE_PATH`, `BAND`, `ROUNDING`, `REASON`, `VALUE` | 4 to 9 | nothing yet | reserved for payload events (a matched row, a path number, a band, a rounded value) |
-| `OVERRIDE` | 10 | nothing yet | reserved for a value replaced by a debug session |
 
-The reserved kinds are part of the envelope so that adding an emitter later does not change the bit layout. Nothing in `decikit/` writes them, and no event today has a `value`. A debug session has no sink either: the editor bridge reports `{"available": False, "reason": "trace capture is off; showing live state"}` in its status.
+Driver-side events, `FRAME` included, carry the arm and iteration they ran in. A debug session has no sink: the editor bridge reports `{"available": False, "reason": "trace capture is off; showing live state"}` in its status.
 
 ## Where events are emitted
 
@@ -116,7 +113,7 @@ flowchart TB
     class K,L,M tooling
 ```
 
-The sink and its table travel in `_Context`, built per call and handed down through every `_Scope`. They used to be stored on the runner, set at the start of `iterate` and cleared at the end; two overlapping calls on one executable then sent events to the wrong sink. That was one of the races found in the thread-safety audit (see [Concurrency](concurrency.md)), and `tests/serving/test_concurrency.py` now checks that each traced call gets exactly its own events.
+The sink and its table travel in `_Context`, built per call and handed down through every `_Scope`. They used to be stored on the runner, set at the start of `iterate` and cleared at the end; two overlapping calls on one executable then sent events to the wrong sink. That was one of the races found in the thread-safety audit (see [Concurrency](concurrency.md)); `tests/_tooling/serving/test_concurrency.py::test_each_traced_call_gets_exactly_its_own_events` overlaps traced and untraced calls in every mode and checks that each sink holds exactly its own call's events.
 
 Driver-side events come from `_emit_rows(kind, origin, scope, m, step=...)`, which calls `trace.emit` once per row in scope and maps the scope's local row index to the record index through `scope.rows`. In-kernel events are written only at a plain top-level scope: no row subset, no arm, no iteration. A packed branch or loop carries its own arm and iteration inside the kernel. A single-call kernel inside an arm has neither, and its buffer's row-major offsets would label the wrong records, so the stepped runner emits its `STEP` events from Python instead.
 
@@ -176,7 +173,7 @@ for mode in ("interpreted", "stepped", "fused"):
   STEP            step= 6 loan/repay/unpaid                arm=None it=3 rec=1
 ```
 
-The `STEP` events agree across modes: same step refs, arms, iterations and records. That is the property `tests/trace/test_decision_trace.py` pins (`test_step_evidence_is_equivalent_across_modes`). The structural markers differ. Fused mode packs the branch and the loop into kernels, which write only `STEP` envelopes, so it has no `BRANCH_ARM` or `LOOP_ITERATION` events; the arm and iteration are on each `STEP` instead. Row 1 took arm 1 (`no_limit`), looped twice, and the condition `unpaid` ran a third time and came back false.
+The `STEP` events agree across modes: same step refs, arms, iterations and records. That is the property `tests/lab/trace/test_decision_trace.py` pins (`test_step_evidence_is_equivalent_across_modes`). The structural markers differ. Fused mode packs the branch and the loop into kernels, which write only `STEP` envelopes, so it has no `BRANCH_ARM` or `LOOP_ITERATION` events; the arm and iteration are on each `STEP` instead. Row 1 took arm 1 (`no_limit`), looped twice, and the condition `unpaid` ran a third time and came back false.
 
 Within one record, events are in execution order. Across records, the order is whatever the driver did: a kernel writes all of record 0's events, then record 1's, then the next kernel starts again from record 0. The sink's docstring leaves cross-record order unspecified, and readers should group by `record`.
 
@@ -192,36 +189,36 @@ In the generated row body, every call writes one `STEP` envelope right after it 
 
 `TraceSink.drain_kernel(headers, offsets, table, written, expected)` runs right after the kernel returns:
 
-1. If `expected` is set and `written != expected`, the shortfall is evidence that an optimisation dropped a trace point. With `strict=True` (the default) it raises `TraceLossError`. With `strict=False` it adds the shortfall to `dropped` and returns.
+1. If `expected` is set and `written != expected`, the shortfall is evidence that an optimisation dropped a trace point. With `strict=True` (the default) it raises `TraceLossError`. With `strict=False` it adds the shortfall to `dropped` and goes on with the events that were written.
 2. It builds a `records` array from `offsets`: event j belongs to the row i whose slice `[offsets[i-1], offsets[i])` holds j.
 3. `decode` unpacks the whole buffer with vectorised shift and mask, then builds one `TraceEvent` per event, joining the step ref to its `Origin`.
 4. Each event goes through `_append`.
 
 Conservation runs before the adapter on purpose. An adapter may redact or drop events; if conservation ran after it, a redaction could hide that evidence never arrived. Packed kernels pass `expected=None`, so only straight-line kernels are checked.
 
-`TraceLossError` can only fire if the traced kernel writes fewer envelopes than it has calls, and nothing in the code generator skips a write today. `tests/trace/test_decision_trace.py` exercises it by calling `drain_kernel` with a short buffer, as here:
+`TraceLossError` can only fire if the traced kernel writes fewer envelopes than it has calls, and nothing in the code generator skips a write today. `tests/lab/trace/test_decision_trace.py` exercises it by calling `drain_kernel` with a short buffer, as here:
 
 ```python
 import numpy as np
-from decikit._engine.ir.origin import Origin
-from decikit._engine.trace import Kind, StepTable, TraceSink, pack
+from decikit.pipeline._engine.ir.origin import Origin
+from decikit.pipeline._engine.trace import Kind, TraceSink, pack
 
 sink = TraceSink()
 try:
-    sink.drain_kernel(np.array([pack(Kind.STEP, 1)]), np.array([1]), StepTable((Origin("a", "m:a"),)), 1, expected=3)
+    sink.drain_kernel(np.array([pack(Kind.STEP, 1)]), np.array([1]), (Origin("a", "m:a"),), 1, expected=3)
 except Exception as e:
     print(f"{type(e).__name__}: {e}")
 sink = TraceSink(strict=False)
-sink.drain_kernel(np.array([pack(Kind.STEP, 1)]), np.array([1]), StepTable((Origin("a", "m:a"),)), 1, expected=3)
+sink.drain_kernel(np.array([pack(Kind.STEP, 1)]), np.array([1]), (Origin("a", "m:a"),), 1, expected=3)
 print(len(sink.events()), sink.status())
 ```
 
 ```text
 TraceLossError: trace conservation failed: 1 of 3 declared events were captured; an optimisation dropped a trace point
-0 {'delivered': 0, 'dropped': 2, 'failed': 0, 'errors': 0}
+1 {'delivered': 1, 'dropped': 2, 'failed': 0, 'errors': 0}
 ```
 
-With `strict=False` the one event the kernel did write is discarded too, and only the two missing ones are counted.
+With `strict=False` the one event the kernel did write is kept, and the two missing ones are counted as `dropped`.
 
 ## The sink
 
@@ -234,8 +231,8 @@ flowchart TB
     m -->|no| r["kept in sink._events"]
     r --> a{"adapter?"}
     a -->|none| ok["delivered += 1"]
-    a -->|"accept((event,)) returns"| ok
-    a -->|"accept raises"| f["failed += 1, errors += 1"]
+    a -->|"adapter((event,)) returns"| ok
+    a -->|"adapter raises"| f["failed += 1, errors += 1"]
 
     classDef tooling fill:#ede9fe,stroke:#7c3aed,color:#4c1d95,stroke-width:1.5px;
     classDef data fill:#dcfce7,stroke:#16a34a,color:#14532d,stroke-width:1.5px;
@@ -247,10 +244,10 @@ flowchart TB
 
 `TraceSink(adapter=None, *, max_events=None, sample_rate=1.0, strict=True)`:
 
-- `sample_rate` keeps a deterministic one in N events, with N = `round(1 / sample_rate)`. It must be in (0, 1]; anything else raises `ValueError`.
+- `sample_rate` keeps that fraction of events, evenly spaced and deterministic: after n events, floor(n × `sample_rate`) have been kept, so 0.4 keeps events 3, 5, 8 and 10 of ten. It must be in (0, 1]; anything else raises `ValueError`.
 - `max_events` caps how many events are delivered; everything after is counted as `dropped`.
 - The sink always keeps what it accepted, so `events()` works with or without an adapter.
-- An adapter is anything with `accept(events)`. It is called synchronously, one event at a time. It must not raise for the run to go on: an exception is counted in `failed` and `errors` and the run continues. An adapter that wants to export off the request path enqueues in `accept` and delivers from its own thread.
+- An adapter is any callable that takes a sequence of events, such as `list.extend`. It is called synchronously, one event at a time. An exception from it is counted in `failed` and `errors` and the run continues. An adapter that wants to export off the request path enqueues the events and delivers them from its own thread.
 - `status()` returns `{delivered, dropped, failed, errors}`, so loss is always reported, never silent.
 
 Run on the fused loan pipeline:
@@ -261,13 +258,9 @@ exe.run(df, trace=s); print("sample 0.25:", len(s.events()), s.status())
 s = TraceSink(max_events=10)
 exe.run(df, trace=s); print("max 10:", len(s.events()), s.status())
 
-class Redact:
-    def __init__(self): self.out = []
-    def accept(self, events):
-        self.out.extend((e.kind.name, e.step, e.record) for e in events)
-a = Redact()
-s = TraceSink(a)
-exe.run(df, trace=s); print("adapter got", len(a.out), a.out[:3], s.status())
+out = []
+s = TraceSink(lambda events: out.extend((e.kind.name, e.step, e.record) for e in events))
+exe.run(df, trace=s); print("adapter got", len(out), out[:3], s.status())
 ```
 
 ```text
@@ -312,8 +305,6 @@ The path a record took inside the node is not in the trace. It is available two 
 - A tree's `path_output` and `trace_output` add result columns: the leaf id, and the `>`-joined ids of the nodes walked (`n0>n1`). These are ordinary outputs, computed by the compiled walker, and they work in every mode. [Trees](../configurable-steps/trees.md) covers how they are encoded.
 - In a debug session in interpreted mode, the tree's and the table's Python references call `visit(locator)` at each position, and the session turns that into `NodeVisited` events (see [Debug sessions](debug.md)).
 
-`TREE_PATH`, `TABLE_ROW` and `BAND` are the reserved kinds meant to carry this into the trace itself, with the path number, row index or band as the payload.
-
 ## What a trace costs
 
 Measured on 2026-10-08 on the loan pipeline above, through the repository's memory-capped runner on the development machine, after warm-up (one run for the 60,000-row cases, mean of 2,000 for `run(record)`):
@@ -332,14 +323,14 @@ The cost is on the Python side. A fused traced run spends almost all of its time
 - `TraceLossError` from a straight-line kernel with `strict=True`: the kernel wrote fewer envelopes than calls.
 - An adapter that raises: counted, run continues, `status()["failed"]` grows.
 - A shared sink across threads: its counters are plain ints and its event list interleaves. The contract is one sink per call.
-- With `strict=False`, a short kernel buffer is counted as `dropped` (the shortfall only) and the events it did write are discarded without being counted.
+- With `strict=False`, a short kernel buffer is counted as `dropped` (the shortfall) and the events it did write are kept.
 - A kernel that numba could not run as one unit splits into per-call Python fallbacks, and from then on `Kernel.run` runs those fallbacks and returns before any trace code. Traced calls through that kernel record no `STEP` events for its steps and report no loss.
 
 ## Extending it
 
-An adapter is the extension point: a class with `accept(self, events)`. `PassThroughAdapter` is the reference implementation. Redaction, enrichment (joining `origin.id` to a policy catalogue), or export to a queue all fit there. Keep `accept` fast; it runs on the request path.
+An adapter is the extension point: any callable that takes a sequence of events. Redaction, enrichment (joining `origin.id` to a policy catalogue), or export to a queue all fit there. Keep it fast; it runs on the request path.
 
-Emitting one of the reserved kinds from a kernel would mean a new envelope constant at the right point in `_row_body` and a matching count in `_trace_factor` or the exact expected count, so conservation still holds. A payload value would also need a second buffer: today `decode` always produces `value=None`, and the docstring says the payload "is attached by the driver, never written by the kernel".
+A new kind of event from a kernel would mean a new `Kind` member, an envelope constant at the right point in `_row_body` and a matching count in `_trace_factor` or the exact expected count, so conservation still holds. A numeric payload (a matched row, a tree path) would also need a second buffer, since the envelope has no room for one.
 
 ## Why it is shaped this way
 

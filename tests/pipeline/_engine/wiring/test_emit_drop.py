@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pytest
 
-from decikit.pipeline.steps import flow, step
+from decikit.pipeline.steps import branch, flow, step
 from decikit.pipeline._engine.params import param
 from decikit.pipeline._engine.wiring import resolve
 
@@ -92,6 +92,12 @@ def test_drop_of_an_output_removes_it():
     assert set(plan.outputs) == {"x"}
 
 
+def test_a_name_dropped_by_an_inner_and_an_outer_flow_is_dropped():
+    plan = resolve(flow(flow(a, b, name="inner").drop("b"), name="outer").drop("b"))
+    assert set(plan.outputs) == {"x"}
+    assert plan.drops == ("b",)
+
+
 def test_drop_of_an_internal_value_is_an_error():
     with pytest.raises(ValueError, match=r"^<root>: drop\('a'\): 'a' is an internal value"):
         resolve(flow(a, b).drop("a"))
@@ -136,3 +142,55 @@ def test_emit_of_an_input_column_nothing_reads_is_accepted_and_required():
     plan = resolve(flow(a, b).emit("client_id"))
     assert plan.outputs["client_id"].producer is None
     assert "client_id" in [i.name for i in plan.inputs]
+
+
+@pytest.mark.parametrize("engine", ["interpreted", "stepped", "fused"])
+def test_an_emitted_input_column_the_data_lacks_is_a_missing_input(engine):
+    import polars as pl
+
+    from decikit.exceptions import MissingInputError
+
+    bound = flow(a, b, name="p").emit("client_id").compile(engine)
+    assert bound.run({"x": 1.0, "client_id": 7})["client_id"] == 7
+    assert bound.run(pl.DataFrame({"x": [1.0], "client_id": [7]})).columns == ["x", "client_id", "b"]
+    for data in ({"x": 1.0}, pl.DataFrame({"x": [1.0]})):
+        with pytest.raises(MissingInputError, match=r"'client_id'.*emit\('client_id'\) names it"):
+            bound.run(data)
+
+
+def test_a_bare_emit_does_not_replace_a_later_write_of_the_name():
+    @step(output="x")
+    def first(base: float) -> float:
+        return base + 1
+
+    @step(output="x")
+    def later(base2: float) -> float:
+        return base2 * 100
+
+    plan = resolve(flow(flow(first, name="inner").emit("x"), later, name="outer"))
+    assert plan.outputs["x"] is plan.chains["x"][-1]
+
+
+def test_a_bare_emit_inside_a_branch_arm_outputs_the_arms_value_not_an_earlier_write():
+    @step(output="x")
+    def first(base: float) -> float:
+        return base + 1
+
+    @step(output="x")
+    def in_arm(base: float) -> float:
+        return base * 100
+
+    @step(output="y")
+    def arm_y(x: float) -> float:
+        return x
+
+    @step(output="y")
+    def other_y(base: float) -> float:
+        return 0.0
+
+    def flag(f: bool) -> bool:
+        return f
+
+    arm = flow(in_arm, arm_y, name="a").emit("x")
+    plan = resolve(flow(first, branch(flag, arm, other_y, modifies=["y"], name="b"), name="outer"))
+    assert plan.outputs["x"].producer == "outer/b/a/in_arm"

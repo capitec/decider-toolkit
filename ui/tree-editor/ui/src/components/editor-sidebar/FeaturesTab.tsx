@@ -1,5 +1,6 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { useEditorStore } from '../editor/useEditorStore';
+import { remapNodeFeatures } from '../editor/FeatureActions';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -17,6 +18,9 @@ import { LoadFromDatasetDialog, SchemaFieldList } from '@/components/shared-tree
 import type { PolarsType } from '@/types/tree-types';
 
 type InputSchemaField = [string, PolarsType];
+
+const namesAreDistinct = (schema: InputSchemaField[]) =>
+  schema.every(([name]) => name) && new Set(schema.map(([name]) => name)).size === schema.length;
 
 /**
  * Features configuration tab for tree editor.
@@ -51,7 +55,7 @@ export function FeaturesTab() {
 
   const handleSchemaLoaded = (newSchema: InputSchemaField[]) => {
     if (inputSchema.length > 0) {
-      remapNodeFeatures(inputSchema, newSchema);
+      setNodes(remapNodeFeatures(nodes, [], newSchema));
     }
     setInputSchema(newSchema);
     setShowLoadDialog(false);
@@ -62,44 +66,18 @@ export function FeaturesTab() {
     });
   };
 
+  // The last schema with every name set and distinct: while a name being typed is blank or another field's name, the
+  // nodes keep the name they had.
+  const mappedSchema = useRef(inputSchema);
+  useEffect(() => {
+    if (namesAreDistinct(inputSchema)) mappedSchema.current = inputSchema;
+  }, [inputSchema]);
+
   const handleSchemaChange = (newSchema: InputSchemaField[]) => {
-    // Remap features in nodes if names changed
-    if (inputSchema.length > 0) {
-      remapNodeFeatures(inputSchema, newSchema);
+    if (mappedSchema.current.length > 0 && namesAreDistinct(newSchema)) {
+      setNodes(remapNodeFeatures(nodes, mappedSchema.current, newSchema));
     }
     setInputSchema(newSchema);
-  };
-
-  const remapNodeFeatures = (oldSchema: InputSchemaField[], newSchema: InputSchemaField[]) => {
-    const oldFieldNames = oldSchema.map(([name]) => name);
-    const newFieldNames = newSchema.map(([name]) => name);
-
-    const fieldNameMap = new Map<string, string>();
-    oldFieldNames.forEach(oldName => {
-      if (newFieldNames.includes(oldName)) {
-        fieldNameMap.set(oldName, oldName);
-      }
-    });
-
-    // Update all nodes that have feature references
-    const updatedNodes = nodes.map(node => {
-      if (node.data && 'feature' in node.data) {
-        const currentFeature = (node.data as any).feature;
-        if (currentFeature && !newFieldNames.includes(currentFeature)) {
-          // Feature no longer exists in schema, reset to empty
-          return {
-            ...node,
-            data: {
-              ...node.data,
-              feature: '',
-            },
-          };
-        }
-      }
-      return node;
-    });
-
-    setNodes(updatedNodes);
   };
 
   return (

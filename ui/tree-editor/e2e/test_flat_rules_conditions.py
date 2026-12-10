@@ -209,7 +209,6 @@ def test_computed_feature_expression_saves_and_runs(signed_in: Page):
     assert approved(export_document(signed_in, project), {"amount": [5.0, 6.0]}) == [True, False]
 
 
-@pytest.mark.xfail(strict=True, reason="the threshold's tooltip offers inf, -inf and nan, and typing one stores 0")
 @pytest.mark.parametrize("text", ["inf", "-inf", "nan"])
 def test_a_non_finite_threshold_is_not_saved_as_zero(signed_in: Page, text):
     open_doc(signed_in)

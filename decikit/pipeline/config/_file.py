@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import tempfile
 import typing as t
 from pathlib import Path
 
 from ._store import ConfigStore
-from ._versions import Version, VersionedConfig
+from ._versions import _CANONICAL, Version, VersionedConfig
 
 
 class JsonFileStore(ConfigStore):
@@ -31,15 +32,7 @@ class JsonFileStore(ConfigStore):
         root = Path(self.basepath)
         if not root.is_dir():
             return []
-        found = []
-        for entry in root.iterdir():
-            try:
-                version = Version.parse(entry.name)
-            except ValueError:
-                continue  # not a version directory, e.g. an unfinished write
-            if entry.is_dir():
-                found.append(version)
-        return sorted(found)
+        return sorted(Version.parse(e.name) for e in root.iterdir() if _CANONICAL.fullmatch(e.name) and e.is_dir())
 
     def read(self, version: str | Version) -> VersionedConfig:
         version = Version.parse(version)
@@ -59,11 +52,15 @@ class JsonFileStore(ConfigStore):
         os.makedirs(self.basepath, exist_ok=True)
         # Written aside and renamed into place, so a failed write never shows up as a version.
         staging = Path(tempfile.mkdtemp(prefix=".", dir=self.basepath))
-        for key, value in versioned.config.items():
-            parts = key.split(".")
-            if any(part in ("", ".", "..") or "/" in part or "\\" in part or "\x00" in part for part in parts):
-                raise ValueError(f"config key {key!r} is not a safe path: a dotted key must be plain names")
-            path = staging.joinpath(*parts).with_suffix(".json")
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps(value, indent=2))
-        os.rename(staging, final)
+        try:
+            for key, value in versioned.config.items():
+                parts = key.split(".")
+                if any(part in ("", ".", "..") or "/" in part or "\\" in part or "\x00" in part for part in parts):
+                    raise ValueError(f"config key {key!r} is not a safe path: a dotted key must be plain names")
+                path = staging.joinpath(*parts).with_suffix(".json")
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(json.dumps(value, indent=2))
+            os.rename(staging, final)
+        except BaseException:
+            shutil.rmtree(staging, ignore_errors=True)
+            raise

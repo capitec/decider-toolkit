@@ -132,7 +132,11 @@ class Step(ABC):
         return parameters(to_ir(self))
 
     def walk(self) -> Iterator[tuple[str, Step]]:
-        """The authoring tree as `(path, step)` pairs; anonymous flows are transparent.
+        """Every named step as `(path, step)` pairs, parents first, in the order written.
+
+        The paths are the ones a debug session breaks at and edits; branch arms,
+        loop bodies and `each` items are included, anonymous flows are transparent.
+        A step that builds steps of its own (`optimise`, a scorecard) is one entry.
 
         Examples
         --------
@@ -281,14 +285,20 @@ def _as_engine(engine: str | Engine | None) -> Engine:
     return as_engine(engine)
 
 
+# Fields through which a step holds its members.
+MEMBER_FIELDS = ("steps", "condition", "arms", "body", "item")
+
+
 def _walk(step: Step, parent: str) -> Iterator[tuple[str, Step]]:
     path = parent
     if step.name is not None:
         path = f"{parent}/{step.name}" if parent else step.name
         yield path, step
-    for member in getattr(step, "steps", ()):
-        if isinstance(member, Step):
-            yield from _walk(member, path)
+    for field in MEMBER_FIELDS:
+        value = getattr(step, field, ())
+        for member in value if isinstance(value, tuple) else (value,):
+            if isinstance(member, Step):
+                yield from _walk(member, path)
 
 
 def _compose(step: Step, kind: str, old: tuple, new: dict | None, known: set[str] | None) -> tuple:
@@ -298,15 +308,12 @@ def _compose(step: Step, kind: str, old: tuple, new: dict | None, known: set[str
     mapping = dict(old)
     current = {v: k for k, v in mapping.items()}
     for key, target in (new or {}).items():
-        if key in current:
-            mapping[current[key]] = target
-        elif key in mapping or known is None or key in known:
-            mapping[key] = target
-        else:
+        if key not in current and key not in mapping and known is not None and key not in known:
             raise WiringError(
                 f"{step.name or type(step).__name__}.relabel({kind}={{{key!r}: {target!r}}}): it {kind} no "
                 f"{key!r}; it {kind} {sorted(known)}.{hint(key, known)}"
             )
+        mapping[current.get(key, key)] = target
     return tuple(mapping.items())
 
 

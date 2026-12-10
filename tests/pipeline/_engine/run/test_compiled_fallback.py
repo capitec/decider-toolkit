@@ -260,7 +260,7 @@ def test_a_span_keeps_the_bytes_it_borrows_alive_while_a_kernel_reads_them(mode)
     # reads it. Churning the allocator turns a dropped reference into wrong bytes
     # instead of a lucky pass.
     values, alive = np.array(["priority", "other"], object), []
-    out = spans(values, None, alive, None)
+    out = spans(values, alive, None)
     del values
     gc.collect()
     churn = [bytes([0x7f]) * n for n in range(1, 40) for _ in range(20)]

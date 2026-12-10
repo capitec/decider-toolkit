@@ -26,7 +26,7 @@ from decikit.analytics.trees.schema import (
 )
 from decikit.analytics.trees._trace import SEP
 from decikit.analytics.trees._walker import NULL_INT
-from decikit.pipeline.steps._values import ParamRef
+from decikit.pipeline.steps import ParamRef
 
 _COMPARE = {"<": operator.lt, "<=": operator.le, "==": operator.eq, ">": operator.gt, ">=": operator.ge,
             "!=": operator.ne}
@@ -49,7 +49,6 @@ _MATCH = {
     StringMatchType.starts_with: str.startswith,
     StringMatchType.ends_with: str.endswith,
     StringMatchType.contains: operator.contains,
-    StringMatchType.regex: lambda s, p: re.search(p, s) is not None,
 }
 
 
@@ -109,6 +108,9 @@ class _Row:
         if node.trim_whitespace:
             s = s.strip()
         found = [getattr(self.params, p.param) if isinstance(p, ParamRef) else p for p in patterns]
+        if node.match_type is StringMatchType.regex:
+            flags = 0 if node.case_sensitive else re.IGNORECASE
+            return any(re.search(p, s, flags) for p in found)
         if not node.case_sensitive:
             s, found = s.lower(), [p.lower() for p in found]
         test = _MATCH[node.match_type]

@@ -4,10 +4,10 @@ import ast
 from importlib import import_module
 from typing import Any, Iterator, Literal
 
-from decikit.pipeline._engine.wiring.plan import Branch, Loop, ScatterGather, Sequence
+from decikit.pipeline._engine.wiring.plan import Branch, Loop, ScatterGather, walk
 from decikit.lab.checks._base import Check, CheckContext
 from decikit.lab.checks._report import Finding, Severity, SkippedCheck
-from decikit.pipeline.ir import BranchNode, CallNode, LoopNode
+from decikit.pipeline.ir import BranchNode, CallNode, LoopNode, base_annotation
 from decikit.analytics.tables import DecisionTableConfig
 from decikit.analytics.trees import TreeConfig
 
@@ -37,7 +37,7 @@ class UnreachableBranch(Check):
             if fn is None:
                 continue
             values, dynamic = _returned_constants(fn)
-            is_bool = node.condition.outputs[0].annotation is bool
+            is_bool = base_annotation(node.condition.outputs[0].annotation) is bool
             picked = {(0 if v else 1) if is_bool else v for v in values if isinstance(v, (bool, int))}
             for index in sorted(i for i in picked if not 0 <= i < len(node.arms)):
                 yield ctx.finding(node, f"{node.origin.path}: the condition returns {index}, but the branch has "
@@ -195,20 +195,12 @@ def _used(ctx: CheckContext) -> set[int]:
     used = {v.id for v in ctx.plan.outputs.values()}
     for call in ctx.plan.calls:
         used.update(v.id for v in call.reads or ())
-    todo = [ctx.plan.root]
-    while todo:
-        r = todo.pop()
-        if isinstance(r, Sequence):
-            todo.extend(r.children)
-        elif isinstance(r, Branch):
-            todo.extend(r.arms)
-            for m in r.merges:
-                used.update(v.id for v in (m.prior, *m.arms) if v is not None)
+    for r in walk(ctx.plan.root):
+        if isinstance(r, Branch):
+            used.update(v.id for m in r.merges for v in (m.prior, *m.arms) if v is not None)
         elif isinstance(r, Loop):
-            todo.append(r.body)
             used.update(v.id for c in r.carries for v in (c.initial, c.last))
         elif isinstance(r, ScatterGather):
-            todo.append(r.body)
             used.update(v.id for v in (r.column, *r.new_fields))
     return used
 

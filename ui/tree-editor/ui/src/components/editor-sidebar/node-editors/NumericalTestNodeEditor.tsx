@@ -82,7 +82,7 @@ export const NumericalTestNodeEditor: React.FC<NumericalTestNodeEditorProps> = (
         />
 
         <ParameterizedNumericInput
-          value={isParamRef(threshold) || typeof threshold === 'number' ? threshold : 0}
+          value={isParamRef(threshold) || typeof threshold === 'number' || typeof threshold === 'string' ? threshold : 0}
           onChange={(newThreshold) => {
             updateNodeData(node.id, {
               ...nodeData,
@@ -109,7 +109,7 @@ export const NumericalTestNodeEditor: React.FC<NumericalTestNodeEditorProps> = (
                   ${paramRefName(threshold)}
                 </span>
               ) : (
-                <span>{typeof threshold === 'number' ? threshold : 0}</span>
+                <span>{typeof threshold === 'number' || typeof threshold === 'string' ? threshold : 0}</span>
               )}
             </div>
           </div>

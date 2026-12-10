@@ -36,13 +36,16 @@ steps:
 
 Flow-file rules: `modifies` on a `branch` and `carries` on a `loop` are required,
 as in Python; an omitted `else` passes false rows through; an `expr` condition
-is false where an input it reads is null; `dag:`, `each:` and `optimise:` nodes
+is false where an input it reads is null; a step condition that returns null
+raises unless the branch sets `null_handling: otherwise` (the `else` arm) or an
+arm's name (a one-step arm is named after its step); `dag:`, `each:` and `optimise:` nodes
 take the Python constructors' arguments. `uv run decikit guide`, section "A
 pipeline from a flow file", has the rest.
 
 ## Read the structure first
 
-An `entry` is `module:factory` (`flowapp.pipeline:build`). The tools build it
+An `entry` is `module:factory` (`flowapp.pipeline:build`), or for a file outside
+a package its path (`/ws/alpha/pipeline.py:build`, as `discover_flows` lists it). The tools build it
 the way `decikit serve` does: a `build(limit_band)` that takes config documents
 gets the latest `configs/<version>/` documents, and runs use that version's
 `params.json`. The module is imported fresh on every call, so your edits count.

@@ -4,7 +4,7 @@ The `stepped` and `fused` modes run each step's Python body as machine code over
 batch costs one loop per kernel instead of one interpreter call per row and step. The compiler
 turns the calls of a resolved plan into numba kernels, groups consecutive scalar steps into one
 kernel in `fused` mode, and packs whole branches and loops into one kernel when every call inside
-can be compiled. It lives in `decikit/_engine/compile/`.
+can be compiled. It lives in `decikit/pipeline/_engine/compile/`.
 
 The compiler does not decide when a unit runs. The [stepped and fused runners](runners.md) walk
 the plan and call each unit's `run`. What arithmetic means inside a kernel (rounding, `**`,
@@ -20,17 +20,18 @@ from [wiring](wiring.md), over the node classes described in [the IR](ir.md).
 | `compile/units.py` | `compile_plan`, the grouping rules, `Layout` (where each value comes from), and the two unit classes `Kernel` and `Fallback` |
 | `compile/packed.py` | `compile_packed` and `Packed`: a whole branch or loop as one kernel |
 | `compile/kernel.py` | `fused_kernel`, the `Spec`/`Fork`/`Repeat` program items, `SrcKind`, and the intrinsic that emits each row's body as LLVM IR |
-| `compile/njit.py` | `compile_call` (compile one node, or say why not), `jit` (the shared dispatcher per content), signature probing, `@helper` wiring |
-| `compile/fingerprint.py` | `fingerprint` (the content hash of a function) and `cpu_target` |
+| `compile/njit.py` | `compile_call` (compile one node, or say why not), `jit` (the shared dispatcher per content), signature probing, the numba type of a Decimal or `bytes` value, `@helper` wiring |
+| `compile/fingerprint.py` | `fingerprint` (the content hash of a function), `hidden_state` and `cpu_target` |
+| `compile/declared.py` | `check_output`: a Python step's dict, TypedDict, list, `Struct` or `Columnar` output held to its declared type |
 | `compile/outputs.py` | `output_dtype`, and the code tables (`CodeTable`, `Coded`) for `Literal` and `lookup(...)` outputs |
 | `compile/rows.py` | `Columnar[Item]` inputs: `build_rows`, `build_ragged`, `Ragged` |
 | `compile/structs.py` | `Struct[Item]` inputs: `struct_dtype`, `build_struct` |
 | `compile/sink.py` | `Sink`, the growable buffer a `Columnar[Item]` output drains into |
-| `compile/span.py` | `SpanType` and `SpanArray`: a `Text` value in compiled code |
-| `compile/decimal_type.py` | `DecimalType`: a `Decimal` in compiled code |
-| `compile/semantics/` | the overloads that make kernel arithmetic answer as CPython does, and `SALT` |
 
-The last three belong to [kernel semantics](kernels.md), `fingerprint.py` to [the cache](cache.md).
+The compiled forms of the value types (`SpanType` and `SpanArray` in `decikit/types/text/_numba.py`, `DecimalType`
+in `decikit/types/decimal/_numba.py`) and the overloads that make kernel arithmetic answer as CPython does (the
+`_operators.py` files, salted into `SALT` by `decikit/types/_numba.py`) belong to [kernel semantics](kernels.md),
+`fingerprint.py` to [the cache](cache.md).
 
 ## From plan to kernel
 
@@ -272,9 +273,9 @@ loop calls `body(cols, valids, params, flats, sinks, outs, i)` for each row, and
 - `store` writes `outs[k][i]`. A nullable output stores its value and writes its validity into a
   bool array placed after the value arrays.
 
-Kernels are cached in process by `(program key, outputs, variables, trace, trace_refs)`, where the
-program key holds each call's content key, never its node path. Two pipelines with the same steps
-share one kernel whatever their nodes are called.
+Kernels are cached in process by `(program, outputs, variables, trace_refs)`. A program holds each
+call's content key and the dispatcher `jit` shares per content key, never its node path, so two
+pipelines with the same steps share one kernel whatever their nodes are called.
 
 <div class="diagram" markdown>
 ![The fused kernel's arguments (n, cols, valids, params, flats, sinks) feed a per-row body that loads sources, calls three steps in order as SSA values, and stores two of the results into preallocated output arrays](../../../assets/diagrams/engine-kernel-dataflow.svg)
@@ -342,7 +343,7 @@ Every fused, packed and single-call kernel is built with `nogil=True` and withou
 targetoptions {'nogil': True, 'nopython': True, 'boundscheck': None}
 ```
 
-`tests/compile/test_compile_kernel.py` pins both.
+`tests/pipeline/_engine/compile/test_compile_kernel.py` pins both.
 With 16 threads calling one kernel under a 20 ms budget, `nogil=True` kept p99 at 883 µs, while
 `nogil=False` reached 254.1 ms because each call held the GIL for its whole run. With `fastmath`
 off, Python and njit agreed bit for bit over a 16-term log/exp/sqrt/div chain on 20,000 rows; with
@@ -491,8 +492,8 @@ reading it builds its records from them (`State.write`).
 A `Columnar[Item]` output has a variable number of items per row, which no fixed-stride output
 column holds. `compile_call` wraps the step: the wrapper calls it, pushes each returned tuple into a
 `Sink`, and returns the sink's running length. `Sink` is a numba `jitclass` holding a
-`(rows, n_fields)` float64 buffer that doubles when full, so every item schema shares one buffer
-shape. The kernel stores the running length as an ordinary int64 output, and `Kernel.run` turns
+`(rows, n_fields)` float64 buffer and an int64 twin that double when full, so every item schema shares one buffer
+shape (a float field reads the first, an int or bool field the second, exact beyond 2**53). The kernel stores the running length as an ordinary int64 output, and `Kernel.run` turns
 it back into one `list[dict]` per row (`_ragged_values`), narrowing bool and int fields again.
 
 ### Coded outputs
@@ -549,6 +550,6 @@ A new value type for kernels touches several places at once, which the money inv
 for `Decimal`: a numba type with a data model and casts, a source tag or wrap in `kernel.py` so
 every source kind (column, optional column, result, variable, param) carries it, the probe type in
 `njit.py`, `Layout.spec` for scalar sources and params, the Python side in `Fallback.run`, and the
-overloads under `semantics/`, whose files feed the cache `SALT`. Add a packed test asserting that a
+overloads in the type's `_operators.py` under `decikit/types/`, whose files feed the cache `SALT`. Add a packed test asserting that a
 branch and a loop over the new type land in `exe.runner.packed`: a type error inside a packed
 kernel only drops the packing, and answers stay right, so nothing else shows it.

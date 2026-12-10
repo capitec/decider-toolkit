@@ -2,7 +2,7 @@ import typing as t
 import hashlib
 import secrets
 import time
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, TypeAdapter, ValidationError
 from fastapi import APIRouter, status as http_status, Form
 from fastapi.responses import RedirectResponse
 from dsp_decikit.settings import settings
@@ -87,14 +87,15 @@ async def basic_register(
     if not settings.auth.basic.registration_enabled:
         raise UnauthorizedException("Registration is disabled")
 
-    # Check email whitelist if configured
-    if settings.auth.basic.email_whitelist:
-        email_domain = email.split("@")[1]
-        if not any(
-            email.endswith(pattern) or email_domain == pattern
-            for pattern in settings.auth.basic.email_whitelist
-        ):
-            raise UnauthorizedException("Email domain not allowed")
+    try:
+        email = TypeAdapter(EmailStr).validate_python(email)
+    except ValidationError:
+        raise UnauthorizedException("Invalid email address")
+    email_domain = email.rpartition("@")[2]
+
+    whitelist = settings.auth.basic.email_whitelist
+    if whitelist and email_domain not in (pattern.lower().lstrip("@") for pattern in whitelist):
+        raise UnauthorizedException("Email domain not allowed")
 
     from ...authorization import find_user
 
@@ -109,13 +110,12 @@ async def basic_register(
     )
 
     # Get default teams based on email domain with role mapping
-    default_team_roles = []
-    email_domain = email.split("@")[1]
-    if email_domain in settings.auth.basic.default_teams_by_domain:
-        team_mappings = settings.auth.basic.default_teams_by_domain[email_domain]
-        default_team_roles = [
-            (mapping.team_name, mapping.role) for mapping in team_mappings
-        ]
+    default_team_roles = [
+        (mapping.team_name, mapping.role)
+        for domain, team_mappings in settings.auth.basic.default_teams_by_domain.items()
+        if domain.lower() == email_domain
+        for mapping in team_mappings
+    ]
 
     session_id, session_info = await update_user_and_get_session_with_team_roles(
         user_info, team_roles=default_team_roles

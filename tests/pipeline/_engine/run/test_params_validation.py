@@ -131,3 +131,21 @@ def test_a_params_document_that_is_not_a_mapping_is_an_error(bind):
 def test_an_unknown_params_validation_mode_is_an_error(bind):
     with pytest.raises(ValueError, match="'eager' or 'lazy'"):
         FusedEngine(params_validation="sometimes")
+
+
+@pytest.mark.parametrize("shared", [None, "k", ["k"], 5])
+def test_a_shared_entry_that_is_not_a_mapping_raises_params_error(shared):
+    @step(output="y")
+    def priced(x: float, k: float = param(2.0, shared_key="rate")) -> float:
+        return x * k
+
+    with pytest.raises(ParamsError, match=r"'shared' is a mapping.*got"):
+        FusedEngine().bind(priced).run(SMALL, params={"shared": shared})
+
+
+@pytest.mark.parametrize("bad", [[], 0, ""])
+def test_a_falsy_non_mapping_document_is_refused_after_a_default_run(bad):
+    exe = FusedEngine().bind(pipeline)
+    exe.run(SMALL)
+    with pytest.raises(ParamsError, match="a params document is a mapping"):
+        exe.run(SMALL, params=bad)

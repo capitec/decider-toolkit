@@ -2,7 +2,7 @@
 // helpers the summary and results views render with. Kept JSON-shaped on purpose: the wire form is the contract.
 
 export type ExperimentRunStatus = "completed" | "non_reproducible" | "partial" | "failed" | "cancelled" | "timed_out";
-export type ScenarioStatus = "completed" | "failed";
+export type ScenarioStatus = "completed" | "failed" | "skipped";
 
 export interface FlowSpec {
   entry: string;
@@ -90,6 +90,7 @@ export interface ExperimentResult {
   manifest?: {
     revision?: { authored?: string; resolved?: string | null } | null;
     input?: { dataset: string; fingerprint: string | null; columns: [string, string][]; row_count: number | null } | null;
+    source?: { clean: boolean; dirty_paths: string[] };
   };
   status: ExperimentRunStatus;
   name?: string;
@@ -123,6 +124,15 @@ export function plotTypesFor(schema: ExperimentSchema, metricType: string): stri
   return Object.entries(schema.plots)
     .filter(([, s]) => s.requires === summary)
     .map(([type]) => type);
+}
+
+/** Why a run on a dirty source tree is not reproducible, naming the first three files; null for a clean tree. */
+export function sourceWarning(r: ExperimentResult): string | null {
+  const source = r.manifest?.source;
+  if (!source || source.clean) return null;
+  const paths = source.dirty_paths;
+  const more = paths.length > 3 ? ` and ${paths.length - 3} more` : "";
+  return `The source tree had uncommitted or untracked files (${paths.slice(0, 3).join(", ")}${more}), so this run is not reproducible. Commit them, or git-ignore output folders such as the results directory, and run again.`;
 }
 
 /** One line that says what the run is, never letting a non-reproducible or partial run read as done. */

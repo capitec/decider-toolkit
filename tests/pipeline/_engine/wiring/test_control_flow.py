@@ -5,8 +5,10 @@ import pytest
 
 from decikit.pipeline.steps import branch, flow, frame_step, loop, step
 from decikit.pipeline._engine.wiring import Branch, Call, Loop, Sequence, resolve
+from decikit.pipeline._engine.wiring.plan import walk
 from decikit.pipeline._engine import to_ir
 from decikit.exceptions import WiringError
+from decikit.types.decimal import Decimal
 
 
 def is_private(sector_code: int) -> bool:
@@ -41,6 +43,16 @@ def test_a_branch_condition_may_be_a_column_name():
     (cond_read,) = fork.condition.reads
     assert cond_read.name == "on_card" and cond_read.producer is None
     assert {i.name for i in plan.inputs} == {"requested_term", "on_card"}
+
+
+def test_walk_visits_every_call_in_execution_order():
+    def more(term_cap: float) -> bool:
+        return term_cap > 60.0
+
+    pipeline = flow(term_cap, branch(is_private, cap_private, cap_public, modifies=["term_cap"], name="by"),
+                    loop(more, cap_public, carries=["term_cap"], max_iterations=3, name="trim"))
+    plan = resolve(pipeline)
+    assert [r for r in walk(plan.root) if isinstance(r, Call)] == list(plan.calls)
 
 
 def test_interface_of_a_branch_reads_a_column_name_condition():
@@ -293,3 +305,47 @@ def test_reading_a_name_only_a_loop_body_writes_is_an_error():
     searched = loop(keep_going, body, carries=["best"], max_iterations=5, name="search")
     with pytest.raises(WiringError, match=r"inside loop search, which passes on only carries=\['best'\]"):
         resolve(flow(searched, report))
+
+
+@step(output="amt")
+def two_dp(a: Decimal[18, 2]) -> Decimal[18, 2]:
+    return a
+
+
+@step(output="amt")
+def four_dp(b: Decimal[18, 4]) -> Decimal[18, 4]:
+    return b
+
+
+def small(flag: bool) -> bool:
+    return flag
+
+
+def test_branch_arms_writing_one_name_at_different_decimal_scales_are_an_error():
+    with pytest.raises(WiringError, match="arms disagree on the type of 'amt'.*scale 2.*scale 4"):
+        resolve(branch(small, two_dp, four_dp, modifies=["amt"], name="by_flag"))
+
+
+def test_a_branch_arm_and_the_untouched_prior_at_different_decimal_scales_are_an_error():
+    with pytest.raises(WiringError, match="arms disagree on the type of 'amt'"):
+        resolve(flow(two_dp, branch(small, four_dp, modifies=["amt"], name="by_flag")))
+
+
+def test_branch_arms_at_one_decimal_scale_merge():
+    @step(output="amt")
+    def other(c: Decimal[18, 2]) -> Decimal[18, 2]:
+        return c
+
+    resolve(branch(small, two_dp, other, modifies=["amt"], name="by_flag"))
+
+
+def test_a_loop_body_writing_its_carry_at_another_decimal_scale_is_an_error():
+    @step(output="amt")
+    def widen(amt: Decimal[18, 2]) -> Decimal[18, 4]:
+        return amt
+
+    def more(amt: Decimal[18, 2]) -> bool:
+        return True
+
+    with pytest.raises(WiringError, match="scale"):
+        resolve(loop(more, widen, carries=["amt"], max_iterations=3, name="l"))

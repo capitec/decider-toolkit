@@ -1,0 +1,98 @@
+name: Docs version
+
+# Rebuild one published version's docs from a git ref and redeploy the site: no PyPI, no Docker, no release.
+# For correcting the docs of a version that already exists: branch off its tag, cherry-pick the docs fix,
+# and give that branch as ref. Building the tag itself with main's docs would document main's API instead.
+# Runs only from main, and only once a reviewer of the release environment approves.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version folder to rebuild, as listed in versions.json (e.g. 0.1.1)
+        required: true
+      ref:
+        description: Branch, tag or commit to build it from (default is the tag v<version>)
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  docs:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # Every Pages deploy replaces the whole site, so they take turns.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: release
+      url: https://capitec.github.io/dsp-decision-engine
+    permissions:
+      contents: write       # re-attach the docs bundle to its release
+      pages: write
+      id-token: write
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - name: Check the version
+        run: |
+          case "$VERSION" in latest|dev) echo "$VERSION is not a version folder"; exit 1 ;; esac
+          [[ "$VERSION" =~ ^[0-9][0-9A-Za-z._+-]*$ ]] || { echo "'$VERSION' is not a version"; exit 1; }
+
+      # main supplies the actions and the branch history; the ref being built goes in src/.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref || format('v{0}', inputs.version) }}
+          path: src
+          fetch-depth: 0        # full history so hatch-vcs can read tags
+
+      - uses: ./.github/actions/setup-uv
+        with:
+          group: docs
+          working-directory: src
+
+      - id: restored
+        uses: ./.github/actions/restore-docs
+
+      - uses: ./.github/actions/build-docs
+        with:
+          working-directory: src
+
+      # The root is a copy of the newest final release's folder (not latest, dev or an a/b/rc/dev pre-release,
+      # the rule release.yml uses); with no final release yet it stays empty, as release.yml leaves it.
+      - name: Replace the version's docs
+        run: |
+          [ -f _site/versions.json ] || echo '["latest"]' > _site/versions.json
+          rm -rf "_site/$VERSION"
+          mkdir -p "_site/$VERSION"
+          cp -r src/site/. "_site/$VERSION/"
+          jq --arg v "$VERSION" 'if index($v) then . else ["latest", $v] + map(select(. != "latest")) end' \
+            _site/versions.json > /tmp/versions.json
+          mv /tmp/versions.json _site/versions.json
+          ROOT=$(jq -r 'map(select(test("^[0-9]") and (test("(a|b|rc)[0-9]+|\\.dev[0-9]+") | not))) | first // empty' _site/versions.json)
+          if [ -n "$ROOT" ]; then cp -r "_site/$ROOT/." _site/; else echo "No final release yet; the site root stays empty"; fi
+          cat _site/versions.json
+
+      # Back on the release restore-docs took the bundle from, or the next run would restore the old one and
+      # undo the fix. With no bundle anywhere yet, the newest release (not docs-dev) gets the first one.
+      - name: Re-attach the docs bundle to the release it was restored from
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESTORED: ${{ steps.restored.outputs.tag }}
+        run: |
+          TARGET=${RESTORED:-$(gh release list --exclude-drafts --json tagName -q 'map(select(.tagName != "docs-dev"))[0].tagName // empty')}
+          [ -n "$TARGET" ] || { echo "No release to attach the docs bundle to"; exit 1; }
+          tar -czf /tmp/docs-site.tar.gz -C _site .
+          gh release upload "$TARGET" /tmp/docs-site.tar.gz --clobber
+          echo "Docs bundle attached to $TARGET"
+
+      - uses: ./.github/actions/add-dev-docs
+
+      - uses: ./.github/actions/deploy-pages

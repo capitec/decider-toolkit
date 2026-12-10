@@ -14,7 +14,7 @@ while [[ $1 == --* ]]; do
     shift
 done
 examples=("$@")
-[[ ${#examples[@]} -gt 0 ]] || examples=($(cd examples && ls -d */ | tr -d /))
+[[ ${#examples[@]} -gt 0 ]] || examples=($(cd docs/examples && ls -d */ | tr -d /))
 port=${PORT:-18080}
 
 # The first JSON block after the curl command in the README is the documented response: compare every
@@ -41,9 +41,9 @@ one() {
     local fail=0
     ex=$1
     img=smoke-$ex:test name=smoke-$ex
-    pipeline=$(cd examples/$ex && ls -d */pipeline.py | head -1 | sed 's|/pipeline.py|.pipeline:build|')
+    pipeline=$(cd docs/examples/$ex && ls -d */pipeline.py | head -1 | sed 's|/pipeline.py|.pipeline:build|')
     t0=$(now)
-    $cli build -q --target project --build-arg PROJECT=examples/$ex --build-arg PIPELINE=$pipeline \
+    $cli build -q --target project --build-arg PROJECT=docs/examples/$ex --build-arg PIPELINE=$pipeline \
         --build-arg CPU_TARGET=$cpu -t $img -f docker/Dockerfile . > /dev/null 2> ${TMPDIR:-.}/build-$ex.log \
         || { printf '%-26s build failed, see %s/build-%s.log\n' $ex ${TMPDIR:-.} $ex; return 1; }
     rm -f ${TMPDIR:-.}/build-$ex.log
@@ -60,9 +60,9 @@ one() {
         printf '%-26s never ready\n' $ex; $cli logs $name 2>&1 | tail -5; fail=1
     else
         out=$(mktemp -p "${TMPDIR:-.}")
-        read -r http secs < <(curl -s -o $out -w '%{http_code} %{time_total}' --data-binary @examples/$ex/sample_request.json \
+        read -r http secs < <(curl -s -o $out -w '%{http_code} %{time_total}' --data-binary @docs/examples/$ex/sample_request.json \
             -H 'content-type: application/json' localhost:$port/invocations)
-        figures=$(check examples/$ex/README.md $out) || fail=1
+        figures=$(check docs/examples/$ex/README.md $out) || fail=1
         [[ $http == 200 ]] || fail=1
         printf '%-26s %8.0f %9s %9.1f %11.1f %5s  %s\n' $ex "$(echo "$t1 - $t0" | bc)" $size \
             "$(echo "$ready - $t2" | bc)" "$(echo "$secs * 1000" | bc)" $http "$figures"

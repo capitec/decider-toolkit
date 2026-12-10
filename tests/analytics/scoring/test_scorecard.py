@@ -9,7 +9,7 @@ import pytest
 from decikit.analytics.binning import QuantileBinning, apply_bins, fit_bins
 from decikit.analytics.scoring import apply_scorecard, credit_score, points, scorecard
 from decikit.pipeline.steps.scorecard import PointsStep
-from decikit.types.bins import ScoredBins
+from decikit.types.bins import MISSING_VALUE, ScoredBin, ScoredBins, SpecialValue
 
 COEFFICIENTS = {"age": -1.0, "income": -0.9}
 INTERCEPT = -1.0
@@ -103,6 +103,45 @@ def test_a_missing_value_scores_the_missing_bin_and_an_unseen_level_the_default(
     assert points(card, {"tier": "platinum"}) == pytest.approx(card["tier"].default_points)
 
 
+def test_a_nan_scores_the_missing_bins_points_in_every_form(card):
+    missing = {f: b.bins[-1].points for f, b in card.items()}
+    assert card["age"].bins[-1].special is not None
+    frame = pl.DataFrame({"age": [math.nan, None], "income": [math.nan, None]})
+
+    out = apply_scorecard(frame, card)
+
+    assert out["age_points"].to_list() == pytest.approx([missing["age"]] * 2)
+    assert points(card, {"age": math.nan, "income": math.nan}) == pytest.approx(sum(missing.values()))
+    assert points(card["age"], math.nan) == pytest.approx(missing["age"])
+    assert PointsStep.from_bins(card).run(frame)["score"].to_list() == pytest.approx(out["score"].to_list())
+
+
+def test_nan_handling_error_raises_in_every_form(card):
+    frame = pl.DataFrame({"age": [30.0, math.nan], "income": [1.0, 2.0]})
+
+    with pytest.raises(Exception, match="'age' holds a NaN"):
+        apply_scorecard(frame, card, nan_handling="error")
+    with pytest.raises(ValueError, match="NaN"):
+        points(card, {"age": math.nan}, nan_handling="error")
+    with pytest.raises(ValueError, match="input 'age' is NaN"):
+        points.bind(scorecard=card, nan_handling="error").run(frame)
+    assert points(card, {"age": None}, nan_handling="error") == pytest.approx(points(card, {"age": None}))
+
+
+def test_numeric_levels_score_a_nan_and_a_special_code_as_the_points_step_does():
+    card = {"grade": ScoredBins(feature="grade", pdo=20, base_score=600, base_odds=50, default_points=7.0, bins=[
+        ScoredBin(categories=[1.0, 2.0], woe=0.1, points=3.0),
+        ScoredBin(special=SpecialValue(code=-999, name="unknown"), woe=0.2, points=9.0),
+        ScoredBin(special=MISSING_VALUE, woe=0.0, points=1.0)])}
+    frame = pl.DataFrame({"grade": [1.0, -999.0, 5.0, math.nan, None]})
+
+    out = apply_scorecard(frame, card)["grade_points"].to_list()
+
+    assert out == PointsStep.from_bins(card).run(frame)["grade_points"].to_list() == [3.0, 9.0, 7.0, 1.0, 1.0]
+    with pytest.raises(Exception, match="'grade' holds a NaN"):
+        apply_scorecard(frame, card, nan_handling="error")
+
+
 def test_points_scores_one_record_as_apply_scorecard_does(sample, card):
     out = apply_scorecard(sample, card)
 
@@ -114,6 +153,8 @@ def test_points_scores_one_record_as_apply_scorecard_does(sample, card):
 def test_the_points_step_gives_apply_scorecards_points(sample, card):
     step = points.bind("card", scorecard=card)
     data = sample.with_columns(pl.col("age").cast(pl.Float64)).head(200)
+    data = data.with_columns(pl.when(pl.int_range(pl.len()) % 10 == 0).then(math.nan).otherwise(pl.col("age")).alias("age"),
+                             pl.when(pl.int_range(pl.len()) % 7 == 0).then(None).otherwise(pl.col("income")).alias("income"))
 
     out = step.run(data.select("age", "income"))
     expected = apply_scorecard(data, card)
@@ -121,3 +162,71 @@ def test_the_points_step_gives_apply_scorecards_points(sample, card):
     assert type(step) is PointsStep
     for column in ("age_points", "income_points", "score"):
         assert out[column].to_list() == pytest.approx(expected[column].to_list())
+
+
+def _card(*bins) -> ScoredBins:
+    return ScoredBins(feature="x", pdo=20, base_score=600, base_odds=50, default_points=-1.0,
+                      bins=[*bins, ScoredBin(special=MISSING_VALUE, woe=0.0, points=40.0)])
+
+
+def _bin(points, **kind) -> ScoredBin:
+    return ScoredBin(woe=0.0, points=points, **kind)
+
+
+INTERVALS = _card(_bin(10.0, upper_bound=600), _bin(20.0, lower_bound=600),
+                  _bin(30.0, special=SpecialValue(code=-999, name="unknown")))
+LEVELS = _card(_bin(10.0, categories=["gold"]), _bin(20.0, categories=["silver", "NaN"]),
+               _bin(30.0, special=SpecialValue(code="N/A", name="unknown")))
+CODES = _card(_bin(30.0, special=SpecialValue(code=-999, name="unknown")))
+MIXED = _card(_bin(10.0, categories=[1, "NaN"]), _bin(20.0, categories=[2]))
+# (bins, value, column dtype, apply_bins index, points); a value in no bin is the missing bin's to apply_bins
+# and default_points (-1) to a scorecard.
+CASES = {
+    "intervals-nan": (INTERVALS, math.nan, pl.Float64, 3, 40.0),
+    "intervals-null": (INTERVALS, None, pl.Float64, 3, 40.0),
+    "intervals-code": (INTERVALS, -999, pl.Int64, 2, 30.0),
+    "intervals-value": (INTERVALS, 620.0, pl.Float64, 1, 20.0),
+    "levels-nan": (LEVELS, math.nan, pl.Float64, 3, 40.0),
+    "levels-null": (LEVELS, None, pl.String, 3, 40.0),
+    "levels-text-NaN": (LEVELS, "NaN", pl.String, 1, 20.0),
+    "levels-code": (LEVELS, "N/A", pl.String, 2, 30.0),
+    "levels-unseen": (LEVELS, "zzz", pl.String, 3, -1.0),
+    "codes-nan": (CODES, math.nan, pl.Float64, 1, 40.0),
+    "codes-code": (CODES, -999, pl.Int64, 0, 30.0),
+    "codes-float-code": (CODES, -999.0, pl.Float64, 0, 30.0),
+    "codes-in-no-bin": (CODES, 5.0, pl.Float64, 1, -1.0),
+    "mixed-nan": (MIXED, math.nan, pl.Float64, 2, 40.0),
+    "mixed-null": (MIXED, None, pl.Float64, 2, 40.0),
+    "mixed-text-NaN": (MIXED, "NaN", pl.String, 0, 10.0),
+    "mixed-text-nan": (MIXED, "nan", pl.String, 2, -1.0),
+    "mixed-int": (MIXED, 1, pl.Int64, 0, 10.0),
+    "mixed-float": (MIXED, 2.0, pl.Float64, 1, 20.0),
+}
+
+
+@pytest.mark.parametrize("nan_handling", ["missing", "error"])
+@pytest.mark.parametrize("case", CASES.values(), ids=CASES.keys())
+def test_every_entry_point_bins_and_scores_a_value_alike(case, nan_handling):
+    bins, value, dtype, index, expected = case
+    frame = pl.DataFrame({"x": pl.Series("x", [value], dtype=dtype)})
+    indexes = {
+        "scalar": lambda: apply_bins(value, bins, to="index", nan_handling=nan_handling),
+        "series": lambda: apply_bins(frame["x"], bins, to="index", nan_handling=nan_handling)[0],
+        "expr": lambda: frame.select(apply_bins(pl.col("x"), bins, to="index", nan_handling=nan_handling)).item(),
+        **{f"bins-step-{e}": lambda e=e: apply_bins.bind(bins=bins, to="index", nan_handling=nan_handling)
+           .compile(e).run(frame)["x_index"][0] for e in ("interpreted", "stepped", "fused")},
+    }
+    scores = {
+        "points": lambda: points(bins, value, nan_handling=nan_handling),
+        "apply_scorecard": lambda: apply_scorecard(frame, {"x": bins}, nan_handling=nan_handling)["x_points"][0],
+        **{f"points-step-{e}": lambda e=e: PointsStep.from_bins(bins, nan_handling=nan_handling)
+           .compile(e).run(frame)["x_points"][0] for e in ("interpreted", "stepped", "fused")},
+    }
+    refuses = isinstance(value, float) and math.isnan(value) and nan_handling == "error"
+
+    for name, run in {**indexes, **scores}.items():
+        if refuses:
+            with pytest.raises(ValueError, match="NaN"):
+                run()
+        else:
+            assert run() == (index if name in indexes else expected), name

@@ -7,8 +7,8 @@ import polars as pl
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
 from decikit.pipeline import PolarsSchema
-from decikit._registry import BaseRegistryModule
-from decikit.lab.data import Dataset
+from decikit.pipeline.registry import BaseRegistryModule
+from dsp_decikit.datasets import Dataset
 
 
 @dataclass

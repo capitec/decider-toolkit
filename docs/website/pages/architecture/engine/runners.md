@@ -6,11 +6,11 @@ runs (a numba kernel per call), and `FusedRunner` also replaces how a sequence, 
 for several calls). Every runner is a generator of checkpoints, so `run` on a frame or a record and a debug session all go
 through the same code.
 
-The code lives in `decikit/_engine/run/`:
+The code lives in `decikit/pipeline/_engine/run/`:
 
 | File | Holds |
 |---|---|
-| `runners/base.py` | the `Runner` and `CompiledRunner` protocols, `Checkpoint` |
+| `runners/base.py` | the `Runner` protocol, `Checkpoint` |
 | `runners/interpreted.py` | `InterpretedRunner`, the driver: scopes, calls, branches, loops, scatter-gather, frame steps |
 | `runners/stepped.py` | `SteppedRunner`: compiled units under the same driver; the `Compiled` snapshot |
 | `runners/fused.py` | `FusedRunner`: fused sequences, packed branches and loops |
@@ -361,7 +361,7 @@ How kernels are built and packed is on the [compile](compile.md) and [kernels](k
 
 ## Representations
 
-A string input reaches a step in one of three representations (`Representation` in `decikit/_engine/types.py`):
+A string input reaches a step in one of three representations (`Representation` in `decikit/pipeline/_engine/types.py`):
 
 | Annotation | Representation | What the step gets |
 |---|---|---|
@@ -395,8 +395,8 @@ The [engine overview](index.md) has the flow and the numbers.
   null.
 - Null policy is applied by the reader, never stored on the column.
 - A runner keeps no per-call state on `self`: everything per call lives in the `State`, the `RunParams` and the
-  scope. Only `__init__` and the locked `_compile`/`_build` assign to `self`, and `tests/test_conventions.py` fails
-  otherwise. The [concurrency](concurrency.md) page covers the threading model.
+  scope. Only `__init__`, the locked `_compile`/`_build` and code under `with self._lock:` assign to `self`, and
+  `tests/test_conventions.py::test_runners_and_executable_keep_no_per_call_state` fails otherwise. The [concurrency](concurrency.md) page covers the threading model.
 - All three modes give the same outputs, nulls included. A step returning `None` writes a null in every mode, and a
   kernel is split after a nullable output that a later step of the same run reads, so that reader's null policy runs
   in the driver.

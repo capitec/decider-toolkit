@@ -8,14 +8,16 @@ from __future__ import annotations
 
 import typing
 from functools import lru_cache
-from typing import Any, Sequence
+from typing import Any, Callable, Sequence
 
 import numpy as np
+import typing_extensions as te
 from numba.core import types
 from pydantic import PydanticSchemaGenerationError, PydanticUserError, TypeAdapter, ValidationError
 
+from decikit.pipeline._engine.codec import to_dicts
 from decikit.pipeline._engine.ir.decls import Output, base_annotation
-from decikit.pipeline._engine.types import columnar_item, item_schema, pydantic_ready
+from decikit.pipeline._engine.types import columnar_item, item_schema
 from decikit.types.nested import struct_item
 from decikit.types.text import Text
 
@@ -41,7 +43,7 @@ def schema_of(annotation: Any) -> Any:
         return item
     if (item := columnar_item(t)) is not None:
         return list[item]
-    if typing.is_typeddict(t) or (typing.get_origin(t) in (dict, list) and not _bare(t)):
+    if te.is_typeddict(t) or (typing.get_origin(t) in (dict, list) and not _bare(t)):
         return t
     return None
 
@@ -55,18 +57,16 @@ def is_untyped_container(annotation: Any) -> bool:
 # Raw `lru_cache`, not `annotation_cache`: a step asks this on every call, and its key is hashed
 # straight, a fifth of the cost; an annotation carrying unhashable metadata is built uncached.
 @lru_cache(maxsize=256)
-def _prepared(annotation: Any) -> tuple[TypeAdapter, list[str] | None, bool] | None:
+def _prepared(annotation: Any) -> tuple[TypeAdapter, Callable[[Any], Any] | None] | None:
     t = schema_of(annotation)
     if t is None:
         return None
     try:
-        adapter = TypeAdapter(list[typing.Optional[pydantic_ready(t)]])
+        adapter = TypeAdapter(list[typing.Optional[t]])
     except (PydanticUserError, PydanticSchemaGenerationError):
         return None  # a type pydantic has no schema for is left unchecked
     # A `Struct` or `Columnar` step may return its records as tuples of the fields.
-    t = base_annotation(annotation)
-    item = struct_item(t) or columnar_item(t)
-    return adapter, None if item is None else [name for name, _ in item_schema(item)], columnar_item(t) is not None
+    return adapter, to_dicts(annotation)
 
 
 def _name(annotation: Any) -> str:
@@ -86,12 +86,9 @@ def check_output(step: str, output: Output, values: Sequence, rows: np.ndarray |
         prepared = _prepared.__wrapped__(output.annotation)
     if prepared is None:
         return
-    adapter, names, many = prepared
-    if names is not None:
-        def record(x):
-            return dict(zip(names, x)) if isinstance(x, (tuple, list)) and len(x) == len(names) else x
-
-        values = [None if x is None else [record(i) for i in x] if many else record(x) for x in values]
+    adapter, dicts = prepared
+    if dicts is not None:
+        values = [None if x is None else dicts(x) for x in values]
     values = values if type(values) is list else list(values)
     try:
         adapter.validate_python(values, strict=True)

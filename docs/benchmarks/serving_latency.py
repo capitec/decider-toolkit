@@ -21,11 +21,11 @@ import polars as pl
 from pydantic_core import from_json, to_json
 
 from decikit.pipeline import flow, param
-from decikit.config import JsonFileStore
-from decikit._engine.run.engine import _NO_FRAME
-from decikit._engine.run.state import State, load_record as _load
-from decikit.serving._handler import RequestHandler
-from decikit.serving._parse import coerce_record, parse_application_json
+from decikit.pipeline.config import JsonFileStore
+from decikit.pipeline._engine.run.engine import _NO_FRAME
+from decikit.pipeline._engine.run.state import State, load_record as _load
+from decikit._tooling.serving._handler import RequestHandler
+from decikit._tooling.serving._parse import coerce_record, parse_application_json
 
 sys.path.insert(0, "benchmarks")
 import tree_walk  # noqa: E402  the tree document the tree benchmark uses
@@ -55,7 +55,7 @@ TREE_ROW = {k: v for k, v in tree_walk.ROW.items() if k != "channel"}
 
 
 def cases():
-    from decikit.steps.trees import TreeConfig
+    from decikit.pipeline import TreeConfig
 
     return {
         "flagship": (flow(disposable_income, affordability_ratio, cap_by_income_band), FLAGSHIP_ROW),
@@ -190,7 +190,7 @@ def _floors(exe, state, run, row, result):
     own = {vid: np.array(a) for _, values, _, _ in units for vid, a in values.items()}
     args = []
     for unit, values, valid, bundles in units:
-        cols = tuple([own[v.id] for v in unit.reads])
+        cols = tuple([own[k] for k in unit.reads])
         ones = np.ones(1, np.bool_) if unit.optional else None
         valids = tuple([valid.get(v.id, ones) for v in unit.optional])
         params: list = []
@@ -242,9 +242,10 @@ def _units(exe, state, run):
         if id(unit) in seen or not hasattr(unit, "_layout"):
             continue
         seen.add(id(unit))
-        if not {v.id for v in unit.reads} <= state.values.keys():
+        # A read that is not a plain stored column is a representation the runner builds per call.
+        if not all(isinstance(k, int) and k in state.values for k in unit.reads):
             continue
-        values = {v.id: state.values[v.id] for v in unit.reads}
+        values = {k: state.values[k] for k in unit.reads}
         for v, dtype in unit.writes:
             values.setdefault(v.id, np.empty(1, dtype))
         out.append((unit, values, {}, {c.id: runner._bundle(runner._compiled, c.id, run, 1) for c in unit.calls if c.node.params}))

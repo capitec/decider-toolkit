@@ -1,0 +1,45 @@
+name: Set up uv
+description: >
+  Installs a pinned uv (checksum verified), restores its package cache and syncs one dependency group
+  from uv.lock. Run after actions/checkout. To bump uv, change UV_VERSION and UV_SHA256 together (the
+  checksum is on the release page, uv-x86_64-unknown-linux-gnu.tar.gz).
+
+inputs:
+  group:
+    description: Dependency group to sync (dev, docs). Empty skips the sync.
+    default: dev
+  working-directory:
+    description: Folder holding the pyproject.toml and uv.lock to sync.
+    default: .
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/uv
+        key: uv-${{ runner.os }}-${{ hashFiles('uv.lock', 'src/uv.lock') }}
+        restore-keys: uv-${{ runner.os }}-
+
+    - shell: bash
+      env:
+        UV_VERSION: 0.11.19
+        UV_SHA256: 7035608168e106375b36d0c818d537a889c51a8625fe7f8f7cad5e62b947c368
+      run: |
+        [ "$(uname -sm)" = "Linux x86_64" ] || { echo "setup-uv supports Linux x86_64 runners only"; exit 1; }
+        dir="$RUNNER_TEMP/uv"
+        mkdir -p "$dir"
+        curl -fsSL --retry 3 -o "$dir/uv.tar.gz" \
+          "https://github.com/astral-sh/uv/releases/download/$UV_VERSION/uv-x86_64-unknown-linux-gnu.tar.gz"
+        echo "$UV_SHA256  $dir/uv.tar.gz" | sha256sum --check --status
+        tar -xzf "$dir/uv.tar.gz" -C "$dir" --strip-components=1
+        echo "$dir" >> "$GITHUB_PATH"
+        # A lock that is out of date fails the job instead of being re-resolved; Python comes from the runner or uv.
+        printf '%s\n' UV_LOCKED=1 UV_PYTHON=3.12 >> "$GITHUB_ENV"
+
+    - if: inputs.group != ''
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        GROUP: ${{ inputs.group }}
+      run: uv sync --group "$GROUP"

@@ -286,7 +286,7 @@ export interface CasesRangesNode {
     };
     then: number; // Index into branches array
   }>;
-  branches: RuleTableRow[]; // Array of actual branch nodes
+  branches: (RuleTableRow | null)[]; // Array of actual branch nodes; null selects the default row
   otherwise?: number; // Index into branches array
 
   // UI state
@@ -306,7 +306,7 @@ export interface CasesStringMatchNode {
     };
     then: number; // Index into branches array
   }>;
-  branches: RuleTableRow[]; // Array of actual branch nodes
+  branches: (RuleTableRow | null)[]; // Array of actual branch nodes; null selects the default row
   otherwise?: number; // Index into branches array
 
   // UI state
@@ -326,7 +326,7 @@ export interface CasesIsInNode {
     };
     then: number; // Index into branches array
   }>;
-  branches: RuleTableRow[]; // Array of actual branch nodes
+  branches: (RuleTableRow | null)[]; // Array of actual branch nodes; null selects the default row
   otherwise?: number; // Index into branches array
 
   // UI state

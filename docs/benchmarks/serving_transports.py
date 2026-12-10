@@ -69,8 +69,8 @@ SCHEMA_MSG, BODIES["arrow_batch"] = split_ipc(BODIES["arrow"])
 # ── the scoring side, shared by every server ──────────────────────────────────
 
 def build():
-    from decikit.config import JsonFileStore
-    from decikit.serving._handler import RequestHandler
+    from decikit.pipeline.config import JsonFileStore
+    from decikit._tooling.serving._handler import RequestHandler
 
     store = JsonFileStore(basepath=tempfile.mkdtemp(dir=".scratch"))
     store.create_version({"params": {}})
@@ -240,7 +240,7 @@ def serve_shm(kind):
 
 def serve_http(kind, fast=False):
     import uvicorn
-    from decikit.serving._servers.starlette import create_app
+    from decikit._tooling.serving._servers.starlette import create_app
 
     handler = build()
     extra = {"loop": "uvloop", "http": "httptools"} if fast else {}

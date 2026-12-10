@@ -1,4 +1,5 @@
 """`fit_bins` finds Credit Crate's quantile cuts, isolates special values and missing, and sets the WOE."""
+import math
 from pathlib import Path
 
 import pandas as pd
@@ -67,6 +68,33 @@ def test_a_weighted_quantile_follows_the_weights():
     bins = fit_bins(pl.Series("x", [1, 2, 3, 4]), method=QuantileBinning(2), weight=pl.Series([10.0, 1.0, 1.0, 1.0]))
 
     assert bins.bins[0].upper_bound == 1
+
+
+def test_weighted_quantile_cuts_do_not_depend_on_the_weight_scale():
+    x = pl.Series("x", [float(i) for i in range(1, 101)])
+    method = QuantileBinning(4)
+    plain = fit_bins(x, method=method).labels
+    uneven = pl.Series([1.0 + i % 3 for i in range(100)])
+
+    for scale in (0.5, 0.01, 7.0):
+        assert fit_bins(x, method=method, weight=pl.Series([scale] * 100)).labels == plain
+        assert fit_bins(x, method=method, weight=uneven * scale).labels == fit_bins(x, method=method, weight=uneven).labels
+
+
+def test_a_weight_near_zero_cuts_as_a_zero_weight_does():
+    x = pl.Series("x", [float(i) for i in range(20)])
+    method = QuantileBinning(10)
+    zero = fit_bins(x, method=method, weight=pl.Series([0.0] + [1.0] * 19)).labels
+
+    assert zero == fit_bins(x.slice(1), method=method).labels
+    assert fit_bins(x, method=method, weight=pl.Series([1e-9] + [1.0] * 19)).labels == zero
+    assert fit_bins(x, method=method, weight=pl.Series([1e-300] + [1e10] * 19)).labels == zero
+
+
+@pytest.mark.parametrize("bad", [math.nan, -1.0, math.inf])
+def test_a_nan_negative_or_infinite_weight_is_refused(bad):
+    with pytest.raises(ValueError, match="weight must be finite and not negative"):
+        fit_bins(pl.Series("x", [1.0, 2.0, 3.0]), method=QuantileBinning(2), weight=pl.Series([bad, 1.0, 1.0]))
 
 
 def test_pandas_input():

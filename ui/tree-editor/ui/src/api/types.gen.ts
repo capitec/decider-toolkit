@@ -1809,7 +1809,7 @@ export type CasesIsInRule = {
     /**
      * Branches
      */
-    branches: Array<LeafNode | UnaryRule | CasesRangesRule | CasesStringMatchRule | CasesIsInRule | CompositeRule>;
+    branches: Array<LeafNode | UnaryRule | CasesRangesRule | CasesStringMatchRule | CasesIsInRule | CompositeRule | null>;
     /**
      * Type
      */
@@ -1862,6 +1862,8 @@ export type CasesRanges = {
  * CasesRangesRule
  *
  * A `CasesRanges` whose cases point into a nested `branches` list, with `otherwise` indexing it too.
+ *
+ * A `null` branch selects the default row.
  */
 export type CasesRangesRule = {
     /**
@@ -1875,7 +1877,7 @@ export type CasesRangesRule = {
     /**
      * Branches
      */
-    branches: Array<LeafNode | UnaryRule | CasesRangesRule | CasesStringMatchRule | CasesIsInRule | CompositeRule>;
+    branches: Array<LeafNode | UnaryRule | CasesRangesRule | CasesStringMatchRule | CasesIsInRule | CompositeRule | null>;
     /**
      * Type
      */
@@ -1945,7 +1947,7 @@ export type CasesStringMatchRule = {
     /**
      * Branches
      */
-    branches: Array<LeafNode | UnaryRule | CasesRangesRule | CasesStringMatchRule | CasesIsInRule | CompositeRule>;
+    branches: Array<LeafNode | UnaryRule | CasesRangesRule | CasesStringMatchRule | CasesIsInRule | CompositeRule | null>;
     /**
      * Type
      */

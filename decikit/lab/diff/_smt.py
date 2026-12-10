@@ -11,7 +11,7 @@ What is modelled, exactly:
 - string matches: exact, starts_with, ends_with and contains, case-sensitive and untrimmed.
 - tables: inline rows only; a null input never matches; the first matching row wins.
 What is not modelled makes the step unencodable, never a guess: params, `null_handling="error"`,
-`trace_output`, regex or case-insensitive matches, rows from params.
+`trace_output`, `path_columns`, regex or case-insensitive matches, rows from params.
 A counterexample is an input row for the step on its own; the flow around it may never produce that row.
 """
 from __future__ import annotations
@@ -201,7 +201,12 @@ class _Tests:
 def _text(p: t.Any) -> t.Any:
     if isinstance(p, ParamRef):
         raise Unencodable("a pattern is a param")
-    return z3.StringVal(p)
+    return _str(p)
+
+
+def _str(v: str) -> t.Any:
+    # z3 decodes `\u{..}` in the text it is given; escaping the backslash keeps the characters as written.
+    return z3.StringVal(v.replace("\\", "\\u{5c}"))
 
 
 def _select(tree: t.Any, tests: _Tests, root: str, leaf: t.Callable[[str], t.Any], default: t.Any) -> t.Any:
@@ -236,6 +241,8 @@ def _tree_tests(cfg: TreeConfig, env: Env) -> tuple[t.Any, _Tests]:
 
 
 def _tree_terms(cfg: TreeConfig, env: Env) -> Terms:
+    if cfg.path_columns is not None:
+        raise Unencodable("path_columns")
     tree, tests = _tree_tests(cfg, env)
     rows = [*tree.output.data, tree.output.default or {}]
     if any(not -1 <= n.data.result_idx < len(tree.output.data) for n in tree.nodes.values()
@@ -282,13 +289,13 @@ def _table_matches(cfg: DecisionTableConfig, env: Env) -> tuple[list[t.Any], dic
             ok = [_cmp(op, k, x, _const(b, k)) for op, b in ((low, lo), (high, hi)) if b is not None]
         elif isinstance(e, EqExpression):
             v = data[r][e.value_column]
-            ok = [] if v is None else [x == z3.StringVal(v) if k == "str" else x == z3.BoolVal(v) if k == "bool"
+            ok = [] if v is None else [x == _str(v) if k == "str" else x == z3.BoolVal(v) if k == "bool"
                                        else _cmp("==", k, x, _const(v, k))]
             if v is None:
                 return z3.BoolVal(False)
         elif isinstance(e, InExpression):
             items = [v for v in data[r][e.values_column] or () if v is not None]
-            ok = [z3.Or(*[x == z3.StringVal(v) if k == "str" else _cmp("==", k, x, _const(v, k)) for v in items])
+            ok = [z3.Or(*[x == _str(v) if k == "str" else _cmp("==", k, x, _const(v, k)) for v in items])
                   if items else z3.BoolVal(False)]
         else:
             ok = [x]
@@ -414,7 +421,8 @@ def table_structure(cfg: DecisionTableConfig, max_pairs_rows: int = 40) -> dict[
     # ponytail: one solve per pair of rows, so big tables are skipped; a sweep per variable if they matter
     overlaps = None
     if len(matched) <= max_pairs_rows:
-        overlaps = [(i, j, row) for i in live for j in live if i < j and (row := example(matched[i], matched[j]))]
+        overlaps = [(i, j, row) for i in live for j in live if i < j
+                    and (row := example(matched[i], matched[j], *[z3.Not(m) for m in matched[:i]]))]
     # A null never matches, so a gap only counts for inputs that are present.
     present = [z3.Not(null) for _, null, _ in env.vars.values()]
     gap = example(*present, *[z3.Not(m) for m in matched]) if matched else None

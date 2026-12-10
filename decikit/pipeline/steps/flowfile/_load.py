@@ -3,7 +3,6 @@ from __future__ import annotations
 import dataclasses
 import importlib
 import inspect
-import json
 import pkgutil
 from pathlib import Path
 from types import ModuleType
@@ -12,9 +11,10 @@ from typing import Any, Mapping, Sequence
 from pydantic import ValidationError
 
 from decikit.exceptions import WiringError
-from decikit._utils.optional_imports import wrap_import_errors
+from decikit._utils.optional_imports import read_document
 from decikit._utils.suggest import hint
 from decikit.pipeline.steps._base import Step, as_step
+from decikit.pipeline.steps._branch import _column_condition
 from decikit.pipeline.steps._configurable import ConfigurableStep
 from decikit.pipeline.steps._sequential import flow
 
@@ -30,9 +30,9 @@ class _Context:
     components_index: dict[str, Any]
     documents: Mapping[str, Any]
     documents_index: set
-    cache: dict
-    file_cache: dict
     chain: tuple = ()
+    cache: dict = dataclasses.field(default_factory=dict)
+    file_cache: dict = dataclasses.field(default_factory=dict)
 
     def push(self, name: str) -> "_Context":
         return dataclasses.replace(self, chain=(*self.chain, name))
@@ -69,14 +69,14 @@ class _Context:
         self.cache[name] = built
         return built
 
-    def resolve_condition(self, raw: Any, node_name: str, suffix: str, loc: str) -> Any:
+    def resolve_condition(self, raw: Any, node_name: str, suffix: str, loc: str, nullable: bool = False) -> Any:
         if isinstance(raw, ExprCondition):
             from decikit.analytics.trees import expr_condition
 
             return expr_condition(raw.expr, name=f"{node_name}_{suffix}", feature_types=raw.feature_types)
         if raw in self.components_index:
             return self.resolve_name(raw, loc)
-        return raw
+        return _column_condition(raw, nullable)
 
     def flow_files(self, name: str) -> list[Path]:
         return [p for ext in _EXTS if (p := self.project_dir / "flows" / f"{name}.{ext}").exists()]
@@ -111,7 +111,7 @@ def load_flow(path: str | Path | Mapping[str, Any], *, components: str | ModuleT
     the file's own `components:` key. `documents` maps a name to a parsed
     tree, table or scorecard document that `step:` can reference instead.
     `path` may also be the parsed flow itself, a mapping, in which case `project_dir`
-    is where `flows/` and relative components resolve from.
+    is where `flows/` and relative components resolve from (default: the working directory).
 
     Examples
     --------
@@ -121,7 +121,7 @@ def load_flow(path: str | Path | Mapping[str, Any], *, components: str | ModuleT
     ```
     """
     if isinstance(path, Mapping):
-        raw, path = path, Path(project_dir) / "<inline flow>"
+        raw, path = path, Path(project_dir or Path.cwd()) / "<inline flow>"
     else:
         path = Path(path)
         raw = read_flow(path)
@@ -137,8 +137,6 @@ def load_flow(path: str | Path | Mapping[str, Any], *, components: str | ModuleT
         components_index=_index(components),
         documents=documents,
         documents_index={n for n, d in documents.items() if n != "params" and isinstance(d, Mapping) and "type" in d},
-        cache={},
-        file_cache={},
         chain=(root.flow,),
     )
     built = ctx.build_list(root.steps, f"{path}: steps")
@@ -161,12 +159,7 @@ def read_flow(path: Path) -> Any:
     read_flow(Path("flows/credit.yaml"))["flow"]  # "credit"
     ```
     """
-    text = path.read_text()
-    if path.suffix == ".json":
-        return json.loads(text)
-    with wrap_import_errors("yaml"):
-        import yaml
-    return yaml.safe_load(text)
+    return read_document(path)
 
 
 def components(module: ModuleType | None) -> dict[str, Any]:

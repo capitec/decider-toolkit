@@ -35,7 +35,7 @@ from decikit.pipeline import flow, frame_step, param
 sys.path.insert(0, str(Path(__file__).parent))
 import tree_walk  # noqa: E402  (its generator and document; its main block does not run)
 
-from decikit.steps.trees import TreeConfig  # noqa: E402
+from decikit.pipeline import TreeConfig  # noqa: E402
 
 DATA = Path(__file__).resolve().parent.parent / ".scratch" / "e2-data"
 SIZES = {"10k": 10_000, "1m": 1_000_000, "5m": 5_000_000, "50m": 50_000_000}
@@ -309,7 +309,7 @@ def child(pipe: str, cfg: str, size: str) -> dict:
     run, build = runner(pipe, engine)
     calls = []  # one entry per batch the host hands a segment
     try:
-        from decikit._engine.polars import host
+        from decikit.pipeline._engine.polars import host
         original = host._run_batch
         host._run_batch = lambda *a: (calls.append(1), original(*a))[1]
     except ImportError:

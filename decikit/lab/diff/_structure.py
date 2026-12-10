@@ -149,7 +149,7 @@ def _by_id(refs: tuple[StepRef, ...]) -> dict[tuple, int]:
 def _param_changes(ref: StepRef, old: dict, new: dict) -> list[ParamChange]:
     out = [ParamChange(ref=ref, name=n, field="removed") for n in old if n not in new]
     out += [ParamChange(ref=ref, name=n, field="added") for n in new if n not in old]
-    for name in old.keys() & new.keys():
+    for name in (n for n in old if n in new):
         out += [ParamChange(ref=ref, name=name, field=f, old=old[name][f][0], new=new[name][f][0])
                 for f in _PARAM_FIELDS if old[name][f][1] != new[name][f][1]]
     return out

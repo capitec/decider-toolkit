@@ -6,11 +6,11 @@ import polars as pl
 import pytest
 from numba.core.errors import TypingError
 
-from decikit.pipeline.steps import branch, dag, flow, frame_step, loop, step
-from decikit.pipeline._engine.params import param
+from decikit.pipeline.steps import branch, dag, each, flow, frame_step, loop, step
+from decikit.pipeline._engine.params import missing_as, param
 from decikit.pipeline._engine import Engine, FusedEngine, InterpretedEngine
 from decikit.pipeline._engine.ir.origin import Origin
-from decikit.pipeline._engine.trace import (Kind, PassThroughAdapter, StepTable, TraceEvent, TraceLossError, TraceSink,
+from decikit.pipeline._engine.trace import (Kind, TraceEvent, TraceLossError, TraceSink,
                                   decode, pack, unpack)
 from decikit.pipeline._engine.trace.envelope import SCHEMA_VERSION
 
@@ -159,6 +159,19 @@ def test_frame_steps_emit_a_frame_event_per_row():
     assert all(e.origin.path.endswith("join_bureau") for e in frames)
 
 
+@step(output="bureau_score")
+def no_bureau(sector_code: int) -> int:
+    return 0
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_frame_events_inside_a_branch_arm_carry_the_arm(mode):
+    pipeline = flow(branch(is_private, join_bureau, no_bureau, modifies=["bureau_score"], name="by_sector"), name="p")
+    sink = TraceSink()
+    Engine.resolve(mode)().bind(pipeline).run(FRAME, trace=sink)
+    assert [(e.record, e.arm) for e in sink.events() if e.kind is Kind.FRAME] == [(0, 0), (2, 0)]
+
+
 def test_a_record_run_captures_one_records_evidence():
     exe = FusedEngine().bind(AFFORDABILITY)
     sink = TraceSink()
@@ -170,20 +183,60 @@ def test_a_record_run_captures_one_records_evidence():
     assert all(e.record == 0 for e in steps)
 
 
+def heavy(weight: float = missing_as(0.0)) -> bool:
+    return weight > 20.0
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("orders", [1, 700], ids=["python-path", "vectorised-path"])
+def test_events_inside_each_carry_the_run_record_not_the_item(mode, orders):
+    # 2 items per order; the second order of a pair is empty, so item and record numbers drift apart.
+    frame = pl.DataFrame({"items": [[{"weight": 1.0}, {"weight": 30.0}], [], [{"weight": 5.0}]] * orders})
+    exe = Engine.resolve(mode)().bind(flow(each("items", flow(heavy, name="item"), name="items"), name="order"))
+    sink = TraceSink()
+    exe.run(frame, trace=sink)
+    inner = [e.record for e in sink.events() if e.kind is Kind.STEP and e.origin.path.endswith("heavy")]
+    assert sorted(inner) == sorted([r for k in range(orders) for r in (3 * k, 3 * k, 3 * k + 2)])
+    sink = TraceSink()
+    exe.run({"items": [{"weight": 1.0}, {"weight": 30.0}]}, trace=sink)
+    assert [e.record for e in sink.events() if e.origin.path.endswith("heavy")] == [0, 0]
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_events_inside_a_nested_each_carry_the_run_record(mode):
+    parts = flow(each("parts", flow(heavy, name="part"), name="parts"), name="item")
+    exe = Engine.resolve(mode)().bind(flow(each("items", parts, name="items"), name="order"))
+    item = {"parts": [{"weight": 1.0}, {"weight": 30.0}]}
+    sink = TraceSink()
+    exe.run(pl.DataFrame({"items": [[item, {"parts": [{"weight": 5.0}]}], [], [item]]}), trace=sink)
+    assert sorted(e.record for e in sink.events() if e.origin.path.endswith("heavy")) == [0, 0, 0, 2, 2]
+    sink = TraceSink()
+    exe.run({"items": [item, item]}, trace=sink)
+    assert [e.record for e in sink.events() if e.origin.path.endswith("heavy")] == [0, 0, 0, 0]
+
+
 def test_conservation_raises_when_a_trace_point_is_dropped():
     sink = TraceSink()
     header = np.array([pack(Kind.STEP, 1)], dtype=np.int64)
     offsets = np.array([1], dtype=np.int64)
-    table = StepTable((Origin("a", "m:1"),))
+    table = (Origin("a", "m:1"),)
     with pytest.raises(TraceLossError):
         sink.drain_kernel(header, offsets, table, 1, expected=3)
+
+
+def test_without_strict_a_dropped_trace_point_is_counted_and_the_rest_kept():
+    sink = TraceSink(strict=False)
+    header = np.array([pack(Kind.STEP, 1)], dtype=np.int64)
+    sink.drain_kernel(header, np.array([1], dtype=np.int64), (Origin("a", "m:1"),), 1, expected=3)
+    assert [e.origin.path for e in sink.events()] == ["a"]
+    assert sink.status() == {"delivered": 1, "dropped": 2, "failed": 0, "errors": 0}
 
 
 def test_conservation_passes_when_counts_match():
     sink = TraceSink()
     header = np.array([pack(Kind.STEP, 1), pack(Kind.STEP, 2)], dtype=np.int64)
     offsets = np.array([1, 2], dtype=np.int64)
-    table = StepTable((Origin("a", "m:1"), Origin("b", "m:2")))
+    table = (Origin("a", "m:1"), Origin("b", "m:2"))
     sink.drain_kernel(header, offsets, table, 2, expected=2)
     assert [e.origin.path for e in sink.events()] == ["a", "b"]
 
@@ -191,7 +244,7 @@ def test_conservation_passes_when_counts_match():
 def test_envelope_round_trips_and_decodes_to_origin():
     value = pack(Kind.STEP, 3, 1, 2)
     assert unpack(value) == (Kind.STEP.value, 3, 1, 2)
-    table = StepTable((Origin("a", "m:1"), Origin("b", "m:2"), Origin("c", "m:3")))
+    table = (Origin("a", "m:1"), Origin("b", "m:2"), Origin("c", "m:3"))
     events = decode(np.array([value]), table, np.array([7]))
     assert events == [TraceEvent(SCHEMA_VERSION, Kind.STEP, 3, Origin("c", "m:3"), 0, 2, 7)]
 
@@ -204,10 +257,10 @@ def test_the_default_adapter_collects_everything():
 
 
 def test_a_custom_adapter_receives_events_and_failure_is_reported():
-    adapter = PassThroughAdapter()
-    sink = TraceSink(adapter)
+    received = []
+    sink = TraceSink(received.extend)
     sink.emit(Kind.STEP, Origin("a", "m:1"), step=1, record=0)
-    assert len(adapter.events) == 1
+    assert len(received) == 1
 
     def boom(events):
         raise RuntimeError("nope")
@@ -217,9 +270,38 @@ def test_a_custom_adapter_receives_events_and_failure_is_reported():
     assert sink2.status() == {"delivered": 0, "dropped": 0, "failed": 1, "errors": 1}
 
 
+def test_an_adapter_object_that_is_not_callable_is_refused_at_once():
+    class Exporter:
+        def accept(self, events):
+            pass
+
+    with pytest.raises(TypeError, match="such as obj.accept"):
+        TraceSink(Exporter())
+
+
 def test_batch_capture_is_bounded_and_loss_is_reported():
     exe = FusedEngine().bind(AFFORDABILITY)
     sink = TraceSink(max_events=5)
     exe.run(FRAME, trace=sink)
     assert sink.status()["delivered"] == 5
     assert sink.status()["dropped"] > 0
+
+
+def test_max_events_bounds_the_sink_when_the_adapter_raises():
+    def boom(events):
+        raise RuntimeError("downstream is down")
+
+    sink = TraceSink(boom, max_events=10)
+    for i in range(1000):
+        sink.emit(Kind.STEP, Origin("a", "m:1"), step=1, record=i)
+    assert len(sink.events()) == 10
+    assert sink.status() == {"delivered": 0, "dropped": 990, "failed": 10, "errors": 10}
+
+
+@pytest.mark.parametrize("rate", [0.9, 0.75, 0.6, 0.5, 0.4, 0.1])
+def test_sample_rate_keeps_that_fraction_of_events(rate):
+    sink = TraceSink(sample_rate=rate)
+    for i in range(1000):
+        sink.emit(Kind.STEP, Origin("a", "m:1"), step=1, record=i)
+    assert len(sink.events()) == pytest.approx(1000 * rate, abs=1)
+    assert sink.status()["dropped"] == 1000 - len(sink.events())

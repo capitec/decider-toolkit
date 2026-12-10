@@ -227,9 +227,6 @@ def test_a_malformed_project_id_in_the_url_is_a_clear_error(signed_in: Page):
 
 # ---- folders ----------------------------------------------------------------------------------------------------------
 
-FOLDER_PROJECTS_MISSING = "a folder share does not put the projects inside the folder in the recipient's project list (only owned and directly shared projects are listed)"
-FOLDER_CHILDREN_MISSING = "the folder list omits subfolders reachable only through a shared parent folder"
-
 
 def test_a_folder_shared_through_the_dialog_shows_the_folder_to_the_other_user(signed_in: Page, other: Other):
     folder = create_folder(signed_in, "Team folder")["id"]
@@ -243,7 +240,6 @@ def test_a_folder_shared_through_the_dialog_shows_the_folder_to_the_other_user(s
     assert other.page.request.get(f"/api/v1/projects/{project}").ok
 
 
-@pytest.mark.xfail(strict=True, reason=FOLDER_PROJECTS_MISSING)
 def test_the_projects_in_a_shared_folder_are_listed_for_the_other_user(signed_in: Page, other: Other):
     folder = create_folder(signed_in, "Team folder")["id"]
     create_project(signed_in, "Inside shared", flat_document(), folder_id=folder)
@@ -273,7 +269,6 @@ def test_a_folder_share_gives_access_to_projects_in_its_subfolders(signed_in: Pa
     assert other.page.request.get(f"/api/v1/projects/{project}").ok
 
 
-@pytest.mark.xfail(strict=True, reason=FOLDER_CHILDREN_MISSING)
 def test_the_other_user_can_open_a_subfolder_of_a_shared_folder(signed_in: Page, other: Other):
     top = create_folder(signed_in, "Top")
     create_folder(signed_in, "Low", parent_id=top["id"])

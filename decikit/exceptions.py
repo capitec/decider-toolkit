@@ -30,6 +30,16 @@ class DecikitError(Exception):
         self.message = message or self._MESSAGE
         super().__init__(self.message, *args)
 
+    def __reduce__(self):
+        # Subclasses take other constructor arguments than the message, so rebuild without calling __init__.
+        return _rebuild, (type(self), self.args, self.__dict__)
+
+
+def _rebuild(cls, args, state):
+    error = cls.__new__(cls, *args)
+    error.__dict__.update(state)
+    return error
+
 
 class FallbackWarning(UserWarning):
     """A compiled-mode step runs outside the shared kernel; the message names the step and says why.

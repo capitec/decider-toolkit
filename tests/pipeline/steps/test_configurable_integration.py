@@ -13,7 +13,7 @@ from decikit.pipeline.steps import ConfigurableStep, ParamRef, Value, flow, step
 from decikit.pipeline._engine.run import InterpretedEngine
 from decikit.pipeline import _engine as engine
 from decikit.pipeline.config import JsonFileStore
-from decikit.pipeline._engine.ir import ParamDecl
+from decikit.pipeline.ir import ParamDecl
 from decikit.pipeline.registry import import_path
 from decikit.pipeline.steps import StepRef
 

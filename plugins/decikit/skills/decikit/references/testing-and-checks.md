@@ -69,9 +69,10 @@ A check with `executes: true` (`crash_probe`) runs the pipeline on generated edg
 cases, so it needs the same go-ahead as `run_flow`. Listing
 `{type: crash_probe}` under `checks:` in a checks file and passing it as
 `config` reports `DCD501 ... ZeroDivisionError: division by zero`: the real
-version of the `DCD104` warning above. It also reports `AttributeError: 'float'
-object has no attribute 'day'` for a `date` input, because its synthetic values
-are numbers; judge each finding by whether real data could reach it. Guard the
+version of the `DCD104` warning above. Its synthetic values follow each input's
+type (floats for an untyped one), so judge each finding by whether real data
+could reach it; an input of a type it can't generate (a list, a record) lists
+the check under `skipped`. Guard the
 division, then re-run. `ok` stays true while findings are below `fail_on`; the user decides
 what blocks a release. From the shell: `uv run decikit check <entry> [--config
 FILE] [--data FILE] [--format text|json|sarif] [--select DCD1]`; it exits 1 when
@@ -80,7 +81,8 @@ the gate fails.
 ## Run over data
 
 `run_summary(entry, data)` runs the flow over a data file and returns the row
-count and a value tally per output column, with no per-record data.
+count and a value tally per output column, with no per-record data. An output
+with more than 20 distinct values comes back as one `{distinct, count, min, max}` entry.
 `run_flow(entry, data)` returns the same summary with `ran: true` and asks the
 client for confirmation first.
 

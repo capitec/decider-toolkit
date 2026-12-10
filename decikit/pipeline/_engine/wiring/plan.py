@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Union
+from typing import Any, Iterator, Union
 
 from decikit.pipeline._engine.ir.decls import Input
 from decikit.pipeline._engine.codec import Codec, codec_for
-from decikit.pipeline._engine.ir.nodes import BranchNode, CallNode, LoopNode, SequenceNode, FiniteStateMachineNode, ScatterGatherNode
+from decikit.pipeline._engine.ir.nodes import BranchNode, CallNode, LoopNode, SequenceNode, ScatterGatherNode
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -132,13 +132,27 @@ class ScatterGather:
     accumulate: Call | None
 
 
-@dataclass(frozen=True, slots=True, eq=False)
-class FiniteStateMachine:
-    """A `FiniteStateMachineNode` resolved (not yet wired)."""
+Resolved = Union[Call, Sequence, Branch, Loop, ScatterGather]
 
-    node: FiniteStateMachineNode
 
-Resolved = Union[Call, Sequence, Branch, Loop, ScatterGather, FiniteStateMachine]
+def children(r: Resolved) -> tuple[Resolved, ...]:
+    """The resolved nodes directly under `r`, in execution order."""
+    if isinstance(r, Sequence):
+        return r.children
+    if isinstance(r, Branch):
+        return (r.condition, *r.arms)
+    if isinstance(r, Loop):
+        return (r.condition, r.body)
+    if isinstance(r, ScatterGather):
+        return (r.body,) if r.accumulate is None else (r.body, r.accumulate)
+    return ()
+
+
+def walk(r: Resolved) -> Iterator[Resolved]:
+    """`r` and every resolved node under it, parents first."""
+    yield r
+    for c in children(r):
+        yield from walk(c)
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -166,6 +180,8 @@ class Plan:
         names to leave out of the output, frame columns included.
     chains : dict[str, tuple[NodeVersion, ...]]
         every produced version of each name, in production order.
+    emitted_inputs : tuple[str, ...]
+        input columns no node reads that an emit names; the data must have them.
 
     Examples
     --------
@@ -182,3 +198,4 @@ class Plan:
     outputs: dict[str, NodeVersion]
     drops: tuple[str, ...]
     chains: dict[str, tuple[NodeVersion, ...]]
+    emitted_inputs: tuple[str, ...] = ()

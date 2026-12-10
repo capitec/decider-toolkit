@@ -90,6 +90,8 @@ print(pricing.run(pl.DataFrame({"bureau_score": [720.0, 650.0, 500.0]}))["rate"]
 [0.1, 0.15, 0.22]
 ```
 
+**A null condition.** A condition step declared `-> int | None` or `-> bool | None` that returns `None` for a row matches no arm, so the run raises `ValueError` naming the branch. `null_handling=` says what to do instead: `"otherwise"` runs the last arm (the false arm of a `bool`, or nothing for a single arm), and an arm's name runs that arm: `branch(tier, prime, near_prime, sub_prime, ..., null_handling="sub_prime")`. An unknown arm name is a `WiringError` when the branch is declared, and a flow file's `branch` node takes the same `null_handling:` key. It behaves the same in every mode and inside `each` and loop bodies. A loop's own condition is different: a null stops the loop.
+
 **Loop.** `loop(condition, body, carries=[...], max_iterations=n)` runs `body` on each row while `condition` holds. The body must write every name in `carries`, and only the carries leave the loop. A row that reaches `max_iterations` stops there without an error.
 
 ```python
@@ -169,7 +171,7 @@ The child's params move up to the `each` step's own path (`order/items`), so two
     If the condition reads an input column `balance` and an arm writes `balance`, wiring is refused with a `WiringError`, because the two would see different values. Compute the flag in an earlier step, or write the new value under a new name.
 
 !!! warning "bool and int conditions are not interchangeable"
-    A `bool` sends `True` to arm 0, but the `int` `1` picks arm 1. A condition value with no matching arm raises `ValueError` in every mode.
+    A `bool` sends `True` to arm 0, but the `int` `1` picks arm 1. A condition value with no matching arm raises `ValueError` in every mode, and a null condition (a step returning `None`) matches none unless the branch sets `null_handling`.
 
 !!! warning "A frame step sees one row when `run` takes a record"
     A record run goes through a one-row frame, so a group-by over the batch sums one record. Keep cross-record aggregates precomputed upstream or in a lookup the step joins.

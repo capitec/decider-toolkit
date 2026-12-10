@@ -7,7 +7,7 @@ from typing import Any, Callable, Mapping, Sequence
 import polars as pl
 from polars.testing import assert_frame_equal
 
-from decikit.pipeline._engine.run import Engine, NumbaEngine
+from decikit.pipeline import Engine, NumbaEngine
 from decikit.lab.debug import Session
 from decikit.exceptions import EngineError
 from decikit.pipeline.ir import CallNode, iter_nodes, to_ir
@@ -148,6 +148,8 @@ def _same_record(got: dict, want: dict, what: str) -> None:
     # A declared optional key the record omits is null in every row of the frame.
     if list(got) != [k for k in want if k in got]:
         raise AssertionError(f"{what}: keys {list(got)} != {list(want)}")
+    if missing := [k for k in want if k not in got and want[k] is not None]:
+        raise AssertionError(f"{what}: the record omits {missing}, which the frame has")
     for key, value in got.items():
         if not _same(value, want[key]):
             raise AssertionError(f"{what} at {key!r}: record={value!r}, frame={want[key]!r}")

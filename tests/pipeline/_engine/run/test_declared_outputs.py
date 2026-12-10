@@ -1,14 +1,18 @@
 """A step's dict, TypedDict and list outputs are held to the type it declares, in every mode."""
 from __future__ import annotations
 
+import datetime as dt
+import io
 import json
 import math
 import warnings
-from typing import NotRequired, TypedDict
+from typing import Annotated, NotRequired, TypedDict
 
 import numpy as np
 import polars as pl
 import pytest
+import typing_extensions
+from pydantic import Field
 
 from decikit.pipeline._engine.run import Engine, FusedEngine
 from decikit.pipeline.steps import allow_fallback, flow
@@ -145,6 +149,22 @@ def test_a_missing_not_required_key_is_accepted(mode):
     assert bound(optional_note, mode).run({"x": 1.0})["optional_note"] == {"v": 1.0}
 
 
+class Scored(TypedDict):
+    score: Annotated[float, Field(gt=0)]
+    note: NotRequired[str]
+
+
+def scored(x: float) -> Scored:
+    return {"score": x}
+
+
+def test_a_typeddict_output_is_held_to_its_field_constraints():
+    exe = bound(scored, "interpreted")
+    assert exe.run({"x": 1.0})["scored"] == {"score": 1.0}
+    with pytest.raises(ValueError, match=r"step p/scored: output 'scored' row 0, field score"):
+        exe.run({"x": -1.0})
+
+
 def test_a_struct_output_is_held_to_its_fields():
     with pytest.raises(ValueError, match="output 'pair' row 0, field hi"):
         bound(pair, "interpreted").run({"x": 1.0})
@@ -279,6 +299,41 @@ def test_an_int_in_a_nested_float_field_is_a_float_in_the_frame(mode, fn, row):
         assert exe.run({"x": 1.0})[fn.__name__] == fn(1.0)
 
 
+class ExtLine(typing_extensions.TypedDict):
+    amount: float
+
+
+def ext_lines(x: float) -> list[ExtLine]:
+    return [{"amount": 6}]
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_typing_extensions_typeddict_list_output_keeps_its_declared_float(mode):
+    out = bound(ext_lines, mode).run(pl.DataFrame({"x": [1.0]}))
+    assert out.schema["ext_lines"] == pl.List(pl.Struct({"amount": pl.Float64}))
+
+
+class Folder(TypedDict):
+    size: float
+    inside: list[Folder]
+
+
+def folder(x: float) -> Folder:
+    return {"size": x, "inside": [{"size": 1.0, "inside": []}]}
+
+
+def wrong_folder(x: float) -> Folder:
+    return {"size": "big", "inside": []}
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_typeddict_that_holds_itself_is_an_output_checked_against_its_fields(mode):
+    assert bound(folder, mode).run({"x": 2.0})["folder"] == folder(2.0)
+    assert bound(folder, mode).run(pl.DataFrame({"x": [2.0]}))["folder"].to_list() == [folder(2.0)]
+    with pytest.raises(ValueError, match="field size"):
+        bound(wrong_folder, mode).run({"x": 2.0})
+
+
 class Flagged(TypedDict):
     amount: float
     ok: bool
@@ -297,3 +352,18 @@ def test_a_numpy_number_in_a_nested_field_is_its_python_value_in_the_frame(mode)
     out = bound(numpy_fields, mode).run(pl.DataFrame({"x": [1.0]}))["numpy_fields"]
     assert out.to_list() == [{"lines": [{"amount": 6.0, "ok": True}, {"amount": 1.5, "ok": False}]}]
     assert out.dtype == pl.Struct({"lines": pl.List(pl.Struct({"amount": pl.Float64, "ok": pl.Boolean}))})
+
+
+def later(ts: dt.datetime) -> dt.datetime:
+    return ts + dt.timedelta(hours=1)
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("zone", ["UTC", "Africa/Johannesburg"])
+def test_a_datetime_output_in_the_zone_of_a_typed_input_column_stays_typed_in_it(mode, zone):
+    frame = pl.DataFrame({"ts": [dt.datetime(2026, 1, 15, 8), dt.datetime(2026, 7, 15, 8)]}).with_columns(
+        pl.col("ts").dt.replace_time_zone(zone))
+    out = bound(later, mode).run(frame)
+    assert out.schema["later"] == pl.Datetime("us", zone)
+    assert out["later"].to_list() == [v + dt.timedelta(hours=1) for v in frame["ts"].to_list()]
+    out.write_parquet(io.BytesIO())

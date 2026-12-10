@@ -3,7 +3,7 @@
 These are the read and confirmation-gated actions an agent drives over `decikit`
 core. They are plain functions (no FastMCP), so they test without a server; the
 server in `decikit._tooling.mcp._server` wraps each one as a tool. Flows are named by
-import path (`module:qualname`) and built the way `decikit serve` builds them, and every returned step carries the contract's stable `flow_id`/`step_id`.
+import path (`module:qualname`; a file outside a package, by its path: `/abs/pipeline.py:qualname`) and built the way `decikit serve` builds them, and every returned step carries the contract's stable `flow_id`/`step_id`.
 """
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from decikit._tooling.bridge.building import build_step
 from decikit._tooling.bridge.describing import find_pipelines
 from decikit.lab._load import read
 from decikit._tooling.bridge.loading import load_module
-from decikit.pipeline._engine.run import InterpretedEngine
+from decikit.pipeline import InterpretedEngine
 from decikit.lab.trace import TraceSink
 from decikit._tooling.bridge.replay import trace as run_trace
 from decikit.lab.experiments import ExperimentDef, ExperimentResult, run
@@ -27,6 +27,9 @@ from decikit._tooling.mcp._policy import REDACTED, Policy
 
 _EXCLUDED = {".git", "__pycache__", ".venv", "venv", "node_modules",
              ".mypy_cache", ".pytest_cache", ".ruff_cache", "site-packages", "dist", "build"}
+
+
+_MAX_TALLIED_VALUES = 20
 
 
 def discover_flows(root: str = ".") -> dict:
@@ -44,8 +47,9 @@ def discover_flows(root: str = ".") -> dict:
         except Exception as e:  # noqa: BLE001  an unimportable candidate is reported, not fatal
             flows.append({"file": str(path), "error": f"{type(e).__name__}: {e}"})
             continue
+        module = mod.__name__ if "." in mod.__name__ else str(path)  # a plain file is named by its path, not a stem
         for p in pipelines:
-            flows.append({"name": p["name"], "entry": f"{mod.__name__}:{p['name']}",
+            flows.append({"name": p["name"], "entry": f"{module}:{p['name']}",
                           "file": str(path), "line": p["line"], "kind": p["kind"]})
     return {"flows": flows}
 
@@ -112,6 +116,8 @@ def source_context(entry: str, path: str) -> dict:
 def run_summary(entry: str, data: str) -> dict:
     """Aggregate tallies for one run of `entry` over `data`: row count and per-output value counts.
 
+    An output with more than 20 distinct values is summarised as one
+    `{"distinct", "count", "min", "max"}` entry instead of listing its values.
     Runs the flow but returns no per-record or raw data, so it is summarised and
     ungated; `run_flow` is the confirmation-gated action that also runs.
     """
@@ -216,21 +222,28 @@ def _flow(entry: str):
     The module is imported fresh, so edits since the last call count; a `build(...)` taking config
     documents gets its project's latest config version, and the params are that version's.
     """
-    module, _, qualname = entry.partition(":")
-    spec = importlib.util.find_spec(module)
-    if spec is None or not spec.origin:
-        raise ModuleNotFoundError(f"no module {module!r} for entry {entry!r}; run the server from the project directory")
-    target = load_module(spec.origin)
+    module, _, qualname = entry.rpartition(":")
+    origin = module
+    if not module.endswith(".py"):
+        spec = importlib.util.find_spec(module)
+        if spec is None or not spec.origin:
+            raise ModuleNotFoundError(f"no module {module!r} for entry {entry!r}; run the server from the project directory")
+        origin = spec.origin
+    target = load_module(origin)
     for part in qualname.split("."):
         target = getattr(target, part)
-    step, params, _ = build_step(target, spec.origin)
+    step, params, _ = build_step(target, origin)
     return step, params
 
 
 def _tally(series: pl.Series) -> list[dict]:
-    counts = series.value_counts()
-    return [{"value": _json(v), "count": int(n)}
-            for v, n in zip(counts[series.name].to_list(), counts["count"].to_list())]
+    counts = series.alias("value").value_counts(name="count")
+    if counts.height > _MAX_TALLIED_VALUES:
+        summary = {"distinct": counts.height, "count": len(series)}
+        if series.dtype.is_numeric() or series.dtype.is_temporal():
+            summary |= {"min": _json(series.min()), "max": _json(series.max())}
+        return [summary]
+    return [{"value": _json(v), "count": int(n)} for v, n in counts.iter_rows()]
 
 
 def _json(value):
@@ -243,7 +256,7 @@ def _event(e) -> dict:
     origin = e.origin
     return {"kind": e.kind.name, "path": origin.path if origin else None,
             "id": origin.id if origin else None, "source": origin.source if origin else None,
-            "arm": e.arm, "iteration": e.iteration, "record": e.record, "value": e.value}
+            "arm": e.arm, "iteration": e.iteration, "record": e.record}
 
 
 def _pipeline_files(root: str):

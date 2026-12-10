@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import math
 
+from decikit._tooling._nonfinite import spell
 from decikit._tooling.bridge.lineage import attribution, latest, names as column_names, written as written_versions
 
 
@@ -20,8 +21,7 @@ def _jsonable(value):
         except (ValueError, AttributeError):
             pass
     if isinstance(value, float) and not math.isfinite(value):
-        # JSON has no inf/nan; json.dumps would emit Infinity/NaN, which JSON.parse rejects.
-        return "inf" if value > 0 else "-inf" if value < 0 else "nan"
+        return spell(value)
     if value is None or isinstance(value, (str, int, float, bool)):
         return value
     return repr(value)

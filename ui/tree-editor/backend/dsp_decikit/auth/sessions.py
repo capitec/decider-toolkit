@@ -78,6 +78,18 @@ async def delete_session(token: str) -> None:
         await session.commit()
 
 
+async def delete_user_sessions(user_id: UUID) -> None:
+    """Sign a user out everywhere."""
+    async with db_session() as session:
+        await session.execute(
+            delete(CacheEntry).where(
+                CacheEntry.key.like(CacheKeys.auth_session("%")),
+                CacheEntry.value["user_id"].astext == str(user_id),
+            )
+        )
+        await session.commit()
+
+
 async def put_login_state(login_id: str, state: dict, timeout_s: int) -> None:
     await _insert(CacheKeys.oidc_login_session(_hashed(login_id)), state, _at(time.time() + timeout_s))
 

@@ -15,5 +15,12 @@ def error_response(error: DecikitError) -> t.Tuple[int, bytes, str]:
 
 
 def parse_content_headers(headers: t.Mapping[str, str]) -> t.Tuple[str, str]:
-    """Return (content_type, accept) from a headers mapping."""
-    return headers.get("content-type", ""), headers.get("accept", "*/*")
+    """Return (content_type, accept) from a headers mapping; several Accept lines are one list."""
+    content_type, accept = "", []
+    for key, value in headers.items():
+        key = key.lower()
+        if key == "accept":
+            accept.append(value)
+        elif key == "content-type":
+            content_type = value
+    return content_type, ", ".join(accept) if accept else "*/*"

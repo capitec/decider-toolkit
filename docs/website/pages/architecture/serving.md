@@ -14,8 +14,8 @@ This page covers the internals: how a config version becomes a live executable, 
 |---|---|
 | `decikit/serving/__init__.py` | Exports `RequestHandler`, the only public name. |
 | `decikit/serving/_handler.py` | `RequestHandler`, `Live`, the JSON fallback for money values, `construct_handler_from_settings`. |
-| `decikit/serving/_parse.py` | `DEFAULT_INPUT_HANDLERS` (content type to parser), `coerce_record`, `coerce_frame` and the synthetic warm-up record (`dummy`). |
-| `decikit/serving/_format.py` | `Response` and `DEFAULT_OUTPUT_FORMATTERS` (Accept header to writer). |
+| `decikit/serving/_parse.py` | `DEFAULT_INPUT_HANDLERS` (content type to parser), `coerce_record`, `coerce_frame` and the synthetic warm-up record (`dummy`), and `media_type`, which reads a header value for its type and parameters. |
+| `decikit/serving/_format.py` | `Response`, `DEFAULT_OUTPUT_FORMATTERS` (Accept header to writer) and `negotiate`, which picks the writer for an `Accept` list. |
 | `decikit/serving/_errors.py` | The four HTTP-shaped errors: 415, 400, 406 and 500. |
 | `decikit/serving/_servers/core.py` | What both servers share: `ready`, `error_response`, `parse_content_headers`, the 503 body. |
 | `decikit/serving/_servers/starlette.py` | The default app: two routes, a lifespan that builds the handler, the `DecikitError` handler. |
@@ -173,9 +173,9 @@ sequenceDiagram
 
 `process_fn` is `output_fn(run(input_fn(data, content_type)), accept)`, and all of its hooks are plain synchronous methods; a subclass that overrides one with `async def` fails with a `TypeError` when the class is created. The steps:
 
-1. `input_fn` looks the `Content-Type` header up in `DEFAULT_INPUT_HANDLERS` by exact string. A missing parser is `UnsupportedContentTypeError` (415). Any exception the parser raises becomes `InputParsingError` (400) with the parser's message.
+1. `input_fn` looks the `Content-Type` media type up in `DEFAULT_INPUT_HANDLERS`, ignoring case and parameters. A missing parser is `UnsupportedContentTypeError` (415). Any exception the parser raises becomes `InputParsingError` (400) with the parser's message.
 2. `run(request)` starts with `module_fn()`, which returns `self._active` or raises `RuntimeError("no config version is active; call stage() then activate().")`. The HTTP routes never get that far without an active version because `ready()` answers 503 first. A `dict` then takes the single-record path and a `pl.DataFrame` the batch path, both through `Executable.run`. Code in the same process calls `run` directly with a parsed record or frame.
-3. `output_fn` writes the result for the `Accept` header (default `*/*` when the header is absent).
+3. `output_fn` writes the result with the writer the `Accept` header prefers (default `*/*` when the header is absent).
 
 ### Input formats
 
@@ -189,20 +189,28 @@ sequenceDiagram
 | `application/vnd.apache.arrow.file` | `pl.read_ipc` | frame |
 | `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`, `application/vnd.ms-excel` | `pl.read_excel` | frame |
 
-The lookup is exact. `application/json; charset=utf-8` is not in the table, and a request carrying it gets a 415 (checked against a running server):
+The media type is compared case-insensitively and its parameters are ignored, so `application/json; charset=utf-8`, `application/json;charset=UTF-8` and `Application/JSON` all reach the JSON parser. The bodies are decoded as UTF-8, so a `charset` other than `utf-8` is a 415 rather than a silent mis-decode:
 
 ```text
 HTTP/1.1 415 Unsupported Media Type
-{"message": "Unsupported content type: 'application/json; charset=utf-8'"}
+{"message": "Unsupported charset in content type 'application/json; charset=latin-1': send UTF-8"}
 ```
 
-curl without `-H 'content-type: ...'` sends `application/x-www-form-urlencoded`, which is a 415 too. Override `input_fn` in your `Handler` to strip parameters if your callers send them.
+curl without `-H 'content-type: ...'` sends `application/x-www-form-urlencoded`, which is a 415 (`curl --json` sets the header).
 
 ### Dates from JSON
 
 JSON has no date type, so `coerce_record` converts ISO strings for the inputs whose declared annotation holds a `date` or `datetime`, at any depth: `date`, `date | None`, `list[date]`, a TypedDict with date fields, a `Struct[Item]` (which arrives as `Item`'s dict). `Live.dates` lists those inputs once per version (`_dates(exe)`), so a pipeline without dates pays only a dict copy, measured at about half a microsecond. Validation goes through a cached pydantic `TypeAdapter(list[annotation])` with `extra="allow"`, so a TypedDict that declares only its date fields keeps the other keys. A bare `dict` input says nothing about which strings are dates and is left as sent. In a JSON array, polars fills a `NotRequired` key one item left out with null; `coerce_frame` validates the inputs holding dates or `NotRequired` keys with that null removed (a null for a required key is a 400 naming the row and field), and `State.from_frame` hands the step the item without the key, as a single record would.
 
-A frame gets `coerce_frame`, which casts top-level `String` columns declared `date` or `datetime` with `str.to_date()` / `str.to_datetime()`. Nested list and struct fields in a frame are not cast; the code marks that limit with a `ponytail:` comment.
+A frame gets `coerce_frame`, which validates each date column (top-level `String` columns declared `date` or `datetime`, and nested list and struct fields) as a record is, so an array accepts and refuses exactly the strings a single record does, and a step receives the same value from either. A column whose values are all plain ISO (`2026-01-31`, `2026-01-31T10:00:00`, with an optional fraction of up to six digits and `Z` or `+02:00`) is parsed in one vectorised polars call; a column with any other value goes through the per-value adapter, about 12 times slower on 100k naive timestamps (480 ms against 40 ms).
+
+A time zone reaches the step the way a single record's does, and that depends on the pipeline:
+
+- A pipeline of row steps (no frame step) keeps each offset: `"2026-01-15T10:00:00+02:00"` is `ts.hour == 10` with a `+02:00` offset from a record, an array, JSONL or CSV, on the interpreted, stepped and fused engines. A polars column holds one zone and cannot name an arbitrary offset (`-05:30`), so a column holding zone-aware values is a column of Python `datetime` objects (`pl.Object`), one per row, each with the offset it was sent with; different offsets may share a column. Naive timestamps and dates stay typed `Datetime`/`Date` columns.
+- A pipeline with any frame step runs a record through a polars frame, which turns every offset into UTC, so `coerce_frame` (called with `Live.zones` false) gives an array a typed `Datetime(UTC)` column, nested fields included, and a frame step can read it with `.dt`.
+- Zone-aware and naive timestamps in one column are refused (a 400 naming the input), at any depth, in both kinds of pipeline. A batch can mix them between rows; a single record can mix them inside a list or a struct (`list[datetime]`, a `list[Event]` with a `datetime` field), and is refused with the same message. `Live.nested` lists the inputs that can hold a datetime below the top level, decided once per version, and only those are checked per record; every other input pays nothing.
+
+A `datetime` output is held the same way, whether it is the output itself or sits inside a `list`, a `TypedDict`, a `dict` or an `Any` (except a declared `list[datetime]` in one named zone or beside a frame step, which comes back as naive UTC times; see `design_decisions/known-limitations.md`): zone-aware outputs of a row-step pipeline are a column of Python datetimes, keeping their offsets, unless they all share one zone polars can name (a `ZoneInfo` from a typed `Datetime` input, or UTC), which stays a typed column in that zone; naive ones are typed; a batch returning both at one place raises `EngineError`, since polars would take the type from the first row (and drop an offset below the top level). No polars writer takes an object column, so in a row-step pipeline the reply writes a zone-aware echo or output as ISO text in every format, Arrow and parquet included (`printable` in `_format.py`, about 90 ms per 100k rows): the column is a `String` there, where a naive batch's is a `Datetime`. A column that is already typed (Arrow, parquet, or a frame you build) is left as it is, with its own zone. The alternatives and their measured costs are in `design_decisions/experiments/request-timezones.md`.
 
 A malformed date is a 400 that names the input:
 
@@ -229,7 +237,7 @@ application/json {"income":9000.0,"expenses":3000.0,"bureau_score":640.0,"limit"
 
 `Decimal` and `Currency` values in a `dict` result go out as strings of their digits (`_json_fallback`), the way pydantic writes a `decimal.Decimal`. See [Types and money](../guides/pipeline/types-and-money.md).
 
-The Accept lookup is exact too. There is no content negotiation: `Accept: application/json, text/plain` is a 406.
+`Accept` is read as a list, and several `Accept` lines as one list. Each writer takes the `q` of the most specific entry that names it (`text/csv` before `text/*` before `*/*`), so `q=0` refuses a writer even where a wildcard would match it. The writer with the highest `q` wins; a tie goes to the entry sent first, then to the table's order. So `*/*` and `application/*` give JSON, `text/*` gives CSV, and `Accept: application/json, text/plain, */*` is JSON. A 406 means no writer is acceptable, for example `Accept: text/html` or `Accept: text/*, text/csv;q=0`.
 
 ### What the server sends back
 
@@ -380,7 +388,7 @@ Inside one worker, `process_fn` is a plain method: `run()` runs on the event loo
 
 - `process_fn` takes no lock. It reads `self._active` once, a single reference read, and uses that `Live` for the whole request.
 - `stage`, `activate` and `rollback` serialise on `self._lock`. A long `stage()` blocks another `stage()` or `activate()`, never a request.
-- An `Executable` is shared by every request of a version. The engine side of concurrent first calls, per-thread frame views and `nogil=True` kernels is covered in [Concurrency](engine/concurrency.md). `tests/serving/test_concurrency.py` runs cold executables from many threads in every engine and checks they agree with a single thread.
+- An `Executable` is shared by every request of a version. The engine side of concurrent first calls, per-thread frame views and `nogil=True` kernels is covered in [Concurrency](engine/concurrency.md). `tests/_tooling/serving/test_concurrency.py` calls one executable from sixteen threads, cold and warm, in every mode, and compares every answer with one thread's; `tests/pipeline/_engine/run/test_concurrent_record_runs.py` runs record calls from four threads on one executable, and `tests/_tooling/serving/test_serving.py::test_concurrent_requests_during_swaps_each_see_one_version` scores from four clients while versions swap.
 
 The shipped apps call `stage()` and `activate()` only at startup, through `init_fn`. There is no route for swapping versions in a running server: deploy a new version by restarting, or add a route to your `Handler` subclass that calls `stage()` and `activate()`.
 

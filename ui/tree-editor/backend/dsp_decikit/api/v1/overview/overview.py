@@ -5,17 +5,21 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select, func, true
 
 from dsp_decikit.db.session import db_session
-from dsp_decikit.db.models.projects import Project, ProjectShare, AccessMode
+from dsp_decikit.db.models.projects import Project, ProjectShare
 from dsp_decikit.db.models.users import Team
 from dsp_decikit.dataset_stores import DatasetStoreManager
 from dsp_decikit.dataset_stores.core import DatasetStoreInfo
-from dsp_decikit.settings import settings
 from dsp_decikit.auth.authorization import (
     get_current_user_session,
     get_user_teams,
     is_superadmin,
 )
 from dsp_decikit.auth.models import SessionInfo
+from dsp_decikit.services.folder_permissions import (
+    get_effective_project_permissions,
+    get_shared_folder_modes,
+)
+from dsp_decikit.api.v1.dataset_stores.dataset_stores import get_dataset_store_manager
 from dsp_decikit.api.v1.project.project import ProjectResponse
 from .routes import router
 
@@ -48,11 +52,6 @@ class OverviewResponse(BaseModel):
     activity_summary: ActivitySummary
 
 
-def get_dataset_store_manager() -> DatasetStoreManager:
-    """Get dataset store manager instance"""
-    return DatasetStoreManager(settings.datasources)
-
-
 @router.get("", response_model=OverviewResponse)
 async def get_overview(
     current_user: SessionInfo = Depends(get_current_user_session),
@@ -80,10 +79,12 @@ async def get_overview(
                 .join(Team, ProjectShare.team_id == Team.id)
                 .where(Team.name.in_(user_teams))
             )
+            folder_modes = await get_shared_folder_modes(session, current_user.user_id)
             visible = (
                 (Project.created_by == current_user.user_id)
                 | Project.id.in_(shared_ids)
                 | Project.id.in_(team_shared_ids)
+                | Project.folder_id.in_(list(folder_modes))
             )
 
         # Get total project count
@@ -110,69 +111,16 @@ async def get_overview(
         month_result = await session.execute(month_count_query)
         month_count = month_result.scalar() or 0
 
-        # Get recent projects (last 5, sorted by updated_at)
-        # Need to construct ProjectResponse with access_mode and is_owner
+        recent_query = select(Project).where(visible).order_by(Project.updated_at.desc()).limit(5)
+        recent_projects = (await session.execute(recent_query)).scalars().all()
         recent_project_responses = []
-
-        if await is_superadmin(current_user):
-            # Superadmins see all projects
-            recent_query = select(Project).order_by(Project.updated_at.desc()).limit(5)
-            recent_result = await session.execute(recent_query)
-            recent_projects = recent_result.scalars().all()
-
-            for project in recent_projects:
-                is_owner = project.created_by == current_user.user_id
-                recent_project_responses.append(
-                    ProjectResponse(
-                        **project.__dict__,
-                        is_owner=is_owner,
-                        access_mode=AccessMode.ADMIN,
-                    )
-                )
-        else:
-            # Get user's owned projects
-            owned_query = (
-                select(Project)
-                .where(Project.created_by == current_user.user_id)
-                .order_by(Project.updated_at.desc())
-                .limit(5)
+        for project in recent_projects:
+            is_owner, access_mode, _ = await get_effective_project_permissions(
+                session, project.id, current_user
             )
-            owned_result = await session.execute(owned_query)
-            owned_projects = owned_result.scalars().all()
-
-            for project in owned_projects:
-                recent_project_responses.append(
-                    ProjectResponse(
-                        **project.__dict__,
-                        is_owner=True,
-                        access_mode=AccessMode.ADMIN,
-                    )
-                )
-
-            # If we don't have 5 yet, get some shared projects
-            if len(recent_project_responses) < 5:
-                remaining = 5 - len(recent_project_responses)
-                shared_query = (
-                    select(Project, ProjectShare.access_mode)
-                    .join(ProjectShare)
-                    .where(ProjectShare.user_id == current_user.user_id)
-                    .order_by(Project.updated_at.desc())
-                    .limit(remaining)
-                )
-                shared_result = await session.execute(shared_query)
-                shared_projects = shared_result.all()
-
-                for project, access_mode in shared_projects:
-                    recent_project_responses.append(
-                        ProjectResponse(
-                            **project.__dict__,
-                            is_owner=False,
-                            access_mode=access_mode,
-                        )
-                    )
-
-        # Sort by updated_at to get the most recent across owned and shared
-        recent_project_responses.sort(key=lambda p: p.updated_at, reverse=True)
+            recent_project_responses.append(
+                ProjectResponse(**project.__dict__, is_owner=is_owner, access_mode=access_mode)
+            )
 
     # Get dataset_store information
     dataset_store_list = manager.list_dataset_stores()

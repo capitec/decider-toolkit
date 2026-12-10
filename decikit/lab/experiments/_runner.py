@@ -29,13 +29,12 @@ import polars as pl
 from decikit.lab._describe import describe
 from decikit.lab import checks
 from decikit.lab._load import LoadedData
-from decikit.pipeline._engine.run import FusedEngine, SteppedEngine
+from decikit.pipeline import FusedEngine, SteppedEngine
 from decikit.pipeline._engine.params import merge
 from decikit.pipeline.ir import base_annotation
 from decikit.pipeline._engine.run.state import State, dtype_of
 from decikit.pipeline._engine.types import cast_values, raw_values
-from decikit.pipeline._engine.wiring.plan import Branch, Loop, ScatterGather
-from decikit.pipeline._engine.wiring.plan import Sequence as Sequence_
+from decikit.pipeline._engine.wiring.plan import Branch, walk
 from decikit.exceptions import DecikitError
 from decikit.lab.experiments.callbacks import (Batch, Callback, JobProgress, NodeBatch, Run, WriteOutputs, overrides,
                                            selects)
@@ -49,7 +48,7 @@ from decikit.lab.experiments._entry import infer_entry
 from decikit.pipeline.steps._entry import import_flow
 from decikit.lab.experiments._cost import estimate_cost
 from decikit.lab.experiments._handle import RunHandle
-from decikit.lab.experiments._manifest import Environment, ResultRef, Revision, RunManifest
+from decikit.lab.experiments._manifest import Environment, ResultRef, Revision, RunManifest, SourceState
 from decikit.lab._input import InputFingerprint
 from decikit.lab.experiments._jobs import JobHandle
 from decikit.lab.experiments._manifest import new_manifest_id
@@ -64,6 +63,10 @@ def run(def_: ExperimentDef | str | Path, frame: Frame, *, out_dir: str | None =
     `callbacks` see every scenario; `out_dir` gets
     each scenario's output as parquet plus `result.json`. A failing scenario never stops
     the others; a failing baseline stops the run.
+
+    Run from a clean commit: a git tree with uncommitted or untracked files marks the
+    run's manifest not reproducible, and the report lists those files. Git-ignore an
+    `out_dir` inside the repository, or the next run starts dirty.
 
     Examples
     --------
@@ -107,6 +110,7 @@ def _run(def_: ExperimentDef, step, frame: Frame, params=None, *, callbacks: Seq
     if problems:
         raise ValueError("; ".join(problems))
     base_params = params if params is not None else step.parameters().defaults()
+    source = _source_state()
     total = _height(frame)
     sample = _collect(frame.head(def_.batch_size))
     report = checks.run(step, ["missing_required", "invalid_params_doc"], data=sample, params=base_params)
@@ -137,19 +141,21 @@ def _run(def_: ExperimentDef, step, frame: Frame, params=None, *, callbacks: Seq
     run_.status = status.value
     for cb in everyone:
         cb.on_run_end(run_)
+    outcome = {sc.name: ScenarioStatus.FAILED if sc.name in errors else
+               ScenarioStatus.SKIPPED if BASELINE in errors else ScenarioStatus.COMPLETED for sc in scenarios}
     summaries: dict[str, dict[str, Any]] = {m.key: {} for m in def_.metrics}
     for sc in scenarios:
-        if sc.name not in errors:
+        if outcome[sc.name] is ScenarioStatus.COMPLETED:
             for m in metrics[sc.name]:
                 summaries[m.key][sc.name] = m.summarise()
     results = tuple(ScenarioResult(
-        name=sc.name, status=ScenarioStatus.FAILED if sc.name in errors else ScenarioStatus.COMPLETED,
+        name=sc.name, status=outcome[sc.name],
         error=errors.get(sc.name), revision=revisions.get(sc.name), params=sc.params, overrides=sc.overrides,
         at=sc.at, row=sc.row, records=records[sc.name],
         output_ref=ResultRef(name=sc.name, location=str(Path(out_dir) / sc.name)) if out_dir else None,
     ) for sc in scenarios)
     result = ExperimentResult(
-        manifest=_manifest(def_, step, frame, total, resolve(def_.revision), results), status=status,
+        manifest=_manifest(def_, step, frame, total, resolve(def_.revision), source, results), status=status,
         name=def_.name, nondeterministic=nondeterministic, scenarios=results, preflight=report, cost=estimate_cost(step, sample.height),
         job=job.snapshot() if job is not None else None, summaries=summaries,
         plots={p.key: Figure.of(p.render(summaries[p.metric])) for p in def_.plots}, definition=def_,
@@ -174,6 +180,8 @@ def _drive(def_, frame, scenarios, executors, shared, metrics, everyone, run_, e
                     nondeterministic = not out.equals(executors[BASELINE].run(index, offset, batch)[0])
             except Exception as e:  # noqa: BLE001  one failing scenario never stops the others
                 errors[sc.name] = f"{type(e).__name__}: {e}"
+                if sc.name == BASELINE:
+                    break
                 continue
             if sc.name == BASELINE:
                 baseline, baseline_nodes = out, {(n.path, n.iteration): n for n in nodes}
@@ -240,7 +248,7 @@ class _Local:
         # What each node hands a node metric: a call's outputs, a branch's `modifies` names.
         self.writes = {c.node.origin.path: c.writes for c in self.exe.plan.calls}
         self.writes.update((b.node.origin.path, tuple(m.version for m in b.merges))
-                           for b in _branches(self.exe.plan.root))
+                           for b in walk(self.exe.plan.root) if isinstance(b, Branch))
 
     def run(self, index: int, offset: int, batch: pl.DataFrame) -> tuple[pl.DataFrame, list[NodeBatch]]:
         sc = self.sc
@@ -282,21 +290,6 @@ class _Revision:
             if not reply["ok"]:
                 raise DecikitError(reply["error"])
         return pickle.loads((Path(self.request["out"]) / f"{index}.pkl").read_bytes())
-
-
-def _branches(r) -> Iterator[Branch]:
-    children: tuple = ()
-    if isinstance(r, Branch):
-        yield r
-        children = (r.condition, *r.arms)
-    elif isinstance(r, Sequence_):
-        children = r.children
-    elif isinstance(r, Loop):
-        children = (r.condition, r.body)
-    elif isinstance(r, ScatterGather):
-        children = (r.body,) if r.accumulate is None else (r.body, r.accumulate)
-    for child in children:
-        yield from _branches(child)
 
 
 def _reply(stdout: str, stderr: str, returncode: int) -> dict:
@@ -365,7 +358,7 @@ def _status(stop: str | None, errors: dict[str, str], nondeterministic: bool) ->
     return RunStatus.PARTIAL if errors else RunStatus.COMPLETED
 
 
-def _manifest(def_: ExperimentDef, step, frame: Frame, total: int, resolved: str | None,
+def _manifest(def_: ExperimentDef, step, frame: Frame, total: int, resolved: str | None, source: SourceState,
               results: tuple[ScenarioResult, ...]) -> RunManifest:
     if isinstance(frame, pl.DataFrame):
         data = LoadedData.from_frame(frame).summary
@@ -376,11 +369,21 @@ def _manifest(def_: ExperimentDef, step, frame: Frame, total: int, resolved: str
         manifest_id=new_manifest_id(),
         kind="experiment_run",
         flow=describe(step).flow,
-        revision=Revision(authored=def_.revision, resolved=resolved),
+        revision=Revision(authored=def_.revision, resolved=resolved if source.clean else None),
+        source=source,
         environment=Environment(python=platform.python_version(), decikit=_decikit_version()),
         input=data,
         outputs=tuple(r.output_ref for r in results if r.output_ref is not None),
     )
+
+
+def _source_state() -> SourceState:
+    try:
+        out = subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True)
+    except FileNotFoundError:
+        return SourceState()
+    paths = tuple(line[3:] for line in out.stdout.splitlines()) if out.returncode == 0 else ()
+    return SourceState(clean=not paths, dirty_paths=paths)
 
 
 def _decikit_version() -> str:

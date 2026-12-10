@@ -97,7 +97,7 @@ Each entry in `steps:` has exactly one of these keys. Unknown keys are an error.
 |---|---|---|
 | `step: name` | `as` | the component or document |
 | `flow: name` | `steps`, or none to load `flows/name.yaml` | `flow(...)` |
-| `branch: name` | `when`, `modifies`, `then`, `else` | `branch(...)` |
+| `branch: name` | `when`, `modifies`, `then`, `else`, `null_handling` | `branch(...)` |
 | `loop: name` | `while`, `carries`, `max`, `steps` | `loop(...)` |
 | `dag`, `each`, `optimise` | as their constructors | `dag(...)`, `each(...)`, `optimise(...)` |
 

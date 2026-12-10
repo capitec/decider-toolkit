@@ -13,7 +13,7 @@ from decikit.pipeline.steps._base import Bindable
 from decikit.pipeline.steps._configurable import ConfigurableStep
 from decikit.pipeline.steps._values import ParamRef, Value
 from decikit.pipeline.steps.scorecard import _kernels as kernels
-from decikit.types.bins import Bin, Bins, ScoredBins
+from decikit.types.bins import Bin, Bins, NanHandling, ScoredBins, _missing_index, _values
 
 if t.TYPE_CHECKING:
     from decikit._utils.function_dispatch import Dispatcher
@@ -39,6 +39,9 @@ class DefaultBin(_Model):
 
 class BoundBin(DefaultBin):
     """Points for `lower_bound < x <= upper_bound`; a missing bound is taken from the neighbouring bin, or is open.
+
+    A literal bound of `0` counts as missing, so a first bin of `lower_bound: 0` is open below. Give
+    the bound as a param with a default of `0` to keep it.
 
     Examples
     --------
@@ -87,7 +90,8 @@ class ScoredVariable(_Model):
     """One input binned into points, written to `value_output_name` (`{variable_name}` is filled in).
 
     With `strict` (the default) consecutive bound bins must meet exactly; otherwise gaps score the default.
-    A null scores `missing` if set, else the default.
+    A null scores `missing` if set, else the default. A NaN does the same with `nan_handling: "missing"` (the
+    default); `"error"` raises a `ValueError` naming the variable.
 
     Examples
     --------
@@ -103,6 +107,7 @@ class ScoredVariable(_Model):
     default: DefaultBin
     missing: t.Optional[DefaultBin] = None
     strict: bool = True
+    nan_handling: NanHandling = "missing"
     value_output_name: str = "{variable_name}_score"
 
     @model_validator(mode="after")
@@ -120,19 +125,20 @@ class ScoredVariable(_Model):
             if lo is not None and hi is not None and lo >= hi:
                 raise ValueError(f"BoundBin at index {i} has lower_bound >= upper_bound")
             for label, bound in (("lower_bound", lo), ("upper_bound", hi)):
-                if bound is not None:
-                    if bound < highest:
-                        raise ValueError(
-                            f"BoundBin at index {i} has {label} {bound} which is less than previous highest_bound "
-                            f"{highest}. Bound bins must be in order and non-overlapping."
-                        )
-                    highest = bound
-            if last is not None:
-                prev = _num(last.upper_bound)
-                if prev is not None and lo is not None and ((self.strict and lo != prev) or lo < prev):
+                if bound is None:
+                    continue
+                if bound < highest:
                     raise ValueError(
-                        f"BoundBin at index {i} lower_bound ({lo}) must be "
-                        f"{'equal to (in strict mode)' if self.strict else 'greater than or equal to'} previous "
+                        f"BoundBin at index {i} has {label} {bound} which is less than previous highest_bound "
+                        f"{highest}. Bound bins must be in order and non-overlapping."
+                    )
+                highest = bound
+            if last is not None:
+                # A lower bound below the previous upper one already failed the highest_bound check above.
+                prev = _num(last.upper_bound)
+                if self.strict and prev is not None and lo is not None and lo != prev:
+                    raise ValueError(
+                        f"BoundBin at index {i} lower_bound ({lo}) must be equal to (in strict mode) previous "
                         f"upper_bound ({prev}) defined in BoundBin at index {last_i}. "
                         "Bound bins must be in order and non-overlapping."
                     )
@@ -147,10 +153,12 @@ class ScoredVariable(_Model):
 
     @classmethod
     def from_bins(cls, bins: Bins, name: str, value: t.Callable[[int, Bin], float] | None = None,
-                  default: float | None = None, output: str | None = None) -> ScoredVariable:
+                  default: float | None = None, output: str | None = None,
+                  nan_handling: NanHandling = "missing") -> ScoredVariable:
         """The variable `name` scores like `bins`: each bin's `points`, or `value(index, bin)`; `closed="left"` has no kernel yet.
 
-        A value in no bin scores `default` (default: `bins.default_points`), and a null the missing bin's value.
+        A value in no bin scores `default` (default: `bins.default_points`), and a null or NaN the missing
+        bin's value; `nan_handling="error"` raises on a NaN instead.
 
         Examples
         --------
@@ -177,7 +185,8 @@ class ScoredVariable(_Model):
         if default is None:
             default = getattr(bins, "default_points", 0.0)
         extra = {} if output is None else {"value_output_name": output}
-        return cls(variable_name=name, bins=out, default=DefaultBin(value=default), missing=missing, **extra)
+        return cls(variable_name=name, bins=out, default=DefaultBin(value=default), missing=missing,
+                   nan_handling=nan_handling, **extra)
 
     def tables(self, value: t.Callable[[t.Any], t.Any]) -> tuple[list[ParamDecl], list[tuple[str, t.Any]], bool]:
         """The kernel's params and consts; `value` turns a `Value[float]` into a literal or a `ParamDecl`."""
@@ -203,8 +212,11 @@ class ScoredVariable(_Model):
             lits.append(math.nan if r is None else float(r))
         items = [x for b in values for x in b.items]
         text = any(isinstance(x, str) for x in items)
+        on_nan = f"input '{self.variable_name}' is NaN and nan_handling is 'error'"
+        on_nan = on_nan if self.nan_handling == "error" else ""
         consts = [("nb", nb), ("vals", np.array(lits)), ("items", np.array(items, object if text else np.float64)),
-                  ("item_bin", np.array([k for k, b in enumerate(values) for _ in b.items], np.int64))]
+                  ("item_bin", np.array([k for k, b in enumerate(values) for _ in b.items], np.int64)),
+                  ("on_nan", on_nan)]
         if decls:
             consts.append(("slots", np.array(where, np.int64)))
         return decls, consts, text
@@ -283,7 +295,7 @@ class PointsStep(ConfigurableStep, Bindable):
 
     Every bound and every points value is a `Value[float]`, so moving a bin
     edge through the params document never rebuilds anything. Bins are
-    checked in order, values bins first; a null input scores the default.
+    checked in order, values bins first; a null or NaN input scores the missing bin, else the default.
     A variable's params live under `<scorecard>/<variable_name>`.
 
     Examples
@@ -319,10 +331,11 @@ class PointsStep(ConfigurableStep, Bindable):
 
     @classmethod
     def from_bins(cls, bins: ScoredBins | t.Mapping[str, ScoredBins], name: str = "scorecard",
-                  output_name: str = "score") -> PointsStep:
+                  output_name: str = "score", nan_handling: NanHandling = "missing") -> PointsStep:
         """A scorecard of scored bins: one `ScoredBins` (named by its `feature`), or a dict of them by feature.
 
-        Each variable's points are written to `{variable}_points`, as `apply_scorecard` writes them.
+        Each variable's points are written to `{variable}_points`, as `apply_scorecard` writes them. A NaN
+        input scores as a null does; `nan_handling="error"` raises on it instead.
 
         Examples
         --------
@@ -334,7 +347,8 @@ class PointsStep(ConfigurableStep, Bindable):
             if bins.feature is None:
                 raise ValueError("a single ScoredBins needs a feature; set it, or pass a dict by feature")
             bins = {bins.feature: bins}
-        variables = [ScoredVariable.from_bins(b, k, output="{variable_name}_points") for k, b in bins.items()]
+        variables = [ScoredVariable.from_bins(b, k, output="{variable_name}_points", nan_handling=nan_handling)
+                     for k, b in bins.items()]
         return cls(name=name, variables=variables, output_name=output_name)
 
     @property
@@ -351,7 +365,7 @@ class PointsStep(ConfigurableStep, Bindable):
 
     @classmethod
     def bind(cls, function: Dispatcher, /, scorecard: ScoredBins | t.Mapping[str, ScoredBins], *,
-             output_name: str = "score") -> PointsStep:
+             output_name: str = "score", nan_handling: NanHandling = "missing") -> PointsStep:
         """The step a `decikit_function` with `bind=PointsStep.bind` makes: `from_bins(scorecard, ...)`.
 
         Examples
@@ -360,7 +374,7 @@ class PointsStep(ConfigurableStep, Bindable):
         points.bind("card", scorecard={"age": age_bins, "income": income_bins}).run(df)
         ```
         """
-        return cls.from_bins(scorecard, output_name=output_name)
+        return cls.from_bins(scorecard, output_name=output_name, nan_handling=nan_handling)
 
     def to_ir(self, ctx: t.Any) -> SequenceNode:
         inner = ctx.child(self.name)
@@ -376,15 +390,16 @@ ScorecardConfig = PointsStep
 
 
 @lru_cache(maxsize=256)
-def _consts(bins: ScoredBins) -> tuple:
-    _, consts, _ = ScoredVariable.from_bins(bins, bins.feature or "x").tables(lambda v: v)
+def _consts(bins: ScoredBins, nan_handling: NanHandling) -> tuple:
+    _, consts, _ = ScoredVariable.from_bins(bins, bins.feature or "x", nan_handling=nan_handling).tables(lambda v: v)
     return tuple(v for _, v in consts)
 
 
-def points_of(bins: ScoredBins, value: t.Any) -> float:
+def points_of(bins: ScoredBins, value: t.Any, nan_handling: NanHandling = "missing") -> float:
     """The points of one value, as `PointsStep` scores it: a number, a category, a special code or `None`.
 
-    A null scores the missing bin's points, and a value in no bin `bins.default_points`.
+    A null or NaN scores the missing bin's points (`nan_handling="error"` raises on a NaN), and a value
+    in no bin `bins.default_points`.
 
     Examples
     --------
@@ -392,14 +407,15 @@ def points_of(bins: ScoredBins, value: t.Any) -> float:
     points_of(age_bins, 31)     # 10.0
     ```
     """
-    return kernels.score_bins((value,), (), _consts(bins))[0]
+    return kernels.score_bins((value,), (), _consts(bins, nan_handling))[0]
 
 
 class BinsStep(ConfigurableStep, Bindable):
     """One feature mapped through its bins to a number per record: the WOE or the bin index.
 
     It runs the scorecard kernel with each bin's WOE (or index) in place of its
-    points. A value in no bin, and a null, take the missing bin's value.
+    points. A value in no bin, a null and a NaN take the missing bin's value; `nan_handling="error"`
+    raises on a NaN.
 
     Examples
     --------
@@ -414,7 +430,7 @@ class BinsStep(ConfigurableStep, Bindable):
 
     @classmethod
     def from_bins(cls, bins: Bins, feature: str | None = None, to: t.Literal["woe", "index"] = "woe",
-                  name: str | None = None) -> BinsStep:
+                  name: str | None = None, nan_handling: NanHandling = "missing") -> BinsStep:
         """The step that maps `feature` (default: `bins.feature`) to its bin's WOE or index.
 
         Examples
@@ -426,23 +442,18 @@ class BinsStep(ConfigurableStep, Bindable):
         feature = feature or bins.feature
         if feature is None:
             raise ValueError("Bins without a feature need feature=, the input column to read")
-        if to == "woe":
-            unfitted = [i for i, b in enumerate(bins.bins) if b.woe is None]
-            if unfitted:
-                raise ValueError(f"bins {unfitted} have no WOE; fit them with fit_bins, or use to='index'")
-            value: t.Callable[[int, Bin], float] = lambda i, b: t.cast(float, b.woe)
-        elif to == "index":
-            value = lambda i, b: float(i)
-        else:
+        if to not in ("woe", "index"):
             raise ValueError(f"a bins step writes 'woe' or 'index', not {to!r}; a label needs apply_bins on a frame")
-        missing = next((value(i, b) for i, b in enumerate(bins.bins) if b.special is not None and b.special.code is None),
-                       math.nan)
-        variable = ScoredVariable.from_bins(bins, feature, value, default=missing, output=f"{{variable_name}}_{to}")
+        values = [float(v) for v in _values(bins, to)]
+        missing = _missing_index(bins)
+        variable = ScoredVariable.from_bins(bins, feature, lambda i, b: values[i],
+                                            default=math.nan if missing is None else values[missing],
+                                            output=f"{{variable_name}}_{to}", nan_handling=nan_handling)
         return cls(name=name or f"{feature}_{to}", variable=variable)
 
     @classmethod
     def bind(cls, function: Dispatcher, /, bins: Bins, *, to: t.Literal["woe", "index"] = "woe",
-             feature: str | None = None) -> BinsStep:
+             feature: str | None = None, nan_handling: NanHandling = "missing") -> BinsStep:
         """The step a `decikit_function` with `bind=BinsStep.bind` makes: `from_bins(bins, feature, to)`.
 
         Examples
@@ -451,7 +462,7 @@ class BinsStep(ConfigurableStep, Bindable):
         apply_bins.bind(bins=income_bins, to="woe").run(df)
         ```
         """
-        return cls.from_bins(bins, feature, to)
+        return cls.from_bins(bins, feature, to, nan_handling=nan_handling)
 
     @property
     def output(self) -> str:

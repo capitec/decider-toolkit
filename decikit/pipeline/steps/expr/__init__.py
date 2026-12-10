@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ast
+import math
 import operator
 import typing as t
 from dataclasses import dataclass, field
@@ -12,9 +13,20 @@ __all__ = ["Expr", "ExprError", "parse"]
 
 MAX_DEPTH = 200
 
+def _pow(a: t.Any, b: t.Any) -> t.Any:
+    # Float power as the compiled walker computes it: NaN for a non-real result, infinity on overflow.
+    try:
+        r = a ** b
+    except (OverflowError, ZeroDivisionError):
+        if a < 0 and b % 1:
+            return math.nan
+        return math.copysign(math.inf, a) if b % 2 == 1 else math.inf
+    return math.nan if isinstance(r, complex) else r
+
+
 BINOPS = {
     ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv,
-    ast.FloorDiv: operator.floordiv, ast.Mod: operator.mod, ast.Pow: operator.pow,
+    ast.FloorDiv: operator.floordiv, ast.Mod: operator.mod, ast.Pow: _pow,
 }
 UNARYOPS = {ast.USub: operator.neg, ast.Not: operator.not_}
 CMPOPS = {
@@ -36,7 +48,6 @@ _FRIENDLY = {
     ast.GeneratorExp: "generator expression",
     ast.NamedExpr: "walrus assignment (:=)",
     ast.JoinedStr: "f-string",
-    ast.Starred: "star-args (*args)",
     ast.List: "list literal",
     ast.Tuple: "tuple literal",
     ast.Dict: "dict literal",
@@ -85,14 +96,19 @@ def parse(source: str) -> Expr:
     >>> parse("income - expenses").dependencies() == {"income", "expenses"}
     True
     """
+    body = _syntax_tree(source)
+    _check(body, source, 0)
+    return Expr(source, body)
+
+
+def _syntax_tree(source: str) -> ast.expr:
+    # `source` parsed as one Python expression, not yet checked against the grammar.
     if not isinstance(source, str) or not source.strip():
         raise ExprError(f"expression is empty or not a string: {source!r}")
     try:
-        body = ast.parse(source, mode="eval").body
+        return ast.parse(source, mode="eval").body
     except SyntaxError as e:
         raise ExprError(f"{source!r} is not a valid expression: {e.msg} (line {e.lineno}, column {e.offset or 0})") from e
-    _check(body, source, 0)
-    return Expr(source, body)
 
 
 def _reject(node: ast.AST, source: str, reason: str) -> ExprError:

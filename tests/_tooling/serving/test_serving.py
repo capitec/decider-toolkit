@@ -223,7 +223,8 @@ def _request(app, method, path, body=b"", content_type="application/json", accep
             elif message["type"] == "http.response.body":
                 response["body"] = response.get("body", b"") + message.get("body", b"")
 
-        headers = [(b"content-type", content_type.encode()), (b"accept", accept.encode())]
+        lines = [accept] if isinstance(accept, str) else accept
+        headers = [(b"content-type", content_type.encode()), *((b"accept", line.encode()) for line in lines)]
         scope = {"type": "http", "method": method, "path": path, "headers": headers, "query_string": b"",
                  "root_path": ""}
         await app(scope, receive, send)
@@ -274,6 +275,37 @@ def test_a_missing_input_is_a_400(handler):
 
 def test_an_unsupported_content_type_is_a_415(handler):
     assert _request(create_app(handler), "POST", "/invocations", b"x", content_type="text/plain")[0] == 415
+
+
+@pytest.mark.parametrize("content_type, accept, status, media_type", [
+    ("application/json; charset=utf-8", "*/*", 200, "application/json"),
+    ("application/json;charset=UTF-8", "application/json", 200, "application/json"),
+    ("Application/JSON", "Application/JSON", 200, "application/json"),
+    ("application/json", "application/json, text/plain, */*", 200, "application/json"),
+    ("application/json", "application/json;q=0.9", 200, "application/json"),
+    ("application/json", "application/*", 200, "application/json"),
+    ("application/json", "text/html, */*;q=0.8", 200, "application/json"),
+    ("application/json", "text/csv;q=0.5, application/json;q=0.9", 200, "application/json"),
+    ("application/json", "text/csv, application/json", 200, "text/csv"),
+    ("application/json", "text/*", 200, "text/csv"),
+    ("text/csv;charset=UTF-8", "*/*", 200, "application/json"),
+    ("application/json; charset=latin-1", "*/*", 415, "application/json"),
+    ("text/plain", "*/*", 415, "application/json"),
+    ("application/json", "text/html, image/png", 406, "application/json"),
+    ("application/json", "application/json;q=0", 406, "application/json"),
+    ("application/json", "text/*, text/csv;q=0", 406, "application/json"),
+    ("application/json", "*/*;q=0.5, application/json;q=0", 200, "application/jsonl"),
+    ("application/json", ["text/html", "text/csv"], 200, "text/csv"),
+    ("application/json", "application/json;q=nan, text/csv;q=0.9", 200, "application/json"),
+    ("application/json", "text/html;q=inf, text/csv;q=0.9", 200, "text/csv"),
+])
+def test_standard_content_type_and_accept_headers(handler, content_type, accept, status, media_type):
+    body = b"net_income,expenses\n9000.0,3000.0\n" if content_type.startswith("text/csv") else json.dumps(RECORD).encode()
+    got, response = _request(create_app(handler), "POST", "/invocations", body, content_type, accept)
+    assert got == status
+    if status == 200:
+        written = "text/csv" if response.startswith(b"net_income,") else "application/jsonl" if response.endswith(b"\n") else "application/json"
+        assert written == media_type
 
 
 INFERENCE = '''
@@ -354,3 +386,17 @@ def test_a_strict_engine_from_the_environment_refuses_an_undeclared_fallback_at_
     with pytest.raises(EngineError, match="labels/label runs in Python") as refused:
         handler.stage()
     assert "warm-up failed" not in str(refused.value)  # the refusal is not blamed on sample_request.json
+
+
+def test_content_type_and_accept_are_found_whatever_their_case():
+    from decikit._tooling.serving._servers.core import parse_content_headers
+
+    assert parse_content_headers({"Content-Type": "application/json", "ACCEPT": "text/csv"}) == ("application/json", "text/csv")
+    assert parse_content_headers({}) == ("", "*/*")
+
+
+def test_the_request_handler_has_a_public_home():
+    import decikit.serving
+
+    assert decikit.serving.RequestHandler is RequestHandler and decikit.serving.__all__ == ["RequestHandler"]
+

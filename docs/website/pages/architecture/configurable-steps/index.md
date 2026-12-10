@@ -13,7 +13,7 @@ The code lives in a handful of files:
 | `decikit/steps/_configurable.py` | `ConfigurableStep`, `StepRef`, and the lazy aliases for the built-in types |
 | `decikit/_registry.py` | `BaseRegistryModule` (tag registration and lookup) and `ref()` |
 | `decikit/steps/_values.py` | `Value[T]`, `ParamRef`, `TableRef`, `TableValue` |
-| `decikit/_engine/ir/context.py` | `IRContext`: `call`, `expand`, `value`, `table`, `origin` |
+| `decikit/pipeline/_engine/ir/context.py` | `IRContext`: `call`, `expand`, `value`, `table`, `origin` |
 | `decikit/steps/trees/`, `tables/`, `scorecard/` | The three built-in types, one page each: [trees](trees.md), [tables](tables.md), [scorecards](scorecards.md) |
 
 How to author and run these steps is in the [trees, tables and scorecards guide](../../guides/pipeline/trees-tables-scorecards.md); this page and the four after it cover how they work inside.
@@ -243,8 +243,8 @@ The three built-in types lower like this:
 
 | Type | IR | `fn` | `reference` | `consts` |
 |---|---|---|---|---|
-| `TreeConfig` | one row `CallNode` | `trees._walker.walk`, one `@njit(cache=True)` for every tree; a Python closure when the tree needs regex, case folding or trimming | `trees._reference.reference(...)`, a separate Python walker | addresses of an int64, a float64 and a byte array, a layout tuple, output specs |
-| `DecisionTableConfig` | one row `CallNode` | `tables._matcher.match`, one `@njit(cache=True)` for every table | `tables._reference.reference(...)` | program address, entry row, output specs, and the packed `Rows` when rows are inline |
+| `TreeConfig` | one row `CallNode` | `trees._walker.walk`, one disk-cached kernel (`cached_njit`) for every tree; a Python closure when the tree needs regex, case folding or trimming | `trees._reference.reference(...)`, a separate Python walker | addresses of an int64, a float64 and a byte array, a layout tuple, output specs |
+| `DecisionTableConfig` | one row `CallNode` | `tables._matcher.match`, one disk-cached kernel (`cached_njit`) for every table | `tables._reference.reference(...)` | program address, entry row, output specs, and the packed `Rows` when rows are inline |
 | `ScorecardConfig` | a `SequenceNode` of one node per variable plus a total | `score_bins`, `score_bins_tuned`, `adjust`, `constant`, `total` | none (the functions are plain Python that numba also compiles) | bin bounds and points as numpy arrays; `score`, `scale`, `offset` as floats |
 
 ### Consts that are addresses

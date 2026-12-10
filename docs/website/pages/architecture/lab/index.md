@@ -14,7 +14,7 @@ name the parts of a flow, and `describe`, the function that builds them.
 | `decikit/lab/__init__.py` | The public surface: `describe`, `resolve_step`, `source_location`, the refs, `CONTRACT_VERSION` | this page |
 | `decikit/lab/_refs.py` | `FlowRef`, `StepRef`, `EdgeRef`, `ValueSlotRef`, `RecordRef`, `FlowDescription`, `CONTRACT_VERSION`, `check_version` | this page |
 | `decikit/lab/_describe.py` | `describe`, `resolve_step`, `source_location` | this page |
-| `decikit/lab/data/` | `read`, `scan`, named datasets and their datasets, record keys, `LoadedData` | [Data](data.md) |
+| `decikit/lab/_load.py`, `_formats.py`, `_input.py` | `read`, `scan`, `LoadedData`, `LoadError`, `InputFingerprint` | [Data](data.md) |
 | `decikit/lab/checks/` | The `Check` registry, `CheckContext`, the runner, `Report`, and 34 built-in checks | [Checks](checks.md) |
 | `decikit/lab/testing/` | `assert_equivalent`, `corpus`, `no_recompile` | [Testing helpers](testing.md) |
 | `decikit/lab/diff/` | Structural, output, revision and proof comparison of two versions | [Diff](diff.md) |
@@ -24,15 +24,16 @@ name the parts of a flow, and `describe`, the function that builds them.
 
 ## Why the five packages share a parent
 
-The package layout keeps the core, the libraries and the tooling as siblings under `decikit/`. The lab is the
-one nested group. The reasoning is that `data`, `checks`, `diff`, `testing` and
+The package layout keeps the core, the analytics, the lab and the tooling as siblings under `decikit/`. The lab is the
+one nested group. The reasoning is that reading data, `checks`, `diff`, `testing` and
 `experiments` are all things you do to a flow outside serving, they name its parts with the same refs, and their
 imports run one way, so they share a parent that also owns the refs and `describe`.
 
-In the layer map that `tests/test_conventions.py` enforces, `lab` sits in layer 3 (libraries). It may import the
-core (layer 1: `decikit`, `steps`, `ir`, `debug`, `_engine`) and the foundation (layer 0: `exceptions`,
-`_registry`, `_settings`, `ops`, `_suggest`). It may not import `serving` or `_tooling` (layer 4), which are the
-consumers. Inside the layer, imports only have to be acyclic.
+In the layer map that `tests/test_conventions.py` enforces, `lab` sits in layer 3. It may import layer 2
+(`analytics`, `_settings`), the core (layer 1: `pipeline`, through its public names unless `PRIVATE_IMPORT` in
+`tests/conventions_allowlists.py` lists the import) and the foundation (layer 0: `exceptions`, `types`, `_utils`,
+`visualisations`). It may not import `_tooling` (layer 4), the consumer. No test checks the imports inside the
+package; they run one way, as listed below.
 
 <div class="diagram" markdown>
 ![The lab packages with arrows from importer to imported: experiments imports checks, diff, data and the refs; checks imports data, testing, the refs, and diff lazily for the z3 solver; diff imports the refs; the CLI, MCP tools and editor bridge sit above the lab and the core sits below](../../../assets/diagrams/lab-packages.svg)
@@ -40,18 +41,18 @@ consumers. Inside the layer, imports only have to be acyclic.
 *Arrows point from the importer to the imported module. The dashed edge is a lazy import.*
 </div>
 
-The real import graph inside the lab is slightly richer than the one-line summary `data <- checks/diff/testing <-
+The real import graph inside the lab is slightly richer than the one-line summary `checks/diff/testing <-
 experiments`:
 
-- `data` imports nothing else from the lab. It is the floor.
-- `testing` imports nothing else from the lab either. It needs only the engine (`Engine`, `decikit.debug.Session`,
-  the wiring `resolve`).
+- `_load.py` imports only `_formats.py` and `_input.py`. It is the floor.
+- `testing` imports `decikit.lab.debug` for `Session` and otherwise needs only the engine (`Engine`, the wiring
+  `resolve`).
 - `diff` imports the refs and `describe`.
-- `checks` imports `data` (for `project_root`, to find `checks.yaml`), the refs and `describe`, and `testing`: the
+- `checks` imports the refs and `describe`, and `testing`: the
   runtime checks `crash_probe` and `mode_divergence` run over `testing.corpus` and call
   `testing.assert_equivalent`. The structure checks import `decikit.lab.diff._smt` through `importlib` at the moment
   they solve a tree or table, so a missing `z3` is a skipped check and never an import error.
-- `experiments` imports `data`, `checks`, `diff`, the refs and `describe`.
+- `experiments` imports `_load.py`, `_input.py`, `checks`, `diff`, the refs and `describe`.
 
 ## The static-flow contract
 
@@ -92,7 +93,7 @@ ValidationError: 1 validation error for StepRef
 |---|---|
 | `flow_id` | The committed durable id of the root flow (`id=` on `flow(...)`), `None` until `decikit ids` writes one |
 | `name` | The root's path, which for a named flow is its name |
-| `source` | The import path of the object that produced the root (`decikit.steps:SequentialStep` for a `flow(...)`) |
+| `source` | The import path of the object that produced the root (`decikit.pipeline.steps:SequentialStep` for a `flow(...)`) |
 | `revision` | A resolved source revision, such as a git SHA, when the caller knows one; `describe` leaves it `None` |
 
 `StepRef` names one node.
@@ -104,7 +105,7 @@ ValidationError: 1 validation error for StepRef
 | `name` | The last path segment |
 | `source` | The import path of the code behind the node (`loan:approved`) |
 | `locator` | A position inside a `row` node, for nodes that share a fused row kernel |
-| `node_type` | `call`, `sequence`, `branch`, `loop`, `scatter_gather` or `state_machine` |
+| `node_type` | `call`, `sequence`, `branch`, `loop` or `scatter_gather` |
 | `kind` | For a call node, `scalar`, `row` or `frame`; `None` otherwise |
 | `inputs`, `outputs` | For a call node, the value names it reads and writes |
 
@@ -190,7 +191,7 @@ flowchart LR
 
 Step by step, in `decikit/lab/_describe.py`:
 
-1. `to_ir(step)` builds the checked IR, then `resolve(ir)` from `decikit/_engine/wiring` builds the `Plan`. A wiring
+1. `to_ir(step)` builds the checked IR, then `resolve(ir)` from `decikit/pipeline/_engine/wiring` builds the `Plan`. A wiring
    problem raises the engine's own `WiringError` here; `describe` adds no error type of its own.
 2. The `FlowRef` comes from the root node's `Origin`: `flow_id=origin.id`, `name=origin.path`,
    `source=origin.source`.
@@ -236,10 +237,10 @@ The nodes, in the pre-order `describe` returns them:
 
 | `path` | `node_type` | `kind` | `inputs` | `outputs` | `source` |
 |---|---|---|---|---|---|
-| `loan` | `sequence` | | | | `decikit.steps:SequentialStep` |
+| `loan` | `sequence` | | | | `decikit.pipeline.steps:SequentialStep` |
 | `loan/affordability` | `call` | `scalar` | `income`, `debt` | `affordability` | `loan:affordability` |
 | `loan/approved` | `call` | `scalar` | `affordability` | `approved` | `loan:approved` |
-| `loan/offer_by_approval` | `branch` | | | | `decikit.steps:BranchStep` |
+| `loan/offer_by_approval` | `branch` | | | | `decikit.pipeline.steps:BranchStep` |
 | `loan/offer_by_approval/is_approved` | `call` | `scalar` | `approved` | `is_approved` | `loan:is_approved` |
 | `loan/offer_by_approval/full_offer` | `call` | `scalar` | `income` | `offer` | `loan:full_offer` |
 | `loan/offer_by_approval/no_offer` | `call` | `scalar` | `income` | `offer` | `loan:no_offer` |
@@ -272,8 +273,8 @@ offer@loan/offer_by_approval
 
 A few things in that output are easy to misread:
 
-- A composite node's `source` is the import path of its step class (`decikit.steps:SequentialStep`,
-  `decikit.steps:BranchStep`), not the place in user code where it was built.
+- A composite node's `source` is the import path of its step class (`decikit.pipeline.steps:SequentialStep`,
+  `decikit.pipeline.steps:BranchStep`), not the place in user code where it was built.
 - `full_offer` and `no_offer` read `income`, a pipeline input, so no data edge leads to them. Data edges only
   connect two nodes.
 - The branch writes its own version of `offer` (`offer@loan/offer_by_approval`): the merge of the two arms that
@@ -356,7 +357,7 @@ The MCP tools in `decikit/_tooling/mcp/_tools.py` are plain functions over the l
 | `inspect_step(entry, path)` | `resolve_step` by path, `source_location`, and the edges whose `to_path` or `from_path` is the node |
 | `lineage(entry, name)` | Every `ValueSlotRef` named `name` (the writers) and every data edge carrying it (the readers) |
 | `source_context(entry, path)` | `resolve_step`, `source_location`, and the eleven lines around that line |
-| `check_report(entry, config, data)` | `checks.run(...)` dumped as JSON, with `data` read through `decikit.lab.data.read` |
+| `check_report(entry, config, data)` | `checks.run(...)` dumped as JSON, with `data` read through `read` in `decikit/lab/_load.py` |
 | `checks_list()` | `checks.catalogue()` |
 
 The editor bridge uses the contract in three places:
@@ -367,8 +368,8 @@ The editor bridge uses the contract in three places:
 - `decikit/_tooling/bridge/protocol.py` puts `contract_version` in `Hello` and `Capabilities`, and its generated
   block in `ui/lib/src/model/protocol.ts` carries `step_id` and `flow_id` fields described as the contract's
   `StepRef.step_id` and `FlowRef.flow_id`. A debug session's `Status` reply names the data the run started on as an `InputFingerprint`.
-- `decikit/_tooling/bridge/datasets.py` and `rows.py` back the Datasets view and debug-session data with
-  `decikit.lab.data` (see [Data](data.md)).
+- `decikit/_tooling/bridge/rows.py` turns a debug session's `data` argument into a `LoadedData` with `read` from
+  `decikit/lab/_load.py` (see [Data](data.md)).
 
 Inside the lab, `Finding.step` is a `StepRef` taken from the same `describe` output, so a check finding joins
 directly to a node in an editor's graph, and the experiment manifest records the flow as a `FlowRef` and records
@@ -381,9 +382,6 @@ in depth.
   `uv run python -m decikit._tooling.bridge.protocol` so the editors see it.
 - Renaming or removing a field, or changing its meaning, needs a `CONTRACT_VERSION` bump, after which older
   readers refuse new documents through `check_version`.
-- `tests/contract/test_contract.py` pins the behaviour: node, edge and slot shapes, data edges carrying the value
-  read, the `spec` syntax, `RecordRef.durable`, path fallback, the warning on an unresolved durable ref,
-  `check_version`, and that the generated schema and TypeScript cover every ref.
 
 ## Where to go next
 

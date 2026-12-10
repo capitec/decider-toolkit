@@ -6,7 +6,7 @@ produces it through `to_ir(ctx)`, and nothing downstream of it knows which step 
 `parameters()` and the checks in `decikit.lab` all read the same node classes. How each step type lowers to these
 nodes is on the [steps and IR](../steps-and-ir.md) page. This page covers the data model itself.
 
-The code lives in `decikit/_engine/ir/`:
+The code lives in `decikit/pipeline/_engine/ir/`:
 
 | File | Holds |
 |---|---|
@@ -20,9 +20,9 @@ Step-type authors import the public names from `decikit.ir`.
 ## The node classes
 
 <div class="diagram" markdown>
-![IRNode at the top, with its six subclasses in a box below: CallNode, SequenceNode, BranchNode, LoopNode, ScatterGatherNode and the unwired FiniteStateMachineNode, each with its fields](../../../assets/diagrams/engine-ir-nodes.svg)
+![IRNode at the top, with its five subclasses in a box below: CallNode, SequenceNode, BranchNode, LoopNode and ScatterGatherNode, each with its fields](../../../assets/diagrams/engine-ir-nodes.svg)
 
-*The node classes in `decikit/_engine/ir/nodes.py` and their fields. The red one is declared but nothing builds or runs it.*
+*The node classes in `decikit/pipeline/_engine/ir/nodes.py` and their fields.*
 </div>
 
 Every node is a frozen, slotted dataclass with `eq=False`, so two nodes are equal only when they are the same
@@ -36,13 +36,9 @@ condition then its body.
 | `BranchNode` | `branch` | the arm its condition picks, per row |
 | `LoopNode` | `loop` | its body while the condition holds, per row, at most `max_iterations` times |
 | `ScatterGatherNode` | `each` | its child on every element of a list column, gathering the results back |
-| `FiniteStateMachineNode` | nothing yet | declared only; see below |
 
 The set started as `CallNode`, `SequenceNode`, `BranchNode` and `LoopNode`. `ScatterGatherNode` came later, for
-`each`, and `FiniteStateMachineNode` is declared in `nodes.py` and exported from `decikit.ir` without anything building or
-running it: `resolve` raises `TypeError: can't resolve FiniteStateMachineNode`, the [wiring](wiring.md) `Plan`
-has a `FiniteStateMachine` class documented as "not yet wired", and relabelling raises for it. Only the checks in
-`decikit/lab/checks/_builtin/ids.py` walk into it.
+`each`.
 
 ### CallNode and its three kinds
 
@@ -104,7 +100,7 @@ row Origin(path='risk', source='decikit.steps.trees:TreeConfig', ...)
 ```
 
 Those addresses change on every load, which is why the debugger's hot reload keys a config node by its document
-and class code instead of by its IR fields (`decikit/_engine/debug/hot.py`).
+and class code instead of by its IR fields (`decikit/pipeline/_engine/debug/hot.py`).
 
 A `frame` node with `inputs=None` or `outputs=None` has unknown lineage: the function may read or rewrite any
 column. The resolver treats one with unknown outputs as a barrier ([wiring](wiring.md)).
@@ -112,7 +108,8 @@ column. The resolver treats one with unknown outputs as a barrier ([wiring](wiri
 ### Control-flow nodes
 
 `BranchNode.condition` is always a `CallNode`. A `bool` result picks arm 0 for `True` and arm 1 for `False`; an
-`int` picks the arm by index. `modifies` lists the names that leave the branch: everything else an arm writes stays
+`int` picks the arm by index. `null_arm` is the arm a null condition takes (`branch(null_handling=...)`), or
+`None` to raise. `modifies` lists the names that leave the branch: everything else an arm writes stays
 inside it. `LoopNode.carries` plays the same part for a loop, and `max_iterations` bounds it per row.
 
 `SequenceNode` carries three name lists besides its children. `emits` and `drops` are `name` or `name@path`
@@ -259,7 +256,7 @@ misses numba's cache and recompiles in 4.6 to 4.8 s at 200 arguments, against 0.
 
 ## Inputs, outputs and null policies
 
-`Input(name, annotation, null_policy, fill, arg)` is one declared input. `harvest` in `decikit/_engine/params/harvest.py`
+`Input(name, annotation, null_policy, fill, arg)` is one declared input. `harvest` in `decikit/pipeline/_engine/params/harvest.py`
 reads them from a function's signature:
 
 | Declared as | `null_policy` | A null in the data |
@@ -348,7 +345,8 @@ IRError: shared param 'base_rate' is declared float by p/a and int by p/b
 `shared` is reserved because it is the top-level key of the params document that holds the shared params.
 
 `step_map(step)` returns the path to `Step` map the build collected, including branch conditions, arms and loop
-bodies. `Step.walk()` is the authoring tree instead: named members of flows and dags only.
+bodies. `Step.walk()` lists the steps the author wrote, parents first, in the order written: the same paths, except
+those of the steps a step builds for itself, such as the loop inside `optimise`.
 
 ### Relabelling
 
@@ -357,7 +355,8 @@ bodies. `Step.walk()` is the authoring tree instead: named members of flows and 
 `reads` otherwise, so a step can read its own earlier output under its new name. For a frame step with declared
 columns, the function is wrapped so it sees the old names and returns the new ones (copies, since the frame may
 already hold a column with the target name). A frame step of unknown lineage cannot be relabelled. `_relabel`
-handles calls, sequences, branches and loops, and raises `TypeError` for any other node type.
+handles calls, sequences, branches and loops, and raises `TypeError` for any other node type, such as the
+`ScatterGatherNode` an `each` builds.
 
 ### The build cache
 
@@ -392,7 +391,7 @@ The node set is fixed so that the engine implements each execution mode, the deb
 node type, and a new step type, written by anyone, only implements `to_ir()` and needs no engine change. A tree
 and a decision table are `row` CallNodes, a scorecard is a sequence of scalar and row calls, and `optimise` is a
 `SequenceNode` of ordinary calls.
-The two node types added after the first four (`ScatterGatherNode` for `each`, and the unwired `FiniteStateMachineNode`) are the
+The node type added after the first four (`ScatterGatherNode`, for `each`) is the
 cost of that rule: every runner, the resolver and `parameters()` had to learn `ScatterGatherNode`, and the
 compiled runners scatter and gather in the interpreted runner's Python code (only the calls inside run compiled).
 

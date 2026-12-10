@@ -69,6 +69,49 @@ def test_add_ids_preserves_comments_and_formatting():
     assert len(changes) == 5 and text.count('id="') == 5
 
 
+def test_add_ids_inserts_correctly_after_non_ascii_text():
+    src = ('@step(output="résumé")\ndef f(x: int) -> int:\n    return x\n\n'
+           'p = flow(\n    f,\n    name="crédit",\n)\nq = flow(f, name="é")\n')
+    text, changes = add_ids(src, lambda _d: "0123abcdef45")
+    assert len(changes) == 3
+    assert text == src.replace('"résumé")', '"résumé", id="0123abcdef45")').replace(
+        'name="crédit",\n', 'name="crédit",\n    id="0123abcdef45",\n').replace(
+        'name="é")', 'name="é", id="0123abcdef45")')
+
+
+@pytest.mark.parametrize("src, expected", [
+    ('@step(\n    output="a",  # why\n)\ndef f(): ...\n',
+     '@step(\n    output="a",  # why\n    id="I",\n)\ndef f(): ...\n'),
+    ('@step(\n    output="a"  # why\n)\ndef f(): ...\n',
+     '@step(\n    output="a",  # why\n    id="I",\n)\ndef f(): ...\n'),
+    ('p = flow(\n    f,\n    name="p",\n    # TODO more\n)\n',
+     'p = flow(\n    f,\n    name="p",\n    id="I",\n    # TODO more\n)\n'),
+    ('p = flow(\n    f,\n    name="p",)\n', 'p = flow(\n    f,\n    name="p",\n    id="I",\n)\n'),
+    ('p = flow(f, name="p",)\n', 'p = flow(f, name="p", id="I",)\n'),
+    ('p = flow(f, name="p" )\n', 'p = flow(f, name="p", id="I" )\n'),
+])
+def test_add_ids_keeps_comments_and_trailing_commas(src, expected):
+    text, changes = add_ids(src, lambda _d: "I")
+    assert text == expected and len(changes) == 1
+    ast.parse(text.replace('"I"', '"0123abcdef45"'))
+
+
+@pytest.mark.parametrize("src, expected", [
+    ('p = flow(f, name=("p"))\n', 'p = flow(f, name=("p"), id="I")\n'),
+    ('p = flow(\n    f,\n    name=("p"  # (x)\n    )\n)\n',
+     'p = flow(\n    f,\n    name=("p"  # (x)\n    ),\n    id="I",\n)\n'),
+    ('@step(\n    output="a"  # why, really\n)\ndef f(): ...\n',
+     '@step(\n    output="a",  # why, really\n    id="I",\n)\ndef f(): ...\n'),
+    ('@step(\r\n    output="a",\r\n)\r\ndef f(): ...\r\n',
+     '@step(\r\n    output="a",\r\n    id="I",\r\n)\r\ndef f(): ...\r\n'),
+    ('@step(output="a",\r\n      name="b")\r\ndef f(): ...\r\n',
+     '@step(output="a",\r\n      name="b",\r\n      id="I",\r\n)\r\ndef f(): ...\r\n'),
+])
+def test_add_ids_keeps_grouping_parens_comment_commas_and_crlf(src, expected):
+    text, changes = add_ids(src, lambda _d: "I")
+    assert text == expected and len(changes) == 1
+
+
 def test_add_ids_handles_a_bare_decorator_and_a_trailing_paren():
     src = '@step\ndef a(x: float) -> float:\n    return x\n\nterm = flow(\n    a,\n    name="t")'
     text, changes = add_ids(src)
@@ -116,6 +159,50 @@ def test_generate_adds_ids_to_a_clean_tree(repo: Path):
     assert text.count('id="') == 5
 
 
+def test_generate_finds_files_under_a_hidden_or_relative_path(repo: Path, monkeypatch):
+    proj = repo / ".work" / "build" / "proj"
+    proj.mkdir(parents=True)
+    (proj / "pipeline.py").write_text(PIPELINE)
+    (repo / "other").mkdir()
+    _commit(repo)
+    assert len(generate(proj, check=True).changes) == 5
+    monkeypatch.chdir(repo / "other")
+    assert len(generate("../.work/build/proj", check=True).changes) == 5
+
+
+def test_generate_changes_only_the_ids_in_a_file_with_exotic_characters(repo: Path):
+    original = ("\ufeff# note\u2028 \x0c \x85 \x0b é\nfrom decikit.pipeline import step\n\n"
+                "@step\ndef f(x: int) -> int:\n    return x\n\n\x0c\n"
+                "@step(output='é')  # \x85\ndef g(x: int) -> int:\n    return x\r\n").encode()
+    (repo / "pipeline.py").write_bytes(original)
+    _commit(repo)
+    assert len(generate(repo).changes) == 2
+    rewritten = (repo / "pipeline.py").read_bytes()
+    assert rewritten != original
+    stripped = re.sub(rb'(?:, )?id="[0-9a-f]{12}"|\(id="[0-9a-f]{12}"\)', b"", rewritten)
+    assert stripped == original
+
+
+@pytest.mark.parametrize("mode", [0o755, 0o640])
+def test_generate_keeps_the_file_mode(repo: Path, mode: int):
+    (repo / "pipeline.py").write_text(PIPELINE)
+    (repo / "pipeline.py").chmod(mode)
+    _commit(repo)
+    generate(repo)
+    assert (repo / "pipeline.py").stat().st_mode & 0o777 == mode
+
+
+def test_generate_refuses_a_git_ignored_file(repo: Path):
+    (repo / "pipeline.py").write_text(PIPELINE)
+    (repo / "scratch_local.py").write_text(PIPELINE)
+    (repo / ".gitignore").write_text("scratch_local.py\n")
+    _commit(repo)
+    with pytest.raises(IdError, match="scratch_local.py"):
+        generate(repo)
+    assert (repo / "pipeline.py").read_text() == PIPELINE
+    assert (repo / "scratch_local.py").read_text() == PIPELINE
+
+
 def test_generate_refuses_a_dirty_tree(repo: Path):
     (repo / "pipeline.py").write_text(PIPELINE)
     _commit(repo)
@@ -139,6 +226,16 @@ def test_generate_aborts_on_a_syntax_error_without_writing(repo: Path):
     with pytest.raises(IdError, match="syntax error"):
         generate(repo)
     assert good.read_text() == before
+
+
+def test_generate_writes_nothing_when_an_insertion_would_not_parse(repo: Path, monkeypatch):
+    from decikit._tooling.cli import ids
+    (repo / "pipeline.py").write_text(PIPELINE)
+    _commit(repo)
+    monkeypatch.setattr(ids, "_insert_kwarg", lambda source, offs, call, fragment: (0, 0, "("))
+    with pytest.raises(IdError, match="would break"):
+        generate(repo)
+    assert (repo / "pipeline.py").read_text() == PIPELINE
 
 
 def test_generate_rejects_a_duplicate_id(repo: Path):

@@ -1,12 +1,12 @@
 # {{name}}
 
-- `pipeline.py`: the steps, and `build()`, which returns the pipeline.
-- `inference.py`: the `Handler` that serves it; override its `*_fn` methods to change request handling.
+- `pipeline.py` (under `src/{{name}}/` if made with `--src`): the steps, and `build()`, which returns the pipeline.
+- `inference.py` (same place): the `Handler` that serves it; override its `*_fn` methods to change request handling.
 - `configs/<version>/`: one directory per config version; `params.json` is the params document.
 - `sample_request.json`: one request; `decikit build` warms the kernels with it.
 - `.env`: the `DECIKIT_*` settings `decikit build` and `decikit serve` read.
 
-The project directory itself is the package, so `import {{name}}` resolves to it.
+`import {{name}}` resolves to the project directory itself, or to `src/{{name}}` with `--src`. Run the commands below from the project root.
 
 ```bash
 pytest -q

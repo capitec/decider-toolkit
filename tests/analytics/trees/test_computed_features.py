@@ -66,3 +66,9 @@ def test_editing_a_literal_inside_an_expression_never_recompiles():
     answers = [FusedEngine().bind(two_leaf({"op": ">", "feature": computed(f"x * {k}"), "threshold": 10.0})).run(frame)["r"].to_list() for k in (2.0, 100.0, 0.1, 3, 4, 5, 6, 7)]
     assert (len(walker.walk.signatures), len(kernel._KERNELS)) == before
     assert answers[0] != answers[1]
+
+
+def test_a_power_with_no_real_result_is_unknown_and_an_overflow_is_infinite_in_every_mode(run):
+    tree = two_leaf({"op": ">", "feature": computed("a ** b"), "threshold": 0.0})
+    frame = pl.DataFrame({"a": [-8.0, 80.0, -80.0, 0.0, -80.0], "b": [1 / 3, 400.0, 401.0, -1.0, 400.5]})
+    assert run(tree, frame)["r"].to_list() == [0.0, 1.0, 0.0, 1.0, 0.0]

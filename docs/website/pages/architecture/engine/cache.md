@@ -6,10 +6,10 @@ notebook re-runs and processes, without ever serving machine code that no longer
 source. Fallback is the other half of the same decision: when numba refuses a step, that step runs
 in Python and says so, and the steps around it stay compiled.
 
-The code is in `decikit/_engine/compile/njit.py` (`jit`, the salted disk cache, `compile_call`,
-`FALLBACK_ERRORS`), `compile/fingerprint.py` (`fingerprint`, `cpu_target`), `compile/kernel.py`
+The code is in `decikit/pipeline/_engine/compile/njit.py` (`jit`, `compile_call`, `FALLBACK_ERRORS`),
+`compile/disk_cache.py` (the salted disk cache, `cached_njit`), `compile/fingerprint.py` (`fingerprint`, `cpu_target`), `compile/kernel.py`
 (the fused kernel cache) and `compile/units.py` (`Fallback`). The [stepped runner](runners.md)
-turns fallbacks into warnings, `FusedEngine(strict_compile=True)` in `decikit/_engine/run/engines.py`
+turns fallbacks into warnings, `FusedEngine(strict_compile=True)` in `decikit/pipeline/_engine/run/engines.py`
 turns them into errors, and `decikit build` and `decikit serve` in `decikit/_tooling/cli/` record
 and check the CPU target. How a compiled kernel is assembled is on [compilation](compile.md).
 
@@ -24,7 +24,7 @@ and check the CPU target. How a compiled kernel is assembled is on [compilation]
 Two smaller ones sit beside them: `_REASONS` remembers why a `(content key, signature)` failed to
 compile, so a refused step is not retried, and the [Arrow shim](boundary.md) has its own
 content-keyed build cache. All in-process caches are filled through `once()` in
-`decikit/_engine/concurrency.py`: reads take no lock, and a build runs once under the cache's lock
+`decikit/pipeline/_engine/concurrency.py`: reads take no lock, and a build runs once under the cache's lock
 however many threads ask (see [concurrency](concurrency.md)).
 
 <div class="diagram" markdown>
@@ -98,7 +98,7 @@ step, nesting it one level deeper or reusing it under a second path changes its 
 code. numba's disk cache is sensitive to identity: a same-content file renamed or moved to another
 directory missed and recompiled in 4.6 to 4.8 s at 200 arguments, against 0.18 s warm. The previous
 engine keyed generated classes by name and had two different namedtuple classes of the same name
-collide in dispatch, a correctness bug. `tests/compile/test_compile_cache.py` pins the in-process
+collide in dispatch, a correctness bug. `tests/pipeline/_engine/compile/test_compile_cache.py` pins the in-process
 behaviour: renaming a parent step or moving a step under another parent does not recompile, and
 editing one step recompiles only its kernel.
 
@@ -107,6 +107,9 @@ editing one step recompiles only its kernel.
 `jit(fn)` returns `(key, dispatcher)`. The first time a content key is seen it wraps `njit(fn)` and
 attaches a `_SaltedCache`, a subclass of numba's `FunctionCache` whose index key appends `SALT` and
 `fingerprint(fn)` to numba's own `(signature, CPU target, sha256 of co_code and closure)`.
+The package's own shared kernels (`walk` for trees, `match` for tables, `string_spans`) use the same cache
+through `cached_njit(*directories)`, which also keys on the bytes of every file under the directories the
+kernel compiles from: a fingerprint cannot see an `@overload`, so content alone would miss an edit to one.
 numba writes the index and the machine code next to the step's source:
 
 ```text
@@ -131,7 +134,7 @@ The two additions close gaps in numba's own key:
   HIT returning the pre-edit answer (49.39775 instead of 49.29765). `fingerprint` hashes the
   constants.
 - numba's key covers the step's own bytecode and none of the overloads its code calls. `SALT` covers
-  every file under `compile/semantics/`, `span.py`, `decimal_type.py` and `decikit/ops/`, so an
+  every `.py` file under `decikit/types/`, so an
   edit to how `round` or a `Decimal` compiles misses every step once
   ([kernel semantics](kernels.md) lists the files).
 

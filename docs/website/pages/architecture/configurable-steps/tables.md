@@ -13,7 +13,7 @@ The user-side guide is [trees, tables and scorecards](../../guides/pipeline/tree
 | `decikit/steps/tables/_encode.py` | Column kinds, `variables`, `program` (the jump rows), `typed` (casting rows to the declared dtypes), `Shape`, `pack`, `Rows` |
 | `decikit/steps/tables/_matcher.py` | `match`, the compiled matcher, with `_scan`, `_holds` and the `pick` overload |
 | `decikit/steps/tables/_reference.py` | `reference`, the Python matcher |
-| `decikit/_engine/params/tables.py` | `rows_like`, which formats the expected row shape in error messages |
+| `decikit/pipeline/_engine/params/tables.py` | `rows_like`, which formats the expected row shape in error messages |
 
 ## From document to row node
 
@@ -179,7 +179,7 @@ What each condition and output stores:
 
 ## Matching
 
-`match(row, params, consts)` is `@njit(cache=True)`:
+`match(row, params, consts)` is `@cached_njit("analytics/tables", "analytics/trees", "pipeline/steps/expr")`, so an edit to any file under those directories empties its disk cache:
 
 1. `split(row)` gives the float, bool and span inputs.
 2. `table(params, consts)` is an `overload` that resolves at typing time: when the node has no params, the rows are `consts[3]`; when it has a table param, they are `params[0]`.

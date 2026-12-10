@@ -21,6 +21,9 @@ if t.TYPE_CHECKING:
     from .folders import Folder, FolderShare
 
 
+DELETE_WITH_TEAM = "save-update, merge, delete"
+
+
 class User(SQLModel, table=True):
     __tablename__ = "users"
     __table_args__ = {"schema": "app_schema"}
@@ -91,9 +94,15 @@ class Team(SQLModel, table=True):
     )
 
     # Relationships
-    members: t.List["TeamMembership"] = Relationship(back_populates="team")
-    project_shares: t.List["ProjectShare"] = Relationship(back_populates="team")
-    folder_shares: t.List["FolderShare"] = Relationship(back_populates="team")
+    members: t.List["TeamMembership"] = Relationship(
+        back_populates="team", sa_relationship_kwargs={"cascade": DELETE_WITH_TEAM}
+    )
+    project_shares: t.List["ProjectShare"] = Relationship(
+        back_populates="team", sa_relationship_kwargs={"cascade": DELETE_WITH_TEAM}
+    )
+    folder_shares: t.List["FolderShare"] = Relationship(
+        back_populates="team", sa_relationship_kwargs={"cascade": DELETE_WITH_TEAM}
+    )
     created_by_user: "User" = Relationship(
         back_populates="created_teams",
         sa_relationship_kwargs={"foreign_keys": "Team.created_by"},

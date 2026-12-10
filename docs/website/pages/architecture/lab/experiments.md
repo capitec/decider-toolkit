@@ -410,7 +410,7 @@ classDiagram
 | some scenario failed | `partial` |
 | otherwise | `completed` |
 
-None of the others ever reads as `completed`, and the CLI exits 1 for all of them. Each scenario's own status is `completed` or `failed`, and only completed scenarios get summaries:
+None of the others ever reads as `completed`, and the CLI exits 1 for all of them. Each scenario's own status is `completed`, `failed`, or `skipped` (the baseline failed, so the scenario never ran or stopped before its last batch), and only completed scenarios get summaries:
 
 ```python
 r = (Experiment("x", credit, frame)
@@ -425,9 +425,6 @@ RunStatus.PARTIAL [('baseline', 'completed', None), ('bad_cast', 'failed', "Valu
 ```
 
 A flow whose step reads a counter that changes between calls gives `RunStatus.NON_REPRODUCIBLE` with `nondeterministic=True`.
-
-!!! warning "A failing baseline with a global metric raises"
-    When the baseline raises in a batch and another scenario still runs that batch, every global metric gets a `Batch` whose `baseline` is `None`. `Divergence`, `Histogram` and any metric that reads `batch.baseline` then raise `TypeError: 'NoneType' object is not subscriptable` out of `run()`, instead of returning a result with status `failed`. With no scenarios, or no metric that reads the baseline, the run returns `failed` as designed.
 
 ### The manifest
 
@@ -457,9 +454,9 @@ A flow whose step reads a counter that changes between calls gives `RunStatus.NO
 - `environment` holds the Python version and the installed decider toolkit version from package metadata. `dependencies` is never filled by the runner.
 - `input` is an `InputFingerprint`. For an eager frame it comes from `LoadedData.from_frame(frame).summary`, with a content fingerprint. For a lazy frame it has the dataset name, the row count and the schema, and no fingerprint, so nothing scans the data twice. `dataset` is `input.dataset`, or the file name of `input.path`, or empty for a builder run.
 - `outputs` has one `ResultRef` per scenario when there is an `out_dir`.
-- `source`, `selection` and `overrides` keep their defaults; the runner does not fill them. Scenario overrides are on each `ScenarioResult` instead.
+- `source` is `SourceState(clean=False, dirty_paths=...)` from `git status --porcelain`, taken before the run writes anything, when the working tree has uncommitted changes (untracked files count, so an earlier run's `out_dir` inside the repository that git does not ignore makes the tree dirty), and the default otherwise. `selection` and `overrides` keep their defaults; the runner does not fill them. Scenario overrides are on each `ScenarioResult` instead.
 
-`reproducible` is true when the revision resolved and `source.clean` is true. Since the runner leaves `source` at its default (`clean=True`), every run inside a git repository reports `reproducible=True`, including runs on a dirty working tree. The run above was one.
+`reproducible` is true when the revision resolved and `source.clean` is true. A run on a dirty working tree records `revision.resolved=None` and `source.clean=False`, so `reproducible` is false. The `Overview` block then warns, naming the first three `dirty_paths`. Run experiments from a clean commit, and git-ignore the `out_dir` (for example `results/` in `.gitignore`): its files are untracked, so without the ignore the next run in the same repository is dirty.
 
 `manifest_version` is `"1"`, and `check_manifest_version` refuses a newer major version. `manifest_schema()` returns the JSON Schema of `RunManifest` with every model it names under `$defs`.
 
@@ -469,7 +466,7 @@ A flow whose step reads a counter that changes between calls gives `RunStatus.NO
 
 ### Output files
 
-With `out_dir`, the `WriteOutputs` callback writes each scenario's batches to `<out_dir>/<scenario>/<index:06d>.parquet`, and `_run` writes `result.json`:
+With `out_dir`, the `WriteOutputs` callback writes each scenario's batches to `<out_dir>/<scenario>/<index:06d>.parquet`, and `_run` writes `result.json`. At run start it deletes the numbered batch files an earlier run left in the folders of the run's scenarios; other files, and folders of scenarios the run does not declare, stay:
 
 ```text
 baseline/000000.parquet ... baseline/000003.parquet
@@ -711,7 +708,7 @@ A `Report` is a `title` and a list of blocks, stored in `ExperimentDef.report`. 
 
 | Block | Shows |
 |---|---|
-| `Overview` | Name and status badge, record count, revision, scenario count, a warning when the run was non-reproducible, and a table of scenarios with status, records, revision, what each changed and any error |
+| `Overview` | Name and status badge, record count, revision, scenario count, a warning when the run was non-reproducible or its source tree was dirty, and a table of scenarios with status, records, revision, what each changed and any error |
 | `Text` | Markdown rendered with markdown-it-py, CommonMark with raw HTML off, plus tables |
 | `Table` | One metric's summaries, a row per scenario, nested fields flattened to `a.b` columns and long lists shortened |
 | `Chart` | One plot by its key in `result.plots` |
@@ -743,7 +740,6 @@ Without a report, the default is an `Overview` and one `MetricSection` per metri
 | `ValueError: <scenario>: override 'x' is produced, not an input; declare 'at: <step path>'` (and the other `validate` messages) | The definition does not fit the flow | Fix the definition; `validate(def_, step)` lists every problem without running |
 | `DecikitError: flow needs decikit ...` | `flow.decikit` excludes the installed version | Install a matching decider toolkit version or widen the window |
 | A scenario `failed` with a revision error | The worker could not import the flow at that revision, or the run raised there | The error text is the worker's; the [diff page](diff.md) shows how to drive a worker by hand |
-| `TypeError: 'NoneType' object is not subscriptable` from `run()` | The baseline failed while a global metric reads `batch.baseline` (see the warning above) | Run the baseline alone first to see its error |
 | A metric or callback raises | Hook exceptions are not caught | The traceback points at the hook |
 | `DecikitError: experiment plots need altair: pip install 'decikit[experiments]'` | A plot rendered without altair | Install the extra |
 | A chart shows "could not load https://cdn.jsdelivr.net/..." | The page cannot reach the CDN | Open the report where the CDN is reachable |

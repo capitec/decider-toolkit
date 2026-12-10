@@ -12,8 +12,11 @@ Pure helpers (`add_ids`, `_find_decls`) are separated from the git-orchestrated
 from __future__ import annotations
 
 import ast
+import codecs
 import os
+import re
 import secrets
+import shutil
 import subprocess
 import tempfile
 from dataclasses import dataclass
@@ -52,11 +55,21 @@ def gen_id() -> str:
     return secrets.token_hex(6)
 
 
+_EOL = re.compile(r"\r\n|\r|\n")
+_GAP = r"(?:\s|#[^\r\n]*(?![^\r\n]))*"  # whitespace and whole comments
+
+
 def _offsets(source: str) -> list[int]:
-    offs = [0]
-    for line in source.splitlines(keepends=True):
-        offs.append(offs[-1] + len(line))
-    return offs
+    ends = [m.end() for m in _EOL.finditer(source)]
+    if not ends or ends[-1] != len(source):
+        ends.append(len(source))
+    return [0, *ends]
+
+
+def _pos(source: str, offs: list[int], lineno: int, col: int) -> int:
+    # `ast` columns count UTF-8 bytes; this is the character offset.
+    start = offs[lineno - 1]
+    return start + len(source[start:offs[lineno]].encode()[:col].decode())
 
 
 def _line_indent(source: str, offs: list[int], lineno: int) -> str:
@@ -140,26 +153,32 @@ def _last_arg(call: ast.Call) -> ast.expr:
     return max(nodes, key=lambda n: (n.lineno, n.col_offset))
 
 
-def _last_arg_end(offs: list[int], call: ast.Call) -> int:
+def _last_arg_end(source: str, offs: list[int], call: ast.Call) -> int:
     last = _last_arg(call)
-    return offs[last.end_lineno - 1] + last.end_col_offset
+    return _pos(source, offs, last.end_lineno, last.end_col_offset)
 
 
 def _insert_kwarg(source: str, offs: list[int], call: ast.Call, fragment: str) -> tuple[int, int, str]:
-    close = offs[call.end_lineno - 1] + call.end_col_offset - 1
-    if call.lineno == call.end_lineno:
-        sep = "" if not (call.args or call.keywords) else ", "
-        return close, close, sep + fragment
+    close = _pos(source, offs, call.end_lineno, call.end_col_offset) - 1
     if not (call.args or call.keywords):
-        pos = offs[call.lineno - 1] + call.func.end_col_offset + 1  # right after the opening paren
+        if call.lineno == call.end_lineno:
+            return close, close, fragment
+        pos = _pos(source, offs, call.lineno, call.func.end_col_offset) + 1  # right after the opening paren
         return pos, pos, fragment + ","
-    arg_end = _last_arg_end(offs, call)
+    arg_end = _last_arg_end(source, offs, call)
+    arg_end += re.match(rf"(?:{_GAP}\))*", source[arg_end:close]).end()  # parentheses around the last argument
+    if call.lineno == call.end_lineno:
+        return arg_end, arg_end, ", " + fragment
     arg_indent = _line_indent(source, offs, _last_arg(call).lineno)
-    if "\n" in source[arg_end:close]:
-        paren_indent = _line_indent(source, offs, call.end_lineno)
-    else:
+    comma = re.match(rf"{_GAP},", source[arg_end:close])
+    end = arg_end + comma.end() if comma else arg_end
+    sep = "" if comma else ","
+    eol = _EOL.search(source, end, close)
+    if eol is None:
+        nl = _EOL.search(source, offs[call.lineno - 1]).group()
         paren_indent = _line_indent(source, offs, call.lineno)
-    return arg_end, close, ",\n" + arg_indent + fragment + ",\n" + paren_indent
+        return end, close, sep + nl + arg_indent + fragment + "," + nl + paren_indent
+    return arg_end, eol.start(), sep + source[arg_end:eol.start()] + eol.group() + arg_indent + fragment + ","
 
 
 def _apply(source: str, edits: Iterable[tuple[int, int, str]]) -> str:
@@ -187,7 +206,7 @@ def add_ids(source: str, id_for: Callable[[_Decl], str] | None = None) -> tuple[
             continue
         id_ = id_for(decl)
         if decl.bare:
-            pos = offs[decl.node.lineno - 1] + decl.node.end_col_offset
+            pos = _pos(source, offs, decl.node.lineno, decl.node.end_col_offset)
             edits.append((pos, pos, f'(id="{id_}")'))
         else:
             edits.append(_insert_kwarg(source, offs, decl.node, f'id="{id_}"'))
@@ -196,7 +215,7 @@ def add_ids(source: str, id_for: Callable[[_Decl], str] | None = None) -> tuple[
 
 
 def _read(path: Path) -> str:
-    with open(path, encoding="utf-8", newline="") as f:
+    with open(path, encoding="utf-8-sig", newline="") as f:
         return f.read()
 
 
@@ -204,7 +223,7 @@ def _py_files(path: Path) -> list[Path]:
     if path.is_file():
         return [path] if path.suffix == ".py" else []
     return [p for p in sorted(path.rglob("*.py"))
-            if not any(part.startswith(".") or part in _EXCLUDED for part in p.parts)]
+            if not any(part.startswith(".") or part in _EXCLUDED for part in p.relative_to(path).parts)]
 
 
 def _git(dir_: Path, *args: str) -> subprocess.CompletedProcess:
@@ -228,6 +247,19 @@ def _require_clean(root: Path) -> None:
         raise IdError(
             "working tree is not clean; refusing to rewrite source:\n  " + "\n  ".join(dirty),
             "commit or stash these changes first (untracked files: `git add` then commit), then re-run",
+        )
+
+
+def _require_tracked(root: Path, files: list[Path]) -> None:
+    r = _git(root, "ls-files", "-z")
+    if r.returncode != 0:
+        raise IdError("git ls-files failed", "check that git works in this directory")
+    tracked = {(root / name).resolve() for name in r.stdout.split("\0") if name}
+    untracked = [str(f) for f in files if f.resolve() not in tracked]
+    if untracked:
+        raise IdError(
+            "refusing to rewrite files git does not track (nothing could restore them):\n  " + "\n  ".join(untracked),
+            "`git add -f` and commit them, or point `decikit ids` at a path that excludes them",
         )
 
 
@@ -271,10 +303,13 @@ def _fresh_id(used: set[str]) -> str:
 
 
 def _atomic_write(path: Path, content: str) -> None:
+    with open(path, "rb") as f:
+        encoding = "utf-8-sig" if f.read(3) == codecs.BOM_UTF8 else "utf-8"
     fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=path.name, suffix=".tmp")
     try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
+        with os.fdopen(fd, "w", encoding=encoding, newline="") as f:
             f.write(content)
+        shutil.copymode(path, tmp)
         os.replace(tmp, path)
     except BaseException:
         if os.path.exists(tmp):
@@ -301,6 +336,7 @@ def generate(path: str | Path = ".", *, fix: bool = False, check: bool = False) 
     root = _git_root(dir_)
     _require_clean(root)
     files = _py_files(Path(path))
+    _require_tracked(root, files)
     contents = {f: _read(f) for f in files}
     trees: dict[Path, ast.AST] = {}
     for f, src in contents.items():
@@ -342,16 +378,22 @@ def generate(path: str | Path = ".", *, fix: bool = False, check: bool = False) 
             id_ = assigned[id(d)]
             changes.append((f, d.lineno, d.name, id_))
             if d.bare:
-                pos = offs[d.node.lineno - 1] + d.node.end_col_offset
+                pos = _pos(src, offs, d.node.lineno, d.node.end_col_offset)
                 edits.append((pos, pos, f'(id="{id_}")'))
             elif d.id_node is not None:
-                start = offs[d.id_node.lineno - 1] + d.id_node.col_offset
-                end = offs[d.id_node.end_lineno - 1] + d.id_node.end_col_offset
+                start = _pos(src, offs, d.id_node.lineno, d.id_node.col_offset)
+                end = _pos(src, offs, d.id_node.end_lineno, d.id_node.end_col_offset)
                 edits.append((start, end, f'"{id_}"'))
             else:
                 edits.append(_insert_kwarg(src, offs, d.node, f'id="{id_}"'))
         if edits:
             new_contents[f] = _apply(src, edits)
+    for f, new in new_contents.items():
+        try:
+            ast.parse(new)
+        except SyntaxError as e:
+            raise IdError(f"{f}:{e.lineno}: inserting ids would break this file ({e.msg}); nothing was written",
+                          "add the id to this call by hand and re-run") from e
     if not check:
         for f, new in new_contents.items():
             _atomic_write(f, new)

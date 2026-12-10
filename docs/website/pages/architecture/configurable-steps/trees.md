@@ -2,27 +2,27 @@
 
 `TreeConfig` runs a decision tree as one step. The tree arrives as a JSON document saved by the tree editor or written by hand, it is validated into a graph, encoded into three flat arrays, and walked per row by a single numba function that every tree in the process shares. A second walker, written in plain Python over the same graph, runs in interpreted mode, reports each node it passes, and is the reference the compiled walker is tested against.
 
-Using trees (writing documents, retuning thresholds, reading `path_output`) is covered in the [trees, tables and scorecards guide](../../guides/pipeline/trees-tables-scorecards.md). The [configurable steps overview](index.md) explains the registry and lowering pattern this page builds on.
+Using trees (writing documents, retuning thresholds, reading `path_output`, `trace_output` and `path_columns`) is covered in the [trees, tables and scorecards guide](../../guides/pipeline/trees-tables-scorecards.md#reading-the-path-a-record-took). The [configurable steps overview](index.md) explains the registry and lowering pattern this page builds on.
 
 ## Where the code lives
 
 | File | Role |
 |---|---|
-| `decikit/steps/trees/__init__.py` | `TreeConfig`: fields, `to_ir`, and `_python` (the fallback row function for regex, case folding and trimming) |
-| `decikit/steps/trees/schema/document.py` | `TreeDocument` (the discriminated union of formats), `detect_format`, `load_document` |
-| `decikit/steps/trees/schema/v3.py` | `V3TreeDocument`: positioned nodes and edges, as the editor saves them; `to_flat_rules()` |
-| `decikit/steps/trees/schema/flat.py` | `FlatRuleDocument`, `PrioritizedFlatRuleDocument`: rules that nest their branches |
-| `decikit/steps/trees/schema/tree.py` | `Tree`, `Node`, `Rule`, `TreeOutput`: the one model every format normalises into |
-| `decikit/steps/trees/schema/nodes.py` | Node kinds (`LeafNode`, `UnaryNode`, `CasesRanges`, `CasesStringMatch`, `CasesIsIn`, `CompositeNode`) and `arity` |
-| `decikit/steps/trees/schema/conditions.py` | Features, thresholds and the eleven unary conditions; range validation |
-| `decikit/steps/trees/schema/_output_types.py` | Custom categorical and struct output types, flattened into plain columns |
-| `decikit/steps/trees/_encode.py` | `encode`: `Tree` to `Program` (inputs, params, outputs, consts, arrays); feature kind inference |
-| `decikit/steps/trees/_walker.py` | `walk`, the compiled walker, and its helpers |
-| `decikit/steps/trees/_reference.py` | `reference`, the Python walker |
-| `decikit/steps/trees/_trace.py` | Path counting and enumeration for `trace_output` |
-| `decikit/steps/trees/_routes.py` | `path_columns`: `Route`, `Visit`, and unfolding a tree so every route ends at its own leaf |
-| `decikit/steps/trees/_condition.py` | `expr_condition`, covered on the [expressions and flow files page](expr-and-flowfile.md) |
-| `decikit/steps/trees/_ops.py` | The six comparison opcodes (`LT, LE, EQ, GT, GE, NE`), shared with tables |
+| `decikit/analytics/trees/step.py` | `TreeConfig`: fields and `to_ir`; the fallback row function for regex, case folding and trimming is `python_row` in `_impl.py` |
+| `decikit/analytics/trees/schema/document.py` | `TreeDocument` (the discriminated union of formats), `detect_format`, `load_document` |
+| `decikit/analytics/trees/schema/v3.py` | `V3TreeDocument`: positioned nodes and edges, as the editor saves them; `to_flat_rules()` |
+| `decikit/analytics/trees/schema/flat.py` | `FlatRuleDocument`, `PrioritizedFlatRuleDocument`: rules that nest their branches |
+| `decikit/analytics/trees/schema/tree.py` | `Tree`, `Node`, `Rule`, `TreeOutput`: the one model every format normalises into |
+| `decikit/analytics/trees/schema/nodes.py` | Node kinds (`LeafNode`, `UnaryNode`, `CasesRanges`, `CasesStringMatch`, `CasesIsIn`, `CompositeNode`) and `arity` |
+| `decikit/analytics/trees/schema/conditions.py` | Features, thresholds and the eleven unary conditions; range validation |
+| `decikit/analytics/trees/schema/_output_types.py` | Custom categorical and struct output types, flattened into plain columns |
+| `decikit/analytics/trees/_encode.py` | `encode`: `Tree` to `Program` (inputs, params, outputs, consts, arrays); feature kind inference |
+| `decikit/analytics/trees/_walker.py` | `walk`, the compiled walker, and its helpers |
+| `decikit/analytics/trees/_reference.py` | `reference`, the Python walker |
+| `decikit/analytics/trees/_trace.py` | Path counting and enumeration for `trace_output` |
+| `decikit/analytics/trees/_routes.py` | `path_columns`: `Route`, `Visit`, and unfolding a tree so every route ends at its own leaf |
+| `decikit/analytics/trees/_condition.py` | `expr_condition`, covered on the [expressions and flow files page](expr-and-flowfile.md) |
+| `decikit/analytics/trees/_ops.py` | The six comparison opcodes (`LT, LE, EQ, GT, GE, NE`), shared with tables |
 
 ## From document to row node
 
@@ -70,7 +70,7 @@ Two leniencies come from how the editor behaves. An edge whose `source` is not a
 
 ### Flat and prioritized flat rules
 
-A flat rule nests its branches: a unary or composite rule has `then` and `otherwise`, a cases rule has `conditions` (each `{when, then: <branch index>}`), `otherwise` (a branch index) and `branches`. Nodes without an `id` get one from their path: the root is `"0"`, its `then` branch `"0.0"`, a cases node's `branches[2]` is `"<id>.2"`. Path ids, not random ones, so the same document always gives the same ids for breakpoints and cache keys.
+A flat rule nests its branches: a unary or composite rule has `then` and `otherwise`, a cases rule has `conditions` (each `{when, then: <branch index>}`), `otherwise` (a branch index) and `branches`. Nodes without an `id` get one from their path: the root is `"0"`, its `then` branch `"0.0"`, a cases node's `branches[2]` is `"<id>.2"`. A `null` entry in `branches` selects the default row. Path ids, not random ones, so the same document always gives the same ids for breakpoints and cache keys.
 
 Two cases that point at the same `branches[j]` become one node, which keeps the graph small. This document routes scores below 600 to leaf 0 and everything else to an `is_true` check on `vip`, with the cases node's `otherwise` reusing branch 1:
 
@@ -284,7 +284,7 @@ Why the inputs are ordered floats, ints, bools, strings: a row node gets its inp
 
 ## Walking: the compiled walker
 
-`walk(row, params, consts)` is decorated `@njit(cache=True, no_cpython_wrapper=True)`. It splits the row and params, unpacks the consts, finds the leaf, and picks every output. numba compiles it once per type of `(row, params, consts)`: the feature kinds and counts, the param names (the params bundle class), the output dtypes and count. Editing a threshold, adding a node or retuning a param changes only array contents or param values, so it reuses the compiled code. `test_the_tree_walker_is_a_disk_cache_hit_in_a_fresh_process` pins that the cache survives a process restart.
+`walk(row, params, consts)` is decorated `@cached_njit("analytics/trees", "pipeline/steps/expr", no_cpython_wrapper=True)`: numba's disk cache, keyed also by every file under those directories. It splits the row and params, unpacks the consts, finds the leaf, and picks every output. numba compiles it once per type of `(row, params, consts)`: the feature kinds and counts, the param names (the params bundle class), the output dtypes and count. Editing a threshold, adding a node or retuning a param changes only array contents or param values, so it reuses the compiled code. `test_the_tree_walker_is_a_disk_cache_hit_in_a_fresh_process` pins that the cache survives a process restart.
 
 ```mermaid
 flowchart TD
@@ -366,7 +366,7 @@ The answers are the same in every mode; only the speed differs. `FusedEngine(str
 
 ### String outputs are `Literal` indices
 
-A kernel cannot write strings. A tree's `String` output column is declared `Literal["refer", "approve", "decline", "manual"]` (its distinct values, in leaf order), the walker returns the index, `-1` for null, and the engine decodes the index after the kernel (`decikit/_engine/compile/outputs.py`). `path_output` and `trace_output` are `Literal` outputs too. A column that is null on every leaf still needs one choice, so it is declared `Literal[""]`.
+A kernel cannot write strings. A tree's `String` output column is declared `Literal["refer", "approve", "decline", "manual"]` (its distinct values, in leaf order), the walker returns the index, `-1` for null, and the engine decodes the index after the kernel (`decikit/pipeline/_engine/compile/outputs.py`). `path_output` and `trace_output` are `Literal` outputs too. A column that is null on every leaf still needs one choice, so it is declared `Literal[""]`.
 
 Decoding is per reader: `run(record)` indexes a cached object array (about 0.1 µs a row), and `run(df)` gathers from a cached polars `String` column. A tree with 8192 leaves, each with its own String value, in fused mode, saw `run(record)` fall from 639 to 14 µs when the choices table stopped being rebuilt per call.
 

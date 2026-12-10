@@ -27,11 +27,12 @@ Use a scorecard to turn inputs into points and sum them: each variable's value f
 
 ## Bins
 
-A `scored` variable has `bins`, a `default`, and `strict` (default `true`).
+A `scored` variable has `bins`, a `default`, an optional `missing`, `strict` (default `true`) and `nan_handling` (default `"missing"`).
 
 - A bound bin has `value` (points), optional `lower_bound`, `upper_bound`, optional `name`. It matches `lower_bound < x <= upper_bound`: lower exclusive, upper inclusive. A missing bound is the neighbouring bin's edge, or open at the ends of the list.
 - A values bin has `value` and `items`, a list of numbers or strings; it matches when the input equals one of them. Values bins are checked before bound bins, and an item may appear in only one bin.
-- `default` (`value`, optional `name`) scores when no bin matches or the input is null.
+- `default` (`value`, optional `name`) scores when no bin matches, and a null input when there is no `missing`.
+- `missing` (`value`, optional `name`) scores a null input. A NaN input scores like a null; `"nan_handling": "error"` raises on it instead. (A NaN used to score the top open bin, so served scores for NaN inputs changed.)
 - Bound bins must be in order and not overlap; with `strict` each bin's lower bound must equal the previous bin's upper bound. `"strict": false` allows gaps, which score the `default`.
 - A number can be a param: `{"param": "old", "default": 60}` makes `old` a param of the scorecard, and it applies to `value`, bounds, `scale`, `offset` and `score`. Retuning it through the params document needs no rebuild.
 
@@ -44,8 +45,8 @@ scorecard_view(path)
 -> {"name": "card", "output": "total",
     "variables": [
       {"kind": "constant", "output": "base", "points": "600"},
-      {"variable": "age", "kind": "scored", "output": "age_score", "strict": true,
-       "bins_markdown": "| # | matches | points | name |\n|---|---|---|---|\n| 0 | x <= 25 | -20 | young |\n| 1 | x > 25 and x <= {old=60} | 10 |  |\n| 2 | x > {old=60} | 0 |  |\n| default | no bin matches, or null | 0 | unknown |",
+      {"variable": "age", "kind": "scored", "strict": true, "nan_handling": "missing", "output": "age_score",
+       "bins_markdown": "| # | matches | points | name |\n|---|---|---|---|\n| 0 | x <= 25 | -20 | young |\n| 1 | x > 25 and x <= {old=60} | 10 |  |\n| 2 | x > {old=60} | 0 |  |\n| default | no bin matches, or null or NaN | 0 | unknown |",
        "bins": [...], "default": {...}},
       ...],
     "params": {"card/age": {"old": {"type": "float", "default": 60}}}}
@@ -95,7 +96,7 @@ To move an edge that is a param, change the params document: `params_set(".../pa
 
 - A bound of exactly `0` is read as unset, so `{"value": 1, "lower_bound": 0}` also matches negative inputs. For a split at zero use a small nonzero edge (`0.0001`), and check with a negative row.
 - `scorecard_set_bins` replaces the list; leaving a bin out deletes it.
-- A null input scores `default`, not zero. Set `default` to the points you intend, and test a null row.
+- A null or NaN input scores `missing`, else `default`, not zero. Set them to the points you intend, and test a null row.
 - The input type follows the `items`: a variable with string items reads a string input and one with numbers reads a number, so a row of the other type fails with a type error instead of scoring the default.
 
 ## Tools
