@@ -3,6 +3,7 @@ import polars as pl
 import pytest
 
 from decikit.pipeline.steps import branch, flow, loop, step
+from decikit.pipeline import missing_as
 from decikit.pipeline._engine.params import param
 from decikit.pipeline._engine import FusedEngine
 from decikit.exceptions import WiringError
@@ -198,3 +199,24 @@ def test_a_null_carry_never_iterated_stays_null_in_every_mode():
     with pytest.raises(ValueError, match="best_offer"):
         search.run(frame)
     assert assert_equivalent(guarded, frame)["best_offer"].to_list() == [90.0, None]
+
+
+@pytest.mark.parametrize("engine", ["interpreted", "stepped", "fused"])
+def test_a_loop_leaves_the_nulls_of_the_value_it_started_from_alone(engine):
+    @step(output="balance")
+    def start(x: float) -> float | None:
+        return None if x < 0 else x
+
+    def small(balance: float | None) -> bool:
+        return balance is None or balance < 5.0
+
+    @step(output="balance")
+    def grow(balance: float = missing_as(1.0)) -> float:
+        return balance * 2
+
+    grown = loop(small, grow, carries=["balance"], max_iterations=10, name="g")
+    exe = flow(start, grown, name="p").emit("balance@p/start").compile(engine)
+    out = exe.run(pl.DataFrame({"x": [-1.0, 3.0]}))
+    assert out["balance@p/start"].to_list() == [None, 3.0]
+    assert out["balance"].to_list() == [8.0, 6.0]
+    assert exe.run({"x": -1.0})["balance@p/start"] is None
