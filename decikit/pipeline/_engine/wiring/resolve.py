@@ -56,8 +56,7 @@ def resolve(ir: Any) -> Plan:
     resolver = _Resolver({o.name: o.annotation for n in iter_nodes(ir) if isinstance(n, CallNode) for o in n.outputs or ()},
                          declared)
     scope = _Scope()
-    root = resolver.walk(ir, scope)
-    return resolver.finish(root, scope)
+    return resolver.finish(resolver.walk(ir, scope), scope)
 
 
 @dataclass(slots=True)
@@ -382,7 +381,8 @@ class _Resolver:
                     )
                 # An input column nothing reads: it passes through, and emitting it makes it required.
                 v = self.unbound(name, scope, label, frozenset(), None)
-            self.emitted[name] = v
+            # A name an arm emitted after `v` keeps that version, as `finish` gives a later write precedence.
+            self.emitted[name] = max(v, self.emitted.get(name, v), key=lambda x: x.id)
             return
         prefix = f"{where}/" if where else ""
         mine = [v for v in self.chains.get(name, ()) if f"{v.producer}/".startswith(prefix)]

@@ -124,3 +124,17 @@ def test_an_arm_emitting_from_a_nested_branch_or_loop_is_null_on_rows_it_skips(i
     pipeline = flow(start, branch(big, *arms, modifies=["score"], name="br"), name="p")
     out = assert_equivalent(pipeline, pl.DataFrame({"x": [5.0, 15.0, 25.0]}))
     assert out["pts"].to_list() == [1005.0, None, 125.0]
+
+
+@step(output="pts")
+def minus_one(x: float) -> float:
+    return -1.0
+
+
+@pytest.mark.parametrize("emitted_again", [False, True])
+def test_an_arm_re_emitting_a_value_from_before_the_branch_gives_it_on_that_arms_rows(emitted_again):
+    keeps, rewrites = flow(double, name="a").emit("pts"), flow(plus_100, double, name="b").emit("pts")
+    pipeline = flow(minus_one, branch(big, keeps, rewrites, modifies=["score"], name="br"), name="p")
+    out = assert_equivalent(pipeline.emit("pts") if emitted_again else pipeline,
+                            pl.DataFrame({"x": [5.0, 15.0, 25.0]}))
+    assert out["pts"].to_list() == [105.0, 115.0, -1.0]
