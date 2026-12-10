@@ -162,6 +162,9 @@ Workaround: convert in the first step (`ts.astimezone(...)`) to one zone, or rea
 **An Information Value can be slightly negative.** `bin_table` multiplies each bin's smoothed WOE (0.5 added to every count) by the unsmoothed share difference, as Credit Crate's `iv_table` does, so when a class total is small the two can disagree in sign: 1,000 goods and 10 bads split 120/880 and 1/9 give an `iv` of -0.0029 where the unsmoothed formula gives +0.0041.
 Impact: only a feature with almost no information is affected; it ranks below 0 in `feature_scores` and fails any `min_iv`. Using one set of shares in both factors would change every IV from Credit Crate's numbers.
 
+**A weight is a row count.** A row of weight 2 counts as two rows in `bin_table`, `fit_bins`, `iv`, `feature_scores`, `select_by_iv`, `roc_auc` and `gini`, and in `OptimalBinning`'s size and event limits, so data aggregated to counts (`group_by("x", "y").len("w")`, then `weight="w"`) gives the row-level WOE and IV. The WOE and IV smoothing adds half a row (0.5 of weight) to the goods and the bads of every bin and of the totals, so weights summing to a small total count as little data and are smoothed hard: weights of 1/1000 on 1,000 rows turn a WOE of [-0.71, +1.42] into [-0.41, -0.05].
+Impact: a caller with relative or sampling weights (normalised to sum to 1, or 1/1000) should scale them so a typical row weighs about 1, e.g. `w / w.mean()`. `QuantileBinning`'s cuts depend only on the weights' ratios.
+
 ## Tree editor dataset stores
 
 **A data source's own error carries the driver's message.** An unexpected error is logged and the browser gets

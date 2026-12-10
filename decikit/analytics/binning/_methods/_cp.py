@@ -84,16 +84,7 @@ class _CPBinning:
         x, y = np.asarray(x, dtype=float)[labelled], y[labelled]
         if len(x) == 0 or len(np.unique(y)) < 2:
             return []
-        if w is None:
-            weights = np.ones(len(x))
-        else:
-            weights = np.asarray(w, dtype=float)[labelled]
-            if not weights.any():
-                return []
-            # Counts are in rows of the typical weight (sum w^2 / sum w), so only relative weights matter;
-            # dividing by the largest first keeps equal weights exactly 1.
-            weights = weights / weights.max()
-            weights /= weights @ weights / weights.sum()
+        weights = np.ones(len(x)) if w is None else np.asarray(w, dtype=float)[labelled]
 
         # Pre-bin edges are unweighted quantiles of x, even when weights are given.
         split_points = np.unique(np.quantile(x, np.linspace(0, 1, n_pre_bins + 1)[1:-1]))
