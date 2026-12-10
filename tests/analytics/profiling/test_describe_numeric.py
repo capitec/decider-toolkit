@@ -124,3 +124,8 @@ def test_inputs_are_not_mutated():
 
     assert DATA.equals(before)
     assert values == [-999, 0.5]
+
+
+def test_counts_keep_integers_beyond_two_to_the_53_apart():
+    out = describe_numeric(pl.DataFrame({"ref": [2**53, 2**53 + 1, 2**53 + 1, 2**53 + 3]}))
+    assert out.select("n_unique", "top_1_count").row(0) == (3, 2)
