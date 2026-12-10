@@ -330,6 +330,30 @@ def test_a_decimal_loop_and_branch_pack_into_kernels_and_agree_with_python():
     assert sorted(exe.runner.packed) == ["plan/big", "plan/repay"]
 
 
+def gold(segment: str) -> bool:
+    return segment == "gold"
+
+
+@step(output="fee")
+def low_fee(amount: Currency) -> Currency:
+    return amount * 0.01
+
+
+@step(output="fee")
+def high_fee(amount: Currency) -> Currency:
+    return amount * 0.02
+
+
+@pytest.mark.filterwarnings("ignore::decikit.exceptions.FallbackWarning")  # a `str` input runs in Python
+@pytest.mark.parametrize("mode", (*MODES, "polars"))
+def test_a_python_branch_writing_currency_keeps_its_dtype_on_zero_rows(mode):
+    exe = flow(branch(gold, low_fee, high_fee, modifies=["fee"], name="tier"), name="p").compile(mode)
+    frame = pl.DataFrame({"segment": ["gold", "silver"], "amount": [D("100"), D("200")]},
+                         schema={"segment": pl.String, "amount": pl.Decimal(18, 2)})
+    assert exe.run(frame.clear())["fee"].dtype == pl.Decimal(38, 4)
+    assert exe.run(frame)["fee"].to_list() == [D("1.0000"), D("4.0000")]
+
+
 # ---- debugging
 
 def test_a_session_override_of_a_decimal_takes_any_way_to_write_an_amount():

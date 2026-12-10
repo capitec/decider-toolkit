@@ -300,7 +300,8 @@ def _series(name: str, values: np.ndarray, valid: np.ndarray | None, annotation:
 def _from_values(name: str, values: list, annotation: Any, widen: bool = True) -> pl.Series:
     # Polars infers a list's element type from its first row: `[[1, 2], [1.5]]` would become ints,
     # and an all-null `Literal` column `Null`.
-    dtype = declared_dtype(annotation)
+    info = decimal_info(annotation)
+    dtype = pl.Decimal(38, info.scale) if info is not None else declared_dtype(annotation)
     keep = isinstance(dtype, (pl.List, pl.Struct, pl.Array)) or coded_values(base_annotation(annotation))
     if keep:
         return pl.Series(name, values, dtype=dtype)
