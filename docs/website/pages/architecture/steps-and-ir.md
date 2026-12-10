@@ -345,22 +345,25 @@ SequenceNode 'order'  source=decikit.steps:SequentialStep
 ### Optimise
 
 `optimise` has no node type of its own. `OptimiseStep.to_ir` assembles ordinary steps: the user's `count` step
-relabelled to write `count`, a `seed` that initialises five carries, and a `search` loop whose body runs the user's
-`evaluate`, a reject step (the `disqualify` step relabelled to write `reject`, or a constant `False`), a `keep` step and
-`advance`. Because the result is a plain loop of scalar steps, the fused runner can pack it into one kernel.
+relabelled to write `count`, a `seed` that initialises four carries, and a `search` loop whose body runs `candidate`,
+the user's `evaluate`, a reject step (the `disqualify` step relabelled to write `reject`, or a constant `False`) and a
+`keep` step. `candidate` writes `index` from the counts `keep` carries (one per earlier candidate), so `index` never
+leaves the loop and nothing needs dropping, wherever `optimise` sits: inside a branch arm, an `each` item or a loop body
+as well as at the top. Because the result is a plain loop of scalar steps, the fused runner can pack it into one
+kernel.
 
 ```text
-SequenceNode 'best' drops=('index',)  source=decikit.steps:OptimiseStep
+SequenceNode 'best'  source=decikit.steps:OptimiseStep
   CallNode[scalar] 'best/bundles'  (items) -> (count)  source=__main__:bundles
-  CallNode[scalar] 'best/seed'  (count) -> (index, best_index, best_score, evaluated, disqualified)  source=decikit.steps._optimise:_seed
-  LoopNode 'best/search' carries=('index', 'best_index', 'best_score', 'evaluated', 'disqualified') max_iterations=256  source=decikit.steps:LoopStep
-    CallNode[scalar] 'best/search/_more'  (index, count) -> (_more)  source=decikit.steps._optimise:_more
+  CallNode[scalar] 'best/seed'  (count) -> (best_index, best_score, evaluated, disqualified)  source=decikit.steps._optimise:_seed
+  LoopNode 'best/search' carries=('best_index', 'best_score', 'evaluated', 'disqualified') max_iterations=256  source=decikit.steps:LoopStep
+    CallNode[scalar] 'best/search/_more'  (evaluated, disqualified, count) -> (_more)  source=decikit.steps._optimise:_more
     SequenceNode 'best/search/body'  source=decikit.steps:SequentialStep
+      CallNode[scalar] 'best/search/body/candidate'  (evaluated, disqualified) -> (index)  source=decikit.steps._optimise:_candidate
       SequenceNode 'best/search/body/evaluate'  source=decikit.steps:SequentialStep
         CallNode[scalar] 'best/search/body/evaluate/margin'  (index, items) -> (score)  source=__main__:margin
       CallNode[scalar] 'best/search/body/reject'  () -> (reject)  source=decikit.steps._optimise:_no_reject
       CallNode[scalar] 'best/search/body/keep'  (index, best_index, best_score, evaluated, disqualified, score, reject) -> (best_index, best_score, evaluated, disqualified)  source=decikit.steps._optimise:_keep
-      CallNode[scalar] 'best/search/body/advance'  (index) -> (index)  source=decikit.steps._optimise:_advance
 ```
 
 With `record=Item`, `to_ir` adds a `best_record` carry and defines four more functions at lowering time
