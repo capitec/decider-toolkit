@@ -31,7 +31,7 @@ from decikit.pipeline._engine.wiring.plan import Call, Plan, NodeVersion
 class Compiled(NamedTuple):
     plan: Plan | None
     units: dict[int, Unit]
-    reads: dict[int, tuple[tuple[Input, NodeVersion, str, np.dtype | None, Any, Any, bool], ...]]
+    reads: dict[int, tuple[tuple[Input, NodeVersion, str, np.dtype | None, Any, Any, bool, Any], ...]]
     strs: dict[int, tuple[str, ...]]
     fallbacks: dict[str, str]
     python: dict[int, str]
@@ -173,7 +173,7 @@ class SteppedRunner(InterpretedRunner):
         values: dict[int, np.ndarray] = {}
         valid: dict[int, np.ndarray] = {}
         alive: list = []
-        for decl, v, path, want, kind, build, raw in compiled.reads[id(unit)]:
+        for decl, v, path, want, kind, build, raw, key in compiled.reads[id(unit)]:
             x, mask = state.read(v, rows)
             filled = False
             # `Text` and `Columnar[...]` are a contract about the value, not an optimisation, so
@@ -203,7 +203,7 @@ class SteppedRunner(InterpretedRunner):
                     # A struct's records come back as dicts beside the fill, as a Python body takes them.
                     x = fill_missing(x, mask, stored_fill(decl)).astype(object if x.dtype.names else x.dtype, copy=False)
                 valid[v.id] = mask
-            values.setdefault(read_key(v, decl), x)
+            values.setdefault(key, x)
         try:
             trace = ctx.trace
             # In-kernel capture only at a plain top-level scope: a packed
@@ -249,7 +249,7 @@ class SteppedRunner(InterpretedRunner):
         return entry[0]
 
 
-def _external(unit: Unit) -> tuple[tuple[Input, NodeVersion, str, np.dtype | None, Any, Any, bool], ...]:
+def _external(unit: Unit) -> tuple[tuple[Input, NodeVersion, str, np.dtype | None, Any, Any, bool, Any], ...]:
     # What a unit reads from outside itself, with the null policy that applies, the dtype a number is
     # read as, and how an object array of it becomes what the kernel takes. Everything here is decided
     # once per plan: a single record has no time for annotation introspection per call.
@@ -265,7 +265,7 @@ def _external(unit: Unit) -> tuple[tuple[Input, NodeVersion, str, np.dtype | Non
     # `Text` objects; a compiled body reads the `(address, length)` pairs through span overloads.
     python = isinstance(unit, Fallback) and not isinstance(unit.fn, Dispatcher)
     return tuple((i, v, path, numpy_dtype(b) if is_typed(b := base_annotation(i.annotation)) else None,
-                  *_boxed(i, row, path, kernel, python), _declared(i.annotation, row)) for i, v, path in reads)
+                  *_boxed(i, row, path, kernel, python), _declared(i.annotation, row), read_key(v, i)) for i, v, path in reads)
 
 
 def _boxed(decl: Input, row: bool, path: str, kernel: bool = False,

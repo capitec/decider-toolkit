@@ -30,6 +30,7 @@ class SrcKind(str, Enum):
     SINK = "sink"  # a growable output buffer, shared by every row (not indexed by i)
     ROW = "row"    # tuple of sub-sources packed into a single argument
     DEC = "dec"    # an int64 source typed as a decimal of the given scale
+    F64 = "f64"    # an int or bool source read by a `float` reader, cast to float64
 
 
 def _is_whole(x):
@@ -256,6 +257,10 @@ def _row_body(program: tuple, outputs: tuple[tuple, ...], variables: tuple[np.dt
                     some = context.make_optional_value(builder, dt, opt.data)
                     return builder.select(opt.valid, some, context.make_optional_none(builder, dt)), types.Optional(dt)
                 return v, dt
+            if kind == SrcKind.F64:
+                v, t = load(src[1])
+                want = types.Optional(types.float64) if isinstance(t, types.Optional) else types.float64
+                return context.cast(builder, v, t, want), want
             if kind == SrcKind.RAG:
                 # Ragged columnar input: slice row i's items out of flat arrays
                 return rag(src[1], src[2])

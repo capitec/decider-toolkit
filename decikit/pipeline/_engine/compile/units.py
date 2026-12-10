@@ -368,7 +368,10 @@ class Layout:
 
     def source(self, v: NodeVersion, inp: Input | None = None) -> tuple:
         if v.id in self.produced:
-            return self.produced[v.id]
+            # An int made in this kernel reaches a `float` reader as a float, as an int column does.
+            cast = (inp is not None and base_annotation(inp.annotation) is float
+                    and base_annotation(v.annotation) in (int, bool))
+            return (SrcKind.F64, self.produced[v.id]) if cast else self.produced[v.id]
         if inp is not None and (item := columnar_item(inp.annotation)) is not None:
             schema = item_schema(item)
             source = self._rag.get(v.id)
