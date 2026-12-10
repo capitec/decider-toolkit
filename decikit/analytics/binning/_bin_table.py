@@ -71,6 +71,12 @@ def bin_table(
     empty bin has a WOE of 0, so a value that falls in it later scores neutral. The
     Information Value of the feature is the sum of ``iv``; see ``iv``.
 
+    With a weight, the 0.5 is half a row of the class's typical weight (the sum of
+    its squared weights over the sum of its weights), so only the weights' ratios
+    matter: equal weights give the unweighted table, and so does a weight that is
+    the same for every good and the same for every bad, such as one that undoes
+    down-sampling of the goods.
+
     Changed from Credit Crate: was ``iv_table``. ``special_values`` travels inside
     ``bins``; missing values have their own ``missing`` bin instead of a null bin;
     every bin is reported, empty ones included; and ``count``, ``count_share`` and
@@ -181,16 +187,20 @@ def _as_bins(bins: BinsLike, feature: str | None = None) -> Bins:
 def _table(data: pl.LazyFrame, bins: Bins, weighted: bool) -> pl.LazyFrame:
     """The bin table of a frame of `index` (bin position), `target` and optionally `weight`."""
     w = pl.col("weight").cast(pl.Float64) if weighted else pl.lit(1, dtype=pl.Int64)
+    good, bad = pl.col("target") == 0, pl.col("target") == 1
     counts = (
         data.filter(pl.col("target").is_not_null())
         .group_by("index")
-        .agg(goods=(w * (pl.col("target") == 0)).sum(), bads=(w * (pl.col("target") == 1)).sum())
+        .agg(goods=(w * good).sum(), bads=(w * bad).sum(),
+             goods_sq=(w * w * good).sum(), bads_sq=(w * w * bad).sum())
     )
     zero = pl.lit(0.0 if weighted else 0)
     goods, bads = pl.col("goods"), pl.col("bads")
     total_goods, total_bads = goods.sum(), bads.sum()
-    woe = (((goods + LAPLACE_ADJUSTMENT) / (total_goods + LAPLACE_ADJUSTMENT))
-           / ((bads + LAPLACE_ADJUSTMENT) / (total_bads + LAPLACE_ADJUSTMENT))).log()
+    smooth_goods = LAPLACE_ADJUSTMENT * (pl.col("goods_sq").sum() / total_goods).fill_nan(1.0)
+    smooth_bads = LAPLACE_ADJUSTMENT * (pl.col("bads_sq").sum() / total_bads).fill_nan(1.0)
+    woe = (((goods + smooth_goods) / (total_goods + smooth_goods))
+           / ((bads + smooth_bads) / (total_bads + smooth_bads))).log()
     every_bin = pl.LazyFrame({"index": pl.Series(range(len(bins.bins)), dtype=pl.UInt32),
                               "bin": pl.Series(bins.labels, dtype=pl.Enum(bins.labels))})
     return (
