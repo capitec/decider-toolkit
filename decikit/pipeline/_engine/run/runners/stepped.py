@@ -107,10 +107,10 @@ class SteppedRunner(InterpretedRunner):
                 and (names := tuple(d.name for d in c.node.params if d.annotation is str))}
         units = compile_plan(plan, fuse=self.fuse, python=python)
         fallbacks = self._report(u for u in units.values() if isinstance(u, Fallback))
+        reads = {id(unit): _external(unit) for unit in units.values()}
         for unit in units.values():
             if isinstance(unit, Kernel):
-                unit.on_split = partial(self._split, plan)
-        reads = {id(unit): _external(unit) for unit in units.values()}
+                unit.on_split = partial(self._split, plan, reads)
         return Compiled(plan, units, reads, strs, fallbacks, python, {}, {})
 
     def _report(self, units: Iterable[Fallback]) -> dict[str, str]:
@@ -132,9 +132,11 @@ class SteppedRunner(InterpretedRunner):
                     warnings.warn(message, FallbackWarning, stacklevel=6)
         return fallbacks
 
-    def _split(self, plan: Plan, units: tuple[Fallback, ...]) -> None:
+    def _split(self, plan: Plan, reads: dict, units: tuple[Fallback, ...]) -> None:
         # A kernel splitting at a launch after the build: reported like a build-time fallback, once.
         with self._lock:
+            # Every thread's split, the one its kernel keeps included, reads what a Python step reads.
+            reads.update((id(u), _external(u)) for u in units)
             now = self._compiled
             if now.plan is plan and units[0].calls[0].node.origin.path in now.fallbacks:
                 return   # another thread's launch split it first
@@ -152,6 +154,10 @@ class SteppedRunner(InterpretedRunner):
         self._run(unit, state, params, scope)
 
     def _run(self, unit: Unit, state: State, params: RunParams, scope: _Scope) -> None:
+        if isinstance(unit, Kernel) and unit.split:
+            for fallback in unit.split:
+                self._run(fallback, state, params, scope)
+            return
         rows = scope.rows
         n = scope.count(state.n)
         # A genuinely interpreted fallback runs Python code, which takes Python values: real strings,
@@ -208,9 +214,6 @@ class SteppedRunner(InterpretedRunner):
             top = scope.rows is None and scope.arm is None and scope.iteration is None
             captured = (unit.run(values, valid, bundles, n, trace, ctx.table)
                         if trace is not None and isinstance(unit, Kernel) and top else unit.run(values, valid, bundles, n))
-            if trace is not None and not captured:
-                for c in unit.calls:
-                    _emit_rows(Kind.STEP, c.node.origin, scope, n, step=c.id + 1)
         except Exception as e:
             paths = [c.node.origin.path for c in unit.calls]
             where = (f"step {paths[0]}" if len(paths) == 1 else
@@ -220,6 +223,12 @@ class SteppedRunner(InterpretedRunner):
                 raise NotIntegralError(f"in {where}: {e.message}") from None
             e.add_note(f"in {where}")
             raise
+        if captured is None and isinstance(unit, Kernel):
+            # Split at this launch, with nothing run: its steps run as Python steps instead.
+            return self._run(unit, state, params, scope)
+        if trace is not None and not captured:
+            for c in unit.calls:
+                _emit_rows(Kind.STEP, c.node.origin, scope, n, step=c.id + 1)
         for v, _ in unit.writes:
             state.write(v, values[v.id], rows, valid.get(v.id))
             scope.names[v.name] = v

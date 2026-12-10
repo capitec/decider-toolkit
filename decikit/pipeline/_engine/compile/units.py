@@ -11,7 +11,6 @@ from decikit.pipeline._engine.compile.declared import check_output
 from decikit.pipeline._engine.compile.kernel import Spec, SrcKind, fused_kernel
 from decikit.pipeline._engine.compile.njit import FALLBACK_ERRORS, compile_call, parameters
 from decikit.pipeline._engine.compile.outputs import CodeTable, coded, coded_values, output_dtype
-from decikit.pipeline._engine.compile.rows import Ragged
 from decikit.pipeline._engine.compile.sink import Sink, items
 from decikit.pipeline._engine.compile.structs import Schema
 from decikit.pipeline._engine.ir.decls import Input, NullPolicy, base_annotation, is_typed, nullable, read_key
@@ -32,10 +31,11 @@ class Kernel:
     without params need none), and stores the versions it keeps in `values`.
     Values only used inside the kernel are never stored. A version declared
     `T | None` also stores its validity mask in `valid`. If numba can't
-    compile the calls together, they run one by one in Python from then on,
-    as one `Fallback` each with the reason `"split at launch: <error>"`;
-    `on_split`, when set, is called with those fallbacks first and may raise
-    to refuse the split.
+    compile the calls together, `run` stores nothing and returns None, and
+    `split` holds one `Fallback` per call from then on, with the reason
+    `"split at launch: <error>"`, for the caller to run instead on the values
+    a Python step reads; `on_split`, when set, is called with those fallbacks
+    first and may raise to refuse the split.
 
     Examples
     --------
@@ -46,8 +46,8 @@ class Kernel:
     ```
     """
 
-    __slots__ = ("calls", "fn", "reads", "optional", "ragged", "sinks", "writes", "declared", "on_split",
-                 "_masked", "_layout", "_tables", "_python", "_trace", "_trace_fn")
+    __slots__ = ("calls", "fn", "reads", "optional", "ragged", "sinks", "writes", "declared", "on_split", "split",
+                 "_masked", "_layout", "_tables", "_trace", "_trace_fn")
     # Whether a kernel numba can't build runs its calls one by one instead.
     splits = True
 
@@ -66,7 +66,7 @@ class Kernel:
         self._masked: tuple[int, ...] = masked
         self._layout = layout
         self._tables = tuple(None if c is None else CodeTable(*c) for c in choices)
-        self._python: tuple[Fallback, ...] = ()
+        self.split: tuple[Fallback, ...] = ()
         # `(program, outputs, variables, refs, factor, exact)` for the trace kernel, or None.
         self._trace = trace
         self._trace_fn = None
@@ -78,11 +78,7 @@ class Kernel:
         return self._trace_fn
 
     def run(self, values: Values, valid: Values, bundles: Mapping[int, tuple], n: int,
-            trace=None, table=None) -> bool:
-        if self._python:
-            for fallback in self._python:
-                fallback.run(values, valid, bundles, n)
-            return False
+            trace=None, table=None) -> bool | None:
         cols = tuple([values[k] for k in self.reads])
         # One shared all-valid mask: a tree can read dozens of nullable columns, and one allocation each showed in a record's run.
         ones = np.ones(n, np.bool_) if self.optional else None
@@ -115,15 +111,15 @@ class Kernel:
             if not self.splits:
                 raise
             # Each call compiled alone, but not together (a value numba can't
-            # type only reaches it here), so run them one by one in Python.
+            # type only reaches it here), so they run one by one in Python.
             reason = f"split at launch: {type(e).__name__}: {e}"
-            python = tuple(Fallback(c, getattr(c.node.fn, "py_func", c.node.fn), reason, d)
-                           for c, d in zip(self.calls, self.declared))
+            split = tuple(Fallback(c, getattr(c.node.fn, "py_func", c.node.fn), reason, d)
+                          for c, d in zip(self.calls, self.declared))
             if self.on_split is not None:
                 # Before the split: a refusal leaves the kernel whole, so the next launch is refused too.
-                self.on_split(python)
-            self._python = python
-            return self.run(values, valid, bundles, n)
+                self.on_split(split)
+            self.split = split
+            return None
         for (v, _), out, table in zip(self.writes, outs, self._tables):
             values[v.id] = out if table is None else coded(out, table, valid, v.id)
         for (v, schema), sink in zip(self.sinks, sinks):
@@ -234,10 +230,6 @@ def _ragged_values(hi: np.ndarray, sink: Sink, schema: Schema) -> np.ndarray:
 
 
 def _per_row(values: np.ndarray, python: bool) -> list:
-    # A kernel that fails at run time retries by calling each step once per row; a `Ragged` (the
-    # shared-kernel shape) has no per-row representation of its own, so give it `build_rows`'s.
-    if isinstance(values, Ragged):
-        return [values.row(i) for i in range(len(values.lo))]
     # tolist() gives a record's fields as a tuple: a compiled body takes the record, a Python body the dict.
     if (names := values.dtype.names) is not None:
         return [dict(zip(names, row)) for row in values.tolist()] if python else list(values)
