@@ -8,7 +8,7 @@ import numpy as np
 import polars as pl
 
 from decikit.pipeline._engine.boundary.dtypes import decimal_mantissa
-from decikit.pipeline._engine.boundary.whole import check_series, int64_array
+from decikit.pipeline._engine.boundary.whole import check_series, int64_array, refuse_text
 from decikit.exceptions import MissingInputError
 from decikit.pipeline._engine.compile.declared import check_output
 from decikit.pipeline._engine.compile.rows import build_rows, rows_needs_no_fill
@@ -271,8 +271,11 @@ class InterpretedRunner:
             offsets.append(offsets[-1] + len(items))
         elem_state = State(state.plan, pl.DataFrame(), offsets[-1])
         for (name, v) in sg.fields:
-            values, valid = _array(tuple(raw_values(v.annotation, flat[name])), dtype_of(base_annotation(v.annotation)),
-                                   lambda k: f"item field '{name}' of {node.origin.path}")
+            values, dtype = tuple(raw_values(v.annotation, flat[name])), dtype_of(base_annotation(v.annotation))
+            subject = lambda k: f"item field '{name}' of {node.origin.path}"
+            if dtype != object:
+                refuse_text(values, dtype, subject)
+            values, valid = _array(values, dtype, subject)
             elem_state.write(v, values, valid=valid)
         parents = np.arange(state.n) if scope.rows is None else scope.rows
         elem_scope = _item_scope(scope, elem_state, sg.fields, np.repeat(parents, np.diff(offsets)))
@@ -304,6 +307,8 @@ class InterpretedRunner:
             values, valid = from_series(column if scale is None else decimal_mantissa(column, scale))
             dtype = dtype_of(base_annotation(v.annotation))
             if values.dtype != dtype:
+                if values.dtype == object:
+                    refuse_text(values, dtype, lambda k: f"item field '{name}' of {node.origin.path}")
                 if dtype == np.int64 and (column.dtype.is_float() or column.dtype == pl.Decimal):
                     check_series(column)
                 values = values.astype(dtype)
