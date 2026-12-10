@@ -250,9 +250,13 @@ WiringError: branch credit/by_employment: the arms disagree on the type of
   'limit': credit/by_employment/hi writes float,
   credit/by_employment/lo_int writes int
 WiringError: loop repay: carries 'balance', but the body never writes it
+WiringError: loop repay: the starting value and the body disagree on the type
+  of 'months': start writes int, repay/month/tick writes float
 ```
 
-Arms must agree on a modified name's type because one merged column holds rows from different arms.
+Arms must agree on a modified name's type because one merged column holds rows from different arms. A loop's
+starting value and body must agree on a carry's type for the same reason: the body's value is copied into the
+carried column, which takes the starting value's type.
 
 The loop carry works like this on the repayment loop from the [runners](runners.md) page:
 

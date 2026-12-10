@@ -37,7 +37,9 @@ def resolve(ir: Any) -> Plan:
     body that doesn't pass it on, an emit or drop of a name close to an
     existing one but not it, a drop of a value only used internally, a
     `name@path` whose path produces no such name, a `modifies` name no arm
-    writes, and a `carries` name the loop body never writes.
+    writes, a `carries` name the loop body never writes, and branch arms (or
+    a loop's starting value and body) writing one name at different types or
+    Decimal scales.
 
     Examples
     --------
@@ -262,19 +264,15 @@ class _Resolver:
         arm_scopes = [cond.child() for _ in node.arms]
         arms = tuple(self.walk(arm, s) for arm, s in zip(node.arms, arm_scopes))
         merges = []
-        for name in node.modifies:
+        for name, kept in zip(node.modifies, node.prior or node.modifies):
             finals = tuple(self.final(name, s, path) for s in arm_scopes)
             written = [v for v in finals if v is not None]
             if not written:
                 raise WiringError(f"branch {path}: modifies {name!r}, but no arm writes it")
-            prior = self.lookup(name, cond, path) if None in finals else None
-            # Rows of one merged column come from different versions, so they must agree on its type and
-            # a Decimal's scale (it is stored as an int64 at the writer's scale).
-            kinds = {v.producer: _kind(v.annotation) for v in (*written, *([prior] if prior else ()))
-                     if v.annotation not in (None, Any)}
-            if len(set(kinds.values())) > 1:
-                raise WiringError(f"branch {path}: the arms disagree on the type of {name!r}: "
-                                  + ", ".join(f"{p or 'the input column'} writes {_type_name(t)}" for p, t in kinds.items()))
+            # A relabelled kept value is the modified name under another name, so an input column has its type.
+            self.annotations.setdefault(kept, self.annotations.get(name))
+            prior = self.lookup(kept, cond, path) if None in finals else None
+            _same_kind(f"branch {path}: the arms", name, (*written, *([prior] if prior else ())))
             merges.append(Merge(self.new(name, path, written[0].annotation), prior, finals))
         for s in (cond, *arm_scopes):
             scope.absorb(s)
@@ -285,7 +283,10 @@ class _Resolver:
 
     def loop(self, node: LoopNode, scope: _Scope) -> Loop:
         path = node.origin.path
-        initials = [self.lookup(c, scope, path) for c in node.carries]
+        for start, c in zip(node.initial, node.carries):
+            # A relabelled start is the carry under another name, so an input column of that name has its type.
+            self.annotations.setdefault(start, self.annotations.get(c))
+        initials = [self.lookup(c, scope, path) for c in node.initial or node.carries]
         carried = [self.new(c, path, v.annotation or self.annotations.get(c)) for c, v in zip(node.carries, initials)]
         inner = scope.child()
         inner.names.update(zip(node.carries, carried))
@@ -298,6 +299,7 @@ class _Resolver:
             last = self.final(c, inner, path)
             if last is None:
                 raise WiringError(f"loop {path}: carries {c!r}, but the body never writes it")
+            _same_kind(f"loop {path}: the starting value and the body", c, (initial, last))
             carries.append(Carry(v, initial, last))
             # What the loop hands on comes after its body's versions, as a branch's merge follows its arms'.
             self.chains[c].remove(v)
@@ -463,6 +465,15 @@ def _same_words(name: str, near: str) -> bool:
     # A column with a word more or fewer, or a different unrelated word (`gross`/`net`), is another column, not a misspelling.
     a, b = name.split("_"), near.split("_")
     return len(a) == len(b) and all(difflib.SequenceMatcher(None, x, y).ratio() >= 0.35 for x, y in zip(a, b) if x != y)
+
+
+def _same_kind(where: str, name: str, versions: tuple[NodeVersion, ...]) -> None:
+    # One column holds rows (or iterations) from each of these versions, so they must agree on its type and a
+    # Decimal's scale (it is stored as an int64 at the writer's scale).
+    kinds = {v.producer: _kind(v.annotation) for v in versions if v.annotation not in (None, Any)}
+    if len(set(kinds.values())) > 1:
+        raise WiringError(f"{where} disagree on the type of {name!r}: "
+                          + ", ".join(f"{p or 'the input column'} writes {_type_name(t)}" for p, t in kinds.items()))
 
 
 def _kind(annotation: Any) -> Any:

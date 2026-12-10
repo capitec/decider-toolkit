@@ -224,8 +224,8 @@ class InterpretedRunner:
         active = scope.child()
         for carry in loop.carries:
             values, valid = state.read(carry.initial, scope.rows)
-            # A copy: later iterations write into the carried array in place.
-            state.write(carry.version, values.copy(), scope.rows, valid)
+            # Copies: later iterations write into the carried array and mask in place.
+            state.write(carry.version, values.copy(), scope.rows, None if valid is None else valid.copy())
             active.names[carry.version.name] = carry.version
         # ponytail: rows still looping at max_iterations stop silently; raise or flag them if that hides bugs.
         for i in range(1, loop.node.max_iterations + 1):

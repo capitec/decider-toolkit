@@ -113,6 +113,8 @@ class BranchNode(IRNode):
     """Runs the arm `condition` picks per row: a bool picks arm 0 (true) or 1, an int picks by index.
 
     `null_arm` is the arm a null condition picks; None makes a null an error.
+    A row whose arm leaves a `modifies` name alone keeps the value of its
+    `prior` name, which a relabel may make differ; empty means `modifies`.
     """
 
     origin: Origin
@@ -120,6 +122,7 @@ class BranchNode(IRNode):
     arms: tuple[IRNode, ...]
     modifies: tuple[str, ...]
     null_arm: int | None = None
+    prior: tuple[str, ...] = ()
 
     def children(self) -> tuple[IRNode, ...]:
         return (self.condition, *self.arms)
@@ -133,20 +136,25 @@ class BranchNode(IRNode):
 
 @dataclass(frozen=True, slots=True, eq=False)
 class LoopNode(IRNode):
-    """Runs `body` while `condition` holds, at most `max_iterations` times, carrying `carries`."""
+    """Runs `body` while `condition` holds, at most `max_iterations` times, carrying `carries`.
+
+    Each carry starts from the value of its `initial` name, which a relabel may
+    make differ from the carry's; empty means the carries' own names.
+    """
 
     origin: Origin
     condition: CallNode
     body: IRNode
     carries: tuple[str, ...]
     max_iterations: int
+    initial: tuple[str, ...] = ()
 
     def children(self) -> tuple[IRNode, ...]:
         return (self.condition, self.body)
 
     def interface(self) -> tuple[set[str], set[str]]:
         reads, _ = _in_order(self.children())
-        return reads | set(self.carries), set(self.carries)
+        return (reads - set(self.carries)) | set(self.initial or self.carries), set(self.carries)
 
 @dataclass(frozen=True, slots=True, eq=False)
 class ScatterGatherNode(IRNode):
