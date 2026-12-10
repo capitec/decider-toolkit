@@ -214,8 +214,9 @@ stateDiagram-v2
 
 `ParamsCache` stores one `Validation` per `(document key, node path)`. A document seen before is never validated
 again. The key is `document_key(doc)`, a sha256 of `json.dumps(doc, sort_keys=True)`, so equal documents share
-results. A value JSON cannot write (a Decimal, a date, a numpy number) is written as its type and a hash of its
-pickle (its repr if it has none), so a large value is keyed by all of its content. Hashing costs time on every call,
+results. A value JSON cannot write is written as its type and its content: a Decimal's repr, which holds its whole
+value, and for anything else (a date, a numpy number, an array) a hash of its pickle (its repr if it has none), so a
+large value is keyed by all of its content. Hashing costs time on every call,
 so `ParamsCache.key` keeps one slot holding the last document object and its key: passing the same object again
 returns the key without hashing. That is why a params document is treated as immutable once passed; editing one in
 place and passing it again keeps the old key. An empty document's key is a module constant, because hashing it was
