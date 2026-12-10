@@ -99,7 +99,14 @@ def expr_condition(source: str, *, name: str, feature_types: t.Optional[t.Dict[s
     """
     from decikit.analytics.trees import TreeConfig  # local: TreeConfig imports this module back
 
-    condition = _condition(expr._syntax_tree(source))
+    body = expr._syntax_tree(source)
+    # Level by level, not recursively: the walks below recurse once per level.
+    level = [body]
+    for _ in range(expr.MAX_DEPTH + 1):
+        level = [c for n in level for c in ast.iter_child_nodes(n) if isinstance(c, ast.expr)]
+    if level:
+        raise ExprError(f"expression nests more than {expr.MAX_DEPTH} levels deep; split it into a step")
+    condition = _condition(body)
     leaf = {"type": "leaf", "result_idx": 0}
     rule = {**condition, "then": leaf} if condition.get("type") == "composite" else {
         "type": "unary", "condition": condition, "then": leaf}

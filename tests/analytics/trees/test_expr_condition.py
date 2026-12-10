@@ -159,3 +159,10 @@ def test_string_condition_compiles_without_falling_back():
 def test_rejected_expressions_raise_expr_error(bad, match):
     with pytest.raises(ExprError, match=match):
         expr_condition(bad, name="bad")
+
+
+@pytest.mark.parametrize("source", ["not " * 3000 + "x", "x > " + "-" * 3000 + "5", "x" + "+1" * 3000 + " > 5"],
+                         ids=["not", "negation", "sum"])
+def test_an_expression_nested_too_deep_is_an_expr_error(source):
+    with pytest.raises(ExprError, match="nests more than 200 levels deep"):
+        expr_condition(source, name="deep")
