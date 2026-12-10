@@ -60,7 +60,7 @@ def fingerprint(fn: Callable, *, strict: bool = False) -> str:
     them, classes by `module:qualname` and their own methods and constants (an
     enum class also by its members), enum members by class, name and value, numbers,
     strings, dates, Decimals, regexes and tuples, lists, dicts and sets of those
-    by value, numpy arrays and polars DataFrames by value. Any other object is keyed by identity, which changes
+    by value (a namedtuple also by its class and field names), numpy arrays and polars DataFrames by value. Any other object is keyed by identity, which changes
     every process; `strict=True` raises instead. Leaves out the function's
     name, file and line numbers, so renaming or moving a step keeps its
     compiled code, while editing a constant, a closure value or a global it
@@ -368,9 +368,12 @@ def _value(w: _Walk, value: Any, names: frozenset | set = frozenset()) -> None:
     elif (isinstance(value, tuple) or type(value) in (list, dict, set, frozenset)) and id(value) not in w.seen:
         # Exact types: a Counter or defaultdict is a mutable store, and a key that moves as it fills never hits.
         # A dict, list or set read by a step can be edited in place after the build, so it is hidden state too.
-        if type(value) in (list, dict, set):
+        t = type(value)
+        if t in (list, dict, set):
             _hidden(w, "container", value)
-        _container(w, type(value).__name__, value)
+        # A namedtuple's `.cap` compiles to the index its class's field order gives.
+        _container(w, t.__name__ if t in (tuple, list, dict, set, frozenset)
+                   else f"{import_path(t)}{getattr(t, '_fields', '')}", value)
     elif isinstance(value, np.ndarray) and value.dtype != object:
         # Data by value: a re-imported module's equal constant is the same step, and an in-place edit is not.
         h.update(f"ndarray:{value.dtype.str}:{value.shape}".encode())
