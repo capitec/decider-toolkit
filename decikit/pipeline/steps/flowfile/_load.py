@@ -69,14 +69,14 @@ class _Context:
         self.cache[name] = built
         return built
 
-    def resolve_condition(self, raw: Any, node_name: str, suffix: str, loc: str) -> Any:
+    def resolve_condition(self, raw: Any, node_name: str, suffix: str, loc: str, nullable: bool = False) -> Any:
         if isinstance(raw, ExprCondition):
             from decikit.analytics.trees import expr_condition
 
             return expr_condition(raw.expr, name=f"{node_name}_{suffix}", feature_types=raw.feature_types)
         if raw in self.components_index:
             return self.resolve_name(raw, loc)
-        return _column_condition(raw)
+        return _column_condition(raw, nullable)
 
     def flow_files(self, name: str) -> list[Path]:
         return [p for ext in _EXTS if (p := self.project_dir / "flows" / f"{name}.{ext}").exists()]

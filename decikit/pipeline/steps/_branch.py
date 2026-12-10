@@ -22,13 +22,19 @@ def condition_node(ctx: IRContext, condition: Step, where: str) -> CallNode:
     return node
 
 
-def _column_condition(name: str) -> Step:
-    """A bare column name as a condition: an identity step reading that bool column."""
+def _column_condition(name: str, nullable: bool = False) -> Step:
+    """A bare column name as a condition: an identity step reading that bool column.
+
+    `nullable` passes a null on for the caller to route; without it a null is a missing input.
+    """
 
     def identity(value: bool) -> bool:
         return value
 
-    return step(identity, name=name, output=name).relabel(reads={"value": name})
+    def nullable_identity(value: bool | None) -> bool | None:
+        return value
+
+    return step(nullable_identity if nullable else identity, name=name, output=name).relabel(reads={"value": name})
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -107,7 +113,7 @@ def branch(condition: Any, *arms: Any, modifies: Sequence[str], name: str, id: s
     if not modifies:
         raise WiringError(f"branch {name!r} needs modifies=[...]: the names its arms may change")
     if isinstance(condition, str):
-        condition = _column_condition(condition)
+        condition = _column_condition(condition, nullable=True)
     # An anonymous arm would share the branch's path, so it is named by position.
     steps = tuple(a if a.name is not None else a.named(f"arm{i}") for i, a in enumerate(map(as_step, arms)))
     implicit_else = len(steps) == 1

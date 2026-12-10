@@ -368,3 +368,22 @@ def test_a_branch_with_a_nullable_output_inside_runs_unpacked():
     rules = branch(is_employed, maybe, flat_limit, modifies=["limit"], name="rules")
     assert assert_equivalent(flow(rules), EMPLOYMENT)["limit"].to_list() == [4000.0, 1000.0, None]
     assert packed(flow(rules), EMPLOYMENT) == []
+
+
+FLAGS = pl.DataFrame({"flag": [True, False, None], "base": [1.0, 1.0, 1.0]}, schema={"flag": pl.Boolean, "base": pl.Float64})
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("null_handling, expected", [("otherwise", 0.2), ("low_rate", 0.1), ("high_rate", 0.2)])
+def test_null_handling_routes_a_null_in_a_column_named_condition(mode, null_handling, expected):
+    rules = branch("flag", low_rate, high_rate, modifies=["rate"], name="rules", null_handling=null_handling)
+    exe = Engine.resolve(mode)().bind(flow(rules))
+    assert exe.run(FLAGS)["rate"].to_list() == [0.1, 0.2, expected]
+    assert exe.run({"flag": None, "base": 1.0})["rate"] == expected
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_null_in_a_column_named_condition_is_an_error_naming_the_branch(mode):
+    exe = Engine.resolve(mode)().bind(flow(branch("flag", low_rate, high_rate, modifies=["rate"], name="rules")))
+    with pytest.raises(ValueError, match="branch rules: the condition was null on 1 row"):
+        exe.run(FLAGS)
