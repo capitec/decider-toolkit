@@ -14,6 +14,7 @@ from typing import Any
 import numpy as np
 import polars as pl
 
+from decikit.pipeline._engine.boundary.whole import int64_array
 from decikit.pipeline._engine.ir.decls import KIND_DTYPES, TYPED, Input, NullPolicy, feature_kind
 from decikit.exceptions import MissingInputError
 
@@ -101,16 +102,29 @@ def _from_arrow(schema: Schema, source: pl.Series, out: np.ndarray, name: str, p
         out[f] = col.values
 
 
+def whole_ints(schema: Schema, values: np.ndarray, name: str) -> None:
+    """Refuse a float that is not a whole number in an `int` field of `values`' dicts, as a frame's field is."""
+    ints = [f for f, t in schema if t is int]
+    for i, row in enumerate(values.tolist() if ints else ()):
+        if isinstance(row, Mapping):
+            for f in ints:
+                if type(x := row.get(f)) is not int and x is not None:
+                    _whole(x, name, f, i, len(values))
+
+
+def _whole(value: Any, name: str, field: str, row: int, n: int) -> None:
+    int64_array([value], lambda _: f"input '{name}.{field}'" + (f" (row {row})" if n > 1 else ""))
+
+
 def _from_dicts(schema: Schema, values: np.ndarray, out: np.ndarray, name: str, path: str) -> None:
-    fields = [f for f, _ in schema]
-    views = [out[f] for f in fields]
+    views = [out[f] for f, _ in schema]
     for i, row in enumerate(values):
         if not isinstance(row, Mapping):
             if row is None:
                 raise MissingInputError(name, path, int(sum(x is None for x in values)), len(values))
             raise TypeError(f"input {name!r} of step {path!r} is declared Struct[...], but row {i} holds "
                             f"{type(row).__name__}, not a struct; declare the type the data has")
-        for f, view in zip(fields, views):
+        for (f, t), view in zip(schema, views):
             value = row.get(f, _MISSING)
             if value is _MISSING:
                 raise ValueError(f"input {name!r} of step {path!r} has no field {f!r} on row {i}; "
@@ -118,4 +132,6 @@ def _from_dicts(schema: Schema, values: np.ndarray, out: np.ndarray, name: str, 
             if value is None:
                 raise MissingInputError(f"{name}.{f}", path, 1, len(values),
                                         fix=f"Fill the field, or declare '{name}' as a plain `dict`.")
+            if t is int and type(value) is not int:
+                _whole(value, name, f, i, len(values))
             view[i] = value
