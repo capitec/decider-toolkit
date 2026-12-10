@@ -393,3 +393,10 @@ def test_content_type_and_accept_are_found_whatever_their_case():
 
     assert parse_content_headers({"Content-Type": "application/json", "ACCEPT": "text/csv"}) == ("application/json", "text/csv")
     assert parse_content_headers({}) == ("", "*/*")
+
+
+def test_the_request_handler_has_a_public_home():
+    import decikit.serving
+
+    assert decikit.serving.RequestHandler is RequestHandler and decikit.serving.__all__ == ["RequestHandler"]
+
