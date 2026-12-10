@@ -10,7 +10,7 @@ from pydantic import AfterValidator, BeforeValidator, ConfigDict, Field, TypeAda
 from decikit.pipeline._engine.ir.decls import ParamDecl
 from decikit.pipeline._engine.params.bundles import bundle_class
 from decikit.exceptions import IRError
-from decikit.pipeline._engine.ir.decls import nullable
+from decikit.pipeline._engine.ir.decls import base_annotation, nullable
 from decikit.pipeline._engine.types import decimal_info, to_raw_input
 
 
@@ -58,15 +58,24 @@ def _fits(scale: int) -> Any:
     return AfterValidator(check)
 
 
+def _int64(value: Any) -> Any:
+    if isinstance(value, int) and not -(1 << 63) <= value < 1 << 63:
+        raise ValueError("doesn't fit in int64")
+    return value
+
+
 def tuned_type(annotation: Any) -> Any:
     """The type a param's value is validated and documented as.
 
     A Decimal param is a number or string pydantic reads as a `decimal.Decimal`
     (so `ge=` and `le=` work); only the bundle a step receives holds the int64.
+    An int param, and a Decimal's mantissa at its scale, must fit an int64.
     """
     if (info := decimal_info(annotation)) is not None:
         checked = Annotated[stdlib.Decimal, BeforeValidator(_std), _fits(info.scale)]
         return checked | None if nullable(annotation) else checked
+    if base_annotation(annotation) is int:
+        return Annotated[annotation, AfterValidator(_int64)]
     return annotation
 
 

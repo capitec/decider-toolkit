@@ -331,6 +331,21 @@ def test_a_run_takes_a_date_or_a_numpy_number_that_validate_accepts():
 # --- values beyond int64 -------------------------------------------------------
 
 
+@pytest.mark.parametrize("engine", ["interpreted", "stepped", "fused", "polars"])
+def test_an_int_param_beyond_int64_is_refused_on_every_engine(engine):
+    from decikit.pipeline.steps import flow
+
+    def limit(x: int, n: int = param(3)) -> int:
+        return n
+
+    pipeline, doc = flow(limit, name="p"), {"p": {"limit": {"n": 2**63}}}
+    assert pipeline.parameters().validate(doc).errors == (
+        "p/limit: param 'n': Value error, doesn't fit in int64 (got 9223372036854775808)",)
+    with pytest.raises(ParamsError, match="doesn't fit in int64"):
+        pipeline.compile(engine).run({"x": 1}, params=doc)
+    assert pipeline.compile(engine).run({"x": 1}, params={"p": {"limit": {"n": 2**63 - 1}}})["limit"] == 2**63 - 1
+
+
 def _amount_node(policy):
     from decikit.types import Decimal
 

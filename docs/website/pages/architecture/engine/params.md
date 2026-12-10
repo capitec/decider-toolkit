@@ -137,7 +137,8 @@ carries its child's params hoisted to its own path). It holds:
 - `bundle_type`: `bundle_class(names)`, the namedtuple class the function receives.
 - `conversions`: per param, how a validated value becomes what the step receives. A Decimal param is validated as a
   `decimal.Decimal` (so `ge=` and `le=` work) and stored in the bundle as its int64 mantissa; a value whose mantissa
-  at the param's scale does not fit an int64 is invalid, like any other bad value.
+  at the param's scale does not fit an int64 is invalid, like any other bad value. So is an `int` beyond int64, which
+  a kernel would read as a uint64.
 - `defaults`: a bundle of every default. A required param has no default, so it gets a placeholder of its type
   (`float()` for a float), because a compiled kernel needs one signature whatever the document says.
 
