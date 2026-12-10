@@ -128,7 +128,9 @@ def cpu_target() -> tuple[str, str, str]:
 
 def _function(w: _Walk, fn: Any, root: bool = False) -> None:
     if isinstance(fn, Dispatcher):
-        w.h.update(repr(sorted(fn.targetoptions.items())).encode())
+        # The signatures count only when it compiles no others: a lazy one's grow with its calls.
+        locked = None if fn._can_compile else sorted(map(str, fn.nopython_signatures))
+        w.h.update(repr((sorted(fn.targetoptions.items()), sorted((fn.locals or {}).items()), locked)).encode())
     fn = getattr(fn, "py_func", fn)
     if id(fn) in w.seen:
         w.h.update(b"<recursive>")
