@@ -18,7 +18,7 @@ overloads with `target="cpu"`, which outrank numba's generic builtins for the sa
 
 | Module | Registers |
 |---|---|
-| `types/_operators.py` | `int`, `math.floor`, `math.ceil`, `math.trunc` and one-argument `round` on a float, which raise where CPython does; `n ** k` and `n **= k` on two ints; `~` on a bool, which it refuses, so the step runs in Python and gives CPython's -2 or -1 |
+| `types/_operators.py` | `int`, `math.floor`, `math.ceil`, `math.trunc` and one-argument `round` on a float, which raise where CPython does; `n ** k` and `n **= k` on two ints; it also defines `StepCompiler` (below) |
 | `types/decimal/_operators.py` | every operator, `abs`, `min`, `max`, `float`, `int`, `bool`, the `Decimal(...)` and `Currency(...)` constructors, `.raw`, and `decimal.round` on `DecimalType`; also `round(x, n)` and `x ** n` on a float |
 | `types/text/_operators.py` | `==`, `!=`, `len`, `in`, `startswith`, `endswith` and `[]` on `SpanType` |
 
@@ -27,6 +27,14 @@ for the first step. They are global to the process: once `decikit.pipeline._engi
 plain `@njit` function written outside any pipeline gets them too. Every overload is keyed on its
 own type (`DecimalType`, `SpanType`) or on float operands, so plain int arithmetic, tuples and
 arrays keep numba's own behaviour.
+
+`~` on a bool is CPython's int -2 or -1 but numba's negation, and an overload cannot refuse it without
+changing every `@njit` function in the process. So `jit(fn)` compiles a step or a `@helper` with
+`StepCompiler`, numba's nopython pipeline plus one check after typing: `~` on a bool (or `bool | None`)
+in that function's own body raises TypeError, and the step runs in Python, where every engine gives
+CPython's answer, with "write `not x`" in its FallbackWarning. A user's own `@njit` function is not
+compiled by decikit and keeps numba's `~`, the negation, on every engine (interpreted calls it
+compiled too), including when a step calls it.
 
 The same import computes `SALT`, a sha256 over the bytes of every `.py` file under `decikit/types/` (`_FILES`):
 the overloads and intrinsics, and the jitted bodies a type's own module holds, such as the `@register_jitable`

@@ -105,7 +105,8 @@ editing one step recompiles only its kernel.
 
 ## The disk cache
 
-`jit(fn)` returns `(key, dispatcher)`. The first time a content key is seen it wraps `njit(fn)` and
+`jit(fn)` returns `(key, dispatcher)`. The first time a content key is seen it wraps
+`njit(fn, pipeline_class=StepCompiler)` and
 attaches a `_SaltedCache`, a subclass of numba's `FunctionCache` whose index key appends `SALT` and
 `fingerprint(fn)` to numba's own `(signature, CPU target, sha256 of co_code and closure)`.
 The package's own shared kernels (`walk` for trees, `match` for tables, `string_spans`) use the same cache

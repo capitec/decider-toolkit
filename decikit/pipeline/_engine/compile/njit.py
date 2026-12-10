@@ -16,7 +16,7 @@ from numba.core.errors import NumbaError, UnsupportedBytecodeError
 
 # Importing `types._numba` registers the overloads that make kernel arithmetic and span operations answer
 # as CPython does.
-import decikit.types._numba  # noqa: F401
+from decikit.types._numba import StepCompiler
 from decikit.pipeline._engine.concurrency import Cache, once
 from decikit.pipeline._engine.compile.declared import tuple_mismatch
 from decikit.pipeline._engine.compile.disk_cache import attach_cache
@@ -77,7 +77,7 @@ def jit(fn: Callable) -> tuple[str, Dispatcher]:
     key = fingerprint(fn)
     if isinstance(fn, Dispatcher):
         return key, _DISPATCHERS.setdefault(key, fn)
-    dispatcher = once(_DISPATCHERS, key, lambda: attach_cache(njit(fn), fn))
+    dispatcher = once(_DISPATCHERS, key, lambda: attach_cache(njit(fn, pipeline_class=StepCompiler), fn))
     # Dispatchers are shared by content, so the first sight of this code may have been a notebook
     # cell or an exec'd block: attach the cache as soon as any copy of it does have a file, or a
     # step stays uncacheable for the life of the process and `decikit build` warms nothing for it.
