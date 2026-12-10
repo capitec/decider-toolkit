@@ -62,6 +62,15 @@ def kind_of(spelling: t.Any, what: str) -> str:
     return kind
 
 
+def exact(value: t.Any, kind: str, dtype: t.Any, what: str) -> t.Any:
+    """`value` as an `int` or `bool` kind; `ValueError` if that changes it (2.7 as an Int64, "false" as a Boolean)."""
+    cast = TYPES[kind](value)
+    if cast != value:
+        raise ValueError(f"{what} {value!r}, which is not a {dtype} (it would become {cast!r}); a value is never "
+                         "converted, so write it as one")
+    return cast
+
+
 def _feature_demands(feature: Feature, demand: str, where: str) -> t.Iterator[tuple[str, str, str]]:
     if isinstance(feature.root, str):
         yield feature.root, demand, where
@@ -394,10 +403,9 @@ def _outputs(tree: Tree, leaves: t.Sequence[str], path: t.Optional[str], trace: 
                 values.append((slot, "int", [-1 if v is None else choices.index(v) for v in texts], None))
                 columns.append((slot, column, choices))
                 continue
-            for v in row_values:
-                if v is not None and kind != "float" and TYPES[kind](v) != v:
-                    raise ValueError(f"output column {column!r} holds {v!r}, which is not a {dtype} (it would become "
-                                     f"{TYPES[kind](v)!r}); a value is never converted, so write it as one")
+            if kind != "float":
+                row_values = [v if v is None else exact(v, kind, dtype, f"output column {column!r} holds")
+                              for v in row_values]
             valid = [int(v is not None) for v in row_values]
             outputs.append(Output(name, TYPES[kind] if all(valid) else TYPES[kind] | None))
             values.append((slot, kind, [0 if v is None else TYPES[kind](v) for v in row_values],
