@@ -57,6 +57,8 @@ class BoundBin(DefaultBin):
 class ValuesBin(DefaultBin):
     """Points for an input equal to one of `items`; checked before any `BoundBin`.
 
+    A bool input is the text item `"true"` or `"false"`, as `fit_bins` levels a Boolean feature.
+
     Examples
     --------
     ```python
@@ -224,8 +226,9 @@ class ScoredVariable(_Model):
     def nodes(self, ctx: t.Any, owner: ConfigurableStep) -> list[CallNode]:
         decls, consts, text = self.tables(lambda v: ctx.value(v, float))
         x = Input(self.variable_name, str | None if text else float | None, NullPolicy.OPTIONAL, arg="x")
+        fn = kernels.score_levels if text else kernels.score_bins_tuned if decls else kernels.score_bins
         return [CallNode(
-            ctx.origin(owner, self.variable_name), "row", kernels.score_bins_tuned if decls else kernels.score_bins,
+            ctx.origin(owner, self.variable_name), "row", fn,
             (x,), (Output(self.output(), float),), tuple(decls), consts=tuple(consts),
         )]
 
@@ -390,9 +393,9 @@ ScorecardConfig = PointsStep
 
 
 @lru_cache(maxsize=256)
-def _consts(bins: ScoredBins, nan_handling: NanHandling) -> tuple:
-    _, consts, _ = ScoredVariable.from_bins(bins, bins.feature or "x", nan_handling=nan_handling).tables(lambda v: v)
-    return tuple(v for _, v in consts)
+def _scorer(bins: ScoredBins, nan_handling: NanHandling) -> tuple[t.Callable, tuple]:
+    _, consts, text = ScoredVariable.from_bins(bins, bins.feature or "x", nan_handling=nan_handling).tables(lambda v: v)
+    return kernels.score_levels if text else kernels.score_bins, tuple(v for _, v in consts)
 
 
 def points_of(bins: ScoredBins, value: t.Any, nan_handling: NanHandling = "missing") -> float:
@@ -407,7 +410,8 @@ def points_of(bins: ScoredBins, value: t.Any, nan_handling: NanHandling = "missi
     points_of(age_bins, 31)     # 10.0
     ```
     """
-    return kernels.score_bins((value,), (), _consts(bins, nan_handling))[0]
+    score, consts = _scorer(bins, nan_handling)
+    return score((value,), (), consts)[0]
 
 
 class BinsStep(ConfigurableStep, Bindable):

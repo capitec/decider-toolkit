@@ -194,4 +194,5 @@ def _credit_score_pandas(
         .to_pandas()[column_name]
     )
     result.name = output_name
+    result.index = probability_default.index
     return result

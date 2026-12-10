@@ -30,7 +30,8 @@ def apply_bins(
     Each value is matched to its bin in ``bins``: a special value first (an exact
     match on its code), then a group of categories, then the interval it falls in,
     with the edge convention of ``bins.closed``. A number matches only numeric codes
-    and categories, and text only text ones. A missing value (null or NaN), and
+    and categories, and text only text ones; a bool is the text ``"true"`` or
+    ``"false"``, as ``fit_bins`` levels a Boolean feature. A missing value (null or NaN), and
     a value in no bin such as a category not seen when fitting, go to the missing
     bin. No target is needed, so any sample (train, test, out-of-time, production)
     can be transformed with the bins fitted on development data.
@@ -160,6 +161,8 @@ def _match(value: Any, bins: Bins, nan_handling: NanHandling = "missing") -> int
         if nan_handling == "error":
             raise ValueError("the feature is NaN and nan_handling is 'error'")
         return missing
+    if isinstance(value, bool):
+        value = str(value).lower()
     for i, b in enumerate(bins.bins):
         code = None if b.special is None else b.special.code
         if code is not None and code == value and isinstance(value, str) == isinstance(code, str):
@@ -167,7 +170,7 @@ def _match(value: Any, bins: Bins, nan_handling: NanHandling = "missing") -> int
     for i, b in enumerate(bins.bins):
         if b.categories and value in b.categories:
             return i
-    if isinstance(value, (int, float)) and not isinstance(value, bool):
+    if isinstance(value, (int, float)):
         for i, b in enumerate(bins.bins):
             if b.kind == "interval" and _in_interval(value, b, bins.closed):
                 return i

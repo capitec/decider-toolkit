@@ -6,7 +6,8 @@ import pandas as pd
 import polars as pl
 import pytest
 
-from decikit.analytics.binning import ManualBinning, OptimalBinning, QuantileBinning, bin_table, fit_bins
+from decikit.analytics.binning import (ManualBinning, OptimalBinning, QuantileBinning, apply_bins, bin_table,
+                                      fit_bins)
 from decikit.types.bins import Bins
 
 DATA = pl.read_csv(Path(__file__).parents[1] / "resources" / "iv_table_test_data.csv")
@@ -62,6 +63,16 @@ def test_quantile_binning_gives_a_categorical_feature_one_bin_per_level():
 
     assert bins.labels == ("a", "b", "missing")
     assert isinstance(Bins.load(bins.to_json()), Bins)
+
+
+@pytest.mark.parametrize("special_values", [None, ["missing"]])
+def test_a_level_or_special_value_named_missing_keeps_the_null_bin_apart(special_values):
+    feature = pl.Series("employment", ["salaried", "missing", "self-employed", None])
+
+    bins = fit_bins(feature, pl.Series("bad", [0, 1, 1, 0]), special_values=special_values)
+
+    assert bins.labels[-1] == "missing (null)"
+    assert apply_bins(feature, bins, to="bin").to_list() == ["salaried", "missing", "self-employed", "missing (null)"]
 
 
 def test_a_weighted_quantile_follows_the_weights():

@@ -87,3 +87,11 @@ def test_nan_is_missing_in_every_form():
     frame = pl.DataFrame({"p": [0.05, nan]}).select(credit_score(pl.col("p")))
     assert frame["p"].is_null().to_list() == [False, True]
     assert credit_score(pd.Series([0.05, nan])).isna().tolist() == [False, True]
+
+
+def test_a_pandas_series_keeps_its_index():
+    import pandas as pd
+
+    scores = credit_score(pd.Series([0.5, 0.01, 0.2], index=[7, 3, 5], name="pd"))
+
+    assert (list(scores.index), scores.tolist(), scores.name) == ([7, 3, 5], [582, 714, 622], "pd")
