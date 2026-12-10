@@ -94,6 +94,18 @@ def test_float_int_and_bool_fields_all_read():
     assert assert_equivalent(flow(score_it, name="p"), df)["score_it"].to_list() == [4.0, 7.0]
 
 
+def mixed_score(applicant: Struct[Mixed]) -> float:
+    return applicant["income"] + applicant["age"] + (1.0 if applicant["flagged"] else 0.0)
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("field, text", [("income", "1200"), ("age", "2"), ("flagged", "False")])
+def test_text_in_a_number_field_of_a_record_is_refused(mode, field, text):
+    exe = Engine.resolve(mode)().bind(flow(mixed_score, name="p"))
+    with pytest.raises(TypeError, match=f"'applicant.{field}'"):
+        exe.run({"applicant": {"income": 1.0, "age": 2, "flagged": True, field: text}})
+
+
 def test_two_steps_must_declare_the_same_fields_of_one_column():
     @step(output="doubled")
     def half(applicant: Struct[JustIncome]) -> float:

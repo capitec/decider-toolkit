@@ -383,3 +383,7 @@ def test_a_string_feature_given_a_number_is_a_type_error_naming_it():
     for mode in ("interpreted", "stepped", "fused"):
         with pytest.raises(TypeError, match="'s' is a string input"):
             Engine.resolve(mode)().bind(cfg).run({"s": 1})
+    for mode in ("interpreted", "stepped", "fused", "polars"):
+        for column in ([5, 7, 9], [1.5], [True]):
+            with pytest.raises(TypeError, match="'s' is a string input"):
+                Engine.resolve(mode)().bind(cfg).run(pl.DataFrame({"s": column}))

@@ -1,10 +1,8 @@
 from __future__ import annotations
 
 import copy
-import decimal
 import typing
 from functools import lru_cache
-from numbers import Real
 from typing import Any, Hashable, Mapping
 
 import numpy as np
@@ -13,7 +11,7 @@ import typing_extensions
 
 from decikit.pipeline._engine.boundary.errors import ArrowKindError
 from decikit.exceptions import EngineError
-from decikit.pipeline._engine.boundary.whole import int64_array
+from decikit.pipeline._engine.boundary.whole import int64_array, refuse_text
 from decikit.pipeline._engine.compile.declared import is_untyped_container, schema_of
 from decikit.pipeline._engine.compile.outputs import Coded, coded_values
 from decikit.pipeline._engine.ir.absent import has_optional_key, without_absent
@@ -22,7 +20,6 @@ from decikit.pipeline._engine.run.loose import loosen
 from decikit.pipeline._engine.run.representations import despan
 from decikit.pipeline._engine.run.zones import has_datetime_dtype, holds_datetime, row_steps_only, zoned_series
 from decikit.pipeline._engine.wiring.plan import Plan, NodeVersion
-from decikit.types.decimal import Decimal
 from decikit.types.nested import struct_item
 from decikit.pipeline._engine.types import annotation_cache, columnar_item, decimal_info, is_decimal, item_schema, to_raw_input
 
@@ -82,6 +79,10 @@ class State:
                 # ponytail: a string column becomes Python objects even when only kernels read it
                 # (as spans, from `source`); convert on first Python read if big string batches matter.
                 series = frame.get_column(v.name)
+                if base_annotation(v.annotation) is bytes and (series.dtype.is_numeric() or series.dtype == pl.Boolean):
+                    # A kernel would read each number as a null string; a record holding one is refused too.
+                    raise ArrowKindError(f"'{v.name}' is a string input, but its column is {series.dtype}; "
+                                         "cast it to a string, or declare the type the data has")
                 values, valid = from_series(series)
                 if has_optional_key(v.annotation):
                     for i, x in enumerate(values):
@@ -353,8 +354,8 @@ def load_record(state: State, record: Mapping[str, Any], versions: list[NodeVers
     """Write `record`'s value of every one-row `versions` `dtype` groups into `state`.
 
     One array per dtype, viewed per input, is far cheaper than one array per
-    input; shared by `Executable.run`'s record path and `each`'s per-item runs,
-    so both read a plain dict the same way.
+    input. Text for a number is refused (`refuse_text`), as it is in an
+    `each` item's fields.
     """
     given = [v for v in versions if v.name in record]
     if not given:
@@ -368,9 +369,7 @@ def load_record(state: State, record: Mapping[str, Any], versions: list[NodeVers
         # Element by element, so a list or tuple value stays one element.
         block = np.fromiter(xs, object, len(xs))
     else:
-        for x, v in zip(xs, given):
-            if x is not None and not isinstance(x, (Real, np.bool_, Decimal, decimal.Decimal)):
-                raise ArrowKindError(f"input '{v.name}' is declared {dtype.name} but got {type(x).__name__} {x!r}")
+        refuse_text(xs, dtype, lambda k: f"input '{given[k].name}'")
         xs = [0 if null else x for x, null in zip(xs, nulls)] if any(nulls) else xs
         # Ints are the common case and numpy already types them int64; anything else (a float, a bool,
         # a string) goes through the check, which refuses a float that is not whole.

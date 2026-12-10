@@ -8,11 +8,11 @@ import numpy as np
 import polars as pl
 
 from decikit.pipeline._engine.boundary.dtypes import decimal_mantissa
-from decikit.pipeline._engine.boundary.whole import check_series, int64_array
+from decikit.pipeline._engine.boundary.whole import check_series, int64_array, refuse_text
 from decikit.exceptions import MissingInputError
 from decikit.pipeline._engine.compile.declared import check_output
 from decikit.pipeline._engine.compile.rows import build_rows, rows_needs_no_fill
-from decikit.pipeline._engine.compile.structs import whole_ints
+from decikit.pipeline._engine.compile.structs import check_fields
 from decikit.pipeline._engine.ir.decls import Input, NullPolicy, base_annotation, stored_fill
 from decikit.pipeline._engine.params.validate import _local_view
 from decikit.pipeline._engine.run.params import RunParams
@@ -271,8 +271,11 @@ class InterpretedRunner:
             offsets.append(offsets[-1] + len(items))
         elem_state = State(state.plan, pl.DataFrame(), offsets[-1])
         for (name, v) in sg.fields:
-            values, valid = _array(tuple(raw_values(v.annotation, flat[name])), dtype_of(base_annotation(v.annotation)),
-                                   lambda k: f"item field '{name}' of {node.origin.path}")
+            values, dtype = tuple(raw_values(v.annotation, flat[name])), dtype_of(base_annotation(v.annotation))
+            subject = lambda k: f"item field '{name}' of {node.origin.path}"
+            if dtype != object:
+                refuse_text(values, dtype, subject)
+            values, valid = _array(values, dtype, subject)
             elem_state.write(v, values, valid=valid)
         parents = np.arange(state.n) if scope.rows is None else scope.rows
         elem_scope = _item_scope(scope, elem_state, sg.fields, np.repeat(parents, np.diff(offsets)))
@@ -304,6 +307,8 @@ class InterpretedRunner:
             values, valid = from_series(column if scale is None else decimal_mantissa(column, scale))
             dtype = dtype_of(base_annotation(v.annotation))
             if values.dtype != dtype:
+                if values.dtype == object:
+                    refuse_text(values, dtype, lambda k: f"item field '{name}' of {node.origin.path}")
                 if dtype == np.int64 and (column.dtype.is_float() or column.dtype == pl.Decimal):
                     check_series(column)
                 values = values.astype(dtype)
@@ -365,7 +370,7 @@ def _argument(state: State, version: NodeVersion, decl: Input, rows: np.ndarray 
             values = state.representation(version, ("rows", schema),
                                           lambda v, s, a: build_rows(v, schema, s, a))
         elif (struct := struct_item(decl.annotation)) is not None:
-            whole_ints(item_schema(struct), values, decl.name)
+            check_fields(item_schema(struct), values, decl.name)
         elif base_annotation(decl.annotation) in (str, bytes):
             # Never the row-only span/code shape here: interpreted trees keep real str/bytes values.
             kind = representation_for(decl.annotation, row=False)

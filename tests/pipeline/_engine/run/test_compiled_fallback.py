@@ -23,6 +23,23 @@ from decikit.lab.testing import assert_equivalent
 COMPILED = ("stepped", "fused")
 
 
+def as_given(v):
+    return v
+
+
+def text_size(e: Text | None) -> int:
+    return len(as_given(e))
+
+
+@pytest.mark.filterwarnings("ignore::decikit.exceptions.FallbackWarning")
+@pytest.mark.parametrize("mode", ("interpreted", *COMPILED))
+def test_a_step_in_python_gets_a_null_text_as_text_none_in_every_mode(mode):
+    exe = flow(text_size, name="p").compile(mode)
+    assert exe.run(pl.DataFrame({"e": ["ab", None]}, schema={"e": pl.String}))["text_size"].to_list() == [2, 0]
+    assert exe.run({"e": None})["text_size"] == 0
+    assert mode == "interpreted" or "p/text_size" in exe.fallbacks()
+
+
 def warned_in_fused(mode, match):
     # Fused warns about a step outside a shared kernel; stepped only lists it in `fallbacks()`.
     return pytest.warns(FallbackWarning, match=match) if mode == "fused" else nullcontext()

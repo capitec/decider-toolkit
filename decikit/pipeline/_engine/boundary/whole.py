@@ -1,19 +1,41 @@
-"""Where a float meets a declared `int`: a whole number crosses, anything else is refused, never truncated."""
+"""Where a Python value meets a declared number: text never crosses, and a float meets an `int` only when whole."""
 from __future__ import annotations
 
 import decimal
-from typing import Callable
+from numbers import Real
+from typing import Callable, Collection
 
 import numpy as np
 import polars as pl
 
 from decikit.exceptions import NotIntegralError
+from decikit.pipeline._engine.boundary.errors import ArrowKindError
 from decikit.types.decimal import Decimal
+
+_NUMBERS = (Real, np.bool_, Decimal, decimal.Decimal)
+# An ABC's isinstance costs a few hundred nanoseconds; the plain types answer first, in one C-level pass.
+_PLAIN = frozenset((float, int, bool, type(None)))
 
 
 def refuse(subject: str, value: object) -> NotIntegralError:
     return NotIntegralError(f"{subject} is declared int but got {value!r}: a float must be a whole number "
                             "(7.0), and is never truncated; round it in a step, or declare the value float")
+
+
+def refuse_text(values: Collection, dtype: np.dtype, subject: Callable[[int], str]) -> None:
+    """Refuse a value that is not a number before numpy casts it to `dtype`, which reads `"False"` as True.
+
+    Examples
+    --------
+    ```python
+    refuse_text([True, "False"], np.dtype(bool), lambda i: "input 'vip'")   # ArrowKindError
+    ```
+    """
+    if _PLAIN.issuperset(map(type, values)):
+        return
+    for i, x in enumerate(values):
+        if x is not None and not isinstance(x, _NUMBERS):
+            raise ArrowKindError(f"{subject(i)} is declared {dtype.name} but got {type(x).__name__} {x!r}")
 
 
 def int64_array(values: list, subject: Callable[[int], str]) -> np.ndarray:

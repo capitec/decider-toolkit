@@ -230,6 +230,7 @@ source is a tagged tuple, tagged by `SrcKind`:
 | `VAR v` | a variable set by a `Fork` merge or a `Repeat` carry |
 | `PAR p` | element `p` of the flattened params tuple (bundle values, then consts) |
 | `DEC scale src` | an int64 source seen as a decimal of that scale |
+| `F64 src` | an int or bool made in this kernel, cast to float64 for a `float` reader |
 | `RAG schema b` | row `i`'s items of a `Columnar[Item]` input, sliced from `flats[b:]` |
 | `SINK b` | a growable output buffer shared by every row |
 | `ROW (src, ...)` | several sources packed into one tuple argument (a row node's feature tuple) |
