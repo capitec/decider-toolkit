@@ -185,7 +185,8 @@ class Bins(_Document):
             Bin(label=labels[i] if labels is not None else _interval_label(lo, hi, closed), lower_bound=lo, upper_bound=hi)
             for i, (lo, hi) in enumerate(zip(bounds, bounds[1:]))
         ]
-        return cls(feature=feature, closed=closed, bins=(*intervals, *_special_bins(special_values)))
+        return cls(feature=feature, closed=closed,
+                   bins=(*intervals, *_special_bins(special_values, [b.label for b in intervals])))
 
     @classmethod
     def from_categories(cls, groups: Sequence[Category | Sequence[Category]],
@@ -193,7 +194,8 @@ class Bins(_Document):
                         labels: Sequence[str] | None = None, feature: str | None = None) -> Bins:
         """The bins of a categorical feature: one bin per group of levels, one per special value, and `missing`.
 
-        A group is one level or a list of levels; its label is the levels joined by `, `.
+        A group is one level or a list of levels; its label is the levels joined by `, `. The null bin is
+        `missing (null)` when a level or special value is already labelled `missing`.
 
         Examples
         --------
@@ -207,7 +209,7 @@ class Bins(_Document):
             raise ValueError(f"{len(groups)} groups but {len(labels)} labels were given")
         bins = [Bin(label=labels[i] if labels is not None else ", ".join(map(str, g)), categories=g)
                 for i, g in enumerate(groups)]
-        return cls(feature=feature, bins=(*bins, *_special_bins(special_values)))
+        return cls(feature=feature, bins=(*bins, *_special_bins(special_values, [b.label for b in bins])))
 
     @property
     def labels(self) -> tuple[str, ...]:
@@ -269,13 +271,18 @@ def _label(b: Bin, closed: Literal["right", "left"]) -> str:
     return _interval_label(b.lower_bound, b.upper_bound, closed)
 
 
-def _special_bins(special_values: Sequence[SpecialCode] | None) -> list[Bin]:
+def _special_bins(special_values: Sequence[SpecialCode] | None, taken: Sequence[str | None]) -> list[Bin]:
     specials = [v if isinstance(v, SpecialValue) else SpecialValue(name=_edge(v, "upper") if isinstance(v, (int, float))
                                                                    else str(v), code=v)
                 for v in special_values or ()]
+    bins = [Bin(label=v.name, special=v) for v in specials]
     if not any(v.code is None for v in specials):
-        specials.append(MISSING_VALUE)
-    return [Bin(label=v.name, special=v) for v in specials]
+        # A level or special value may already be called "missing"; the null bin's label gives way.
+        label, used = MISSING_VALUE.name, {*taken, *(v.name for v in specials)}
+        while label in used:
+            label += " (null)"
+        bins.append(Bin(label=label, special=MISSING_VALUE))
+    return bins
 
 
 class ScoredBins(Bins):
