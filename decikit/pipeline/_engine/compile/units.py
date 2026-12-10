@@ -169,8 +169,10 @@ class Fallback:
         call = self.calls[0]
         node = call.node
         bundle = bundles[call.id] if node.params else ()
+        # A null `Text` is `Text(None)`, as a kernel's span of length -1 is, so only other inputs take a mask.
         cols = [(i.arg, _per_row(values[k if (k := read_key(v, i)) in values else v.id], self._python),
-                 valid.get(v.id) if i.null_policy is NullPolicy.OPTIONAL else None) for i, v in zip(node.inputs, call.reads)]
+                 valid.get(v.id) if i.null_policy is NullPolicy.OPTIONAL and base_annotation(i.annotation) is not bytes
+                 else None) for i, v in zip(node.inputs, call.reads)]
         outs = [np.empty(n, dtype) for _, dtype in self.writes]
         masks: list = [None] * len(outs)  # made when a null turns up
         consts = tuple(v for _, v in node.consts)
