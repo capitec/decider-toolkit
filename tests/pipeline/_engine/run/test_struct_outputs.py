@@ -6,7 +6,7 @@ from typing import TypedDict
 import polars as pl
 import pytest
 
-from decikit.pipeline._engine.run import FusedEngine, InterpretedEngine, SteppedEngine
+from decikit.pipeline._engine.run import Engine, FusedEngine, InterpretedEngine, SteppedEngine
 from decikit.pipeline.steps import allow_fallback, branch, flow, loop, step
 from decikit.pipeline._engine.params import missing_as
 from decikit.exceptions import FallbackWarning
@@ -374,3 +374,57 @@ def test_a_dict_returning_struct_whose_first_field_is_an_int_runs_in_python(mode
     out = exe.run(pl.DataFrame({"score": [650.0, 500.0]}))
     assert out["int_first"].to_list() == [{"tier": 1, "limit": 6500.0}, {"tier": 2, "limit": 5000.0}]
     assert exe.run({"score": 650.0})["int_first"] == {"tier": 1, "limit": 6500.0}
+
+
+class Part(TypedDict):
+    amount: float
+
+
+@step(output="parts")
+def split_in_two(x: float) -> Columnar[Part]:
+    return [(x / 2,), (x / 2,)]
+
+
+@step(output="total")
+def sum_parts(parts: Columnar[Part]) -> float:
+    s = 0.0
+    for a in parts.amount:
+        s += a
+    return s
+
+
+@step(output="total")
+def keep_x(x: float) -> float:
+    return x
+
+
+@step(output="x")
+def halve_total(total: float) -> float:
+    return total / 2
+
+
+@step(output="i")
+def advance_i(i: int) -> int:
+    return i + 1
+
+
+def is_big(x: float) -> bool:
+    return x > 1.0
+
+
+def under_three(i: int) -> bool:
+    return i < 3
+
+
+@pytest.mark.parametrize("mode", ["interpreted", "stepped", "fused"])
+def test_a_branch_or_loop_that_makes_and_reads_a_columnar_output_answers_as_interpreted(mode):
+    branched = flow(branch(is_big, flow(split_in_two, sum_parts, name="big"), keep_x, modifies=["total"], name="b"),
+                    name="p")
+    looped = flow(loop(under_three, flow(split_in_two, sum_parts, halve_total, advance_i, name="body"),
+                       carries=["x", "i"], max_iterations=5, name="l"), name="q")
+    exe = Engine.resolve(mode)().bind(branched)
+    assert exe.run(pl.DataFrame({"x": [4.0, 0.5]}))["total"].to_list() == [4.0, 0.5]
+    assert exe.run({"x": 4.0})["total"] == 4.0
+    exe = Engine.resolve(mode)().bind(looped)
+    assert exe.run(pl.DataFrame({"x": [8.0], "i": [0]})).to_dicts() == [{"x": 1.0, "i": 3}]
+    assert exe.run({"x": 8.0, "i": 0})["x"] == 1.0
