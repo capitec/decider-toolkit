@@ -1,11 +1,13 @@
 """`~` on a bool answers as CPython does in every engine, and a compiled engine says to write `not`."""
 import warnings
 
+import numpy as np
 import polars as pl
 import pytest
+from numba import njit
 
 from decikit.exceptions import FallbackWarning, StrictCompileError
-from decikit.pipeline.steps import flow
+from decikit.pipeline.steps import flow, helper
 from decikit.pipeline._engine import Engine
 
 ENGINES = ("interpreted", "stepped", "fused", "polars")
@@ -38,3 +40,42 @@ def test_a_compiled_engine_points_at_not():
         exe.run({"flag": True})
     with pytest.raises(StrictCompileError, match="write `not x`"):
         Engine.resolve("fused")(strict_compile=True).bind(flow(flipped, name="p")).run({"flag": True})
+
+
+@njit
+def eligible(blacklisted):
+    return ~blacklisted
+
+
+def decide(blacklisted: bool) -> bool:
+    return eligible(blacklisted)
+
+
+@helper(signatures=[((bool,), int)])
+def inverted(flag):
+    return ~flag
+
+
+def via_helper(flag: bool) -> int:
+    return inverted(flag)
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_a_users_own_njit_function_keeps_numbas_invert_in_every_engine(engine):
+    exe = flow(decide, name="p").compile(engine)
+    assert [exe.run({"blacklisted": b})["decide"] for b in (True, False)] == [False, True]
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning", "ignore::decikit.exceptions.FallbackWarning")
+@pytest.mark.parametrize("engine", ENGINES)
+def test_invert_of_a_bool_in_a_declared_helper_is_the_python_int_in_every_engine(engine):
+    exe = flow(via_helper, name="p").compile(engine)
+    assert [exe.run({"flag": b})["via_helper"] for b in (True, False)] == [-2, -1]
+
+
+def test_plain_njit_code_keeps_numbas_invert():
+    @njit
+    def flip(flag):
+        return ~flag
+
+    assert (flip(True), flip(np.bool_(False))) == (False, True)

@@ -103,10 +103,11 @@ def _from_arrow(schema: Schema, source: pl.Series, out: np.ndarray, name: str, p
 
 
 def check_fields(schema: Schema, values: np.ndarray, name: str) -> None:
-    """Refuse text in a field of `values`' dicts, and a float that is not whole in an `int` field, as a frame's field is."""
-    for i, row in enumerate(values.tolist()):
+    """Refuse text in a float, int or bool field of `values`' dicts, and a float that is not whole in an `int` field."""
+    numbers = [(f, t) for f, t in schema if t in TYPED]
+    for i, row in enumerate(values.tolist() if numbers else ()):
         if isinstance(row, Mapping):
-            for f, t in schema:
+            for f, t in numbers:
                 if type(x := row.get(f)) is not t and x is not None:
                     _number(x, t, name, f, i, len(values))
 

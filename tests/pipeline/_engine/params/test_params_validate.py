@@ -290,9 +290,14 @@ def test_a_document_holding_decimals_has_a_key_that_follows_their_values():
 
 
 def test_a_document_holding_a_currency_has_a_key_that_follows_its_value():
-    from decikit.types import Currency
+    from decimal import Decimal as StdDecimal
+
+    from decikit.types import Currency, Decimal
 
     assert document_key({"rate": Currency("2.50")}) != document_key({"rate": Currency("3.50")})
+    assert document_key({"rate": Currency("2.50")}) == document_key({"rate": Currency("2.50")})
+    assert document_key({"rate": Currency("2.50")}) != document_key({"rate": Currency("2.50", units="ZAR")})
+    assert document_key({"rate": Decimal("2.50", 2)}) != document_key({"rate": StdDecimal("2.50")})
 
 
 def test_a_document_holding_a_date_or_a_numpy_number_has_a_key_that_follows_its_value():

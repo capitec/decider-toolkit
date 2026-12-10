@@ -4,6 +4,7 @@ from __future__ import annotations
 import polars as pl
 import pytest
 
+from decikit.pipeline._engine import Engine
 from decikit.pipeline.steps import flow
 from decikit.pipeline._engine.params import missing_as
 from decikit.exceptions import MissingInputError
@@ -23,8 +24,20 @@ def test_a_record_run_keeps_an_untyped_int_input_whole(bind):
         return customer_id % 100
 
     exe = bind(flow(bucket))
-    n = 12345678901234567
-    assert exe.run({"customer_id": n})["bucket"] == exe.run(pl.DataFrame({"customer_id": [n]}))["bucket"][0] == 67
+    for n, bucket_of_n in ((12345678901234567, 67), (-12345678901234567, 33)):
+        assert exe.run({"customer_id": n})["bucket"] == exe.run(pl.DataFrame({"customer_id": [n]}))["bucket"][0] == bucket_of_n
+
+
+@pytest.mark.parametrize("mode, rate", [("stepped", 0.015), ("fused", 0.025)])
+def test_an_untyped_record_number_of_another_type_reuses_the_kernel(mode, rate):
+    def fee(amount) -> float:
+        return amount * rate
+
+    exe = Engine.resolve(mode)().bind(flow(fee))
+    amounts = (100, 100.5, True, 7)
+    assert [exe.run({"amount": a})["fee"] for a in amounts] == [a * rate for a in amounts]
+    (unit,) = {id(u): u for u in exe.runner.units.values()}.values()
+    assert len(unit.fn.signatures) == 1
 
 
 def test_a_record_run_types_a_bool_input_as_bool(bind):
