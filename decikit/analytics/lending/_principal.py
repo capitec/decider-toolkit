@@ -65,9 +65,11 @@ def principal(
 
     Notes
     -----
-    The principal is rounded to `decimals`, and taken a cent lower where its own
-    instalment would come to more than `instalment`, so
-    `instalment(principal(x, ...), ...)` is never above `x`; it can be a cent below.
+    An instalment is a whole number of cents, so `instalment` is first rounded down
+    to `decimals`. The principal is rounded to `decimals`, and taken a cent lower
+    where its own instalment would come to more than that, so
+    `instalment(principal(x, ...), ...)` is never above `x`; it can be a cent below
+    `x` rounded down.
 
     Examples
     --------
@@ -78,6 +80,8 @@ def principal(
     """
     if instalment is None or math.isnan(instalment):
         return math.nan
+    rounded = round(instalment, decimals)
+    instalment = rounded if rounded <= instalment else round(rounded - 10.0 ** -decimals, decimals)
     periodic = ((1 + (annual_rate / 12 + insurance_rate)) ** 12) ** (1 / periods_per_year) - 1
     periods = round(term / 12 * periods_per_year, 1)
     fee = monthly_fee * 12 / periods_per_year
@@ -113,6 +117,9 @@ def _principal_expr(
     annual_rate, term = map(as_expr, (annual_rate, term))
     monthly_fee, insurance_rate, broken_period_days, capitalised_fee = (
         as_expr(e).fill_null(0.0) for e in (monthly_fee, insurance_rate, broken_period_days, capitalised_fee))
+    limit = instalment.cast(pl.Float64)
+    rounded = round_exact(limit, decimals)
+    instalment = pl.when(rounded <= limit).then(rounded).otherwise(round_exact(rounded - 10.0 ** -decimals, decimals))
     periodic = ((1 + (annual_rate / 12 + insurance_rate)) ** 12) ** (1 / periods_per_year) - 1
     periods = round_exact(term / 12 * periods_per_year, 1)
     fee = monthly_fee * 12 / periods_per_year
