@@ -1,9 +1,9 @@
-import re
 from collections.abc import Sequence
 
 import polars as pl
 
 from decikit._utils.function_dispatch import decikit_function
+from decikit.analytics._dates import offset_by
 from decikit.analytics._pandas import series_from_pandas
 from decikit.types.data_frame import PandasDataFrame, PandasSeries, PolarsDataFrame, PolarsSeries
 
@@ -148,20 +148,11 @@ def _labels(edges: list[int | float]) -> list[str]:
     return [first, *middle, last]
 
 
-def _target_date(window: str) -> pl.Expr:
-    """The date `window` after `__date`; a month-end stays a month-end for windows in months."""
-    date = pl.col("__date")
-    moved = date.dt.offset_by(window)
-    if re.fullmatch(r"\d+mo", window) is None:
-        return moved
-    return pl.when(date == date.dt.month_end()).then(moved.dt.month_end()).otherwise(moved)
-
-
 def _matrix(data: pl.LazyFrame, groups: list[str], edges: list[int | float], labels: list[str],
             window: str) -> pl.LazyFrame:
     band = pl.Enum(labels)
     paired = (
-        data.with_columns(__target_date=_target_date(window))
+        data.with_columns(__target_date=offset_by(pl.col("__date"), window))
         .join(
             data.select("__account", pl.col("__date").alias("__target_date"), pl.col("__arrears").alias("__to_arrears")),
             on=["__account", "__target_date"], how="inner",

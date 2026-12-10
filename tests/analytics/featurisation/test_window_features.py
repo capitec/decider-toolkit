@@ -46,11 +46,21 @@ def test_window_is_half_open_on_the_left(data):
     assert out["x_sum_2mo"].to_list() == [None, None, 5.0, 7.0, 9.0, None, None, 50.0, 70.0]
 
 
-def test_calendar_months_across_a_short_month():
-    d = pl.DataFrame({"date": [date(2024, 1, 31), date(2024, 2, 29), date(2024, 3, 31)], "x": [1.0, 2.0, 4.0]})
+def test_a_month_window_on_month_end_snapshots_holds_whole_months():
+    d = pl.DataFrame({
+        "date": [date(2024, 1, 31), date(2024, 2, 29), date(2024, 3, 31), date(2024, 4, 30)],
+        "x": [1.0, 10.0, 100.0, 1000.0],
+    })
+    out = window_features(d, [WindowFeature("x", "sum", "1mo"), WindowFeature("x", "sum", "3mo")], "date")
+    # 30 Apr less a month is 31 Mar, not 30 Mar; less three months is 31 Jan, the first observation.
+    assert out["x_sum_1mo"].to_list() == [None, 10.0, 100.0, 1000.0]
+    assert out["x_sum_3mo"].to_list() == [None, None, None, 1110.0]
+
+
+def test_a_month_window_from_a_mid_month_date_is_the_plain_offset():
+    d = pl.DataFrame({"date": [date(2024, 2, 29), date(2024, 3, 30)], "x": [1.0, 2.0]})
     out = window_features(d, [WindowFeature("x", "sum", "1mo")], "date")
-    # Feb 29 less a month is Jan 29, before the first observation (Jan 31): not covered.
-    assert out["x_sum_1mo"].to_list() == [None, None, 4.0]
+    assert out["x_sum_1mo"].to_list() == [None, 2.0]
 
 
 def test_all_history_is_cumulative_and_always_covered(data):
