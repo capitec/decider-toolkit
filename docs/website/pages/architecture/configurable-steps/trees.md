@@ -62,7 +62,7 @@ flowchart TD
 
 ### v3: nodes and edges
 
-The editor's format. `nodes` is a list of `{id, position, data}`; `edges` wire branch `sourceIndex` of `source` to `target`. `sourceIndex` may be one integer or a list, so one edge can carry several branches of a cases node. A branch with no edge selects the default output row. The root is the node no edge points at; if there are several, the first listed in `subtrees` wins, else the first in `nodes`. Only nodes reachable from the root are kept.
+The editor's format. `nodes` is a list of `{id, position, data}`; `edges` wire branch `sourceIndex` of `source` to `target`. `sourceIndex` may be one integer or a list, so one edge can carry several branches of a cases node. A branch with no edge selects the default output row; a branch wired to two targets, or one the node does not have (a leaf has none), is an error. The root is the node no edge points at; if there are several, the first listed in `subtrees` wins, else the first in `nodes`. Only nodes reachable from the root are kept.
 
 Two leniencies come from how the editor behaves. An edge whose `source` is not a node is dropped (deleting a node in the editor can leave its outgoing edges behind), while an edge to an unknown `target` is still an error. And the editor saves trees with `type: "ui-tree"`, accepted alongside `"v3-tree"`.
 
