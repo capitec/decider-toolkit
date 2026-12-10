@@ -326,3 +326,25 @@ def test_a_run_takes_a_date_or_a_numpy_number_that_validate_accepts():
     assert pipeline.parameters().validate(doc).errors == ()
     assert pipeline.compile("interpreted").run({"x": 2.0}, params=doc)["days"] == 730
 
+
+
+# --- values beyond int64 -------------------------------------------------------
+
+
+def _amount_node(policy):
+    from decikit.types import Decimal
+
+    def fee(x: float, amount: Decimal[18, 2] = param(Decimal("1.00", 2), on_invalid=policy)) -> float:
+        return x
+
+    return node_for("fee", fee)
+
+
+def test_a_decimal_param_beyond_int64_is_invalid_and_on_invalid_applies():
+    big = {"fee": {"amount": "123456789012345678.5"}}
+    error = validate_node(_amount_node("error"), big)
+    assert error.errors == ("fee: param 'amount': Value error, doesn't fit a Decimal's int64 at scale 2 "
+                            "(got '123456789012345678.5')",)
+    with pytest.raises(ParamsError):
+        error.check()
+    assert validate_node(_amount_node("default"), big).bundle.amount == 100
