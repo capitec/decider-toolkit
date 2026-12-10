@@ -184,7 +184,7 @@ class SteppedRunner(InterpretedRunner):
                     # A boxed number (a `missing_as` fill, an input absent from the frame): just cast it.
                     if mask is not None:
                         x = np.where(mask, x, 0)
-                    x = x.astype(build)
+                    x = x.astype(build) if build is not None else _own_number(x, mask)
                 elif _fills(decl, mask, kind):
                     # The fill belongs in the strings: a span or a code cannot be filled afterwards,
                     # and the fill is this reader's, not the shared representation's.
@@ -286,7 +286,7 @@ def _boxed(decl: Input, row: bool, path: str, kernel: bool = False,
         return ("rows", schema), lambda values, source, alive: build_rows(values, schema, source, alive)
     annotation = base_annotation(decl.annotation)
     if annotation not in (str, bytes):
-        return None, numpy_dtype(annotation)
+        return None, None if annotation is Any else numpy_dtype(annotation)
     kind = representation_for(decl.annotation, row=row)
     if kind is Representation.RAW_BYTES:
         # The same key interpreted uses, so both share one built representation.
@@ -300,6 +300,13 @@ def _boxed(decl: Input, row: bool, path: str, kernel: bool = False,
     # A step reading semantic strings runs one compiled call per row, which takes the Python
     # values as they are: numba types them as its own unicode.
     return kind, lambda values, source, alive: values
+
+
+def _own_number(x: np.ndarray, mask: np.ndarray | None) -> np.ndarray:
+    # An untyped number keeps the type it has, as a frame column of it does; with a null it is a float.
+    if mask is None and (y := np.array(x.tolist())).dtype.kind in "biuf":
+        return y
+    return x.astype(np.float64)
 
 
 def _declared(annotation: Any, row: bool) -> bool:
