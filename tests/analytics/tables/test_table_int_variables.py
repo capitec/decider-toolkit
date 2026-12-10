@@ -45,6 +45,19 @@ def test_an_undeclared_table_still_conflates_ids_above_2_53(run):
     assert out["pts"].to_list() == [2, 2]
 
 
+@pytest.mark.parametrize("op", ["eq", "in", "between"])
+def test_an_undeclared_table_compares_an_id_float64_rounds_alike_in_every_mode(run, op):
+    odd = 2**53 + 1  # float64 rounds it to 2**53
+    if op == "between":
+        table = DecisionTableConfig(name="from", columns={"lo": "Int64", "pts": "Int64"}, rows=[{"lo": odd, "pts": 1}],
+                                    expression={"type": "between", "variable": "code", "lower_bound_column": "lo"},
+                                    outputs=["pts"], default=[0])
+    else:
+        table = by_code([{"code": odd, "codes": [odd], "pts": 1}], op=op, declare=False)
+    out = run(table, pl.DataFrame({"code": [odd, 2**53, 2**53 - 2]}))
+    assert out["pts"].to_list() == [1, 1, 0]
+
+
 def test_a_declared_int_variable_shares_an_int_column_with_a_step(run):
     @step(output="doubled")
     def double(code: int) -> int:
