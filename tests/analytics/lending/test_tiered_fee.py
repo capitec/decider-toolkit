@@ -90,3 +90,10 @@ test.add_test(
                           cap={"cap": [None, 0.0]}),
     expected={"amount": [565.0, 0.0]},
 )
+
+
+@pytest.mark.parametrize("argument", ["amount", "bracket", "first_rate", "excess_rate"])
+def test_a_nan_input_gives_nan_in_a_column_as_in_a_number(argument):
+    values = {"amount": 5000.0, "bracket": 1000.0, "first_rate": 0.165, "excess_rate": 0.1, argument: math.nan}
+    assert math.isnan(tiered_fee(**values, cap=1050.0))
+    assert tiered_fee(**{k: pl.Series(k, [v]) for k, v in values.items()}, cap=1050.0).is_nan().to_list() == [True]

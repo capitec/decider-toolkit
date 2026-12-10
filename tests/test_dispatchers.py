@@ -11,7 +11,7 @@ from decikit._utils.function_dispatch import CompileProperties, Dispatcher, deci
 from decikit.analytics._managers import BoundFunction
 from decikit.analytics.scoring import points
 from decikit.pipeline.steps.scorecard import PointsStep
-from decikit.pipeline._engine.params import input, param
+from decikit.pipeline._engine.params import input, missing_as, param
 from decikit.pipeline.ir import to_ir
 from decikit.pipeline.steps._function import FunctionStep, step
 from decikit.types.bins import ScoredBin, ScoredBins
@@ -102,6 +102,16 @@ def test_bound_function_wires_inputs():
 
     assert type(s) is BoundFunction
     assert out["margin"].to_list() == [6.0, -1.0]
+
+
+def test_bound_function_reads_a_missing_as_argument_from_its_column():
+    @decikit_function(bind=BoundFunction.bind)
+    def net(price: float, discount: float = missing_as(0.0)) -> float:
+        return price - discount
+
+    out = net.bind().run(pl.DataFrame({"price": [10.0, 10.0], "discount": [3.0, None]}))
+
+    assert out["net"].to_list() == [7.0, 10.0]
 
 
 def test_points_binds_to_a_points_step():

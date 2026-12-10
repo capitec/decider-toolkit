@@ -340,7 +340,7 @@ What was built differently from the plan above, and why:
 - **selection:** shared helpers live in `selection/_screen.py`.
 - **featurisation:** a `WindowFeature` without a window looks back `36500d` (all history).
 - **target:**
-  - In `transition_matrix`, a month-end date is moved to the month-end of the target month for `"mo"` windows, so 29 Feb + 1mo matches 31 Mar.
+  - In `transition_matrix`, a month-end date is moved to the month-end of the target month for `"mo"`, `"q"` and `"y"` windows, so 29 Feb + 1mo matches 31 Mar.
   - Band labels are `0`, `1-30`, `31-60`, `61-90`, `91+` for edges `[0, 30, 60, 90]`.
   - In `roll_rate_table`, a band with no accounts has null rates (cc gave 0), and the threshold is `>=`.
   - In `target_default`'s monthly mode, "in default at t" means the month-end flag.
