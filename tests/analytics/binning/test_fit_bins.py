@@ -108,6 +108,15 @@ def test_a_nan_negative_or_infinite_weight_is_refused(bad):
         fit_bins(pl.Series("x", [1.0, 2.0, 3.0]), method=QuantileBinning(2), weight=pl.Series([bad, 1.0, 1.0]))
 
 
+@pytest.mark.parametrize("method", [QuantileBinning(2), ManualBinning([2.0]), OptimalBinning()])
+@pytest.mark.parametrize("bad", [math.nan, None, -1.0, math.inf])
+def test_every_method_refuses_a_missing_nan_negative_or_infinite_weight(method, bad):
+    feature, target = pl.Series("x", [None, 1.0, 2.0, 3.0, 4.0]), pl.Series("bad", [0, 1, 0, 1, 0])
+
+    with pytest.raises(ValueError, match="weight must be finite and not negative"):
+        fit_bins(feature, target, method, weight=pl.Series([bad, 1.0, 1.0, 1.0, 1.0], dtype=pl.Float64))
+
+
 def test_pandas_input():
     bins = fit_bins(DATA["age"].to_pandas(), DATA["default"].to_pandas(), QuantileBinning(4))
 
