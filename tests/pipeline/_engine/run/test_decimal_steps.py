@@ -236,6 +236,29 @@ def test_an_untyped_argument_reading_a_decimal_gets_the_amount_not_its_stored_in
     assert out["half"].to_list() == [0.75, 3.5]
 
 
+def _half(amount) -> float:
+    return float(amount) / 2
+
+
+@allow_fallback
+def _half_in_python(amount) -> float:
+    return float(str(amount)) / 2
+
+
+@pytest.mark.parametrize("untyped", [_half, _half_in_python])
+@pytest.mark.parametrize("untyped_first", [True, False])
+def test_an_untyped_reader_of_a_decimal_input_column_gets_the_amount_before_or_after_a_typed_one(untyped,
+                                                                                               untyped_first):
+    def whole(amount: Currency) -> float:
+        return float(amount)
+
+    half = step(untyped, output="half")
+    frame = pl.DataFrame({"amount": [D("3.25"), D("7")]}, schema={"amount": pl.Decimal(19, 4)})
+    out = assert_equivalent(flow(*((half, whole) if untyped_first else (whole, half)), name="p"), frame)
+    assert out["half"].to_list() == [1.625, 3.5]
+    assert out["whole"].to_list() == [3.25, 7.0]
+
+
 # ---- annotations
 
 def test_a_decimal_annotation_needs_a_precision_and_scale_and_at_most_nineteen_digits():
