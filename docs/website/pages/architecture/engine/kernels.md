@@ -127,6 +127,12 @@ divisor before dividing (the LLVM listing on [compilation](compile.md) shows the
 interpreted runner and the Python fallback pass each column through `.tolist()`, so a step sees a
 Python `float`; a numpy scalar would warn and return `inf`.
 
+Other float math that CPython refuses is not tested: `math.log(0.0)`, `math.sqrt(-1.0)`,
+`math.exp(1000.0)` and `0.0 ** -2` keep libm's `-inf`, `nan` or `inf` in a kernel, where interpreted
+mode raises (`design_decisions/known-limitations.md`). A check on every such call measured no
+single-record cost but 18 to 23% more time on a two-million-row frame of a float-heavy step, and it
+would turn a value some formulas rely on (`exp` overflowing in a logistic) into an error.
+
 ## Integers
 
 An `int` is an int64 in every mode, and a kernel wraps on overflow without an error, except in
