@@ -316,7 +316,8 @@ class attribute `loud` is set. `FusedRunner` sets it; `SteppedRunner`, which exi
 does not.
 
 A kernel can still be refused at its first launch, on a value numba only meets then (a `dict` param, or a step it
-compiles only at that launch, such as one with a table param); it then runs each of its calls in Python. `_build`
+compiles only at that launch, such as one with a table param); `_run` then runs each of its calls as a Python
+`Fallback`, reading its inputs and params as a build-time fallback does. `_build`
 installs `on_split` on every kernel: the kernel calls it before it splits, and it reports the split through
 `_report` (reason `split at launch: <numba error>`) and republishes the snapshot with the new `fallbacks` under the
 lock, once per kernel. Under `strict=True` it raises and the kernel stays whole, so every later launch is refused

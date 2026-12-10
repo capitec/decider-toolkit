@@ -417,7 +417,7 @@ Python-driven path of stepped mode, which gives the same answers:
 
 - every call inside (condition, arms, body, nested branches and loops) is a scalar call that
   `compile_call` compiles, and none is in the runner's forced-Python set;
-- no call inside has a nullable output;
+- no call inside has a nullable or `Columnar[...]` output;
 - every merged or carried name is `float`, `int`, `bool` or a `Struct[Item]`, with one dtype across
   the arms or the carry's versions;
 - nothing made inside, other than what the branch merges or the loop carries, is a pipeline output;

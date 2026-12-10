@@ -7,6 +7,7 @@ from decikit.pipeline._engine.compile.njit import compile_call
 from decikit.pipeline._engine.compile.outputs import output_dtype
 from decikit.pipeline._engine.compile.units import Kernel, Layout
 from decikit.pipeline._engine.ir.decls import NullPolicy, base_annotation, is_typed, nullable
+from decikit.pipeline._engine.types import columnar_item
 from decikit.pipeline._engine.wiring.plan import (Branch, Call, Loop, NodeVersion, Plan, Resolved, ScatterGather,
                                                   Sequence, children)
 from decikit.types.nested import struct_item
@@ -43,8 +44,9 @@ def compile_packed(plan: Plan, lazy: bool = False, python: Collection[int] = ())
     """Every branch and loop that runs as one kernel, by path.
 
     One packs when every call in it (condition, arms, body, nested branches
-    and loops) is a scalar or row (tree, table) call numba compiles, with no nullable output, and
-    none of them is in `python` (call ids that must run in Python);
+    and loops) is a scalar or row (tree, table) call numba compiles, with no
+    nullable or `Columnar[...]` output, and none of them is in `python` (call
+    ids that must run in Python);
     every merged or carried name is a `float`, `int` or `bool` of one dtype
     throughout; and nothing made inside it but what it merges or carries is
     a pipeline output. With `lazy` params validation, a call that may not
@@ -107,7 +109,11 @@ def _pack(top: Branch | Loop, outputs: set[int], lazy: bool, python: Collection[
         raise _Unpackable
     compiled = {}
     for c in calls:
-        if c.node.kind not in ("scalar", "row") or any(nullable(o.annotation) for o in c.node.outputs):
+        # A `Columnar[...]` output lands in a sink the pack has no slot for, and a reader in the same arm
+        # would get the item count the wrapper returns instead of the rows.
+        if c.node.kind not in ("scalar", "row") or any(
+                nullable(o.annotation) or columnar_item(base_annotation(o.annotation)) is not None
+                for o in c.node.outputs):
             raise _Unpackable
         key, fn, reason, _ = compile_call(c.node)
         if reason is not None:

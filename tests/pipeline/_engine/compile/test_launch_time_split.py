@@ -10,11 +10,13 @@ import polars as pl
 import pytest
 from numba.core.errors import TypingError
 
+from decikit.pipeline import param
 from decikit.pipeline.steps import allow_fallback, flow
 from decikit.pipeline._engine import Engine, FusedEngine, InterpretedEngine, SteppedEngine
 from decikit.pipeline._engine.compile import Fallback, Kernel
 from decikit.exceptions import EngineError, FallbackWarning
 from decikit.lab.testing import assert_equivalent
+from decikit.types import Text
 
 
 class Offer(TypedDict):
@@ -185,3 +187,19 @@ def test_a_strict_refusal_is_the_top_level_strict_compile_error():
         FusedEngine(strict_compile=True).bind(flow(offer, name="p")).run(FRAME)
     assert issubclass(StrictCompileError, EngineError)
     assert "StrictCompileError" in decikit.__all__ and "StrictCompileError" in decikit.exceptions.__all__
+
+
+def is_named(employer: Text, name: str = param("GOV"), table: dict = param({"k": 1.0})) -> bool:
+    return employer == name and len(employer) == 3
+
+
+@pytest.mark.filterwarnings("ignore::decikit.exceptions.FallbackWarning")
+@pytest.mark.parametrize("mode", ["interpreted", "stepped", "fused"])
+def test_a_step_split_at_launch_reads_text_and_str_params_as_a_python_step_does(mode):
+    exe = Engine.resolve(mode)().bind(flow(is_named, half, name="p"))
+    for _ in range(2):
+        assert exe.run(pl.DataFrame({"employer": ["GOV", "private"], "x": [1.0, 4.0]}))["is_named"].to_list() == [
+            True, False]
+        assert exe.run({"employer": "GOV", "x": 1.0})["is_named"] is True
+    if mode != "interpreted":
+        assert exe.fallbacks()["p/is_named"].startswith("split at launch: ")

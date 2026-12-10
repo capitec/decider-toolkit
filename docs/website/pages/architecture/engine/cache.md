@@ -294,8 +294,10 @@ EngineError : loan/uses_regex runs in Python, row by row:
 
 Each call of a kernel compiled alone, but a kernel can still fail as a whole when it is launched:
 a value numba only meets then (a param it cannot type, for instance) makes the kernel's own
-compile fail. `Kernel.run` catches `FALLBACK_ERRORS` on that launch, replaces itself with one
-`Fallback` per call for the rest of its life, and reruns. The split is reported like a build-time
+compile fail. `Kernel.run` catches `FALLBACK_ERRORS` on that launch, keeps one `Fallback` per call
+in `split` for the rest of its life, and returns without storing anything; the runner then runs
+those fallbacks as it runs a build-time one, on the values a Python step reads (a `Text` input as
+`Text`, a `str` param as `str`). The split is reported like a build-time
 fallback, through the `on_split` callback the runner installs: listed in `fallbacks()` as
 `split at launch: <error>`, warned about in fused mode, refused under `strict_compile`. A step
 returning a `dict`, a TypedDict, a `list`, a `tuple`, a `set` or an array never reaches a kernel:

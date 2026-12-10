@@ -12,6 +12,7 @@ from decikit.pipeline._engine.boundary.whole import check_series, int64_array
 from decikit.exceptions import MissingInputError
 from decikit.pipeline._engine.compile.declared import check_output
 from decikit.pipeline._engine.compile.rows import build_rows, rows_needs_no_fill
+from decikit.pipeline._engine.compile.structs import whole_ints
 from decikit.pipeline._engine.ir.decls import Input, NullPolicy, base_annotation, stored_fill
 from decikit.pipeline._engine.params.validate import _local_view
 from decikit.pipeline._engine.run.params import RunParams
@@ -23,6 +24,7 @@ from decikit.pipeline._engine.trace.sink import ByRecord
 from decikit.pipeline._engine.types import (Representation, columnar_item, decimal_boxer, decimal_scale, item_schema,
                                    raw_values, representation_for)
 from decikit.pipeline._engine.wiring.plan import Branch, Call, Loop, Plan, Resolved, ScatterGather, Sequence, NodeVersion
+from decikit.types.nested import struct_item
 
 # Below this many exploded elements the polars explode+gather (about ten lazy collects, each with
 # Python/Rust round-trip overhead) costs more than the per-element Python loop it replaces.
@@ -362,6 +364,8 @@ def _argument(state: State, version: NodeVersion, decl: Input, rows: np.ndarray 
             schema = item_schema(item)
             values = state.representation(version, ("rows", schema),
                                           lambda v, s, a: build_rows(v, schema, s, a))
+        elif (struct := struct_item(decl.annotation)) is not None:
+            whole_ints(item_schema(struct), values, decl.name)
         elif base_annotation(decl.annotation) in (str, bytes):
             # Never the row-only span/code shape here: interpreted trees keep real str/bytes values.
             kind = representation_for(decl.annotation, row=False)

@@ -92,7 +92,7 @@ def test_a_kernel_that_fails_at_run_time_falls_back_to_the_per_row_dispatcher():
 
     unit.fn = boom
     assert exe.run(FRAME)["bundle_total"].to_list() == [5.0, 5.0, 0.0]
-    assert unit._python, "expected the kernel to have fallen back to one call per row"
+    assert unit.split, "expected the kernel to have fallen back to one call per row"
 
 
 def test_rows_runs_compiled_not_interpreted(mode="stepped"):
