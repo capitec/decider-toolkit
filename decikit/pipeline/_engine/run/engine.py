@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import decimal
 import json
 import threading
 import warnings
@@ -21,7 +22,7 @@ from decikit.pipeline._engine.run.runners.stepped import SteppedRunner
 from decikit.pipeline._engine.ir.decls import ParamDecl, base_annotation
 from decikit.pipeline._engine.run.zones import row_steps_only
 from decikit.pipeline._engine.run.state import State, declared_dtype, dtype_of, load_record, record_value
-from decikit.pipeline._engine.types import decimal_boxer, decimal_info
+from decikit.pipeline._engine.types import decimal_boxer, decimal_info, to_raw_input
 from decikit.pipeline._engine.wiring import Plan
 from decikit.pipeline._engine.wiring.plan import NodeVersion, ScatterGather, walk
 from decikit.exceptions import EngineError, MissingInputError
@@ -197,10 +198,20 @@ class Executable:
     def _run_record(self, record: Mapping[str, Any], params: Mapping[str, Any] | None = None,
                     trace=None) -> dict[str, Any]:
         if not self._record_path:
-            state, run = self.prepare(pl.DataFrame([dict(record)]), params, n=1)
+            # A money input reads as `load_record` reads it, into a column of its declared scale.
+            row = dict(record)
+            money = {k: t for k in row if isinstance(t := self._declared.get(k), pl.Decimal)}
+            for k, t in money.items():
+                if row[k] is not None:
+                    row[k] = decimal.Decimal(to_raw_input(row[k], t.scale)).scaleb(-t.scale)
+            state, run = self.prepare(pl.DataFrame([row], schema_overrides=money), params, n=1)
             self._iterate(state, run, trace)
             # A record keeps its items as built, not the declared shape a frame gives them.
-            return self._output(state, typed=False).row(0, named=True)
+            out = self._output(state, typed=False).row(0, named=True)
+            for k, v in self._results:
+                if k in self._boxers and out[k] is not None:
+                    out[k] = self._boxers[k](state.read(v)[0].tolist()[0])
+            return out | {k: record[k] for k in money if k in out}
         # A pipeline without frame steps never needs a frame: the record goes
         # straight into one-row arrays and the result straight into a dict.
         self._check_columns(record.keys())

@@ -8,7 +8,7 @@ import pytest
 from numba.core import types
 
 from decikit.pipeline._engine.run import Engine, FusedEngine, InterpretedEngine, SteppedEngine
-from decikit.pipeline.steps import allow_fallback, branch, flow, loop, step
+from decikit.pipeline.steps import allow_fallback, branch, flow, frame_step, loop, step
 from decikit.pipeline._engine.params import missing_as, param
 from decikit.pipeline._engine.compile import default_bundle
 from decikit.types.decimal._numba import DecimalType
@@ -60,12 +60,19 @@ def test_a_decimal_step_compiles_with_no_fallback(mode):
 
 # ---- run() on a record takes anything the construction rules take, and gives back Decimal or Currency
 
+def tag(df):
+    return df.with_columns(pl.lit(1).alias("t"))
+
+
 @pytest.mark.parametrize("mode", MODES)
 @pytest.mark.parametrize("value", [Currency("2000.5"), Decimal("2000.5000"), D("2000.5"), 2000.5, "2000.5", Decimal("2000.5", units="$")])
-def test_a_record_run_accepts_every_way_to_write_an_amount(mode, value):
-    out = Engine.resolve(mode)().bind(flow(instalment)).run({"principal": value})
+@pytest.mark.parametrize("before", [(), (frame_step(tag, reads=[], writes={"t": pl.Int32}),)],
+                         ids=["row steps", "with a frame step"])
+def test_a_record_run_accepts_every_way_to_write_an_amount(mode, value, before):
+    out = Engine.resolve(mode)().bind(flow(*before, instalment)).run({"principal": value})
     assert out["instalment"] == Currency("7.09") and type(out["instalment"]) is Currency
     assert out["instalment"].units == "R" and repr(out["instalment"]) == "R 7.0900"
+    assert out["principal"] is value
 
 
 def test_a_record_run_rounds_an_input_to_the_declared_scale_half_even():
