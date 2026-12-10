@@ -38,8 +38,8 @@ def resolve(ir: Any) -> Plan:
     existing one but not it, a drop of a value only used internally, a
     `name@path` whose path produces no such name, a `modifies` name no arm
     writes, a `carries` name the loop body never writes, and branch arms (or
-    a loop's starting value and body) writing one name at different types or
-    Decimal scales.
+    a loop's starting value and body) writing or emitting one name at
+    different types or Decimal scales.
 
     Examples
     --------
@@ -93,10 +93,10 @@ class _Resolver:
         # Input column -> (first typed reader, its type), so every reader agrees on the column's type.
         self.input_types: dict[str, tuple[str, Any]] = {}
 
-    def new(self, name: str, producer: str | None, annotation: Any) -> NodeVersion:
+    def new(self, name: str, producer: str | None, annotation: Any, chain: bool = True) -> NodeVersion:
         v = NodeVersion(len(self.versions), name, producer, annotation)
         self.versions.append(v)
-        if producer is not None:
+        if producer is not None and chain:
             self.chains.setdefault(name, []).append(v)
         return v
 
@@ -262,8 +262,10 @@ class _Resolver:
         cond = scope.child()
         condition = self.call(node.condition, cond)
         arm_scopes = [cond.child() for _ in node.arms]
-        arms = tuple(self.walk(arm, s) for arm, s in zip(node.arms, arm_scopes))
-        merges = []
+        outer, emits, arms, merges = self.emitted, [{} for _ in node.arms], [], []
+        for arm, s, self.emitted in zip(node.arms, arm_scopes, emits):
+            arms.append(self.walk(arm, s))
+        self.emitted = outer
         for name, kept in zip(node.modifies, node.prior or node.modifies):
             finals = tuple(self.final(name, s, path) for s in arm_scopes)
             written = [v for v in finals if v is not None]
@@ -279,7 +281,18 @@ class _Resolver:
         self.closed[path] = f"branch {path}, which passes on only modifies={list(node.modifies)}"
         for m in merges:
             scope.names[m.version.name] = m.version
-        return Branch(node, condition, arms, tuple(merges))
+        for key in dict.fromkeys(k for e in emits for k in e):
+            sources = tuple(e.get(key) for e in emits)
+            versions = list(dict.fromkeys(v for v in sources if v is not None))
+            if len(versions) > 1 and key not in node.modifies:
+                name, kind = key.partition("@")[0], versions[0].annotation
+                _same_kind(f"branch {path}: the arms", name, versions)
+                # Each row outputs its own arm's version, or, where its arm emits none, one nothing writes: null.
+                null = self.new(name, path, kind, chain=False) if None in sources else None
+                versions.append(self.new(name, path, kind, chain=False))
+                merges.append(Merge(versions[-1], null, sources))
+            outer[key] = versions[-1]
+        return Branch(node, condition, tuple(arms), tuple(merges))
 
     def loop(self, node: LoopNode, scope: _Scope) -> Loop:
         path = node.origin.path
@@ -340,7 +353,8 @@ class _Resolver:
             v = self.new(name, path, annotation)
             fields.append((name, v))
             inner.names[name] = v
-        body = self.walk(node.each, inner)
+        outer, self.emitted = self.emitted, {}   # an item's emits are its fields, gathered anyway
+        body, self.emitted = self.walk(node.each, inner), outer
         new_fields = tuple(v for v in inner.names.values()
                            if v.producer is not None and v.producer.startswith(path + "/"))
         out = self.write(node.output, list[dict], path, scope)
@@ -421,7 +435,6 @@ class _Resolver:
             {name: tuple(chain) for name, chain in self.chains.items()},
             tuple(n for n, v in self.emitted.items() if v.producer is None and v.id not in self.read and n in outputs),
         )
-
 
 
 def _check_item_fields(node: CallNode, path: str) -> None:

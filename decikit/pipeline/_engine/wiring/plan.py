@@ -69,11 +69,12 @@ class Sequence:
 
 @dataclass(frozen=True, slots=True, eq=False)
 class Merge:
-    """How a branch combines one `modifies` name.
+    """How a branch combines one `modifies` name, or one name its arms emit in different versions.
 
     On each row, `version` takes the value of the taken arm's `arms[k]`, or
     `prior` when that arm leaves the name alone (`arms[k] is None`). `prior`
-    is `None` only when every arm writes the name.
+    is `None` only when every arm writes the name. For an emitted name it is
+    a version nothing writes (null), and neither it nor `version` is in `chains`.
     """
 
     version: NodeVersion
@@ -83,7 +84,7 @@ class Merge:
 
 @dataclass(frozen=True, slots=True, eq=False)
 class Branch:
-    """A `BranchNode` resolved: its condition, its arms and one `Merge` per `modifies` name."""
+    """A `BranchNode` resolved: its condition, its arms, one `Merge` per `modifies` name, then any emitted ones."""
 
     node: BranchNode
     condition: Call

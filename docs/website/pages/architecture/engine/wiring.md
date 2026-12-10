@@ -79,7 +79,10 @@ runner never inspects annotations per call.
 `Sequence(node, children)` keeps the IR's shape. `Branch(node, condition, arms, merges)` holds one
 `Merge(version, prior, arms)` per `modifies` name: on each row, `version` takes the taken arm's `arms[k]`, or
 `prior` when that arm leaves the name alone (`arms[k] is None`). `prior` is `None` only when every arm writes the
-name, so a name every arm writes need not exist before the branch.
+name, so a name every arm writes need not exist before the branch. A name two or more arms emit (`.emit("name")` on
+the arm's own flow, as every scorecard does) gets a `Merge` too, after the `modifies` ones: each row takes its own
+arm's emitted version, and an arm that emits none gives `prior`, a version nothing writes, so null. That merged
+version is the output column; it is not in `chains` and not in sight after the branch.
 
 `Loop(node, condition, body, carries)` holds one `Carry(version, initial, last)` per carried name. `version` starts
 as `initial`, is what the condition and the body read on every iteration, is set from `last` at the end of each
@@ -129,13 +132,14 @@ For each node the walk does this:
   path. A frame step with unknown outputs clears the scope and becomes the barrier.
 - A `SequenceNode` walks its children in the same scope, then records its `emits` and `drops`.
 - A `BranchNode` runs the condition in a child scope, each arm in a child of that, then makes one merged version per
-  `modifies` name and puts only those back in the parent scope. The condition's output is for routing and is not
-  visible after the branch.
+  `modifies` name and puts only those back in the parent scope, then one per name its arms emit in different
+  versions. The condition's output is for routing and is not visible after the branch.
 - A `LoopNode` looks up each carry's initial version, makes the carried version, walks the condition and body in a
   child scope where the carry names point at the carried versions, and takes each carry's `last` version from what
   the body left. The carried version is moved to the end of its chain, after the body's versions.
 - A `ScatterGatherNode` reads its list column (as `list[dict]`), makes a synthetic version for each name the body
-  reads but never writes (the item's fields), walks the body in a child scope, and writes its output.
+  reads but never writes (the item's fields), walks the body in a child scope, and writes its output. An emit
+  inside the body adds no output column: what the body writes is gathered into each item anyway.
 
 After the walk, `finish` builds the outputs and checks the drops.
 

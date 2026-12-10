@@ -34,8 +34,12 @@ class SequentialStep(DataclassStep):
         `path` relative to this flow (`cap_by_income`) or absolute as in
         `step_map`, run reports and the params document
         (`term/cap_by_income`); `name@*` every version. Values written inside
-        a branch arm or by its condition are emitted by path. A name no step
-        writes is an input column, and a run without it is a `MissingInputError`.
+        a branch arm or by its condition are emitted by path, or by name from
+        the arm's own flow: arms emitting one name give one column, where each
+        row has its own arm's value, or null if its arm emits none. Inside an
+        `each` item an emit adds nothing: the item's outputs are its fields. A
+        name no step writes is an input column, and a run without it is a
+        `MissingInputError`.
 
         Examples
         --------

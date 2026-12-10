@@ -90,7 +90,10 @@ def branch(condition: Any, *arms: Any, modifies: Sequence[str], name: str, id: s
         value on rows whose arm doesn't write them. Anything else an arm
         (or the condition) writes stays inside the branch: reading it
         after the branch, or emitting it by bare name, is an error, but
-        `.emit("name@path")` on the enclosing flow still outputs it.
+        `.emit("name@path")` on the enclosing flow still outputs it. An
+        arm's own `.emit("name")` outputs it too (each scorecard's points
+        in a branch of segment scorecards): each row takes the value of the
+        arm it took, or null if that arm emits no such name.
     null_handling : str
         what a null condition (a condition step returning `None`) does:
         `"error"` (the default) raises `ValueError` naming the branch;
