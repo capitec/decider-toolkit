@@ -110,8 +110,10 @@ column. The resolver treats one with unknown outputs as a barrier ([wiring](wiri
 `BranchNode.condition` is always a `CallNode`. A `bool` result picks arm 0 for `True` and arm 1 for `False`; an
 `int` picks the arm by index. `null_arm` is the arm a null condition takes (`branch(null_handling=...)`), or
 `None` to raise. `modifies` lists the names that leave the branch: everything else an arm writes stays
-inside it. `LoopNode.carries` plays the same part for a loop, and `max_iterations` bounds it per row. `initial` names
-the values the carries start from when a relabel reads them under other names; empty means the carries' own names.
+inside it. `LoopNode.carries` plays the same part for a loop, and `max_iterations` bounds it per row.
+`BranchNode.prior` names the values a row keeps when its arm leaves a modified name alone, and `LoopNode.initial` the
+values the carries start from; a relabel may make them differ from `modifies` and `carries`, and empty means the same
+names.
 
 `SequenceNode` carries three name lists besides its children. `emits` and `drops` are `name` or `name@path`
 specs that change what reaches the output. `inputs` declares names that are input columns on purpose, which turns

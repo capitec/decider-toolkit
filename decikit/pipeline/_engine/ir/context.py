@@ -307,12 +307,15 @@ def _relabel(node: IRNode, reads: dict, writes: dict, produced: set) -> IRNode:
         return replace(node, children_=children, emits=emits, drops=drops)
     if isinstance(node, BranchNode):
         condition = _relabel(node.condition, reads, writes, produced)
+        # A row whose arm leaves a modified name alone keeps the value from before the branch.
+        prior = tuple(read(m) for m in node.prior or node.modifies)
         before, arms = set(produced), []
         for arm in node.arms:
             seen = set(before)
             arms.append(_relabel(arm, reads, writes, seen))
             produced |= seen
-        return replace(node, condition=condition, arms=tuple(arms), modifies=tuple(writes.get(m, m) for m in node.modifies))
+        return replace(node, condition=condition, arms=tuple(arms), modifies=tuple(writes.get(m, m) for m in node.modifies),
+                       prior=prior)
     if isinstance(node, LoopNode):
         # A carry starts from a value read from outside; inside the loop and after it, it is the loop's own write.
         initial = tuple(read(c) for c in node.initial or node.carries)

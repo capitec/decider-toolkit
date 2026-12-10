@@ -446,8 +446,9 @@ WiringError: total.relabel(reads={'nn': 'm'}): it reads no 'nn'; it reads ['n'].
 At lowering time, `IRContext.build` calls `to_ir` and then `_relabel` over the result. A name read before the step
 produced it comes from outside, so `reads` applies; a name read after one of the step's own writes follows `writes`.
 Inputs keep their `arg`. Branch arms are relabelled independently and loops carry their renamed `carries`. A carry's
-starting value is a read like any other, so `reads` can give it another name than the carry; `LoopNode.initial`
-holds it. For a frame
+starting value, and the value a branch row keeps when its arm leaves a `modifies` name alone, are reads like any
+other, so `reads` can give them other names than the carry or the modified name; `LoopNode.initial` and
+`BranchNode.prior` hold them. For a frame
 step with both `reads=` and `writes=` declared, the function is wrapped to copy the renamed columns in and out:
 
 ```text

@@ -264,12 +264,14 @@ class _Resolver:
         arm_scopes = [cond.child() for _ in node.arms]
         arms = tuple(self.walk(arm, s) for arm, s in zip(node.arms, arm_scopes))
         merges = []
-        for name in node.modifies:
+        for name, kept in zip(node.modifies, node.prior or node.modifies):
             finals = tuple(self.final(name, s, path) for s in arm_scopes)
             written = [v for v in finals if v is not None]
             if not written:
                 raise WiringError(f"branch {path}: modifies {name!r}, but no arm writes it")
-            prior = self.lookup(name, cond, path) if None in finals else None
+            # A relabelled kept value is the modified name under another name, so an input column has its type.
+            self.annotations.setdefault(kept, self.annotations.get(name))
+            prior = self.lookup(kept, cond, path) if None in finals else None
             _same_kind(f"branch {path}: the arms", name, (*written, *([prior] if prior else ())))
             merges.append(Merge(self.new(name, path, written[0].annotation), prior, finals))
         for s in (cond, *arm_scopes):

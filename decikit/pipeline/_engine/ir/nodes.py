@@ -113,6 +113,8 @@ class BranchNode(IRNode):
     """Runs the arm `condition` picks per row: a bool picks arm 0 (true) or 1, an int picks by index.
 
     `null_arm` is the arm a null condition picks; None makes a null an error.
+    A row whose arm leaves a `modifies` name alone keeps the value of its
+    `prior` name, which a relabel may make differ; empty means `modifies`.
     """
 
     origin: Origin
@@ -120,6 +122,7 @@ class BranchNode(IRNode):
     arms: tuple[IRNode, ...]
     modifies: tuple[str, ...]
     null_arm: int | None = None
+    prior: tuple[str, ...] = ()
 
     def children(self) -> tuple[IRNode, ...]:
         return (self.condition, *self.arms)

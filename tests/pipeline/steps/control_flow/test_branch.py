@@ -387,3 +387,26 @@ def test_a_null_in_a_column_named_condition_is_an_error_naming_the_branch(mode):
     exe = Engine.resolve(mode)().bind(flow(branch("flag", low_rate, high_rate, modifies=["rate"], name="rules")))
     with pytest.raises(ValueError, match="branch rules: the condition was null on 1 row"):
         exe.run(FLAGS)
+
+
+# --- relabel -----------------------------------------------------------------------
+
+
+def risky(score: float) -> bool:
+    return score < 500
+
+
+@step(output="limit")
+def halve_limit(limit: float) -> float:
+    return limit / 2
+
+
+@pytest.mark.parametrize("reads, writes, column, out", [
+    ({}, {"limit": "cap"}, "limit", "cap"),
+    ({"limit": "base"}, {}, "base", "limit"),
+    ({"limit": "base"}, {"limit": "cap"}, "base", "cap"),
+])
+def test_a_relabelled_modifies_name_reaches_the_rows_an_arm_leaves_alone(reads, writes, column, out):
+    adjust = branch(risky, halve_limit, modifies=["limit"], name="adjust")
+    frame = pl.DataFrame({"score": [400.0, 700.0], column: [1000.0, 1000.0]})
+    assert assert_equivalent(adjust.relabel(reads=reads, writes=writes), frame)[out].to_list() == [500.0, 1000.0]
