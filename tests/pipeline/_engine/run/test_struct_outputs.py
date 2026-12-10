@@ -9,7 +9,7 @@ import pytest
 from decikit.pipeline._engine.run import Engine, FusedEngine, InterpretedEngine, SteppedEngine
 from decikit.pipeline.steps import allow_fallback, branch, flow, loop, step
 from decikit.pipeline._engine.params import missing_as
-from decikit.exceptions import FallbackWarning
+from decikit.exceptions import FallbackWarning, MissingInputError
 from decikit.types import Columnar, Struct
 from decikit.lab.testing import assert_equivalent
 
@@ -428,3 +428,36 @@ def test_a_branch_or_loop_that_makes_and_reads_a_columnar_output_answers_as_inte
     exe = Engine.resolve(mode)().bind(looped)
     assert exe.run(pl.DataFrame({"x": [8.0], "i": [0]})).to_dicts() == [{"x": 1.0, "i": 3}]
     assert exe.run({"x": 8.0, "i": 0})["x"] == 1.0
+
+
+@step(output="offer")
+def best_unless_dear(rate: float, code: int) -> Struct[Product]:
+    return None if rate > 0.25 else {"rate": rate, "code": code}
+
+
+@step(output="score")
+def scored(offer: Struct[Product]) -> float:
+    return offer["rate"] * 10.0 + offer["code"]
+
+
+@step(output="score")
+def unscored(rate: float) -> float:
+    return -1.0
+
+
+def cheap(rate: float) -> bool:
+    return rate < 0.25
+
+
+@pytest.mark.filterwarnings("ignore::decikit.exceptions.FallbackWarning")  # the dict-returning step runs in Python
+def test_a_compiled_struct_reader_in_an_arm_reads_only_its_own_rows_of_a_python_struct():
+    # Row 1 skips the outer arm; row 2 gets a null offer the inner arm never reads.
+    inner = branch(cheap, scored, unscored, modifies=["score"], name="inner")
+    pipeline = flow(branch(positive, flow(best_unless_dear, inner, name="priced"), unscored,
+                           modifies=["score"], name="outer"), name="order")
+    assert assert_equivalent(pipeline, MIXED)["score"].to_list() == [2.0, -1.0, -1.0]
+    unguarded = flow(branch(positive, flow(best_unless_dear, scored, name="priced"), unscored,
+                            modifies=["score"], name="outer"), name="order")
+    for engine in ("interpreted", "stepped", "fused", "polars"):
+        with pytest.raises(MissingInputError, match="input 'offer' of step 'order/outer/priced/scored'"):
+            unguarded.run(MIXED, engine=engine)
