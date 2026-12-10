@@ -177,13 +177,16 @@ def compile_call(node: CallNode) -> tuple[str, Callable, str | None, bool]:
     # A `Struct[Item]` output compiles when the step returns a tuple of its fields or a record; anything
     # else, a dict included (numba types one with an int and a float value as a `LiteralStrKeyDict`),
     # has no record a kernel stores, so the step stays on the Python path.
-    struct = struct_item(base_annotation(node.outputs[0].annotation)) if len(node.outputs) == 1 else None
-    if reason is None and struct is not None:
-        if isinstance(ret, types.BaseTuple):
-            reason = tuple_mismatch(node.outputs[0], struct, ret.types)
-        elif not isinstance(ret, types.Record):
-            returned = "a dict" if isinstance(ret, (types.DictType, types.LiteralStrKeyDict)) else ret
-            reason = (f"writes '{node.outputs[0].name}' as Struct[...] by returning {returned}, which no "
+    parts = ret.types if len(node.outputs) > 1 and isinstance(ret, types.BaseTuple) else (ret,)
+    for o, part in zip(node.outputs, parts):
+        struct = struct_item(base_annotation(o.annotation))
+        if reason is not None or struct is None:
+            continue
+        if isinstance(part, types.BaseTuple):
+            reason = tuple_mismatch(o, struct, part.types)
+        elif not isinstance(part, types.Record):
+            returned = "a dict" if isinstance(part, (types.DictType, types.LiteralStrKeyDict)) else part
+            reason = (f"writes '{o.name}' as Struct[...] by returning {returned}, which no "
                       "kernel stores; return a tuple of the fields to compile it")
     # Scalar only: the wrapper calls the dispatcher with the step's own positional args, which is
     # not how a row node's `fn(row, params, consts)` is called.
