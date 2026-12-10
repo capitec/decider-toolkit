@@ -303,9 +303,11 @@ def _boxed(decl: Input, row: bool, path: str, kernel: bool = False,
 
 
 def _own_number(x: np.ndarray, mask: np.ndarray | None) -> np.ndarray:
-    # An untyped number keeps the type it has, as a frame column of it does; with a null it is a float.
-    if mask is None and (y := np.array(x.tolist())).dtype.kind in "biuf":
-        return y
+    # An untyped number is a float, so a record of any number type runs the one kernel, unless it is an int
+    # a float would round: that keeps its own type, as a frame column of it does. With a null it is a float.
+    values = x.tolist()
+    if mask is None and any(isinstance(v, (int, np.integer)) and not -2**53 <= v <= 2**53 for v in values):
+        return np.array(values)
     return x.astype(np.float64)
 
 
