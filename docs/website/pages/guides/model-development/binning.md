@@ -68,7 +68,7 @@ print([b.label for b in manual.bins])
 ['(-inf, 0.3]', '(0.3, 0.6]', '(0.6, inf]', 'missing']
 ```
 
-`OptimalBinning` searches for monotonic bins that maximise IV. It needs the extra: `pip install "decikit[binning]"`.
+`OptimalBinning` searches for the bins that maximise IV under the constraints you set. With its defaults it imposes no shape, so on noisy data the bad rate can go up and down from bin to bin; pass `monotonic_trend="ascending"` or `"descending"` for bins whose bad rate moves one way, as a scorecard needs. It needs the extra: `pip install "decikit[binning]"`.
 
 ## Save and load
 

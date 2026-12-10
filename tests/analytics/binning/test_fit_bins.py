@@ -108,6 +108,15 @@ def test_a_nan_negative_or_infinite_weight_is_refused(bad):
         fit_bins(pl.Series("x", [1.0, 2.0, 3.0]), method=QuantileBinning(2), weight=pl.Series([bad, 1.0, 1.0]))
 
 
+@pytest.mark.parametrize("method", [QuantileBinning(2), ManualBinning([2.0]), OptimalBinning()])
+@pytest.mark.parametrize("bad", [math.nan, None, -1.0, math.inf])
+def test_every_method_refuses_a_missing_nan_negative_or_infinite_weight(method, bad):
+    feature, target = pl.Series("x", [None, 1.0, 2.0, 3.0, 4.0]), pl.Series("bad", [0, 1, 0, 1, 0])
+
+    with pytest.raises(ValueError, match="weight must be finite and not negative"):
+        fit_bins(feature, target, method, weight=pl.Series([bad, 1.0, 1.0, 1.0, 1.0], dtype=pl.Float64))
+
+
 def test_pandas_input():
     bins = fit_bins(DATA["age"].to_pandas(), DATA["default"].to_pandas(), QuantileBinning(4))
 
@@ -118,6 +127,24 @@ def test_pandas_input():
 def test_optimal_binning_needs_a_target():
     with pytest.raises(ValueError, match="pass target="):
         fit_bins(DATA["age"], method=OptimalBinning())
+
+
+def test_optimal_binning_leaves_rows_with_a_missing_target_out():
+    pytest.importorskip("ortools")
+    labelled_x = [i / 10 for i in range(1000)]
+    labelled_y = [int(i % 10 < (3 if i < 500 else 1)) for i in range(1000)]
+    x = pl.Series("x", labelled_x + [i / 40 for i in range(2000)])
+    y = pl.Series("bad", labelled_y + [None] * 2000, dtype=pl.Int64)
+    method = OptimalBinning(monotonic_trend="ascending", time_limit=10)
+
+    labelled_only = fit_bins(pl.Series("x", labelled_x), pl.Series("bad", labelled_y), method)
+    assert fit_bins(x, y, method).labels == labelled_only.labels
+
+    levels = pl.Series("grade", ["a"] * 40 + ["b"] * 40 + ["c"] * 40 + ["a"] * 200)
+    rated = pl.Series("bad", [int(i % 10 < 5) for i in range(40)] + [int(i % 10 < 2) for i in range(40)]
+                      + [int(i % 10 < 1) for i in range(40)] + [None] * 200, dtype=pl.Int64)
+    assert fit_bins(levels, rated, OptimalBinning(time_limit=10)).labels == fit_bins(
+        levels.head(120), rated.head(120), OptimalBinning(time_limit=10)).labels
 
 
 def test_optimal_binning_respects_its_constraints():

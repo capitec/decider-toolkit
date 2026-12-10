@@ -49,7 +49,8 @@ def fit_bins(
         Sentinel codes (e.g. ``-999`` for "no bureau hit") that are not real
         measurements. Each gets its own bin, matched exactly, whatever the method.
     weight : PolarsSeries | PandasSeries | None, default=None
-        Row weight, used by the method and for the WOE.
+        Row weight, used by the method and for the WOE. A missing, NaN, negative or
+        infinite weight raises a ``ValueError``.
 
     Returns
     -------
@@ -75,6 +76,8 @@ def fit_bins(
     >>> [round(b.woe, 3) for b in bins.bins]
     [0.879, 0.368, 1.466, -1.242, -1.242, 0.0]
     """
+    if weight is not None and not (weight.cast(pl.Float64).is_finite() & (weight >= 0)).fill_null(False).all():
+        raise ValueError("weight must be finite and not negative")
     codes = [v.code if isinstance(v, SpecialValue) else v for v in special_values or ()]
     data = pl.DataFrame({"feature": feature,
                          "target": target if target is not None else pl.Series([None] * len(feature), dtype=pl.Int8),
