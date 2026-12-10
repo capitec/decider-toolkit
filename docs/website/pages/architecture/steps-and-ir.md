@@ -302,7 +302,8 @@ lowers each arm under the branch's name. A `bool` condition needs exactly two ar
 
 `branch()` does some work before the class sees it. A bare column name as the condition becomes an identity step
 reading that column. An anonymous arm is named `arm0`, `arm1` and so on, because it would otherwise share the branch's
-path. A single arm gets an empty `SequentialStep` named `arm1` as its else, so the false rows run nothing.
+path. A single arm gets an empty `SequentialStep` named `arm1` as its else, so the false rows run nothing. A generated
+name an arm already has becomes `arm1_2` (then `_3` and so on), so a step the user called `arm1` keeps its name.
 
 ```text
 BranchNode 'cap_if_affordable' modifies=('limit',)  source=decikit.steps:BranchStep

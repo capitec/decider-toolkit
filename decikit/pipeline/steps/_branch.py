@@ -99,8 +99,9 @@ def branch(condition: Any, *arms: Any, modifies: Sequence[str], name: str, id: s
         `"error"` (the default) raises `ValueError` naming the branch;
         `"otherwise"` runs the last arm (the false arm of a bool condition,
         or nothing for a single arm); or the name of an arm to run it. An
-        anonymous arm is named `arm0`, `arm1` and so on by position. A loop's
-        null condition always stops the loop.
+        anonymous arm is named `arm0`, `arm1` and so on by position (`arm1_2`
+        if another arm is already named `arm1`). A loop's null condition
+        always stops the loop.
     suppress_checks : Sequence[str]
         check aliases or codes to silence for every step inside.
 
@@ -117,11 +118,22 @@ def branch(condition: Any, *arms: Any, modifies: Sequence[str], name: str, id: s
         raise WiringError(f"branch {name!r} needs modifies=[...]: the names its arms may change")
     if isinstance(condition, str):
         condition = _column_condition(condition, nullable=True)
-    # An anonymous arm would share the branch's path, so it is named by position.
-    steps = tuple(a if a.name is not None else a.named(f"arm{i}") for i, a in enumerate(map(as_step, arms)))
+    given = tuple(map(as_step, arms))
+    taken = {a.name for a in given}
+
+    def unused(i: int) -> str:
+        # An anonymous arm would share the branch's path, so it is named by position, around the names arms have.
+        name, k = f"arm{i}", 1
+        while name in taken:
+            k += 1
+            name = f"arm{i}_{k}"
+        taken.add(name)
+        return name
+
+    steps = tuple(a if a.name is not None else a.named(unused(i)) for i, a in enumerate(given))
     implicit_else = len(steps) == 1
     if implicit_else:
-        steps += (SequentialStep((), name="arm1"),)
+        steps += (SequentialStep((), name=unused(1)),)
     if null_handling not in ("error", "otherwise") and null_handling not in [a.name for a in steps]:
         raise WiringError(f"branch {name!r}: null_handling={null_handling!r} is not 'error', 'otherwise' or an arm "
                           f"name ({', '.join(repr(a.name) for a in steps)})")
