@@ -4,7 +4,7 @@ import difflib
 import re
 import warnings
 from dataclasses import dataclass, field
-from typing import Any, get_origin
+from typing import Any, get_args, get_origin
 
 from typing_extensions import is_typeddict
 
@@ -497,4 +497,4 @@ def _kind(annotation: Any) -> Any:
 def _type_name(t: Any) -> str:
     if isinstance(t, tuple):
         return f"{t[0].__name__} at scale {t[1]}"
-    return getattr(t, "__name__", repr(t))
+    return getattr(t, "__name__", repr(t)) + (f"[{', '.join(map(_type_name, get_args(t)))}]" if get_args(t) else "")

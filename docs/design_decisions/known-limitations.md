@@ -76,6 +76,9 @@ Workaround: return floats for float fields, and keep values inside int64.
 **A `Currency` or `Decimal` output inside `each` is a float in a frame.** `run(record)` returns the `Currency` the body built; a frame's gathered list holds it as `Float64`, and the polars engine refuses an `each` with a `Decimal` or `Currency` item field or body output.
 Workaround: run such a pipeline on the numba engines, and read money from records, or keep it outside the `each`.
 
+**A typed reader of the list column an `each` keeps is refused.** `each(..., output=...)` leaves its input list in place, but the `each` reads that column as `list[dict]`, and every typed reader of an input column must declare the same type, so a `Columnar[Item]` or `list[Item]` reader of it raises `WiringError` (`p/flagged reads input column 'items' as list[dict], but p/count reads it as list[Item]`).
+Workaround: declare that reader `list[dict]`; it then runs in Python.
+
 **Frame-step `writes` dtypes are not verified or cast.** A declared dtype is kept when the step returns it, but a different dtype is accepted as-is (only missing columns and row-count changes raise).
 Impact: a wrong dtype surfaces later, at the reader; declare `writes={"col": pl.Float64}` and return exactly that.
 
