@@ -61,7 +61,7 @@ def plan_column(name: str, dtype: pl.DataType, kind: FeatureKind, scale: int | N
     base = dtype.base_type()
     if dtype.is_nested() or base in _NO_FLAT_FORM:
         raise NeedsKernelSplit(name, dtype, reason="nested/object columns do not enter the kernel")
-    if scale is not None and (base is pl.Decimal or base in _INTEGERS):
+    if scale is not None and (base is pl.Decimal or dtype.is_integer()):
         return ColumnPlan(name, pl.Int64(), scale)
     if (scale is not None and base is not pl.Null) or base in _NATIVE[kind]:
         return ColumnPlan(name, None)

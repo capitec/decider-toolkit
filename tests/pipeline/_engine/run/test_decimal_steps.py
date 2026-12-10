@@ -104,6 +104,15 @@ def test_a_decimal_column_too_wide_for_int64_is_an_error_naming_the_column():
         FusedEngine().bind(flow(passthrough)).run(frame)
 
 
+@pytest.mark.parametrize("mode", (*MODES, "polars"))
+@pytest.mark.parametrize("dtype", [pl.Int128, pl.UInt128])
+def test_a_128_bit_integer_column_is_whole_units_and_one_past_int64_is_refused_naming_it(mode, dtype):
+    exe = flow(passthrough).compile(mode)
+    assert exe.run(pl.DataFrame({"x": pl.Series([3, 4], dtype=dtype)}))["passthrough"].to_list() == [D("3.00"), D("4.00")]
+    with pytest.raises(Exception, match=r"column 'x'.*does not fit a Decimal at scale 2"):
+        exe.run(pl.DataFrame({"x": pl.Series([2 ** 70], dtype=dtype)}))
+
+
 def test_nulls_in_and_out_of_a_decimal_column_follow_the_null_policy():
     def maybe(x: Decimal[10, 2] | None, y: Currency = missing_as(Currency(3))) -> Currency | None:
         return None if x is None else x + y
