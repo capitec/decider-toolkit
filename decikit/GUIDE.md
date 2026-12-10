@@ -491,7 +491,7 @@ import warnings
 from decikit import ShadowedTableWarning
 from decikit.pipeline import ParamTable, flow, param_table
 from decikit.pipeline.config import JsonFileStore
-from decikit._tooling.serving import RequestHandler
+from decikit.serving import RequestHandler
 
 CARD = [{"floor": 0, "rate": 0.2}]       # read from the config document "rate_card"
 
@@ -584,7 +584,7 @@ synchronous: an `async def` override is rejected when the class is created.
 ```python
 import json
 from decikit.pipeline.config import JsonFileStore
-from decikit._tooling.serving import RequestHandler
+from decikit.serving import RequestHandler
 
 handler = RequestHandler(JsonFileStore(basepath="configs"), "credit_risk.pipeline:build")
 handler.stage()
@@ -1488,7 +1488,7 @@ skill that teaches an agent the project layout and best practices.
 
 - Request fields declared as `param()`: they ignore the request. Inputs are plain arguments.
 - A step returning a `dict`: write one step per output, or `@step(outputs=(...))`.
-- `from decikit import RequestHandler`: the generated `inference.py` imports it with `from decikit._tooling.serving import RequestHandler`.
+- `from decikit import RequestHandler`: it is `from decikit.serving import RequestHandler`, as the generated `inference.py` has it.
 - Invented CLI flags (`--code-path`): settings are `DECIKIT_*` variables or `.env`; see `decikit --help`.
 - A top-level `pipeline.py`: use `<package>/pipeline.py` and `DECIKIT_API__PIPELINE=<package>.pipeline:build`.
 - Tables, thresholds and weights in Python: put them in `configs/<version>/` documents or params.

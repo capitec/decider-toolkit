@@ -7,7 +7,7 @@ import pytest
 from decikit.pipeline import FusedEngine
 from decikit.pipeline.config import JsonFileStore
 from decikit.lab.testing import assert_equivalent
-from decikit._tooling.serving import RequestHandler
+from decikit.serving import RequestHandler
 
 from business_credit_e2e.pipeline import OUTPUTS, build
 

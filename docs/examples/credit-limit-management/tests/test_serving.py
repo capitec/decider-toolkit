@@ -4,7 +4,7 @@ import json
 import pytest
 from decikit.pipeline import FusedEngine
 from decikit.pipeline.config import JsonFileStore
-from decikit._tooling.serving import RequestHandler
+from decikit.serving import RequestHandler
 
 from limit_mgmt.matrix import build_matrix_table
 from limit_mgmt.pipeline import build

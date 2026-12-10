@@ -138,7 +138,7 @@ class Input:
             object.__setattr__(self, "arg", self.name)
         if self.null_policy is NullPolicy.MISSING_AS:
             want = _FILL_TYPES.get(base := base_annotation(self.annotation))
-            if want is not None and not isinstance(self.fill, want):
+            if want is not None and (not isinstance(self.fill, want) or isinstance(self.fill, bool) and base is not bool):
                 raise IRError(f"input '{self.arg}': missing_as({self.fill!r}) does not fit its type "
                               f"{base.__name__}; the fill must be of type {base.__name__}.")
 

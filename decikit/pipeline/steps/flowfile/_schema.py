@@ -124,7 +124,7 @@ class BranchNode(_Composite):
     null_handling: str = "error"
 
     def build(self, loc: str, ctx: _Context) -> Step:
-        condition = ctx.resolve_condition(self.when, self.branch, "when", loc)
+        condition = ctx.resolve_condition(self.when, self.branch, "when", loc, nullable=True)
         arms = [ctx.flow_or_single(self.then, f"{loc}.then")]
         if self.else_ is not None:
             arms.append(ctx.flow_or_single(self.else_, f"{loc}.else"))

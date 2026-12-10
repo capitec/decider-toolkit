@@ -6,7 +6,7 @@ from typing import is_typeddict
 import pytest
 from decikit.pipeline import FusedEngine
 from decikit.pipeline.config import JsonFileStore
-from decikit._tooling.serving import RequestHandler
+from decikit.serving import RequestHandler
 
 from consolidation import inventory, records
 from consolidation.pipeline import build

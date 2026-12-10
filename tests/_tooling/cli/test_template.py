@@ -46,7 +46,8 @@ def test_src_layout_puts_the_package_under_src(tmp_path):
     _template(tmp_path, "fraud_rules", "--src")
     project = tmp_path / "fraud_rules"
     assert (project / "src" / "fraud_rules" / "pipeline.py").is_file()
-    assert (project / "src" / "fraud_rules" / "inference.py").is_file()
+    inference = project / "src" / "fraud_rules" / "inference.py"
+    assert "from decikit.serving import RequestHandler" in inference.read_text() and "_tooling" not in inference.read_text()
     assert not (project / "pipeline.py").exists() and not (project / "conftest.py").exists()
     for root_file in (".env", "pyproject.toml", "sample_request.json", "configs/0.0.0/params.json"):
         assert (project / root_file).is_file()

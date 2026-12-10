@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from decikit.pipeline import FusedEngine
 from decikit.pipeline.config import JsonFileStore
-from decikit._tooling.serving import RequestHandler
+from decikit.serving import RequestHandler
 
 from loan_granting.pipeline import build
 

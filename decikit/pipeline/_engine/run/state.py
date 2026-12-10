@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import copy
+import decimal
 import typing
 from functools import lru_cache
-from numbers import Number
+from numbers import Real
 from typing import Any, Hashable, Mapping
 
 import numpy as np
@@ -367,7 +368,7 @@ def load_record(state: State, record: Mapping[str, Any], versions: list[NodeVers
         block = np.fromiter(xs, object, len(xs))
     else:
         for x, v in zip(xs, given):
-            if x is not None and not isinstance(x, (Number, np.generic, Decimal)):
+            if x is not None and not isinstance(x, (Real, np.bool_, Decimal, decimal.Decimal)):
                 raise ArrowKindError(f"input '{v.name}' is declared {dtype.name} but got {type(x).__name__} {x!r}")
         xs = [0 if null else x for x, null in zip(xs, nulls)] if any(nulls) else xs
         # Ints are the common case and numpy already types them int64; anything else (a float, a bool,

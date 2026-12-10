@@ -3,6 +3,7 @@ import gc
 import threading
 import time
 
+import numpy as np
 import polars as pl
 import pytest
 
@@ -138,3 +139,19 @@ def test_a_record_reads_a_decikit_decimal_given_for_a_number(bind):
     assert bind(flow(tenfold)).run({"k": Decimal("3")})["tenfold"] == 30
     with pytest.raises(NotIntegralError, match="input 'k'"):
         bind(flow(tenfold)).run({"k": Decimal("1.5")})
+
+
+@pytest.mark.parametrize("value", [np.str_("false"), np.bytes_(b"1"), np.datetime64("2026-01-01"), 1 + 2j])
+def test_a_record_refuses_a_numpy_string_a_date_or_a_complex_where_a_bool_is_declared(bind, value):
+    def echo(x: bool) -> bool:
+        return x
+
+    with pytest.raises(TypeError, match="'x'"):
+        bind(flow(echo)).run({"x": value})
+
+
+def test_a_record_reads_numpy_scalars_for_numbers(bind):
+    def add(a: float, n: int, ok: bool) -> float:
+        return a + n if ok else 0.0
+
+    assert bind(flow(add)).run({"a": np.float32(1.5), "n": np.int16(2), "ok": np.bool_(True)})["add"] == 3.5

@@ -296,6 +296,8 @@ def test_an_unsupported_content_type_is_a_415(handler):
     ("application/json", "text/*, text/csv;q=0", 406, "application/json"),
     ("application/json", "*/*;q=0.5, application/json;q=0", 200, "application/jsonl"),
     ("application/json", ["text/html", "text/csv"], 200, "text/csv"),
+    ("application/json", "application/json;q=nan, text/csv;q=0.9", 200, "application/json"),
+    ("application/json", "text/html;q=inf, text/csv;q=0.9", 200, "text/csv"),
 ])
 def test_standard_content_type_and_accept_headers(handler, content_type, accept, status, media_type):
     body = b"net_income,expenses\n9000.0,3000.0\n" if content_type.startswith("text/csv") else json.dumps(RECORD).encode()
@@ -384,3 +386,17 @@ def test_a_strict_engine_from_the_environment_refuses_an_undeclared_fallback_at_
     with pytest.raises(EngineError, match="labels/label runs in Python") as refused:
         handler.stage()
     assert "warm-up failed" not in str(refused.value)  # the refusal is not blamed on sample_request.json
+
+
+def test_content_type_and_accept_are_found_whatever_their_case():
+    from decikit._tooling.serving._servers.core import parse_content_headers
+
+    assert parse_content_headers({"Content-Type": "application/json", "ACCEPT": "text/csv"}) == ("application/json", "text/csv")
+    assert parse_content_headers({}) == ("", "*/*")
+
+
+def test_the_request_handler_has_a_public_home():
+    import decikit.serving
+
+    assert decikit.serving.RequestHandler is RequestHandler and decikit.serving.__all__ == ["RequestHandler"]
+

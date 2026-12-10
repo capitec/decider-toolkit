@@ -189,3 +189,12 @@ def test_a_branch_node_takes_null_handling(tmp_path):
     loaded = load_flow(_write(tmp_path, "f.yaml", doc))
     frame = pl.DataFrame({"score": [80.0, 20.0, None], "limit": [1.0, 1.0, 1.0]})
     assert assert_equivalent(loaded, frame)["limit"].to_list() == [1001.0, 0.0, 0.0]
+
+
+def test_a_branch_node_routes_a_null_in_a_column_named_condition(tmp_path):
+    doc = {"flow": "f", "components": "tests.pipeline.steps.flowfile.components",
+           "steps": [{"branch": "b", "when": "is_eligible", "modifies": ["limit"], "null_handling": "otherwise",
+                      "then": [{"step": "full_limit"}], "else": [{"step": "no_limit"}]}]}
+    loaded = load_flow(_write(tmp_path, "f.yaml", doc))
+    frame = pl.DataFrame({"is_eligible": [True, False, None], "limit": [1.0, 1.0, 1.0]})
+    assert assert_equivalent(loaded, frame)["limit"].to_list() == [1001.0, 0.0, 0.0]

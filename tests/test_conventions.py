@@ -53,7 +53,7 @@ LAYERS = {
     1: "pipeline",
     2: "analytics _settings",
     3: "lab",
-    4: "_tooling __main__",
+    4: "_tooling serving __main__",
 }
 LAYER = {name: n for n, names in LAYERS.items() for name in names.split()}
 KERNEL_DECORATORS = {"overload", "overload_method", "overload_attribute", "overload_classmethod", "intrinsic",

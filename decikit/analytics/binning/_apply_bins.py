@@ -29,7 +29,8 @@ def apply_bins(
 
     Each value is matched to its bin in ``bins``: a special value first (an exact
     match on its code), then a group of categories, then the interval it falls in,
-    with the edge convention of ``bins.closed``. A missing value (null or NaN), and
+    with the edge convention of ``bins.closed``. A number matches only numeric codes
+    and categories, and text only text ones. A missing value (null or NaN), and
     a value in no bin such as a category not seen when fitting, go to the missing
     bin. No target is needed, so any sample (train, test, out-of-time, production)
     can be transformed with the bins fitted on development data.
@@ -108,7 +109,7 @@ def _apply_bins_expr(
     to: To = "woe",
     nan_handling: NanHandling = "missing",
 ) -> Expr:
-    index = _index_expr(feature, bins, nan_handling)
+    index = _index_expr(feature, bins, nan_handling, _missing_index(bins))
     if to == "index":
         return index.name.keep()
     dtype = pl.Enum(bins.labels) if to == "bin" else pl.Float64
@@ -141,10 +142,6 @@ def _apply_bins_pandas(
 # ----------------------------------------------------------------------------
 # Core Functions
 # ----------------------------------------------------------------------------
-
-
-def _numeric(bins: Bins) -> bool:
-    return any(b.kind == "interval" or any(not isinstance(c, str) for c in b.categories or ()) for b in bins.bins)
 
 
 def _in_interval(x: float, b: Bin, closed: str) -> bool:
@@ -183,26 +180,31 @@ def _reject_nan(s: pl.Series) -> pl.Series:
     return s
 
 
-def _index_expr(feature: pl.Expr, bins: Bins, nan_handling: NanHandling) -> pl.Expr:
-    """The bin position of every value, as one `when` chain in the order `_match` checks."""
-    numeric = _numeric(bins)
-    categories = [c for b in bins.bins for c in b.categories or ()]
-    # A categorical feature compares as text, so Categorical, Enum and Boolean columns match string levels.
-    value = feature.cast(pl.String) if categories and all(isinstance(c, str) for c in categories) else feature
+def _index_expr(feature: pl.Expr, bins: Bins, nan_handling: NanHandling, unmatched: int | None,
+                dtype: pl.DataType | None = None) -> pl.Expr:
+    """The bin position of every value, in the order `_match` checks, and `unmatched` for a value in no bin.
+
+    The column's dtype decides how a value matches; without `dtype` it is read when the expression runs.
+    """
+    if dtype is None:
+        return feature.map_batches(lambda s: s.to_frame().select(
+            _index_expr(pl.col(s.name), bins, nan_handling, unmatched, s.dtype)).to_series(), pl.UInt32)
     missing = feature.is_null()
-    if numeric:
-        nan = feature.cast(pl.Float64, strict=False)
-        missing = missing | (nan.map_batches(_reject_nan) if nan_handling == "error" else nan).is_nan()
-    missing_index = _missing_index(bins)
-    branches: list[tuple[pl.Expr, int | None]] = [(missing, missing_index)]
+    if dtype.is_float():
+        missing = missing | (feature.map_batches(_reject_nan, dtype) if nan_handling == "error" else feature).is_nan()
+    # A number matches the numeric codes and levels; any other column (String, Categorical, Enum, Boolean) matches as text.
+    numeric = dtype.is_numeric()
+    kind = pl.Float64 if numeric else pl.String
+    value = feature.cast(kind)
+    branches: list[tuple[pl.Expr, int | None]] = [(missing, _missing_index(bins))]
     for i, b in enumerate(bins.bins):
         code = None if b.special is None else b.special.code
-        # A numeric feature only compares with numeric codes, a text feature only with text codes.
-        if code is not None and (isinstance(code, str) != numeric):
-            branches.append((value == pl.lit(code), i))
+        if code is not None and isinstance(code, str) != numeric:
+            branches.append((value == pl.lit(code, kind), i))
     for i, b in enumerate(bins.bins):
-        if b.categories:
-            branches.append((value.is_in(list(b.categories)), i))
+        levels = [c for c in b.categories or () if isinstance(c, str) != numeric]
+        if levels:
+            branches.append((value.is_in(pl.Series(levels, dtype=kind).implode()), i))
     for i, b in enumerate(bins.bins):
         if b.kind == "interval":
             lo, hi = b.lower_bound, b.upper_bound
@@ -215,4 +217,4 @@ def _index_expr(feature: pl.Expr, bins: Bins, nan_handling: NanHandling) -> pl.E
     chain: Any = pl
     for condition, i in branches:
         chain = chain.when(condition).then(pl.lit(i, dtype=pl.UInt32))
-    return chain.otherwise(pl.lit(missing_index, dtype=pl.UInt32))
+    return chain.otherwise(pl.lit(unmatched, dtype=pl.UInt32))
