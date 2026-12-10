@@ -91,7 +91,7 @@ def _frame(target: PolarsSeries, prediction: PolarsSeries, weight: PolarsSeries 
                          f"{len(prediction)}" + ("" if weight is None else f" and {len(weight)}"))
     columns = {"target": target, "prediction": prediction.cast(pl.Float64),
                "weight": pl.Series([1.0] * len(target)) if weight is None else weight.cast(pl.Float64)}
-    return pl.LazyFrame(columns).drop_nulls().filter(~pl.col("prediction").is_nan())
+    return pl.LazyFrame(columns).fill_nan(None).drop_nulls()
 
 
 def _roc_auc(data: pl.LazyFrame) -> float:
