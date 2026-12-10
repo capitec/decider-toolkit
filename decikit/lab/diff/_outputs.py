@@ -132,8 +132,8 @@ def _mask(old: pl.Series, new: pl.Series, rtol: float, atol: float) -> pl.Series
 def _delta(old: pl.Series, new: pl.Series) -> pl.Series | None:
     if not (old.dtype.is_numeric() and new.dtype.is_numeric()):
         return None
-    if old.dtype.is_integer() and new.dtype.is_integer():  # unsigned and narrow ints would wrap
-        old, new = old.cast(pl.Int64), new.cast(pl.Int64)
+    if old.dtype.is_integer() and new.dtype.is_integer():  # anything narrower would wrap
+        old, new = old.cast(pl.Int128), new.cast(pl.Int128)
     return new - old
 
 

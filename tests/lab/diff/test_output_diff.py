@@ -28,3 +28,13 @@ def test_integer_deltas_do_not_wrap():
         col = compare_frames(old, new).columns["n"]
         assert col.max_abs == 4
         assert col.mean_delta == 1.0
+
+
+def test_a_delta_wider_than_int64_keeps_its_sign():
+    old = pl.DataFrame({"n": pl.Series([-5_000_000_000_000_000_000], dtype=pl.Int64),
+                        "u": pl.Series([0], dtype=pl.UInt64)})
+    new = pl.DataFrame({"n": pl.Series([5_000_000_000_000_000_000], dtype=pl.Int64),
+                        "u": pl.Series([2 ** 64 - 1], dtype=pl.UInt64)})
+    cols = compare_frames(old, new).columns
+    assert cols["n"].mean_delta == 1e19 and cols["n"].max_abs == 10 ** 19
+    assert cols["u"].mean_delta == float(2 ** 64 - 1) and cols["u"].max_abs == 2 ** 64 - 1
