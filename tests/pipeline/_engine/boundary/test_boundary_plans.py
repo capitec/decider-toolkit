@@ -23,6 +23,13 @@ def test_a_str_input_takes_no_int_code_fill():
         Input("x", str, NullPolicy.MISSING_AS, fill=-1)
 
 
+@pytest.mark.parametrize("annotation, fill", [(int, True), (float, False)])
+def test_a_number_input_takes_no_bool_fill(annotation, fill):
+    with pytest.raises(IRError, match=rf"missing_as\({fill}\) does not fit its type {annotation.__name__}"):
+        Input("x", annotation, NullPolicy.MISSING_AS, fill=fill)
+    assert Input("x", bool, NullPolicy.MISSING_AS, fill=fill).fill is fill
+
+
 @pytest.mark.parametrize("kind", list(_KIND_CASES))
 def test_optional_masks_and_never_fills(kind):
     annotation, series, _, _ = _KIND_CASES[kind]
