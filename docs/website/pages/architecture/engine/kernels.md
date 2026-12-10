@@ -153,8 +153,10 @@ OverflowError: Python int too large to convert to C long
 ```
 
 The true product is 40,000,000,000,000,000,000; int64 keeps its low 64 bits. The modes disagree
-only where the answer was already out of range, and the `int64_overflow` check (DCD101, see
-[checks](../../guides/pipeline/checks.md)) flags the products that can reach it. A sum-of-squares accumulator over loan amounts in cents wrapped at 2,667 rows,
+there, where the answer was already out of range, and where an int past 2**53 meets a float (a kernel
+compares it with a float, divides it with `/` and applies `round(n, -k)` to it as a float64; see
+`design_decisions/known-limitations.md`). The `int64_overflow` check (DCD101, see
+[checks](../../guides/pipeline/checks.md)) flags the products that can overflow. A sum-of-squares accumulator over loan amounts in cents wrapped at 2,667 rows,
 which is why running totals that can grow accumulate in float64, exact to 2**53.
 
 ## Decimal and Currency

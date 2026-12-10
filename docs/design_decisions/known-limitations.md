@@ -47,6 +47,9 @@ Impact: a served tree with many nullable features pays a compile per new pattern
 **int64 arithmetic wraps silently.** Kernels do not saturate, and interpreted mode raises `OverflowError` where fused wraps. A float turned into an int inside a step (`int(x)`, `round(x)`, `math.floor/ceil/trunc`) raises `ValueError` for NaN and `OverflowError` for inf or a value beyond int64 in a kernel, where interpreted mode returns a big int for the latter.
 Workaround: `Decimal` / `Currency` for money, and the `int64_overflow` check (DCD101).
 
+**An int past 2^53 meets a float as a float64 in a kernel.** Comparing an int with a float, `int / int` and `round(n, -k)` turn the int into a float64 first, so beyond 2^53 (about 9.0e15) a kernel answers on the rounded value: `2**53 + 1 > 9007199254740992.0` is False, `(2**53 + 1) / 3` is `3002399751580330.5` and `round(2**62, -1)` is `2**62`. Interpreted mode compares exactly and rounds once: True, `3002399751580331.0` and `4611686018427387900`.
+Workaround: compare such ints with ints, and divide them with `//` and `%`, which are exact in every mode.
+
 **`decimal.round` is approximate in two corners.** It is one ulp off on rare halfway cases just past 2^53, and approximate beyond 22 digits (`ops/decimal.py`).
 Impact: only matters for very large or very precise values.
 

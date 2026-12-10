@@ -190,3 +190,25 @@ def test_float_math_python_refuses_is_nan_or_inf_in_a_kernel(engine, fn, record,
     else:
         got = exe.run(record)[fn.__name__]
         assert got == kernel or math.isnan(got) and math.isnan(kernel)
+
+
+def over_limit(n: int, limit: float) -> bool:
+    return n > limit
+
+
+def third(n: int) -> float:
+    return n / 3
+
+
+def to_tens(m: int) -> int:
+    return round(m, -1)
+
+
+@pytest.mark.parametrize("engine", ["interpreted", "stepped", "fused", "polars"])
+def test_an_int_past_2_to_53_meets_a_float_as_a_float64_in_a_kernel(engine):
+    frame = pl.DataFrame({"n": [2 ** 53 + 1], "limit": [float(2 ** 53)], "m": [2 ** 62]})
+    exe = flow(over_limit, third, to_tens, name="p").compile(engine)
+    out = (exe.run(frame.lazy()).collect() if engine == "polars" else exe.run(frame)).row(0, named=True)
+    exact = (True, 3002399751580331.0, 4611686018427387900)
+    rounded = (False, 3002399751580330.5, 2 ** 62)
+    assert (out["over_limit"], out["third"], out["to_tens"]) == (exact if engine == "interpreted" else rounded)
