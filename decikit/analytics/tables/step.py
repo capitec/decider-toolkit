@@ -138,6 +138,11 @@ class DecisionTableConfig(ConfigurableStep):
         if self.default is not None and len(self.default) != len(self.outputs):
             raise ValueError(f"Default values length ({len(self.default)}) must match outputs "
                              f"length ({len(self.outputs)})")
+        for output, d in zip(self.outputs, self.default or ()):
+            if d is not None and types[output] in ("int", "bool") and _TYPES[types[output]](d) != d:
+                raise ValueError(f"default for output {output!r} is {d!r}, which is not a {self.columns[output]} "
+                                 f"(it would become {_TYPES[types[output]](d)!r}); a value is never converted, "
+                                 "so write it as one")
         check_columns(self.expression, types)
         kinds = variables(self.expression, types, self.variable_types)
         if not isinstance(self.rows, TableRef):
