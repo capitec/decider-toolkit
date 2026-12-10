@@ -209,7 +209,9 @@ class Edits:
         skip: dict[Resolved, list[NodeVersion]] = {}
         done: list[str] = []
         if stop is not None:
-            _skips(plan.root, stop, spans, units, skip, done)
+            # A value a fused kernel kept to itself was never stored, so its producer runs again.
+            stored = {(v.name, v.producer) for v in before.plan.versions if v.id in old.values}
+            _skips(plan.root, stop, spans, units, skip, done, stored)
         _carry_over(old, before.plan, state, done)
         cp = None
         if stop is not None:
@@ -351,28 +353,33 @@ def _key(r: Any, step: Any) -> Any:
     return type(node).__name__, *(getattr(node, f.name) for f in dataclasses.fields(node) if f.name not in _CHILDREN)
 
 
-def _skips(r: Resolved, stop: int, spans: dict, units: dict, skip: dict, done: list[str]) -> None:
-    # Marks the nodes that end before `stop`: the replay passes over them and keeps their earlier values.
+def _skips(r: Resolved, stop: int, spans: dict, units: dict, skip: dict, done: list[str], stored: set) -> None:
+    # Marks the nodes that end before `stop` and whose values are all `stored`: the replay passes over them.
     begin, end = spans[r]
     if begin >= stop:
         return
     if isinstance(r, Call) and r.id in units:
         unit = units[r.id]
-        if unit.calls[0] is r and spans[unit.calls[-1]][1] < stop:
-            skip[r] = [v for v, _ in unit.writes]
+        writes = [v for v, _ in unit.writes]
+        if unit.calls[0] is r and spans[unit.calls[-1]][1] < stop and _kept(writes, stored):
+            skip[r] = writes
             done.extend(c.node.origin.path for c in unit.calls)
         return
     # A frame step of unknown lineage replaces the frame later nodes see, so it runs again.
     barrier = any(isinstance(n, CallNode) and n.kind == "frame" and n.outputs is None for n in iter_nodes(r.node))
-    if end < stop and not barrier:
-        skip[r] = _passes(r, units)
+    if end < stop and not barrier and _kept(passes := _passes(r, units), stored):
+        skip[r] = passes
         done.append(r.node.origin.path)
         return
     # An item body runs on its own per-item state, so it runs again whole.
     # ponytail: a loop around the edit runs again from its first iteration; pass over iterations once runners can seek.
     if not isinstance(r, (Loop, ScatterGather)):
         for child in children(r):
-            _skips(child, stop, spans, units, skip, done)
+            _skips(child, stop, spans, units, skip, done, stored)
+
+
+def _kept(versions: list[NodeVersion], stored: set) -> bool:
+    return all((v.name, v.producer) in stored for v in versions)
 
 
 def _passes(r: Resolved, units: dict) -> list[NodeVersion]:
