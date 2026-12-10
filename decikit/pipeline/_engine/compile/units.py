@@ -188,6 +188,9 @@ class Fallback:
                 result = self.fn(**dict(args), **fixed)
             if single:
                 result = (result,)
+            elif len(result) != len(ks):
+                raise ValueError(f"{node.origin.path}: returned {len(result)} values per row, "
+                                 f"but declares {len(ks)} outputs")
             for k, x in zip(ks, result):
                 x = encodes[k](x)
                 if x is None:

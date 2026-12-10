@@ -15,7 +15,7 @@ import typing_extensions
 from pydantic import Field
 
 from decikit.pipeline._engine.run import Engine, FusedEngine
-from decikit.pipeline.steps import allow_fallback, flow
+from decikit.pipeline.steps import allow_fallback, flow, step
 from decikit.pipeline.config import JsonFileStore
 from decikit.exceptions import FallbackWarning
 from decikit.types import Columnar, Struct
@@ -367,3 +367,27 @@ def test_a_datetime_output_in_the_zone_of_a_typed_input_column_stays_typed_in_it
     assert out.schema["later"] == pl.Datetime("us", zone)
     assert out["later"].to_list() == [v + dt.timedelta(hours=1) for v in frame["ts"].to_list()]
     out.write_parquet(io.BytesIO())
+
+
+@step(outputs=("score", "limit"))
+def too_few_by_name(name: str, x: float) -> tuple[float, float]:
+    return (x,)
+
+
+@step(outputs=("score", "limit"))
+def too_few(x: float) -> tuple[float, float]:
+    return (x,)
+
+
+@step(outputs=("score", "limit"))
+def too_many(x: float) -> tuple[float, float]:
+    return (x, x, x)
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("fn, count", [(too_few_by_name, 1), (too_few, 1), (too_many, 3)])
+def test_a_step_returning_more_or_fewer_values_than_its_outputs_is_refused(mode, fn, count):
+    exe = bound(fn, mode)
+    for data in (pl.DataFrame({"name": ["a", "b"], "x": [1.5, 2.5]}), {"name": "a", "x": 1.5}):
+        with pytest.raises(ValueError, match=f"p/{fn.name}: returned {count} values per row, but declares 2 outputs"):
+            exe.run(data)

@@ -169,11 +169,15 @@ def compile_call(node: CallNode) -> tuple[str, Callable, str | None, bool]:
     if reason is None and nullable_struct is not None:
         reason = (f"writes '{nullable_struct.name}' as Struct[...] | None, which no kernel stores; "
                   "return a plain Struct[...] instead")
+    ret = dispatcher.overloads[sig].signature.return_type if reason is None else None
+    # A kernel stores the first values of a longer tuple and cannot index past a shorter one.
+    if reason is None and node.kind == "scalar" and len(node.outputs) > 1 and not (
+            isinstance(ret, types.BaseTuple) and len(ret.types) == len(node.outputs)):
+        reason = f"returns {ret} for {len(node.outputs)} outputs; return a tuple of one value per output"
     # A `Struct[Item]` output compiles when the step returns a tuple of its fields; a dict return
     # has no record a kernel stores, so the step stays on the Python path it has today.
     struct = struct_item(base_annotation(node.outputs[0].annotation)) if len(node.outputs) == 1 else None
     if reason is None and struct is not None:
-        ret = dispatcher.overloads[sig].signature.return_type
         if isinstance(ret, types.DictType):
             reason = (f"writes '{node.outputs[0].name}' as Struct[...] by returning a dict, which no "
                       "kernel stores; return a tuple of the fields to compile it")
