@@ -63,11 +63,15 @@ def kind_of(spelling: t.Any, what: str) -> str:
 
 
 def exact(value: t.Any, kind: str, dtype: t.Any, what: str) -> t.Any:
-    """`value` as an `int` or `bool` kind; `ValueError` if that changes it (2.7 as an Int64, "false" as a Boolean)."""
-    cast = TYPES[kind](value)
-    if cast != value:
-        raise ValueError(f"{what} {value!r}, which is not a {dtype} (it would become {cast!r}); a value is never "
-                         "converted, so write it as one")
+    """`value` as an `int` or `bool` kind; `ValueError` if that changes it (2.7 or NaN as Int64, "false" as Boolean)."""
+    try:
+        cast = TYPES[kind](value)
+    except (TypeError, ValueError, OverflowError):  # NaN, infinity, a list
+        cast = None
+    if cast is None or cast != value:
+        becomes = "" if cast is None else f" (it would become {cast!r})"
+        raise ValueError(f"{what} {value!r}, which is not a {dtype}{becomes}; a value is never converted, so write "
+                         "it as one")
     return cast
 
 

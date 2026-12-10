@@ -325,7 +325,8 @@ def test_a_path_output_named_like_an_output_column_is_refused():
         engine.to_ir(_two_leaves_one_row().model_copy(update={"path_output": "pts"}))
 
 
-@pytest.mark.parametrize("dtype, value", [("Int64", 2.7), ("Boolean", "false")])
+@pytest.mark.parametrize("dtype, value", [("Int64", 2.7), ("Boolean", "false"), ("Int64", float("nan")),
+                                          ("Int64", float("inf"))])
 @pytest.mark.parametrize("mode", ["interpreted", "stepped", "fused", "polars"])
 def test_an_output_value_its_column_type_would_change_is_refused_in_every_mode(mode, dtype, value):
     tree = TreeConfig(name="t", tree={"type": "flat_rule", "rule": {"rule": {
