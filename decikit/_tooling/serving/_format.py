@@ -74,6 +74,8 @@ def negotiate(accept: str) -> str | None:
             q = float(params.get("q", 1))
         except ValueError:
             q = 1.0
+        if not 0.0 <= q <= 1.0:  # NaN and infinity parse as floats
+            q = 1.0
         ranges.setdefault(kind, (q, -i))
 
     def preference(key: str) -> tuple[float, int]:
