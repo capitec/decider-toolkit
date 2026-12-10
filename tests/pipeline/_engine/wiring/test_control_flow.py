@@ -349,3 +349,42 @@ def test_a_loop_body_writing_its_carry_at_another_decimal_scale_is_an_error():
 
     with pytest.raises(WiringError, match="scale"):
         resolve(loop(more, widen, carries=["amt"], max_iterations=3, name="l"))
+
+
+@step(output="amt")
+def seed_two_dp(a: float) -> Decimal[18, 2]:
+    return Decimal(a, 2)
+
+
+def test_a_loop_body_writing_its_carry_at_another_decimal_scale_than_its_seed_is_an_error():
+    @step(output="amt")
+    def double(amt: Decimal[18, 2]) -> Decimal[18, 4]:
+        return Decimal(amt, 4) * 2
+
+    def more(amt: Decimal[18, 2]) -> bool:
+        return amt < Decimal(150, 2)
+
+    grow = loop(more, double, carries=["amt"], max_iterations=20, name="grow")
+    with pytest.raises(WiringError, match="loop grow: the starting value and the body disagree on the type of "
+                                          "'amt': seed_two_dp writes Decimal at scale 2, grow/double writes "
+                                          "Decimal at scale 4"):
+        resolve(flow(seed_two_dp, grow))
+
+
+@pytest.mark.parametrize("engine", ["interpreted", "stepped", "fused", "polars"])
+def test_a_loop_body_writing_a_float_into_an_int_carry_is_an_error(engine):
+    @step(output="n")
+    def start(x: float) -> int:
+        return int(x)
+
+    def small(n: float) -> bool:
+        return n < 5.0
+
+    @step(output="n")
+    def grow(n: float) -> float:
+        return n * 1.5
+
+    p = flow(start, loop(small, grow, carries=["n"], max_iterations=10, name="g"), name="p")
+    with pytest.raises(WiringError, match="the starting value and the body disagree on the type of 'n': "
+                                          "p/start writes int, p/g/grow writes float"):
+        p.compile(engine)
