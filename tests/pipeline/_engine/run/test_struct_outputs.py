@@ -356,3 +356,21 @@ def test_a_columnar_output_item_field_of_an_unsupported_type_stays_on_the_python
         out = exe.run(pl.DataFrame({"n": [2]}))
     assert out["items"].to_list() == [[{"label": "a"}, {"label": "a"}]]
     assert "must be float, int or bool" in exe.fallbacks()["p/tagged"]
+
+
+class IntFirst(TypedDict):
+    tier: int
+    limit: float
+
+
+def int_first(score: float) -> Struct[IntFirst]:
+    return {"tier": 1 if score > 600 else 2, "limit": score * 10.0}
+
+
+@pytest.mark.filterwarnings("ignore::decikit.exceptions.FallbackWarning")
+@pytest.mark.parametrize("mode", ["interpreted", "stepped", "fused", "polars"])
+def test_a_dict_returning_struct_whose_first_field_is_an_int_runs_in_python(mode):
+    exe = flow(int_first, name="p").compile(mode)
+    out = exe.run(pl.DataFrame({"score": [650.0, 500.0]}))
+    assert out["int_first"].to_list() == [{"tier": 1, "limit": 6500.0}, {"tier": 2, "limit": 5000.0}]
+    assert exe.run({"score": 650.0})["int_first"] == {"tier": 1, "limit": 6500.0}
