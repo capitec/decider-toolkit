@@ -55,6 +55,18 @@ def ends(sector: Text | None) -> bool:
     return sector.endswith("énd")
 
 
+def starts_any(sector: Text | None) -> bool:
+    return sector.startswith(("priv", "caf"))
+
+
+def starts_any_param(sector: Text | None, prefix: str = param("priv")) -> bool:
+    return sector.startswith((prefix, "caf"))
+
+
+def ends_any(sector: Text | None) -> bool:
+    return sector.endswith(("énd", "bar"))
+
+
 def holds(sector: Text | None) -> bool:
     return "afé" in sector
 
@@ -71,8 +83,8 @@ def filled(sector: Text = missing_as("unknown")) -> bool:
     return sector == "unknown"
 
 
-STEPS = [eq_literal, ne_literal, eq_param, eq_global, code_points,
-         starts, starts_param, ends, holds, is_null, byte_length]
+STEPS = [eq_literal, ne_literal, eq_param, eq_global, code_points, starts, starts_param, ends,
+         starts_any, starts_any_param, ends_any, holds, is_null, byte_length]
 
 CPYTHON = {
     "eq_literal": [s == WANT for s in VALUES],
@@ -84,6 +96,9 @@ CPYTHON = {
     "starts": [s is not None and s.startswith("priv") for s in VALUES],
     "starts_param": [s is not None and s.startswith("priv") for s in VALUES],
     "ends": [s is not None and s.endswith("énd") for s in VALUES],
+    "starts_any": [s is not None and s.startswith(("priv", "caf")) for s in VALUES],
+    "starts_any_param": [s is not None and s.startswith(("priv", "caf")) for s in VALUES],
+    "ends_any": [s is not None and s.endswith(("énd", "bar")) for s in VALUES],
     "holds": [s is not None and "afé" in s for s in VALUES],
     "is_null": [s is None for s in VALUES],
     "byte_length": [-1 if s is None else len(s.encode()) for s in VALUES],
@@ -105,6 +120,13 @@ def test_every_mode_agrees_on_the_span_operations(fn):
 
 def test_a_missing_as_fill_reaches_a_span_step_in_every_mode():
     assert assert_equivalent(flow(filled, name="p"), FRAME)["filled"].to_list() == [False] * 7 + [True]
+
+
+def test_a_prefix_that_is_not_a_string_is_refused_as_str_refuses_it():
+    with pytest.raises(TypeError, match="startswith takes a str or a tuple of str, not int"):
+        Text("private").startswith(("pub", 5))
+    with pytest.raises(TypeError, match="endswith takes a str or a tuple of str, not NoneType"):
+        Text("private").endswith(None)
 
 
 def unrelated_pairs(low: int, high: int) -> int:

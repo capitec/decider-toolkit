@@ -10,6 +10,17 @@ def _utf8(value: object) -> bytes | None:
     return value.encode() if isinstance(value, str) else None
 
 
+def _affixes(method: str, affix: object) -> tuple[bytes, ...]:
+    # One string or a tuple of them, as `str` takes; a null one matches nothing.
+    out = []
+    for value in affix if isinstance(affix, tuple) else (affix,):
+        if not isinstance(value, (str, Text)):
+            raise TypeError(f"{method} takes a str or a tuple of str, not {type(value).__name__}")
+        if (encoded := _utf8(value)) is not None:
+            out.append(encoded)
+    return tuple(out)
+
+
 class Text:
     """A string column a compiled step reads without copying it.
 
@@ -61,13 +72,11 @@ class Text:
         # The kernel's `(address, byte length)`; only the length means anything here.
         return (0, -1 if self.bytes is None else len(self.bytes))[k]
 
-    def startswith(self, prefix: object) -> bool:
-        prefix = _utf8(prefix)
-        return self.bytes is not None and prefix is not None and self.bytes.startswith(prefix)
+    def startswith(self, prefix: str | Text | tuple[str | Text, ...]) -> bool:
+        return self.bytes is not None and self.bytes.startswith(_affixes("startswith", prefix))
 
-    def endswith(self, suffix: object) -> bool:
-        suffix = _utf8(suffix)
-        return self.bytes is not None and suffix is not None and self.bytes.endswith(suffix)
+    def endswith(self, suffix: str | Text | tuple[str | Text, ...]) -> bool:
+        return self.bytes is not None and self.bytes.endswith(_affixes("endswith", suffix))
 
     def __contains__(self, part: object) -> bool:
         part = _utf8(part)
