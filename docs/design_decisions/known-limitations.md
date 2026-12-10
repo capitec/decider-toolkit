@@ -47,6 +47,9 @@ Impact: a served tree with many nullable features pays a compile per new pattern
 **int64 arithmetic wraps silently.** Kernels do not saturate, and interpreted mode raises `OverflowError` where fused wraps. A float turned into an int inside a step (`int(x)`, `round(x)`, `math.floor/ceil/trunc`) raises `ValueError` for NaN and `OverflowError` for inf or a value beyond int64 in a kernel, where interpreted mode returns a big int for the latter.
 Workaround: `Decimal` / `Currency` for money, and the `int64_overflow` check (DCD101).
 
+**An int past 2^53 meets a float as a float64 in a kernel.** Comparing an int with a float, `int / int` and `round(n, -k)` turn the int into a float64 first, so beyond 2^53 (about 9.0e15) a kernel answers on the rounded value: `2**53 + 1 > 9007199254740992.0` is False, `(2**53 + 1) / 3` is `3002399751580330.5` and `round(2**62, -1)` is `2**62`. Interpreted mode compares exactly and rounds once: True, `3002399751580331.0` and `4611686018427387900`.
+Workaround: compare such ints with ints, and divide them with `//` and `%`, which are exact in every mode.
+
 **`decimal.round` is approximate in two corners.** It is one ulp off on rare halfway cases just past 2^53, and approximate beyond 22 digits (`ops/decimal.py`).
 Impact: only matters for very large or very precise values.
 
@@ -55,6 +58,9 @@ Workaround: write a variable exponent if bit-equality with CPython matters.
 
 **`n ** k` with int `n` and `k` is an exact int64 power in a kernel, so two Python results are errors there.** A kernel types the result once, so a negative `k` raises `ValueError` (CPython gives a float) and a result beyond int64 raises `OverflowError` (CPython gives a big int); `0 ** negative` raises `ZeroDivisionError` as in Python. The same holds for a literal or a variable `k` (`types/_operators.py`); interpreted runs keep Python's results.
 Workaround: `float(n) ** k` where a float result is wanted.
+
+**Float math that Python refuses gives nan or inf in a kernel.** `math.log(0.0)` is `-inf`, `math.sqrt(-1.0)` and `(-4.0) ** 0.5` are `nan`, and `math.exp(1000.0)`, `1e200 ** 2.0` and `0.0 ** -2` are `inf` on the stepped, fused and polars engines, where interpreted mode raises `ValueError`, `OverflowError` or `ZeroDivisionError` (or fails storing a complex). The other `math` functions numba compiles (`log10`, `acos`, `math.pow`, ...) behave the same way; `x / 0.0` raises in every mode. A nan compares false against every threshold, so a rule after it takes its `else` arm.
+Workaround: guard the domain in the step (`math.log(x) if x > 0 else floor`), and run edge records on a compiled engine as well as interpreted.
 
 **Decimal does not mix with floats freely.** `float / Decimal` and `Decimal ± float` are errors in Python and kernels; a float may multiply or divide a decimal.
 Workaround: `float(d)` for ratios; see the [types guide](../guides/types-and-money.md).

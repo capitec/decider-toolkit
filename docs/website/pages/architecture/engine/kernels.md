@@ -18,7 +18,7 @@ overloads with `target="cpu"`, which outrank numba's generic builtins for the sa
 
 | Module | Registers |
 |---|---|
-| `types/_operators.py` | `int`, `math.floor`, `math.ceil`, `math.trunc` and one-argument `round` on a float, which raise where CPython does; `n ** k` and `n **= k` on two ints |
+| `types/_operators.py` | `int`, `math.floor`, `math.ceil`, `math.trunc` and one-argument `round` on a float, which raise where CPython does; `n ** k` and `n **= k` on two ints; `~` on a bool, which it refuses, so the step runs in Python and gives CPython's -2 or -1 |
 | `types/decimal/_operators.py` | every operator, `abs`, `min`, `max`, `float`, `int`, `bool`, the `Decimal(...)` and `Currency(...)` constructors, `.raw`, and `decimal.round` on `DecimalType`; also `round(x, n)` and `x ** n` on a float |
 | `types/text/_operators.py` | `==`, `!=`, `len`, `in`, `startswith`, `endswith` and `[]` on `SpanType` |
 
@@ -127,6 +127,12 @@ divisor before dividing (the LLVM listing on [compilation](compile.md) shows the
 interpreted runner and the Python fallback pass each column through `.tolist()`, so a step sees a
 Python `float`; a numpy scalar would warn and return `inf`.
 
+Other float math that CPython refuses is not tested: `math.log(0.0)`, `math.sqrt(-1.0)`,
+`math.exp(1000.0)` and `0.0 ** -2` keep libm's `-inf`, `nan` or `inf` in a kernel, where interpreted
+mode raises (`design_decisions/known-limitations.md`). A check on every such call measured no
+single-record cost but 18 to 23% more time on a two-million-row frame of a float-heavy step, and it
+would turn a value some formulas rely on (`exp` overflowing in a logistic) into an error.
+
 ## Integers
 
 An `int` is an int64 in every mode, and a kernel wraps on overflow without an error, except in
@@ -147,8 +153,10 @@ OverflowError: Python int too large to convert to C long
 ```
 
 The true product is 40,000,000,000,000,000,000; int64 keeps its low 64 bits. The modes disagree
-only where the answer was already out of range, and the `int64_overflow` check (DCD101, see
-[checks](../../guides/pipeline/checks.md)) flags the products that can reach it. A sum-of-squares accumulator over loan amounts in cents wrapped at 2,667 rows,
+there, where the answer was already out of range, and where an int past 2**53 meets a float (a kernel
+compares it with a float, divides it with `/` and applies `round(n, -k)` to it as a float64; see
+`design_decisions/known-limitations.md`). The `int64_overflow` check (DCD101, see
+[checks](../../guides/pipeline/checks.md)) flags the products that can overflow. A sum-of-squares accumulator over loan amounts in cents wrapped at 2,667 rows,
 which is why running totals that can grow accumulate in float64, exact to 2**53.
 
 ## Decimal and Currency

@@ -155,3 +155,60 @@ def test_a_float_to_an_int_power_keeps_the_float_result_in_every_mode():
     want = [x ** k for x, k in zip(frame["x"], frame["k"])]
     for mode in ALL_MODES:
         assert run_mode(mode, float_power, frame) == want, mode
+
+
+def log_of(x: float) -> float:
+    return math.log(x)
+
+
+def root_of(x: float) -> float:
+    return math.sqrt(x)
+
+
+def exp_of(x: float) -> float:
+    return math.exp(x)
+
+
+def float_to_float(x: float, y: float) -> float:
+    return x ** y
+
+
+@pytest.mark.parametrize("engine", ["interpreted", "stepped", "fused", "polars"])
+@pytest.mark.parametrize("fn,record,kernel,error", [
+    (log_of, {"x": 0.0}, -math.inf, ValueError),
+    (root_of, {"x": -1.0}, math.nan, ValueError),
+    (exp_of, {"x": 1000.0}, math.inf, OverflowError),
+    (float_power, {"x": 0.0, "k": -2}, math.inf, ZeroDivisionError),
+    (float_to_float, {"x": 1e200, "y": 2.0}, math.inf, OverflowError),
+])
+def test_float_math_python_refuses_is_nan_or_inf_in_a_kernel(engine, fn, record, kernel, error):
+    # Interpreted mode is CPython; a kernel keeps libm's answer.
+    exe = flow(fn, name="p").compile(engine)
+    if engine == "interpreted":
+        with pytest.raises(error):
+            exe.run(record)
+    else:
+        got = exe.run(record)[fn.__name__]
+        assert got == kernel or math.isnan(got) and math.isnan(kernel)
+
+
+def over_limit(n: int, limit: float) -> bool:
+    return n > limit
+
+
+def third(n: int) -> float:
+    return n / 3
+
+
+def to_tens(m: int) -> int:
+    return round(m, -1)
+
+
+@pytest.mark.parametrize("engine", ["interpreted", "stepped", "fused", "polars"])
+def test_an_int_past_2_to_53_meets_a_float_as_a_float64_in_a_kernel(engine):
+    frame = pl.DataFrame({"n": [2 ** 53 + 1], "limit": [float(2 ** 53)], "m": [2 ** 62]})
+    exe = flow(over_limit, third, to_tens, name="p").compile(engine)
+    out = (exe.run(frame.lazy()).collect() if engine == "polars" else exe.run(frame)).row(0, named=True)
+    exact = (True, 3002399751580331.0, 4611686018427387900)
+    rounded = (False, 3002399751580330.5, 2 ** 62)
+    assert (out["over_limit"], out["third"], out["to_tens"]) == (exact if engine == "interpreted" else rounded)
