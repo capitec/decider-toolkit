@@ -394,6 +394,10 @@ def _outputs(tree: Tree, leaves: t.Sequence[str], path: t.Optional[str], trace: 
                 values.append((slot, "int", [-1 if v is None else choices.index(v) for v in texts], None))
                 columns.append((slot, column, choices))
                 continue
+            for v in row_values:
+                if v is not None and kind != "float" and TYPES[kind](v) != v:
+                    raise ValueError(f"output column {column!r} holds {v!r}, which is not a {dtype} (it would become "
+                                     f"{TYPES[kind](v)!r}); a value is never converted, so write it as one")
             valid = [int(v is not None) for v in row_values]
             outputs.append(Output(name, TYPES[kind] if all(valid) else TYPES[kind] | None))
             values.append((slot, kind, [0 if v is None else TYPES[kind](v) for v in row_values],

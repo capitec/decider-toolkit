@@ -63,7 +63,7 @@ The expression vocabulary:
 
 There is no NOT in the vocabulary, so a table never has to tell a null result apart from a false one.
 
-Validation happens when the document loads. `_legacy` rewrites decider 0.3's `"parameters": {"data": [...], "dtypes": {...}}` into `columns` and `rows` (inferring dtypes with polars when they are missing) and drops `unnest_output`. `_check` then refuses an output column the table lacks or one that is a list, a `default` of the wrong length, a condition naming an unknown column or one of the wrong type (`Lower bound column 'lo' must be numeric, got str`), a variable compared as two different kinds, and, for inline rows, rows that do not fit the declared dtypes or bands that do not resolve.
+Validation happens when the document loads. `_legacy` rewrites decider 0.3's `"parameters": {"data": [...], "dtypes": {...}}` into `columns` and `rows` (inferring dtypes with polars when they are missing) and drops `unnest_output`. `_check` then refuses an output column the table lacks or one that is a list, a `default` of the wrong length or with a value its Int or Boolean output would change (`2.7`, `"false"`), a condition naming an unknown column or one of the wrong type (`Lower bound column 'lo' must be numeric, got str`), a variable compared as two different kinds, and, for inline rows, rows that do not fit the declared dtypes or bands that do not resolve.
 
 ## A worked example: loan pricing
 
@@ -341,6 +341,7 @@ The rows-param rows paid for hashing the whole params document on every call. Af
 |---|---|
 | `Output column 'x' not found in parameters columns` | an output is not declared in `columns` |
 | `Default values length (1) must match outputs length (2)` | `default` has the wrong number of values |
+| `default for output 'limit' is 2.7, which is not a Int64 (it would become 2)` | a default its output's type would change; write it as that type |
 | `Values column 'c' must be a list type` | an `in` condition points at a non-list column |
 | `variable 'v' is compared as float and as str` | one variable used against columns of different kinds |
 | `Row i: both bounds are unresolvable` / `ranges are not contiguous` | a band ladder with a hole or two open edges; fix the rows or set `allow_gaps` |

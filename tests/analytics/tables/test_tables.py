@@ -171,6 +171,16 @@ def test_a_malformed_table_is_rejected_when_it_loads(change, message):
         DecisionTableConfig.load({**doc, **change})
 
 
+@pytest.mark.parametrize("default", [[2.7, True], [2, "false"]])
+def test_a_default_its_output_type_would_change_is_refused_when_it_loads(default):
+    doc = {"type": "decision_table", "name": "dt", "columns": {"k": "String", "limit": "Int64", "flag": "Boolean"},
+           "rows": [{"k": "a", "limit": 1, "flag": True}], "outputs": ["limit", "flag"], "default": default,
+           "expression": {"type": "eq", "variable": "x", "value_column": "k"}}
+    bad = next(v for v in default if v in (2.7, "false"))
+    with pytest.raises(ValueError, match=f"default for output '(limit|flag)' is {bad!r}"):
+        DecisionTableConfig.load(doc)
+
+
 def test_a_table_round_trips_through_json(run):
     table = bands()
     again = DecisionTableConfig.load(table.model_dump_json())

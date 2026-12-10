@@ -89,6 +89,13 @@ def test_null_numeric_input_is_false_under_negation_too(run):
     assert out["good"].to_list() == [False]
 
 
+def test_null_input_inside_arithmetic_is_false(run):
+    df = pl.DataFrame({"a": [5.0, 1.0], "b": [None, None]}, schema={"a": pl.Float64, "b": pl.Float64})
+    assert run(expr_condition("(a > 0) + (b > 0) >= 1", name="o"), df)["o"].to_list() == [False, False]
+    assert run(expr_condition("max(a, b) > 2", name="o"), df)["o"].to_list() == [False, False]
+    assert run(expr_condition("a ** b >= 1", name="o"), df)["o"].to_list() == [False, False]
+
+
 def test_negated_and_with_a_null_side_stays_uniformly_null_safe(run):
     # "not (crc_model == 'a' and score > 5)" with crc_model null: the inner "and" is false
     # regardless of the null whenever score <= 5 (score > 5 alone already fails it), but when

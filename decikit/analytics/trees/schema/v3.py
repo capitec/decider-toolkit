@@ -136,8 +136,14 @@ class V3TreeDocument(BaseTreeDocument):
         data = {n.id: n.data for n in self.nodes}
         branches: dict[str, dict[int, str]] = {}
         for edge in self.edges:
+            wired, n = branches.setdefault(edge.source, {}), arity(data[edge.source])
             for i in edge.data.sourceIndex:
-                branches.setdefault(edge.source, {})[i] = edge.target
+                if not 0 <= i < n:
+                    has = f"branches 0 to {n - 1}" if n else "no branches"
+                    raise ValueError(f"an edge wires branch {i} of node {edge.source!r}, which has {has}")
+                if wired.setdefault(i, edge.target) != edge.target:
+                    raise ValueError(f"branch {i} of node {edge.source!r} is wired to both "
+                                     f"{wired[i]!r} and {edge.target!r}; keep one edge")
         defaults = self._param_defaults()
         nodes: dict[str, Node] = {}
         root = self._root_id()
