@@ -20,21 +20,22 @@ from decikit.types.nested import Struct
 if TYPE_CHECKING:
     from decikit.pipeline._engine.ir.context import IRContext
 
-_CARRIES = ("index", "best_index", "best_score", "evaluated", "disqualified")
+_CARRIES = ("best_index", "best_score", "evaluated", "disqualified")
 
 
-def _more(index: int, count: int) -> bool:
-    return index <= count
+def _more(evaluated: int, disqualified: int, count: int) -> bool:
+    return evaluated + disqualified < count
 
 
 @step(outputs=_CARRIES, name="seed")
-def _seed(count: int) -> tuple[int, int, float, int, int]:
-    return 1, -1, -1e300, 0, 0
+def _seed(count: int) -> tuple[int, float, int, int]:
+    return -1, -1e300, 0, 0
 
 
-@step(output="index", name="advance")
-def _advance(index: int) -> int:
-    return index + 1
+@step(output="index", name="candidate")
+def _candidate(evaluated: int, disqualified: int) -> int:
+    # Every candidate before this one was counted once, so `index` never leaves the loop body.
+    return evaluated + disqualified + 1
 
 
 @step(output="reject", name="reject")
@@ -85,11 +86,11 @@ class OptimiseStep(DataclassStep):
         if self.record is not None:
             seed_record, keep_record, finalise = self._with_record()
             seeds, track, tail, carries = (_seed, seed_record), (keep_record,), (finalise,), (*_CARRIES, "best_record")
-        body = flow(self.evaluate, dq, *track, keep, _advance, name="body")
+        body = flow(_candidate, self.evaluate, dq, *track, keep, name="body")
         search = loop(_more, body, carries=carries, max_iterations=self.max_candidates, name="search")
         inner = ctx.child(self.name)
         steps = (_write_as(self.count, "count"), *seeds, search, *tail)
-        return SequenceNode(ctx.origin(self), tuple(inner.build(s) for s in steps), drops=("index",))
+        return SequenceNode(ctx.origin(self), tuple(inner.build(s) for s in steps))
 
     def _with_record(self) -> tuple[Step, Step, Step]:
         item = self.record

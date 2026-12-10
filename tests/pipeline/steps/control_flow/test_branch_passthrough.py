@@ -55,3 +55,19 @@ def test_a_single_arm_with_an_int_condition_is_an_error():
 def test_zero_arms_is_an_error():
     with pytest.raises(WiringError, match="at least one arm"):
         branch(eligible, modifies=["limit"], name="rules")
+
+
+def test_arms_named_like_the_generated_arm_names_still_build():
+    @step(output="limit")
+    def arm1(limit: float) -> float:
+        return limit * 2
+
+    @step(output="limit")
+    def arm0(limit: float) -> float:
+        return limit
+
+    out = assert_equivalent(flow(branch(eligible, arm1, modifies=["limit"], name="rules")), LIMITS)
+    assert out["limit"].to_list() == [6000.0, 0.0]
+    beside = branch(eligible, flow(full_limit), arm0, modifies=["limit"], name="rules", null_handling="arm0")
+    assert [a.name for a in beside.arms] == ["arm0_2", "arm0"]
+    assert assert_equivalent(flow(beside), LIMITS)["limit"].to_list() == [4000.0, 0.0]
