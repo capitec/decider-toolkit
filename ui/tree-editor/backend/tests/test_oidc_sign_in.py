@@ -82,8 +82,11 @@ def test_an_oidc_sign_in_to_an_account_made_with_a_password_removes_that_access(
     assert "unauthorized" in password.headers["location"]
 
 
-@pytest.mark.parametrize("prefix, status", [("unverified-", 302), ("stringfalse-", 302), ("verified-", 307), ("", 307)])
-def test_an_oidc_sign_in_is_refused_when_the_provider_says_the_email_is_unverified(node, prefix, status):
+@pytest.mark.parametrize("prefix, status", [
+    ("unverified-", 302), ("stringfalse-", 302), ("null-", 302), ("zero-", 302), ("blank-", 302),
+    ("verified-", 307), ("uppertrue-", 307), ("", 307),
+])
+def test_an_oidc_sign_in_is_refused_unless_the_provider_says_the_email_is_verified(node, prefix, status):
     code = prefix + uuid.uuid4().hex[:12]
     signed_up = httpx.post(node + "/api/auth/basic/register",
                            data={"email": f"{code}@example.com", "password": "attacker-pw", "name": "N"})
@@ -96,3 +99,12 @@ def test_an_oidc_sign_in_is_refused_when_the_provider_says_the_email_is_unverifi
     assert ("/unauthorized" in signed_in.headers["location"]) == (status == 302)
     still_open = httpx.get(node + PROBE, cookies={"session_id": password_session}).status_code == 200
     assert still_open == (status == 302)
+
+
+def test_an_oidc_sign_in_without_an_email_is_refused(node):
+    login, state = start_oidc_login(node)
+
+    signed_in = finish_oidc_login(node, login, state, code="noemail-" + uuid.uuid4().hex[:12])
+
+    assert signed_in.status_code == 302
+    assert "/unauthorized" in signed_in.headers["location"]

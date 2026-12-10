@@ -61,6 +61,20 @@ describe('FeaturesTab schema edits', () => {
     expect(data('u').condition.feature).toBe('age');
   });
 
+  it.each([
+    ['one character at a time', ['income_ne', 'income_n', 'income_', 'income', 'income_', 'income_g', 'income_gr', 'income_gro', 'income_gros', 'income_gross']],
+    ['with "_net" deleted at once', ['income', 'income_gross']],
+  ])('renames through a name another field has, typed %s', (_, typed) => {
+    open([cases('c', 'income_net'), unary('u', 'income_net'), composite('k', 'income_net'), unary('o', 'income')],
+      [['income', 'Float64'], ['income_net', 'Float64']]);
+    typed.forEach((name) => rename(1, name));
+    expect(data('c').feature).toBe('income_gross');
+    expect(data('u').condition.feature).toBe('income_gross');
+    expect(data('k').conditions[0].feature).toBe('income_gross');
+    expect(data('k').conditions[1].conditions[0].feature).toBe('income_gross');
+    expect(data('o').condition.feature).toBe('income');
+  });
+
   it('does not rename when a field is moved', () => {
     open([cases('c', 'a'), unary('u', 'b')], [['a', 'Float64'], ['b', 'Float64']]);
     fireEvent.click(screen.getAllByRole('button').find((b) => b.querySelector('.lucide-chevron-down'))!);
