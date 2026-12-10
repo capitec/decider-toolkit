@@ -11,7 +11,7 @@ from decikit.analytics.tables._encode import Shape, check_columns, check_int_row
 from decikit.analytics.tables._matcher import match
 from decikit.analytics.tables._reference import reference
 from decikit.analytics.tables.schema import check_rows, leaves
-from decikit.analytics.trees._encode import kind_of
+from decikit.analytics.trees._encode import exact, kind_of
 from decikit.analytics.trees._walker import NULL_INT
 
 

@@ -116,7 +116,7 @@ The translation in `_condition`:
 | `channel == "app"`, `channel != "app"` | a `string_match` on the name, wrapped in `not` for `!=` |
 | `flag` (a bare name) | `is_true` |
 
-Anything else (a chained comparison, a string compared with `<`, a string compared with an expression) is an `ExprError`.
+Anything else (a chained comparison, a string compared with `<`, a string compared with an expression) is an `ExprError`, and so is a source nested more than `MAX_DEPTH` (200) levels deep, counted level by level before `_condition` recurses.
 
 Nulls make the expression false, also under negation. A numeric test on a null is unknown, and the tree's three-valued logic already makes `not unknown` unknown, which takes the otherwise branch (false). A string match's null result is a plain true or false that NOT flips, so under an odd number of negations the translator sets the match's `null_handling` to `match`, making the negated match false for a null. `test_null_input_is_false_under_negation_via_not_equal` and its neighbours pin each case.
 

@@ -171,13 +171,26 @@ def test_a_malformed_table_is_rejected_when_it_loads(change, message):
         DecisionTableConfig.load({**doc, **change})
 
 
-@pytest.mark.parametrize("default", [[2.7, True], [2, "false"]])
-def test_a_default_its_output_type_would_change_is_refused_when_it_loads(default):
+@pytest.mark.parametrize("default, bad", [([2.7, True], 2.7), ([2, "false"], "false"),
+                                          ([float("inf"), True], float("inf"))])
+def test_a_default_its_output_type_would_change_is_refused_when_it_loads(default, bad):
     doc = {"type": "decision_table", "name": "dt", "columns": {"k": "String", "limit": "Int64", "flag": "Boolean"},
            "rows": [{"k": "a", "limit": 1, "flag": True}], "outputs": ["limit", "flag"], "default": default,
            "expression": {"type": "eq", "variable": "x", "value_column": "k"}}
-    bad = next(v for v in default if v in (2.7, "false"))
     with pytest.raises(ValueError, match=f"default for output '(limit|flag)' is {bad!r}"):
+        DecisionTableConfig.load(doc)
+
+
+@pytest.mark.parametrize("column, value", [("limit", 2.7), ("limit", "2"), ("flag", 2), ("ks", [2.7]),
+                                           ("ks", [float("nan")])])
+def test_a_row_value_its_int_or_bool_column_would_change_is_refused_when_it_loads(column, value):
+    row = {"k": "a", "ks": [1], "limit": 1, "flag": True, column: value}
+    doc = {"type": "decision_table", "name": "dt", "rows": [row], "outputs": ["limit", "flag"],
+           "columns": {"k": "String", "ks": {"type": "List", "inner": "Int64"}, "limit": "Int64", "flag": "Boolean"},
+           "expression": {"type": "and", "expressions": [{"type": "eq", "variable": "x", "value_column": "k"},
+                                                         {"type": "in", "variable": "y", "values_column": "ks"}]}}
+    bad = value[-1] if isinstance(value, list) else value
+    with pytest.raises(ValueError, match=f"row 0, column '{column}' holds {bad!r}, which is not a"):
         DecisionTableConfig.load(doc)
 
 

@@ -288,7 +288,7 @@ ParamsError invalid params (affects 6 rows):
 loans/pricing: param 'prices': Value error, rows don't fit the declared columns: row 0, column 'lo': 'x' is not a Float64; expected a list of rows like [{"product": String, "lo": Float64, "hi": Float64, "rate": Float64, "tier": Enum(categories=['small', 'large', 'card', 'none'])}, ...] (got [{'product': 'loan', 'lo': 'x', 'hi': None, 'rate': 0.1, 'tier': 'small'}])
 ```
 
-When polars refuses the frame as a whole, `typed` re-casts cell by cell (`_misfit`) to name the first value that does not fit. An `Enum` column turns a value outside its categories into a null instead of failing, so `typed` also compares the cast rows with the raw ones and reports that case.
+When polars refuses the frame as a whole, `typed` re-casts cell by cell (`_misfit`) to name the first value that does not fit. An `Enum` column turns a value outside its categories into a null instead of failing, and an Int or Boolean column (or a List of Int) turns `2.7` into `2` and `2` into `true`, so `typed` also compares the cast rows with the raw ones and refuses a value its column would change, by the same rule as a `default`.
 
 One engine detail follows from this: the compile probe builds a defaults bundle to type a node ahead of time, and a defaults bundle has no `Rows`, so a node with a table param skips the probe and compiles on first use. The [params page](../engine/params.md) covers the params bundle and its cache.
 
@@ -342,6 +342,7 @@ The rows-param rows paid for hashing the whole params document on every call. Af
 | `Output column 'x' not found in parameters columns` | an output is not declared in `columns` |
 | `Default values length (1) must match outputs length (2)` | `default` has the wrong number of values |
 | `default for output 'limit' is 2.7, which is not a Int64 (it would become 2)` | a default its output's type would change; write it as that type |
+| `row 0, column 'limit' holds 2.7, which is not a Int64 (it would become 2)` | a row value its column's type would change; write it as that type |
 | `Values column 'c' must be a list type` | an `in` condition points at a non-list column |
 | `variable 'v' is compared as float and as str` | one variable used against columns of different kinds |
 | `Row i: both bounds are unresolvable` / `ranges are not contiguous` | a band ladder with a hole or two open edges; fix the rows or set `allow_gaps` |
