@@ -79,8 +79,7 @@ docs/_autosummary/
 
 # PyBuilder
 .pybuilder/
-target/
-!decikit/analytics/target
+/target/
 
 # Jupyter Notebook
 .ipynb_checkpoints
