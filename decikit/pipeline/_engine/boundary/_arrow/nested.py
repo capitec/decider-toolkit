@@ -147,6 +147,13 @@ def _field(child, dtype: np.dtype, optional: bool, name: str, base: int, count: 
             if bad.any():
                 k = int(bad.argmax())
                 raise refuse(f"field '{name}' in {item_at(k, starts)}", float(x[k]))
+            # Every float this large is whole, and the cast would wrap it.
+            big = (x < -(2.0 ** 63)) | (x >= 2.0 ** 63)
+            if valid is not None:
+                big &= valid
+            if big.any():
+                k = int(big.argmax())
+                raise OverflowError(f"field '{name}' in {item_at(k, starts)}: {float(x[k])!r} does not fit an int64")
         if x.dtype != dtype:
             x = x.astype(dtype)
     return x if valid is None else np.where(valid, x, np.nan)

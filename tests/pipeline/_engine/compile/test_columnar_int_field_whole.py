@@ -98,3 +98,18 @@ def test_decimals_in_a_float_field_are_converted_not_truncated(engine, make):
     frame = pl.DataFrame({"items": pl.Series([[{"price": decimal.Decimal("1.50")}, {"price": decimal.Decimal("2.25")}]] * 300,
                                              dtype=pl.List(pl.Struct({"price": pl.Decimal(10, 2)})))})
     assert flow(step(total_price)).run(frame, engine=engine)["total_price"].to_list() == [3.75] * 300
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+@pytest.mark.parametrize("rows", [2, 300])
+@pytest.mark.parametrize("qty", [1e20, -1e20, 2.0 ** 63])
+def test_a_float_past_int64_in_an_int_field_is_refused_whatever_the_batch_size(engine, rows, qty):
+    frame = pl.DataFrame({"items": [[{"qty": qty}]] * rows})
+    with pytest.raises(OverflowError):
+        flow(total_qty, name="p").run(frame, engine=engine)
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_the_smallest_int64_given_as_a_float_is_read(engine):
+    frame = pl.DataFrame({"items": [[{"qty": -(2.0 ** 63)}]] * 300})
+    assert flow(total_qty, name="p").run(frame, engine=engine)["total_qty"].to_list() == [-(2.0 ** 63)] * 300
