@@ -293,3 +293,36 @@ def test_a_document_holding_a_currency_has_a_key_that_follows_its_value():
     from decikit.types import Currency
 
     assert document_key({"rate": Currency("2.50")}) != document_key({"rate": Currency("3.50")})
+
+
+def test_a_document_holding_a_date_or_a_numpy_number_has_a_key_that_follows_its_value():
+    import datetime
+
+    import numpy as np
+
+    day = datetime.date(2023, 1, 1)
+    assert document_key({"start": day}) == document_key({"start": datetime.date(2023, 1, 1)})
+    assert document_key({"start": day}) != document_key({"start": datetime.date(2023, 1, 2)})
+    assert document_key({"start": day}) != document_key({"start": "2023-01-01"})
+    assert document_key({"n": np.int64(4)}) != document_key({"n": np.int64(5)})
+    # A list param takes an array, whose repr leaves out the middle.
+    edited = np.arange(5000)
+    edited[2500] = -1
+    assert document_key({"rows": np.arange(5000)}) != document_key({"rows": edited})
+
+
+def test_a_run_takes_a_date_or_a_numpy_number_that_validate_accepts():
+    import datetime
+
+    import numpy as np
+
+    from decikit.pipeline.steps import flow
+
+    def days(x: float, start: datetime.date = param(datetime.date(2020, 1, 1)), n: int = param(3)) -> int:
+        return (datetime.date(2024, 1, 1) - start).days * n
+
+    pipeline = flow(days, name="p")
+    doc = {"p": {"days": {"start": datetime.date(2023, 1, 1), "n": np.int64(2)}}}
+    assert pipeline.parameters().validate(doc).errors == ()
+    assert pipeline.compile("interpreted").run({"x": 2.0}, params=doc)["days"] == 730
+

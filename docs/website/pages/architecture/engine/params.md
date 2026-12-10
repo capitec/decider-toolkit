@@ -212,13 +212,15 @@ stateDiagram-v2
 
 `ParamsCache` stores one `Validation` per `(document key, node path)`. A document seen before is never validated
 again. The key is `document_key(doc)`, a sha256 of `json.dumps(doc, sort_keys=True)`, so equal documents share
-results. Hashing costs time on every call, so `ParamsCache.key` keeps one slot holding the last document object and
-its key: passing the same object again returns the key without hashing. That is why a params document is treated as
-immutable once passed; editing one in place and passing it again keeps the old key. An empty document's key is a
-module constant, because hashing it was measured at 3.7 µs of a single-record call.
+results. A value JSON cannot write (a Decimal, a date, a numpy number) is written as its type and a hash of its
+pickle (its repr if it has none), so a large value is keyed by all of its content. Hashing costs time on every call,
+so `ParamsCache.key` keeps one slot holding the last document object and its key: passing the same object again
+returns the key without hashing. That is why a params document is treated as immutable once passed; editing one in
+place and passing it again keeps the old key. An empty document's key is a module constant, because hashing it was
+measured at 3.7 µs of a single-record call.
 
 The cache is unbounded (a `ponytail:` comment in `validate.py` marks the place to add eviction for a long-lived
-server that sees many distinct documents), and `document_key` only handles JSON values.
+server that sees many distinct documents).
 
 `RunParams` is one call's view. `RunParams.bundle(call_id, rows)` returns `()` for a call without params; otherwise
 it validates through the cache, appends to the run's `RunReport` the first time a node is validated, and on an
