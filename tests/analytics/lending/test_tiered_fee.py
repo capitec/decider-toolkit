@@ -1,4 +1,6 @@
 import math
+from decimal import Decimal
+
 import polars as pl
 import pytest
 
@@ -97,3 +99,15 @@ def test_a_nan_input_gives_nan_in_a_column_as_in_a_number(argument):
     values = {"amount": 5000.0, "bracket": 1000.0, "first_rate": 0.165, "excess_rate": 0.1, argument: math.nan}
     assert math.isnan(tiered_fee(**values, cap=1050.0))
     assert tiered_fee(**{k: pl.Series(k, [v]) for k, v in values.items()}, cap=1050.0).is_nan().to_list() == [True]
+
+
+@pytest.mark.parametrize("dtype", [pl.Decimal(18, 2), pl.Int64])
+def test_a_decimal_or_int_column_gives_the_fee_of_its_numbers(dtype):
+    amounts = [Decimal("86370.10"), Decimal("20000")] if dtype == pl.Decimal(18, 2) else [86370, 20000]
+    terms = {"bracket": 1000.0, "first_rate": 0.165, "excess_rate": 0.1}
+    expected = [tiered_fee(float(a), **terms) for a in amounts]
+    column = pl.Series("amount", amounts, dtype=dtype)
+
+    assert tiered_fee(column, **terms).to_list() == pytest.approx(expected)
+    lazy = pl.LazyFrame({"amount": column}).select(tiered_fee(pl.col("amount"), **terms))
+    assert lazy.collect().to_series().to_list() == pytest.approx(expected)
