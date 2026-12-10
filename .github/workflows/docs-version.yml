@@ -29,7 +29,7 @@ jobs:
       name: release
       url: https://capitec.github.io/dsp-decision-engine
     permissions:
-      contents: write       # re-attach the docs bundle to the newest release
+      contents: write       # re-attach the docs bundle to its release
       pages: write
       id-token: write
     env:
@@ -58,13 +58,15 @@ jobs:
           group: docs
           working-directory: src
 
-      - uses: ./.github/actions/restore-docs
+      - id: restored
+        uses: ./.github/actions/restore-docs
 
       - uses: ./.github/actions/build-docs
         with:
           working-directory: src
 
-      # The root is always a copy of the newest version's folder, as release.yml leaves it.
+      # The root is a copy of the newest final release's folder (not latest, dev or an a/b/rc/dev pre-release,
+      # the rule release.yml uses); with no final release yet it stays empty, as release.yml leaves it.
       - name: Replace the version's docs
         run: |
           [ -f _site/versions.json ] || echo '["latest"]' > _site/versions.json
@@ -74,15 +76,18 @@ jobs:
           jq --arg v "$VERSION" 'if index($v) then . else ["latest", $v] + map(select(. != "latest")) end' \
             _site/versions.json > /tmp/versions.json
           mv /tmp/versions.json _site/versions.json
-          cp -r "_site/$(jq -r '.[1]' _site/versions.json)/." _site/
+          ROOT=$(jq -r 'map(select(test("^[0-9]") and (test("(a|b|rc)[0-9]+|\\.dev[0-9]+") | not))) | first // empty' _site/versions.json)
+          if [ -n "$ROOT" ]; then cp -r "_site/$ROOT/." _site/; else echo "No final release yet; the site root stays empty"; fi
           cat _site/versions.json
 
-      # Without this the next release would restore the old bundle and undo the fix.
-      - name: Re-attach the docs bundle to the newest release
+      # Back on the release restore-docs took the bundle from, or the next run would restore the old one and
+      # undo the fix. With no bundle anywhere yet, the newest release (not docs-dev) gets the first one.
+      - name: Re-attach the docs bundle to the release it was restored from
         env:
           GH_TOKEN: ${{ github.token }}
+          RESTORED: ${{ steps.restored.outputs.tag }}
         run: |
-          TARGET=$(gh release list --exclude-pre-releases --exclude-drafts --limit 1 --json tagName -q '.[0].tagName')
+          TARGET=${RESTORED:-$(gh release list --exclude-drafts --json tagName -q 'map(select(.tagName != "docs-dev"))[0].tagName // empty')}
           [ -n "$TARGET" ] || { echo "No release to attach the docs bundle to"; exit 1; }
           tar -czf /tmp/docs-site.tar.gz -C _site .
           gh release upload "$TARGET" /tmp/docs-site.tar.gz --clobber
