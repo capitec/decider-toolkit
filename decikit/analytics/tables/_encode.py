@@ -234,7 +234,7 @@ def check_int_rows(expression: t.Any, kinds: dict[str, str], data: list[dict]) -
                    else [leaf.value_column] if isinstance(leaf, EqExpression) else [leaf.values_column])
         for r, row in enumerate(data):
             for column in filter(None, columns):
-                for v in row[column] if isinstance(leaf, InExpression) and row[column] else [row[column]]:
+                for v in (row[column] or []) if isinstance(leaf, InExpression) else [row[column]]:
                     if v is not None and not -(2**63) <= v < 2**63:
                         raise ValueError(f"row {r}, column {column!r}: {v} does not fit int64, which the int "
                                          f"variable {leaf.variable!r} is compared as")

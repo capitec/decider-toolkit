@@ -82,6 +82,11 @@ def test_a_null_int_input_never_matches(run, op, rows, expected):
     assert run(by_code(rows, op=op), frame)["pts"].to_list() == expected
 
 
+def test_an_empty_value_list_matches_nothing_for_an_int_variable(run):
+    out = run(by_code([{"code": None, "codes": [], "pts": 5}, *IN_ROWS], op="in"), pl.DataFrame({"code": [7, 9]}))
+    assert out["pts"].to_list() == [1, 0]
+
+
 def test_a_null_int_input_does_not_match_a_null_row_value(run):
     frame = pl.DataFrame({"code": pl.Series([None], dtype=pl.Int64)})
     assert run(by_code([{"code": None, "codes": None, "pts": 3}]), frame)["pts"].to_list() == [0]
