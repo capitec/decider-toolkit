@@ -104,6 +104,15 @@ def test_a_decimal_column_too_wide_for_int64_is_an_error_naming_the_column():
         FusedEngine().bind(flow(passthrough)).run(frame)
 
 
+@pytest.mark.parametrize("mode", (*MODES, "polars"))
+@pytest.mark.parametrize("dtype", [pl.Int128, pl.UInt128])
+def test_a_128_bit_integer_column_is_whole_units_and_one_past_int64_is_refused_naming_it(mode, dtype):
+    exe = flow(passthrough).compile(mode)
+    assert exe.run(pl.DataFrame({"x": pl.Series([3, 4], dtype=dtype)}))["passthrough"].to_list() == [D("3.00"), D("4.00")]
+    with pytest.raises(Exception, match=r"column 'x'.*does not fit a Decimal at scale 2"):
+        exe.run(pl.DataFrame({"x": pl.Series([2 ** 70], dtype=dtype)}))
+
+
 def test_nulls_in_and_out_of_a_decimal_column_follow_the_null_policy():
     def maybe(x: Decimal[10, 2] | None, y: Currency = missing_as(Currency(3))) -> Currency | None:
         return None if x is None else x + y
@@ -328,6 +337,30 @@ def test_a_decimal_loop_and_branch_pack_into_kernels_and_agree_with_python():
     exe = FusedEngine(strict_compile=True).bind(pipeline)
     exe.run(frame)
     assert sorted(exe.runner.packed) == ["plan/big", "plan/repay"]
+
+
+def gold(segment: str) -> bool:
+    return segment == "gold"
+
+
+@step(output="fee")
+def low_fee(amount: Currency) -> Currency:
+    return amount * 0.01
+
+
+@step(output="fee")
+def high_fee(amount: Currency) -> Currency:
+    return amount * 0.02
+
+
+@pytest.mark.filterwarnings("ignore::decikit.exceptions.FallbackWarning")  # a `str` input runs in Python
+@pytest.mark.parametrize("mode", (*MODES, "polars"))
+def test_a_python_branch_writing_currency_keeps_its_dtype_on_zero_rows(mode):
+    exe = flow(branch(gold, low_fee, high_fee, modifies=["fee"], name="tier"), name="p").compile(mode)
+    frame = pl.DataFrame({"segment": ["gold", "silver"], "amount": [D("100"), D("200")]},
+                         schema={"segment": pl.String, "amount": pl.Decimal(18, 2)})
+    assert exe.run(frame.clear())["fee"].dtype == pl.Decimal(38, 4)
+    assert exe.run(frame)["fee"].to_list() == [D("1.0000"), D("4.0000")]
 
 
 # ---- debugging
