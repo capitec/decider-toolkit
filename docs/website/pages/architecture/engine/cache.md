@@ -44,9 +44,10 @@ however many threads ask (see [concurrency](concurrency.md)).
   plus the functions, submodules and data the code reaches through it (so editing `rates.rate`
   changes a caller of `rates.rate(x)`, and editing `rates.LIMIT` changes a caller of `rates.LIMIT`),
   a literal by value, a numpy array or polars frame by its data, a class by `module:qualname` plus
-  its own methods (by bytecode) and constants (an enum also by its members), an enum member by class
-  and name, a date, Decimal, regex or `lru_cache` wrapper (by the function it wraps) by value, a tuple,
-  list, dict or set by its contents, and anything else by identity;
+  its own methods (by bytecode) and constants (an enum also by its members), an enum member by class,
+  name and value, a date, Decimal, regex or `lru_cache` wrapper (by the function it wraps) by value, a tuple,
+  list, dict or set by its contents (a namedtuple also by its class and field names), and anything
+  else by identity;
 - a function of the standard library or an installed package is keyed by module, qualname, the
   package version, its own bytecode and its closure values, not walked: its helpers and constants
   are not the step's data. Two lambdas of one module, or two closures from one factory, share a

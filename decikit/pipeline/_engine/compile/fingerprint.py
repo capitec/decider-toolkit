@@ -58,9 +58,9 @@ def fingerprint(fn: Callable, *, strict: bool = False) -> str:
     reaches), modules by name plus the
     functions, submodules and data (`mod.LIMIT`) the function reaches through
     them, classes by `module:qualname` and their own methods and constants (an
-    enum class also by its members), enum members by class and name, numbers,
+    enum class also by its members), enum members by class, name and value, numbers,
     strings, dates, Decimals, regexes and tuples, lists, dicts and sets of those
-    by value, numpy arrays and polars DataFrames by value. Any other object is keyed by identity, which changes
+    by value (a namedtuple also by its class and field names), numpy arrays and polars DataFrames by value. Any other object is keyed by identity, which changes
     every process; `strict=True` raises instead. Leaves out the function's
     name, file and line numbers, so renaming or moving a step keeps its
     compiled code, while editing a constant, a closure value or a global it
@@ -128,7 +128,9 @@ def cpu_target() -> tuple[str, str, str]:
 
 def _function(w: _Walk, fn: Any, root: bool = False) -> None:
     if isinstance(fn, Dispatcher):
-        w.h.update(repr(sorted(fn.targetoptions.items())).encode())
+        # The signatures count only when it compiles no others: a lazy one's grow with its calls.
+        locked = None if fn._can_compile else sorted(map(str, fn.nopython_signatures))
+        w.h.update(repr((sorted(fn.targetoptions.items()), sorted((fn.locals or {}).items()), locked)).encode())
     fn = getattr(fn, "py_func", fn)
     if id(fn) in w.seen:
         w.h.update(b"<recursive>")
@@ -356,8 +358,9 @@ def _value(w: _Walk, value: Any, names: frozenset | set = frozenset()) -> None:
         h.update(f"builtin:{value.__module__}.{value.__qualname__}".encode())
     elif isinstance(value, re.Pattern):
         h.update(f"regex:{value.flags}:{value.pattern!r}".encode())
-    elif isinstance(value, enum.Enum):
-        h.update(f"member:{import_path(type(value))}.{value.name}".encode())
+    elif isinstance(value, enum.Enum):  # compiled in as its value
+        h.update(f"member:{import_path(type(value))}.{value.name}:".encode())
+        _value(w, value.value)
     elif isinstance(value, type):
         _class(w, value)
     elif isinstance(value, _LITERALS + _BY_VALUE):
@@ -365,9 +368,12 @@ def _value(w: _Walk, value: Any, names: frozenset | set = frozenset()) -> None:
     elif (isinstance(value, tuple) or type(value) in (list, dict, set, frozenset)) and id(value) not in w.seen:
         # Exact types: a Counter or defaultdict is a mutable store, and a key that moves as it fills never hits.
         # A dict, list or set read by a step can be edited in place after the build, so it is hidden state too.
-        if type(value) in (list, dict, set):
+        t = type(value)
+        if t in (list, dict, set):
             _hidden(w, "container", value)
-        _container(w, type(value).__name__, value)
+        # A namedtuple's `.cap` compiles to the index its class's field order gives.
+        _container(w, t.__name__ if t in (tuple, list, dict, set, frozenset)
+                   else f"{import_path(t)}{getattr(t, '_fields', '')}", value)
     elif isinstance(value, np.ndarray) and value.dtype != object:
         # Data by value: a re-imported module's equal constant is the same step, and an in-place edit is not.
         h.update(f"ndarray:{value.dtype.str}:{value.shape}".encode())
