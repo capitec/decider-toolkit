@@ -125,3 +125,14 @@ def test_bound_step_matches_the_direct_call(engine):
     assert got[:2] == [principal(3000.0, periods_per_year=26.0, **rows[0]),
                        principal(3000.0, periods_per_year=26.0, **rows[1])]
     assert math.isnan(got[2])
+
+
+
+def test_a_half_cent_rounds_alike_as_a_number_and_in_a_column():
+    loans = pl.DataFrame({"instalment": [67.27, 74.26], "annual_rate": [0.0, 0.0], "term": [24, 6],
+                          "capitalised_fee": [3.995, 38.715]})
+    numbers = [principal(**row) for row in loans.to_dicts()]
+    assert numbers == [1610.49, 406.85]  # the exact doubles are just above the half cent
+    assert principal(**{c: loans[c] for c in loans.columns}).to_list() == numbers
+    assert principal(**{c: loans[c].to_pandas() for c in loans.columns}).tolist() == numbers
+    assert loans.select(principal(**{c: pl.col(c) for c in loans.columns})).to_series().to_list() == numbers

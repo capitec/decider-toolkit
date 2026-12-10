@@ -131,3 +131,13 @@ def test_a_missing_value_is_nan_in_a_column_too():
     for got in (instalment(missing, annual_rate=0.12, term=12), principal(missing, annual_rate=0.12, term=12),
                 tiered_fee(missing, bracket=1000.0, first_rate=0.1, excess_rate=0.1, cap=100.0)):
         assert got.null_count() == 0 and got.is_nan().to_list() == [True, False]
+
+
+
+def test_a_half_cent_rounds_alike_as_a_number_and_in_a_column():
+    loans = pl.DataFrame({"principal": [86370.10, 33223.10, 22654.50], "annual_rate": [0.0] * 3, "term": [4, 4, 60]})
+    numbers = [instalment(**row) for row in loans.to_dicts()]
+    assert numbers == [21592.53, 8305.77, 377.57]  # the exact doubles are just above, below and below the half cent
+    assert instalment(**{c: loans[c] for c in loans.columns}).to_list() == numbers
+    assert instalment(**{c: loans[c].to_pandas() for c in loans.columns}).tolist() == numbers
+    assert loans.select(instalment(**{c: pl.col(c) for c in loans.columns})).to_series().to_list() == numbers
