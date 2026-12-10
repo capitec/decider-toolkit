@@ -58,7 +58,7 @@ def fingerprint(fn: Callable, *, strict: bool = False) -> str:
     reaches), modules by name plus the
     functions, submodules and data (`mod.LIMIT`) the function reaches through
     them, classes by `module:qualname` and their own methods and constants (an
-    enum class also by its members), enum members by class and name, numbers,
+    enum class also by its members), enum members by class, name and value, numbers,
     strings, dates, Decimals, regexes and tuples, lists, dicts and sets of those
     by value, numpy arrays and polars DataFrames by value. Any other object is keyed by identity, which changes
     every process; `strict=True` raises instead. Leaves out the function's
@@ -356,8 +356,9 @@ def _value(w: _Walk, value: Any, names: frozenset | set = frozenset()) -> None:
         h.update(f"builtin:{value.__module__}.{value.__qualname__}".encode())
     elif isinstance(value, re.Pattern):
         h.update(f"regex:{value.flags}:{value.pattern!r}".encode())
-    elif isinstance(value, enum.Enum):
-        h.update(f"member:{import_path(type(value))}.{value.name}".encode())
+    elif isinstance(value, enum.Enum):  # compiled in as its value
+        h.update(f"member:{import_path(type(value))}.{value.name}:".encode())
+        _value(w, value.value)
     elif isinstance(value, type):
         _class(w, value)
     elif isinstance(value, _LITERALS + _BY_VALUE):
