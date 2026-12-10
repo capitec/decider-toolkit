@@ -129,7 +129,11 @@ def evaluate(code, start, end, consts, names, depth):
             stack[top] = load_f64(consts + 8 * arg)
             top += 1
         elif op == NAME:
-            stack[top] = names[arg]
+            x = names[arg]
+            # A null input is NaN and makes the value null, whatever the operators would make of it.
+            if x != x:
+                return x
+            stack[top] = x
             top += 1
         elif op == NEG:
             stack[top - 1] = -stack[top - 1]

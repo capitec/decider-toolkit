@@ -3,7 +3,7 @@ import polars as pl
 import pytest
 
 from decikit.pipeline import _engine as engine
-from decikit.pipeline._engine import FusedEngine
+from decikit.pipeline._engine import Engine, FusedEngine
 from decikit.pipeline._engine.compile import kernel
 from decikit.pipeline.steps.expr import parse
 from decikit.analytics.trees import TreeConfig, _walker as walker
@@ -57,6 +57,18 @@ def test_every_operator_agrees_between_the_walkers(run, expression, x, y):
     expected = parse(expression).evaluate({"x": x, "y": y})
     tree = two_leaf({"op": "==", "feature": computed(expression), "threshold": float(expected)})
     assert run(tree, pl.DataFrame({"x": [x], "y": [y]}))["r"].to_list() == [1.0]
+
+
+@pytest.mark.parametrize("expression, op, threshold", [
+    ("max(y, x)", ">", 0.5), ("min(y, x)", ">", 0.5), ("(y > 0) + (x > 0)", ">", 0.0),
+    ("y or x", "==", 1.0), ("y and x", "==", 1.0), ("not x", "==", 0.0), ("y ** x", "==", 1.0), ("x ** 0", "==", 1.0),
+])
+def test_a_computed_feature_over_a_null_is_unknown_in_every_mode(run, expression, op, threshold):
+    tree = two_leaf({"op": op, "feature": computed(expression), "threshold": threshold})
+    frame = pl.DataFrame({"x": [None], "y": [1.0]}, schema={"x": pl.Float64, "y": pl.Float64})
+    assert run(tree, frame)["r"].to_list() == [0.0]
+    for mode in ("interpreted", "stepped", "fused", "polars"):
+        assert Engine.resolve(mode)().bind(tree).run({"x": None, "y": 1.0})["r"] == 0.0, mode
 
 
 def test_editing_a_literal_inside_an_expression_never_recompiles():
