@@ -1,4 +1,7 @@
 import math
+import random
+from decimal import Decimal
+
 import polars as pl
 import pytest
 
@@ -158,3 +161,40 @@ def test_its_own_instalment_is_never_above_the_limit():
 @pytest.mark.parametrize("engine", ["interpreted", "fused", "polars"])
 def test_a_bound_step_keeps_its_instalment_within_the_limit(engine):
     assert principal.bind().run(OVER_THE_LIMIT, engine=engine)["principal"].to_list() == [10750.41, 13761.10, 12435.01]
+
+
+_rng = random.Random(0)
+# Random loans whose limit is not a whole cent, such as an affordable instalment worked out from an income.
+BETWEEN_CENTS = pl.DataFrame([
+    {"instalment": _rng.uniform(50.0, 20000.0), "annual_rate": _rng.choice([0.0, _rng.uniform(0.05, 0.28)]),
+     "term": _rng.choice([1, 2, 6, 12, 24, 60, 84]), "monthly_fee": _rng.choice([0.0, 69.0]),
+     "insurance_rate": _rng.choice([0.0, 0.0045]), "broken_period_days": float(_rng.randint(0, 30))}
+    for _ in range(2000)
+])
+
+
+def test_a_limit_between_cents_repays_what_the_cent_below_it_does():
+    assert principal(7633.528, 0.12, 24) == principal(7633.52, 0.12, 24) == 163783.44
+    rows = BETWEEN_CENTS.to_dicts()
+    amounts = [principal(**row) for row in rows]
+    for amount, row in zip(amounts, rows):
+        limit = row.pop("instalment")
+        assert instalment(amount, **row) <= limit
+    assert principal(**{c: BETWEEN_CENTS[c] for c in BETWEEN_CENTS.columns}).to_list() == amounts
+
+
+@pytest.mark.parametrize("engine", ["interpreted", "fused", "polars"])
+def test_a_bound_step_keeps_a_limit_between_cents(engine):
+    expected = [principal(**row) for row in BETWEEN_CENTS.to_dicts()]
+    assert principal.bind().run(BETWEEN_CENTS, engine=engine)["principal"].to_list() == expected
+
+
+@pytest.mark.parametrize("dtype", [pl.Decimal(18, 3), pl.Int64])
+def test_a_decimal_or_int_column_gives_the_principal_of_its_numbers(dtype):
+    limits = [Decimal("7633.528"), Decimal("3000")] if dtype == pl.Decimal(18, 3) else [7633, 3000]
+    expected = [principal(float(x), 0.12, 24) for x in limits]
+    column = pl.Series("limit", limits, dtype=dtype)
+
+    assert principal(column, 0.12, 24).to_list() == expected
+    lazy = pl.LazyFrame({"limit": column}).select(principal(pl.col("limit"), 0.12, 24))
+    assert lazy.collect().to_series().to_list() == expected
