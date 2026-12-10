@@ -198,7 +198,8 @@ class Fallback:
                 if x is None:
                     if masks[k] is None:
                         masks[k] = np.ones(n, np.bool_)
-                    masks[k][r], x = False, 0
+                    # An object column holds a null as None, as every other writer leaves one.
+                    masks[k][r], x = False, None if outs[k].dtype == object else 0
                 elif whole[k] and isinstance(x, (float, np.floating)) and not x.is_integer():
                     raise refuse(f"step '{node.origin.path}' output '{call.writes[k].name}'"
                                  + (f" (row {r})" if n > 1 else ""), x)

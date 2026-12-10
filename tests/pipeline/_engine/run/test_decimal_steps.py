@@ -216,6 +216,26 @@ def test_two_steps_reading_one_input_column_at_different_scales_are_refused():
         InterpretedEngine().bind(flow(a, b))
 
 
+def test_an_untyped_argument_reading_a_decimal_gets_the_amount_not_its_stored_int64():
+    def fee(x: int) -> Currency:
+        return x
+
+    def share(fee) -> float:
+        return float(fee) / 2
+
+    def kept(amount: Currency) -> Currency:
+        return amount
+
+    def half(amount) -> float:
+        return float(amount) / 2
+
+    frame = pl.DataFrame({"x": [3, 5], "amount": [D("1.50"), D("7")]},
+                         schema={"x": pl.Int64, "amount": pl.Decimal(19, 4)})
+    out = assert_equivalent(flow(fee, share, kept, half, name="p"), frame)
+    assert out["share"].to_list() == [1.5, 2.5]
+    assert out["half"].to_list() == [0.75, 3.5]
+
+
 # ---- annotations
 
 def test_a_decimal_annotation_needs_a_precision_and_scale_and_at_most_nineteen_digits():

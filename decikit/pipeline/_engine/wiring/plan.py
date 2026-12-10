@@ -1,10 +1,11 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Iterator, Union
 
-from decikit.pipeline._engine.ir.decls import Input
+from decikit.pipeline._engine.ir.decls import Input, base_annotation
 from decikit.pipeline._engine.codec import Codec, codec_for
+from decikit.pipeline._engine.types import is_decimal
 from decikit.pipeline._engine.ir.nodes import BranchNode, CallNode, LoopNode, SequenceNode, ScatterGatherNode
 
 
@@ -57,6 +58,16 @@ class Call:
         node = self.node
         self.codecs = tuple(tuple(codec_for(d.annotation) for d in decls or ())
                             for decls in (node.inputs, node.params, node.outputs))
+
+
+def as_read(node: CallNode, reads: tuple[NodeVersion, ...] | None) -> CallNode:
+    # A Decimal is stored as its int64, so a step argument with no type that reads one is declared as that
+    # Decimal: the step gets the amount, not 10**scale times it.
+    if node.kind != "scalar" or not reads:
+        return node
+    inputs = tuple(replace(i, annotation=v.annotation) if base_annotation(i.annotation) is Any
+                   and is_decimal(v.annotation) else i for i, v in zip(node.inputs, reads))
+    return node if inputs == node.inputs else replace(node, inputs=inputs)
 
 
 @dataclass(frozen=True, slots=True, eq=False)

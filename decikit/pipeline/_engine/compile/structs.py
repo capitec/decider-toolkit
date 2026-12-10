@@ -51,9 +51,9 @@ def build_struct(schema: Schema, values: np.ndarray, source: pl.Series | None,
     """One record per row of a struct column, read from its Arrow child arrays.
 
     `values` holds one `dict` (or `None`) per row, and is read only when
-    `source` is not the frame's own struct column. A null struct, a null
-    field, a missing field or a column that is not a struct raises, naming
-    the field.
+    `source` is not the frame's own struct column. A null struct is left to
+    the reader's null policy; a null field, a missing field or a column that
+    is not a struct raises, naming the field.
 
     Examples
     --------
@@ -121,9 +121,9 @@ def _number(value: Any, t: type, name: str, field: str, row: int, n: int) -> Non
 def _from_dicts(schema: Schema, values: np.ndarray, out: np.ndarray, name: str, path: str) -> None:
     views = [out[f] for f, _ in schema]
     for i, row in enumerate(values):
+        if row is None:
+            continue
         if not isinstance(row, Mapping):
-            if row is None:
-                raise MissingInputError(name, path, int(sum(x is None for x in values)), len(values))
             raise TypeError(f"input {name!r} of step {path!r} is declared Struct[...], but row {i} holds "
                             f"{type(row).__name__}, not a struct; declare the type the data has")
         for (f, t), view in zip(schema, views):

@@ -18,6 +18,15 @@ def test_a_record_run_preserves_int_precision_above_2_53(bind):
     assert exe.run({"n": n})["big"] == exe.run(pl.DataFrame({"n": [n]}))["big"][0] == n * 3 + 1
 
 
+def test_a_record_run_keeps_an_untyped_int_input_whole(bind):
+    def bucket(customer_id) -> int:
+        return customer_id % 100
+
+    exe = bind(flow(bucket))
+    n = 12345678901234567
+    assert exe.run({"customer_id": n})["bucket"] == exe.run(pl.DataFrame({"customer_id": [n]}))["bucket"][0] == 67
+
+
 def test_a_record_run_types_a_bool_input_as_bool(bind):
     def flag(active: bool) -> bool:
         return not active

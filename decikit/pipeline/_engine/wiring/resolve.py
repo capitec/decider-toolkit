@@ -4,7 +4,7 @@ import difflib
 import re
 import warnings
 from dataclasses import dataclass, field
-from typing import Any, get_origin
+from typing import Any, get_args, get_origin
 
 from typing_extensions import is_typeddict
 
@@ -14,7 +14,7 @@ from decikit.pipeline._engine.types import columnar_item, decimal_info, decimal_
 from decikit.pipeline._engine.ir.nodes import (BranchNode, CallNode, IRNode, LoopNode, ScatterGatherNode, SequenceNode,
                                      iter_nodes)
 from decikit.pipeline._engine.wiring.plan import (Branch, Call, Carry, Loop, Merge, Plan, Resolved, ScatterGather, Sequence,
-                                        NodeVersion)
+                                        NodeVersion, as_read)
 from decikit.exceptions import WiringError
 from decikit._utils.suggest import TYPO_CUTOFF, hint, suggest
 
@@ -133,7 +133,7 @@ class _Resolver:
                     raise WiringError(
                         f"{path} reads {v.name!r} as int, but {v.producer} writes it as float. Annotate both the "
                         f"same, and convert in the step that needs the other.")
-        call = Call(len(self.calls), node, reads, ())
+        call = Call(len(self.calls), as_read(node, reads), reads, ())
         self.calls.append(call)
         if node.outputs is None:
             # Unknown lineage: the frame may have rewritten anything, so every
@@ -497,4 +497,4 @@ def _kind(annotation: Any) -> Any:
 def _type_name(t: Any) -> str:
     if isinstance(t, tuple):
         return f"{t[0].__name__} at scale {t[1]}"
-    return getattr(t, "__name__", repr(t))
+    return getattr(t, "__name__", repr(t)) + (f"[{', '.join(map(_type_name, get_args(t)))}]" if get_args(t) else "")
