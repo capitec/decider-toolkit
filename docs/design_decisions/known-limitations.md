@@ -154,6 +154,11 @@ Workaround: convert in the first step (`ts.astimezone(...)`) to one zone, or rea
 
 **Zone-aware and naive timestamps cannot share a column.** A request input that mixes them, between the rows of a batch or inside one record's list or struct, is refused (a 400), and so is a batch whose `datetime` output (top level or nested) mixes them at one place (an `EngineError`), because a polars column has one zone or none. A declared `list[datetime]` output (or another declared list holding a `datetime`) is built with polars' naive type, so its aware values come back as naive UTC times (`10:00+02:00` as `08:00`, no offset) when they share one named zone, as from a typed `Datetime(tz)` input, and always in a frame-step pipeline; offsets from a request in a row-step pipeline are kept.
 
+## Analytics
+
+**An Information Value can be slightly negative.** `bin_table` multiplies each bin's smoothed WOE (0.5 added to every count) by the unsmoothed share difference, as Credit Crate's `iv_table` does, so when a class total is small the two can disagree in sign: 1,000 goods and 10 bads split 120/880 and 1/9 give an `iv` of -0.0029 where the unsmoothed formula gives +0.0041.
+Impact: only a feature with almost no information is affected; it ranks below 0 in `feature_scores` and fails any `min_iv`. Using one set of shares in both factors would change every IV from Credit Crate's numbers.
+
 ## Tree editor dataset stores
 
 **A data source's own error carries the driver's message.** An unexpected error is logged and the browser gets

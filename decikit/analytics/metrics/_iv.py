@@ -41,7 +41,9 @@ def iv(
     Returns
     -------
     float
-        The Information Value, 0 or more.
+        The Information Value. For a feature with almost no information and few
+        bads it can come out slightly below 0, as the WOE is smoothed and the shares
+        it is multiplied by are not.
 
     Notes
     -----
