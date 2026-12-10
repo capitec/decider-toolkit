@@ -136,7 +136,9 @@ carries its child's params hoisted to its own path). It holds:
   param, with the declared bounds and default. `extra="forbid"` makes a misspelled key an error.
 - `bundle_type`: `bundle_class(names)`, the namedtuple class the function receives.
 - `conversions`: per param, how a validated value becomes what the step receives. A Decimal param is validated as a
-  `decimal.Decimal` (so `ge=` and `le=` work) and stored in the bundle as its int64 mantissa.
+  `decimal.Decimal` (so `ge=` and `le=` work) and stored in the bundle as its int64 mantissa; a value whose mantissa
+  at the param's scale does not fit an int64 is invalid, like any other bad value. So is an `int` beyond int64, which
+  a kernel would read as a uint64.
 - `defaults`: a bundle of every default. A required param has no default, so it gets a placeholder of its type
   (`float()` for a float), because a compiled kernel needs one signature whatever the document says.
 
@@ -212,13 +214,15 @@ stateDiagram-v2
 
 `ParamsCache` stores one `Validation` per `(document key, node path)`. A document seen before is never validated
 again. The key is `document_key(doc)`, a sha256 of `json.dumps(doc, sort_keys=True)`, so equal documents share
-results. Hashing costs time on every call, so `ParamsCache.key` keeps one slot holding the last document object and
-its key: passing the same object again returns the key without hashing. That is why a params document is treated as
-immutable once passed; editing one in place and passing it again keeps the old key. An empty document's key is a
-module constant, because hashing it was measured at 3.7 µs of a single-record call.
+results. A value JSON cannot write (a Decimal, a date, a numpy number) is written as its type and a hash of its
+pickle (its repr if it has none), so a large value is keyed by all of its content. Hashing costs time on every call,
+so `ParamsCache.key` keeps one slot holding the last document object and its key: passing the same object again
+returns the key without hashing. That is why a params document is treated as immutable once passed; editing one in
+place and passing it again keeps the old key. An empty document's key is a module constant, because hashing it was
+measured at 3.7 µs of a single-record call.
 
 The cache is unbounded (a `ponytail:` comment in `validate.py` marks the place to add eviction for a long-lived
-server that sees many distinct documents), and `document_key` only handles JSON values.
+server that sees many distinct documents).
 
 `RunParams` is one call's view. `RunParams.bundle(call_id, rows)` returns `()` for a call without params; otherwise
 it validates through the cache, appends to the run's `RunReport` the first time a node is validated, and on an

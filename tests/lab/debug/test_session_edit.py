@@ -5,7 +5,7 @@ from collections import Counter
 import polars as pl
 import pytest
 
-from decikit.pipeline.steps import ConfigurableStep, Value, allow_fallback, branch, each, flow, step
+from decikit.pipeline.steps import ConfigurableStep, Value, allow_fallback, branch, each, flow, frame_step, step
 from decikit.pipeline._engine.run import SteppedEngine
 from decikit.pipeline._engine.debug import EVENT, Edited, Paused
 from decikit.exceptions import WiringError
@@ -194,8 +194,8 @@ def is_long(requested_term: float) -> bool:
     return requested_term > 60.0
 
 
-by_length = flow(term_cap, branch(is_long, cap_at_54, cap_at_48, modifies=["term_cap"], name="by_length"),
-                 instalment_months)
+length_caps = branch(is_long, cap_at_54, cap_at_48, modifies=["term_cap"], name="by_length")
+by_length = flow(term_cap, length_caps, instalment_months)
 
 
 @pytest.mark.parametrize("mode", MODES)
@@ -205,6 +205,25 @@ def test_replace_a_branch_arm(mode):
     s.replace("by_length/cap_at_48", step(term_cap, name="cap_at_48", output="term_cap"))
     s.resume()
     assert s.output()["instalment_months"].to_list() == [54.0, 50.0, 54.0]
+
+
+@frame_step(reads=["term_cap"], writes=["term_cap"])
+def cap_at_30(df: pl.DataFrame) -> pl.DataFrame:
+    return df.with_columns(pl.col("term_cap").clip(upper_bound=30.0))
+
+
+# Fused runs term_cap with the step after it, and the branch, each as one kernel that keeps its inner values.
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize(("path", "new", "expected"), [
+    ("cap_at_48", None, [54.0, 48.0, 54.0]),
+    ("by_length/cap_at_48", cap_at_30, [48.0, 30.0, 48.0]),
+])
+def test_an_edit_reruns_upstream_steps_whose_values_a_fused_kernel_never_stored(mode, path, new, expected):
+    s = flow(term_cap, cap_at_48, length_caps, instalment_months).session(TERMS, engine=mode)
+    s.resume()
+    s.delete(path) if new is None else s.replace(path, new)
+    s.resume()
+    assert s.output()["instalment_months"].to_list() == expected
 
 
 def doubled(weight: float) -> float:
