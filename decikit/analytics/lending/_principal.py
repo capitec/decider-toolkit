@@ -7,6 +7,7 @@ from decikit.pipeline import missing_as, param
 from decikit.types.data_frame import Expr, PandasSeries, PolarsSeries
 
 from ._columns import as_expr, on_pandas, on_polars, round_exact
+from ._instalment import _instalment_expr
 
 
 # ----------------------------------------------------------------------------
@@ -64,9 +65,9 @@ def principal(
 
     Notes
     -----
-    `instalment` rounds one period's insurance premium to cents and this function
-    doesn't, so `instalment(principal(x, ...), ...)` can differ from `x` by a
-    cent when there is insurance.
+    The principal is rounded to `decimals`, and taken a cent lower where its own
+    instalment would come to more than `instalment`, so
+    `instalment(principal(x, ...), ...)` is never above `x`; it can be a cent below.
 
     Examples
     --------
@@ -81,11 +82,20 @@ def principal(
     periods = round(term / 12 * periods_per_year, 1)
     fee = monthly_fee * 12 / periods_per_year
     adjustment = 1 + (annual_rate * broken_period_days / 365 + insurance_rate * 12 / periods_per_year)
-    if periodic == 0:
-        return round((instalment * periods - fee * (periods - 1) - capitalised_fee) / adjustment, decimals)
     grown = (1 + periodic) ** (periods - 1)
-    pv = instalment * ((1 + periodic) ** periods - 1) - fee * (grown - 1)
-    return round((pv / (grown * periodic) - capitalised_fee) / adjustment, decimals)
+    if periodic == 0:
+        amount = round((instalment * periods - fee * (periods - 1) - capitalised_fee) / adjustment, decimals)
+    else:
+        pv = instalment * ((1 + periodic) ** periods - 1) - fee * (grown - 1)
+        amount = round((pv / (grown * periodic) - capitalised_fee) / adjustment, decimals)
+    # Rounded up, `amount` can need more than `instalment`: work out its own instalment as `instalment` does.
+    premium = round(12 * amount * insurance_rate / periods_per_year, decimals)
+    owed = amount + amount * broken_period_days * annual_rate / 365 + capitalised_fee + premium
+    if periodic == 0:
+        level = (owed + fee * (periods - 1)) / periods
+    else:
+        level = (owed * (grown * periodic) + fee * (grown - 1)) / ((1 + periodic) ** periods - 1)
+    return round(amount - 10.0 ** -decimals, decimals) if round(level, decimals) > instalment else amount
 
 
 @principal.register
@@ -109,12 +119,16 @@ def _principal_expr(
     adjustment = 1 + (annual_rate * broken_period_days / 365 + insurance_rate * 12 / periods_per_year)
     grown = (1 + periodic) ** (periods - 1)
     pv = instalment * ((1 + periodic) ** periods - 1) - fee * (grown - 1)
-    amount = (
+    amount = round_exact(
         pl.when(periodic == 0)
         .then((instalment * periods - fee * (periods - 1) - capitalised_fee) / adjustment)
-        .otherwise((pv / (grown * periodic) - capitalised_fee) / adjustment)
+        .otherwise((pv / (grown * periodic) - capitalised_fee) / adjustment),
+        decimals,
     )
-    return round_exact(amount, decimals).fill_null(math.nan).name.keep()
+    over = _instalment_expr(amount, annual_rate, term, monthly_fee, insurance_rate, broken_period_days,
+                            capitalised_fee, periods_per_year, decimals) > instalment
+    lower = round_exact(amount - 10.0 ** -decimals, decimals)
+    return pl.when(over).then(lower).otherwise(amount).fill_null(math.nan).name.keep()
 
 
 @principal.register

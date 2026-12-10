@@ -136,3 +136,25 @@ def test_a_half_cent_rounds_alike_as_a_number_and_in_a_column():
     assert principal(**{c: loans[c] for c in loans.columns}).to_list() == numbers
     assert principal(**{c: loans[c].to_pandas() for c in loans.columns}).tolist() == numbers
     assert loans.select(principal(**{c: pl.col(c) for c in loans.columns})).to_series().to_list() == numbers
+
+
+# One-month loans whose principal, to the nearest cent, needs a cent more than the limit.
+OVER_THE_LIMIT = pl.DataFrame({
+    "instalment": [10851.41, 13849.44, 12623.18], "annual_rate": [0.2286, 0.1562, 0.1476], "term": [1, 1, 1],
+    "monthly_fee": [0.0, 69.0, 0.0], "broken_period_days": [15.0, 15.0, 30.0], "insurance_rate": [0.0, 0.0, 0.003],
+})
+
+
+def test_its_own_instalment_is_never_above_the_limit():
+    rows = OVER_THE_LIMIT.to_dicts()
+    amounts = [principal(**row) for row in rows]
+    assert amounts == [10750.41, 13761.10, 12435.01]
+    for amount, row in zip(amounts, rows):
+        limit = row.pop("instalment")
+        assert instalment(amount, **row) <= limit
+    assert principal(**{c: OVER_THE_LIMIT[c] for c in OVER_THE_LIMIT.columns}).to_list() == amounts
+
+
+@pytest.mark.parametrize("engine", ["interpreted", "fused", "polars"])
+def test_a_bound_step_keeps_its_instalment_within_the_limit(engine):
+    assert principal.bind().run(OVER_THE_LIMIT, engine=engine)["principal"].to_list() == [10750.41, 13761.10, 12435.01]
