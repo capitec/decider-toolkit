@@ -49,7 +49,7 @@ Each unit sits at the lowest layer its imports allow:
 
 | Layer | Units | What it is for |
 |---|---|---|
-| L4 tooling | `_tooling`, `__main__` | the HTTP server and the programs `decikit` launches: the CLI, the MCP server, the editor bridge |
+| L4 tooling | `_tooling`, `serving`, `__main__` | the HTTP server and the programs `decikit` launches: the CLI, the MCP server, the editor bridge. `decikit.serving` is the public home of `RequestHandler` |
 | L3 lab | `lab` | everything done to a flow away from serving |
 | L2 analytics | `analytics`, `_settings` | model-development functions and the tree and table step types; environment settings, which build a `pipeline.config` store |
 | L1 core | `pipeline` | write, run and debug a pipeline: steps, the IR, the engine, params, the config store, the type-tag registry |
@@ -115,6 +115,7 @@ Directories that hold no Python file are left out.
 |---|---|---|
 | `__init__.py` | L0 | `__version__` and the errors; the authoring vocabulary lives in `pipeline/__init__.py` |
 | `__main__.py` | L4 | `python -m decikit` runs the CLI |
+| `serving.py` | L4 | `RequestHandler`, re-exported from `_tooling/serving/` for projects to subclass |
 | `GUIDE.md` | | the getting-started guide `decikit guide` prints; `tests/test_guide.py` runs every example in it |
 | `exceptions.py` | L0 | `DecikitError` and its subclasses, `FallbackWarning` and the other warnings |
 | `_settings.py` | L2 | `DECIKIT_*` environment settings, read lazily by `get_settings()` |
