@@ -3,6 +3,7 @@ import typing as t
 import re
 import httpx
 from urllib.parse import urlencode
+from pydantic import ValidationError
 from fastapi import Request, Depends, status as http_status
 from fastapi.responses import RedirectResponse
 from dsp_decikit.settings import settings
@@ -197,13 +198,16 @@ async def auth_oidc_redirect(
     except ValueError as e:
         raise UnauthorizedException(str(e))
 
-    if str(decoded_payload.get("email_verified", True)).lower() == "false":
+    verified = decoded_payload.get("email_verified", True)
+    if verified is not True and str(verified).lower() != "true":
         raise UnauthorizedException("The identity provider has not verified this e-mail address")
 
-    # Extract user information from token
-    user_info = UserInfo(
-        name=decoded_payload.get("name", ""), email=decoded_payload.get("email", "")
-    )
+    try:
+        user_info = UserInfo(
+            name=decoded_payload.get("name", ""), email=decoded_payload.get("email", "")
+        )
+    except ValidationError:
+        raise UnauthorizedException("The identity provider did not send a valid name and e-mail address")
 
     # Extract groups from token using provider-specific groups field
     groups = decoded_payload.get(provider_config.groups_field, [])
