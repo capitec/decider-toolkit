@@ -44,7 +44,6 @@ PRIVATE_IMPORT: dict[str, str] = {  # {"importer -> imported": reason}
     # bins
     "analytics.binning._apply_bins -> types.bins._missing_index": "the bin readers are shared with the scorecard step and have no public home",
     "analytics.binning._apply_bins -> types.bins._values": "the bin readers are shared with the scorecard step and have no public home",
-    "analytics.scoring._apply_scorecard -> types.bins._missing_index": "the bin readers are shared with the scorecard step and have no public home",
     "pipeline.steps.scorecard._step -> types.bins._missing_index": "the bin readers are shared with analytics and have no public home",
     "pipeline.steps.scorecard._step -> types.bins._values": "the bin readers are shared with analytics and have no public home",
     # analytics functions and step types built on the engine

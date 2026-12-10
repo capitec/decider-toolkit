@@ -3,9 +3,8 @@ from collections.abc import Mapping
 import polars as pl
 
 from decikit._utils.function_dispatch import decikit_function
-from decikit.analytics.binning import apply_bins
-from decikit.analytics.binning._apply_bins import _numeric
-from decikit.types.bins import NanHandling, ScoredBins, _missing_index
+from decikit.analytics.binning._apply_bins import _index_expr
+from decikit.types.bins import NanHandling, ScoredBins
 from decikit.types.data_frame import PandasDataFrame, PolarsDataFrame, PolarsLazyFrame
 
 
@@ -67,7 +66,9 @@ def apply_scorecard(
     >>> apply_scorecard(df, card)            # age, income, age_points, income_points, score
     >>> apply_scorecard(df, card, only_total=True)   # age, income, score
     """
-    points = [_points(name, bins, nan_handling).alias(f"{name}_points") for name, bins in scorecard.items()]
+    schema = data.collect_schema()
+    points = [_points(name, bins, nan_handling, schema.get(name)).alias(f"{name}_points")
+              for name, bins in scorecard.items()]
     scored = data.with_columns(points)
     scored = scored.with_columns(score=pl.sum_horizontal(f"{name}_points" for name in scorecard))
     if only_total:
@@ -104,18 +105,9 @@ def _apply_scorecard_pandas(
 # ----------------------------------------------------------------------------
 
 
-def _points(name: str, bins: ScoredBins, nan_handling: NanHandling) -> pl.Expr:
+def _points(name: str, bins: ScoredBins, nan_handling: NanHandling, dtype: pl.DataType | None) -> pl.Expr:
     """The points of column `name`: its bin's, the missing bin's for a null or NaN, `default_points` in no bin."""
-    feature = pl.col(name)
-    index = apply_bins(feature, bins, to="index", nan_handling=nan_handling)
-    missing = _missing_index(bins)
+    index = _index_expr(pl.col(name), bins, nan_handling, None, dtype)
     points = index.replace_strict(list(range(len(bins.bins))), [b.points for b in bins.bins],
                                   return_dtype=pl.Float64)
-    if missing is None:
-        return points.fill_null(bins.default_points)
-    # apply_bins sends a value in no bin to the missing bin too; only a null or NaN scores the missing points.
-    absent = feature.is_null()
-    if _numeric(bins):
-        absent = absent | feature.cast(pl.Float64, strict=False).is_nan()
-    unmatched = (index == missing) & ~absent
-    return pl.when(unmatched).then(pl.lit(bins.default_points)).otherwise(points)
+    return points.fill_null(bins.default_points)
