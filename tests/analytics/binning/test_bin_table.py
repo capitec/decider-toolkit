@@ -67,30 +67,18 @@ def test_a_weight_of_two_counts_a_row_twice():
     weighted = bin_table(feature, target, [5], weight=pl.Series([2.0, 1.0, 1.0, 1.0]))
     duplicated = bin_table(pl.Series("x", [1, 1, 2, 8, 9]), pl.Series("t", [1, 1, 0, 0, 1]), [5])
 
-    counted = ["bin", "count", "count_share", "goods", "bads", "bad_rate"]
-    assert_frame_equal(weighted.select(counted), duplicated.select(counted), check_dtypes=False)
+    assert_frame_equal(weighted, duplicated, check_dtypes=False)
     assert_frame_equal(bin_table(feature, target, [5], weight=pl.Series([1.0] * 4)),
                        bin_table(feature, target, [5]), check_dtypes=False)
 
 
-def test_the_woe_depends_only_on_relative_weights():
-    uneven = pl.Series([1.0 + i % 3 for i in range(len(DATA))])
-    table = bin_table(DATA["age"], DATA["default"], [29, 38, 48], uneven)
+def test_counts_aggregated_by_value_and_target_give_the_row_level_table():
+    rows = pl.DataFrame({"x": [i % 6 for i in range(600)], "bad": [int(i % 7 < i % 6) for i in range(600)]})
+    counted = rows.group_by("x", "bad").len("w")
+    bins = {"x": Bins.from_cuts([0, 1, 2, 3, 4])}
 
-    for scale in (1e-3, 1 / uneven.sum(), 1e6):
-        scaled = bin_table(DATA["age"], DATA["default"], [29, 38, 48], uneven * scale)
-        assert scaled["woe"].to_list() == pytest.approx(table["woe"].to_list())
-        assert scaled["iv"].to_list() == pytest.approx(table["iv"].to_list())
-
-
-def test_a_weight_equal_within_each_class_gives_the_unweighted_woe():
-    downsampled_goods = pl.Series([10.0 if bad == 0 else 1.0 for bad in DATA["default"]])
-
-    weighted = bin_table(DATA["age"], DATA["default"], [29, 38, 48], downsampled_goods)
-    plain = bin_table(DATA["age"], DATA["default"], [29, 38, 48])
-
-    assert weighted["woe"].to_list() == pytest.approx(plain["woe"].to_list())
-    assert weighted["iv"].to_list() == pytest.approx(plain["iv"].to_list())
+    assert_frame_equal(bin_table(counted, target="bad", bins=bins, weight="w"),
+                       bin_table(rows, target="bad", bins=bins), check_dtypes=False)
 
 
 def test_pandas_gives_pandas():

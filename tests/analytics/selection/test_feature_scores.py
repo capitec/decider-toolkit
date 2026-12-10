@@ -205,8 +205,7 @@ def test_a_weight_of_two_equals_the_row_twice():
 
     assert got["gini"].item() == pytest.approx(expected["gini"].item())
     assert got["missing_share"].item() == pytest.approx(expected["missing_share"].item())
-    assert (fit_bins(weighted["x"], method=QuantileBinning(3), weight=weighted["w"]).labels
-            == fit_bins(repeated["x"], method=QuantileBinning(3)).labels)
+    assert got["iv"].item() == pytest.approx(expected["iv"].item())
 
 
 def test_the_weight_column_is_never_scored(credit):
