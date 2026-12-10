@@ -420,8 +420,10 @@ Python-driven path of stepped mode, which gives the same answers:
   `compile_call` compiles, and none is in the runner's forced-Python set;
 - no call inside has a nullable or `Columnar[...]` output;
 - every merged or carried name is `float`, `int`, `bool` or a `Struct[Item]`, with one dtype across
-  the arms or the carry's versions;
-- nothing made inside, other than what the branch merges or the loop carries, is a pipeline output;
+  the arms or the carry's versions, and is set on every path through its arm or body: a value an arm
+  emits from a nested arm or loop body is not;
+- nothing made inside, other than what the branch merges or the loop carries, is a pipeline output
+  or merged by a branch around it (an arm's emit);
 - with `params_validation="lazy"`, no call except the construct's own condition has params,
   because launching the kernel validates every call in it.
 

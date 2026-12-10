@@ -14,7 +14,7 @@ from decikit.pipeline._engine.types import columnar_item, decimal_info, decimal_
 from decikit.pipeline._engine.ir.nodes import (BranchNode, CallNode, IRNode, LoopNode, ScatterGatherNode, SequenceNode,
                                      iter_nodes)
 from decikit.pipeline._engine.wiring.plan import (Branch, Call, Carry, Loop, Merge, Plan, Resolved, ScatterGather, Sequence,
-                                        NodeVersion, as_read)
+                                        NodeVersion, as_read, typed_inputs)
 from decikit.exceptions import WiringError
 from decikit._utils.suggest import TYPO_CUTOFF, hint, suggest
 
@@ -50,14 +50,12 @@ def resolve(ir: Any) -> Plan:
     """
     if not isinstance(ir, IRNode):
         from decikit.pipeline._engine.ir.context import to_ir
-
         ir = to_ir(ir)
     declared = frozenset(n for node in iter_nodes(ir) if isinstance(node, SequenceNode) for n in node.inputs)
-    resolver = _Resolver({o.name: o.annotation for n in iter_nodes(ir) if isinstance(n, CallNode) for o in n.outputs or ()},
-                         declared)
+    written = {o.name: o.annotation for n in iter_nodes(ir) if isinstance(n, CallNode) for o in n.outputs or ()}
+    resolver = _Resolver(written, declared, typed_inputs(ir, written))
     scope = _Scope()
-    root = resolver.walk(ir, scope)
-    return resolver.finish(root, scope)
+    return resolver.finish(resolver.walk(ir, scope), scope)
 
 
 @dataclass(slots=True)
@@ -76,8 +74,8 @@ class _Scope:
 
 
 class _Resolver:
-    def __init__(self, annotations: dict[str, Any], declared: frozenset[str] = frozenset()) -> None:
-        self.annotations = annotations
+    def __init__(self, annotations: dict[str, Any], declared: frozenset[str], typed: dict[str, Input]) -> None:
+        self.annotations, self.typed = annotations, typed
         self.declared = declared
         self.versions: list[NodeVersion] = []
         self.calls: list[Call] = []
@@ -212,8 +210,9 @@ class _Resolver:
                     stacklevel=2,
                 )
         if name not in self.leaves:
-            self.leaves[name] = self.new(name, None, annotation)
-            # ponytail: the first typed reader's declaration describes the column; each Call still pairs its own Input.
+            # ponytail: the first typed reader describes the column (to an untyped one before it too); Calls keep theirs.
+            decl = self.typed.get(name, decl) if base_annotation(annotation) in (None, Any) else decl
+            self.leaves[name] = self.new(name, None, annotation if decl is None else decl.annotation)
             self.inputs[name] = decl or Input(name, annotation)
             self.passthrough.add(self.leaves[name].id)
         return self.leaves[name]
@@ -382,7 +381,8 @@ class _Resolver:
                     )
                 # An input column nothing reads: it passes through, and emitting it makes it required.
                 v = self.unbound(name, scope, label, frozenset(), None)
-            self.emitted[name] = v
+            # A name an arm emitted after `v` keeps that version, as `finish` gives a later write precedence.
+            self.emitted[name] = max(v, self.emitted.get(name, v), key=lambda x: x.id)
             return
         prefix = f"{where}/" if where else ""
         mine = [v for v in self.chains.get(name, ()) if f"{v.producer}/".startswith(prefix)]
