@@ -334,6 +334,25 @@ def test_a_typeddict_that_holds_itself_is_an_output_checked_against_its_fields(m
         bound(wrong_folder, mode).run({"x": 2.0})
 
 
+def folder_size(folder: Folder) -> float:
+    return folder["size"] + sum(f["size"] for f in folder["inside"])
+
+
+@pytest.mark.parametrize("mode", (*MODES, "polars"))
+def test_a_typeddict_that_holds_itself_is_an_input_of_a_frame_run(mode):
+    assert bound(folder_size, mode).run(pl.DataFrame({"folder": [folder(2.0)]}))["folder_size"].to_list() == [3.0]
+
+
+def test_a_typeddict_that_holds_itself_is_an_input_a_handler_serves(tmp_path):
+    store = JsonFileStore(basepath=str(tmp_path / "configs"))
+    store.create_version({"params": {}})
+    handler = RequestHandler(store, lambda: flow(folder_size, name="p"))
+    handler.stage()
+    handler.activate()
+    body = handler.process_fn(json.dumps({"folder": folder(2.0)}).encode(), "application/json", "application/json")
+    assert json.loads(body.content)["folder_size"] == 3.0
+
+
 class Flagged(TypedDict):
     amount: float
     ok: bool
