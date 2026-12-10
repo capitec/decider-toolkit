@@ -62,7 +62,7 @@ def transition_matrix(
     label a band ``"(a, b]"``.
 
     A row is paired when the same account has a row on exactly ``t + performance_window``.
-    For a window in months, a month-end date maps to the month-end of the target month
+    For a window in months (``mo``, ``q`` or ``y``), a month-end date maps to the month-end of the target month
     (31 Jan + ``"1mo"`` is 29 Feb, and 29 Feb + ``"1mo"`` is 31 Mar), so month-end data lines
     up. Rows with no partner, or with a missing arrears on either side, are dropped.
     Every row is a from-snapshot, so an account is counted once for each of its dates.

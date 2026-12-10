@@ -68,7 +68,7 @@ def window_features(
 
     Notes
     -----
-    Windows in months follow calendar months, and from a month-end date the window starts
+    Windows in months (``mo``, ``q`` or ``y``) follow calendar months, and from a month-end date the window starts
     at a month-end: ``"1mo"`` on 30 April is ``(31 March, 30 April]``, so month-end data
     holds one row per month. A value is null unless the account's own
     history covers the whole window, that is ``t - window`` is not before the account's

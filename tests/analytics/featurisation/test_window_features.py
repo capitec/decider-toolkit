@@ -1,3 +1,4 @@
+import calendar
 from datetime import date
 
 import pandas as pd
@@ -155,3 +156,11 @@ def test_inputs_not_mutated(data):
     run(data, features)
     assert data.equals(before)
     assert features == [WindowFeature("x", "sum", "2mo")]
+
+
+@pytest.mark.parametrize(("window", "months"), [("1q", "3mo"), ("1y", "12mo")])
+def test_a_quarter_or_year_window_on_month_ends_matches_its_months(window, months):
+    ends = [date(y, m, calendar.monthrange(y, m)[1]) for y in (2023, 2024, 2025) for m in range(1, 13)]
+    d = pl.DataFrame({"date": ends, "x": [2.0 ** i for i in range(len(ends))]})
+    out = window_features(d, [WindowFeature("x", "sum", window), WindowFeature("x", "sum", months)], "date")
+    assert out[f"x_sum_{window}"].to_list() == out[f"x_sum_{months}"].to_list()

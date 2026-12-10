@@ -5,8 +5,8 @@ import polars as pl
 
 
 def in_months(window: str) -> bool:
-    """Whether `window` is a Polars duration in whole calendar months, e.g. "3mo" or "-3mo"."""
-    return re.fullmatch(r"-?\d+mo", window) is not None
+    """Whether `window` is a Polars duration in calendar months only (`mo`, `q`, `y`), e.g. "3mo", "-1q" or "1y6mo"."""
+    return re.fullmatch(r"-?(\d+(mo|q|y))+", window) is not None
 
 
 def offset_by(date: pl.Expr, window: str) -> pl.Expr:
