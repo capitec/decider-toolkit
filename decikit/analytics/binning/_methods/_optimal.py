@@ -65,7 +65,10 @@ class OptimalBinning:
     -----
     The candidate cuts are the quantiles of 20 equal-frequency pre-bins. A
     categorical feature is binned by ordering its levels by bad rate and solving on
-    that order, so each bin is a group of levels with similar bad rates.
+    that order, so each bin is a group of levels with similar bad rates. With a
+    weight, records, bads and goods are counted in rows of the typical weight (the
+    sum of squared weights over the sum of weights), so only the weights' ratios
+    matter and equal weights give the unweighted bins.
 
     Changed from Credit Crate: was ``CPBinningConfig``. Field names follow
     optbinning. ``show_logs``, ``user_splits_fixed`` (use ``ManualBinning``) and the
