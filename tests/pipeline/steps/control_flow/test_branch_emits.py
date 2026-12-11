@@ -6,7 +6,7 @@ from decikit.exceptions import WiringError
 from decikit.lab.testing import assert_equivalent
 from decikit.pipeline._engine.wiring import resolve
 from decikit.pipeline.steps import allow_fallback, branch, each, flow, loop, step
-from decikit.pipeline.steps.scorecard import PointsStep
+from decikit.analytics.scoring import PointsStep
 
 
 def card(name: str, points: float, variables=("age",)) -> PointsStep:

@@ -1,15 +1,24 @@
 import math
+from collections.abc import Iterable, Mapping
 from typing import Any, Literal
 
 import polars as pl
 
 from decikit._utils.function_dispatch import decikit_function
 from decikit.analytics._pandas import series_from_pandas
-from decikit.pipeline.steps.scorecard import BinsStep
-from decikit.types.bins import Bin, Bins, NanHandling, _missing_index, _values
-from decikit.types.data_frame import Expr, PandasSeries, PolarsSeries
+from decikit.analytics.binning._bins_step import BinsStep
+from decikit.types.bins import Bin, Bins, FeatureBins, NanHandling, _missing_index, _values
+from decikit.types.data_frame import (
+    Expr,
+    PandasDataFrame,
+    PandasSeries,
+    PolarsDataFrame,
+    PolarsLazyFrame,
+    PolarsSeries,
+)
 
 To = Literal["woe", "bin", "index"]
+Value = float | int | str | None
 
 
 # ----------------------------------------------------------------------------
@@ -19,55 +28,64 @@ To = Literal["woe", "bin", "index"]
 
 @decikit_function(bind=BinsStep.bind)
 def apply_bins(
-    feature: float | int | str | None,
+    data: Mapping[str, Value],
     bins: Bins,
     to: To = "woe",
     nan_handling: NanHandling = "missing",
-) -> float | int | str | None:
+) -> dict[str, Value]:
     """
-    Map a feature to the WOE, label or index of its bin, using fitted bins.
+    Map every feature of a table to the WOE, label or index of its bin, using fitted bins.
 
-    Each value is matched to its bin in ``bins``: a special value first (an exact
-    match on its code), then a group of categories, then the interval it falls in,
-    with the edge convention of ``bins.closed``. A number matches only numeric codes
+    Each column (or record key) is looked up in ``bins`` by name, and each of its
+    values is matched to a bin: a special value first (an exact match on its code),
+    then a group of categories, then the interval it falls in, with the edge
+    convention of that feature's ``closed``. A number matches only numeric codes
     and categories, and text only text ones; a bool is the text ``"true"`` or
-    ``"false"``, as ``fit_bins`` levels a Boolean feature. A missing value (null or NaN), and
-    a value in no bin such as a category not seen when fitting, go to the missing
-    bin. No target is needed, so any sample (train, test, out-of-time, production)
-    can be transformed with the bins fitted on development data.
+    ``"false"``, as ``fit_bins`` levels a Boolean feature. A missing value (null or
+    NaN), and a value in no bin such as a category not seen when fitting, go to the
+    missing bin. No target is needed, so any sample (train, test, out-of-time,
+    production) can be transformed with the bins fitted on development data.
 
     Parameters
     ----------
-    feature : float | int | str | None | PandasSeries | PolarsExpr | PolarsSeries
-        Feature to transform.
+    data : Mapping[str, float | int | str | None] | PolarsLazyFrame | PolarsDataFrame | PandasDataFrame | PolarsSeries | PandasSeries
+        The table to transform: a record (one value per feature), a frame, or one
+        named series. Every column or key must have bins in ``bins``; a feature of
+        ``bins`` the data doesn't hold is skipped.
     bins : Bins
-        Fitted bins for the feature, as ``fit_bins`` returns them. ``to="woe"``
-        needs every bin's WOE set.
+        Fitted bins per feature, as ``fit_bins`` returns them. ``to="woe"`` needs
+        every bin's WOE set.
     to : {"woe", "bin", "index"}, default="woe"
         What each value is mapped to: the WOE of its bin (float), the bin's label
-        (an Enum of the labels in bin order), or the bin's position in ``bins``
-        (int, from 0).
+        (an Enum of the labels in bin order; a str in a record), or the bin's
+        position in its feature's bins (int, from 0).
     nan_handling : {"missing", "error"}, default="missing"
         What a NaN does: go to the missing bin like a null, or raise a ``ValueError`` naming the
         feature. A pandas NaN is a null, so it never raises.
 
     Returns
     -------
-    float | int | str | None | PandasSeries | PolarsExpr | PolarsSeries
-        The return type matches the input type. The output keeps the feature's
-        name, so ``with_columns`` replaces the feature with its encoding. A value
-        that matches no bin when ``bins`` has no missing bin is null.
+    dict[str, float | int | str | None] | PolarsLazyFrame | PolarsDataFrame | PandasDataFrame | PolarsSeries | PandasSeries
+        The same kind of table as the input, with every column replaced by its
+        encoding under the same name, in the same order. A value that matches no
+        bin when its feature has no missing bin is null (``None`` in a record).
+
+    Raises
+    ------
+    ValueError
+        If a column or key has no bins in ``bins``, or a series has no name.
 
     Notes
     -----
-    As a pipeline step, ``apply_bins.bind(bins=..., to="woe")`` reads the column
-    ``bins.feature`` and writes ``{feature}_woe`` (or ``{feature}_index``); a label
-    output is not a step.
+    As a pipeline step, ``apply_bins.bind(bins=..., to="woe")`` reads the column of
+    every feature in ``bins`` and writes ``{feature}_woe`` (or ``{feature}_index``)
+    next to it; a label output is not a step. To bind fewer features, pass a
+    ``Bins`` of just those.
 
     Changed from Credit Crate: was ``woe_transform``, which recomputed the WOE from
-    the target and a bare cut list on every call. Special values are now matched
-    exactly instead of by inserting the edges ``v`` and ``v + 1``, which put ``v``
-    in a bin with real values.
+    the target and a bare cut list on every call, one feature at a time. Special
+    values are now matched exactly instead of by inserting the edges ``v`` and
+    ``v + 1``, which put ``v`` in a bin with real values.
 
     Examples
     --------
@@ -76,67 +94,101 @@ def apply_bins(
     ...     "credit_score": [580, 620, 680, 720, 750, 800],
     ...     "default_rate": [1, 1, 0, 0, 0, 0],
     ... })
-    >>> bins = fit_bins(df["credit_score"], df["default_rate"], method=ManualBinning([600, 650, 700, 750]))
-    >>> df.with_columns(apply_bins(pl.col("credit_score"), bins))
-    shape: (6, 2)
-    ┌──────────────┬──────────────┐
-    │ credit_score ┆ default_rate │
-    │ ---          ┆ ---          │
-    │ f64          ┆ i64          │
-    ╞══════════════╪══════════════╡
-    │ -1.686399    ┆ 1            │
-    │ -1.686399    ┆ 1            │
-    │ 0.510826     ┆ 0            │
-    │ 1.021651     ┆ 0            │
-    │ 1.021651     ┆ 0            │
-    │ 0.510826     ┆ 0            │
-    └──────────────┴──────────────┘
+    >>> bins = fit_bins(df, target="default_rate", method=ManualBinning([600, 650, 700, 750]))
+    >>> apply_bins(df.select(list(bins)), bins)
+    shape: (6, 1)
+    ┌──────────────┐
+    │ credit_score │
+    │ ---          │
+    │ f64          │
+    ╞══════════════╡
+    │ -1.686399    │
+    │ -1.686399    │
+    │ 0.510826     │
+    │ 1.021651     │
+    │ 1.021651     │
+    │ 0.510826     │
+    └──────────────┘
 
-    >>> apply_bins(640, bins, to="bin")
-    '(600, 650]'
-    >>> apply_bins(None, bins, to="index")
-    5
+    >>> apply_bins({"credit_score": 640}, bins, to="bin")
+    {'credit_score': '(600, 650]'}
+    >>> apply_bins({"credit_score": None}, bins, to="index")
+    {'credit_score': 5}
     """
-    index = _match(feature, bins, nan_handling)
-    if index is None:
-        return None
-    return _values(bins, to)[index]
+    _check_features(data, bins, "keys")
+    out: dict[str, Value] = {}
+    for name, value in data.items():
+        index = _match(value, bins[name], nan_handling, name)
+        out[name] = None if index is None else _values(bins[name], to)[index]
+    return out
 
 
 @apply_bins.register
-def _apply_bins_expr(
-    feature: Expr,
+def _apply_bins_lazy(
+    data: PolarsLazyFrame,
     bins: Bins,
     to: To = "woe",
     nan_handling: NanHandling = "missing",
-) -> Expr:
-    index = _index_expr(feature, bins, nan_handling, _missing_index(bins))
-    if to == "index":
-        return index.name.keep()
-    dtype = pl.Enum(bins.labels) if to == "bin" else pl.Float64
-    return index.replace_strict(list(range(len(bins.bins))), _values(bins, to), return_dtype=dtype).name.keep()
+) -> PolarsLazyFrame:
+    schema = data.collect_schema()
+    _check_features(schema.names(), bins, "columns")
+    return data.with_columns(_feature_expr(pl.col(name), bins[name], to, nan_handling, dtype)
+                             for name, dtype in schema.items())
+
+
+@apply_bins.register
+def _apply_bins_frame(
+    data: PolarsDataFrame,
+    bins: Bins,
+    to: To = "woe",
+    nan_handling: NanHandling = "missing",
+) -> PolarsDataFrame:
+    return _apply_bins_lazy(data.lazy(), bins, to, nan_handling).collect()
+
+
+@apply_bins.register
+def _apply_bins_pandas_frame(
+    data: PandasDataFrame,
+    bins: Bins,
+    to: To = "woe",
+    nan_handling: NanHandling = "missing",
+) -> PandasDataFrame:
+    converted = pl.from_pandas(data, nan_to_null=True)
+    result = _apply_bins_frame(converted, bins, to, nan_handling).to_pandas()
+    result.columns = data.columns
+    result.index = data.index
+    return result
 
 
 @apply_bins.register
 def _apply_bins_polars(
-    feature: PolarsSeries,
+    data: PolarsSeries,
     bins: Bins,
     to: To = "woe",
     nan_handling: NanHandling = "missing",
 ) -> PolarsSeries:
-    return feature.to_frame().select(_apply_bins_expr(pl.col(feature.name), bins, to, nan_handling)).to_series()
+    if not data.name:
+        raise ValueError(f"apply_bins finds a series' bins by its name, and this series has none; "
+                         f"name it after its feature, e.g. series.alias({next(iter(bins))!r})")
+    _check_features([data.name], bins, "series")
+    return _feature_series(data, bins[data.name], to, nan_handling)
 
 
 @apply_bins.register
 def _apply_bins_pandas(
-    feature: PandasSeries,
+    data: PandasSeries,
     bins: Bins,
     to: To = "woe",
     nan_handling: NanHandling = "missing",
 ) -> PandasSeries:
-    result = _apply_bins_polars(series_from_pandas(feature, "__series__"), bins, to, nan_handling).to_pandas()
-    result.name = feature.name
-    result.index = feature.index
+    if data.name is None:
+        raise ValueError(f"apply_bins finds a series' bins by its name, and this series has none; "
+                         f"name it after its feature, e.g. series.rename({next(iter(bins))!r})")
+    name = str(data.name)
+    _check_features([name], bins, "series")
+    result = _feature_series(series_from_pandas(data, name), bins[name], to, nan_handling).to_pandas()
+    result.name = data.name
+    result.index = data.index
     return result
 
 
@@ -152,14 +204,42 @@ def _in_interval(x: float, b: Bin, closed: str) -> bool:
     return (lo is None or x >= lo) and (hi is None or x < hi)
 
 
-def _match(value: Any, bins: Bins, nan_handling: NanHandling = "missing") -> int | None:
+def _check_features(names: Iterable[str], bins: Bins, what: str) -> None:
+    """Raise, naming them, if any of `names` (the data's columns or keys) has no bins."""
+    unknown = [n for n in names if n not in bins]
+    if unknown:
+        held = list(bins)
+        hint = ("name the series after one of them" if what == "series"
+                else f"pass only the binned {what}, e.g. df.select({held!r})" if what == "columns"
+                else f"pass only the binned keys, e.g. {{k: record[k] for k in {held!r}}}")
+        raise ValueError(f"apply_bins has no bins for {what} {unknown}; the Bins holds {held}. To fix it, {hint}, "
+                         "or fit bins for them with fit_bins")
+
+
+def _feature_expr(feature: pl.Expr, bins: FeatureBins, to: To = "woe", nan_handling: NanHandling = "missing",
+                  dtype: pl.DataType | None = None) -> Expr:
+    """One feature's encoding, keeping its name; without `dtype` it is read when the expression runs."""
+    index = _index_expr(feature, bins, nan_handling, _missing_index(bins), dtype)
+    if to == "index":
+        return index.name.keep()
+    kind = pl.Enum(bins.labels) if to == "bin" else pl.Float64
+    return index.replace_strict(list(range(len(bins.bins))), _values(bins, to), return_dtype=kind).name.keep()
+
+
+def _feature_series(feature: PolarsSeries, bins: FeatureBins, to: To = "woe",
+                    nan_handling: NanHandling = "missing") -> PolarsSeries:
+    """One feature's encoding as a Series, whatever its name: for callers holding one `FeatureBins`."""
+    return feature.to_frame().select(_feature_expr(pl.col(feature.name), bins, to, nan_handling, feature.dtype)).to_series()
+
+
+def _match(value: Any, bins: FeatureBins, nan_handling: NanHandling = "missing", name: str | None = None) -> int | None:
     """The position of the bin `value` falls in: special codes first, then categories, then intervals."""
     missing = _missing_index(bins)
     if value is None:
         return missing
     if isinstance(value, float) and math.isnan(value):
         if nan_handling == "error":
-            raise ValueError("the feature is NaN and nan_handling is 'error'")
+            raise ValueError(f"{name or bins.feature or 'the feature'!r} is NaN and nan_handling is 'error'")
         return missing
     if isinstance(value, bool):
         value = str(value).lower()
@@ -183,7 +263,7 @@ def _reject_nan(s: pl.Series) -> pl.Series:
     return s
 
 
-def _index_expr(feature: pl.Expr, bins: Bins, nan_handling: NanHandling, unmatched: int | None,
+def _index_expr(feature: pl.Expr, bins: FeatureBins, nan_handling: NanHandling, unmatched: int | None,
                 dtype: pl.DataType | None = None) -> pl.Expr:
     """The bin position of every value, in the order `_match` checks, and `unmatched` for a value in no bin.
 

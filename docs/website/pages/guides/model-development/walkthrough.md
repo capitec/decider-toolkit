@@ -15,7 +15,7 @@ import numpy as np
 import polars as pl
 from decikit.analytics import QuantileBinning, apply_bins, apply_scorecard, fit_bins, gini, scorecard
 from decikit.pipeline import flow, param
-from decikit.pipeline.steps.scorecard import PointsStep
+from decikit.analytics.scoring import PointsStep
 
 rng = np.random.default_rng(11)
 n = 12000
@@ -40,7 +40,7 @@ bad rate 0.219
 Fit on `train` only. Missing `income` gets its own bin automatically.
 
 ```python
-bins = {c: fit_bins(train[c], train["bad"], QuantileBinning(5)) for c in features}
+bins = fit_bins(train.select(*features, "bad"), target="bad", method=QuantileBinning(5))
 ```
 
 ## 3. WOE-encode and fit the regression
@@ -49,7 +49,7 @@ The environment has no scikit-learn or statsmodels, so the regression is a few N
 
 ```python
 def woe(df):
-    return np.column_stack([apply_bins(df[c], bins[c]).to_numpy() for c in features])
+    return apply_bins(df.select(features), bins).to_numpy()
 
 X = np.column_stack([np.ones(train.height), woe(train)])
 y = train["bad"].to_numpy().astype(float)

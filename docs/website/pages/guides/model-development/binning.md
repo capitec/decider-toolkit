@@ -11,7 +11,7 @@ Binning cuts a numeric feature into ranges. Weight of evidence (WOE) replaces ea
 ```python
 import numpy as np
 import polars as pl
-from decikit.analytics import QuantileBinning, apply_bins, bin_table, fit_bins
+from decikit.analytics import QuantileBinning, apply_bins, fit_bins, iv_table
 
 rng = np.random.default_rng(7)
 n = 5000
@@ -23,8 +23,8 @@ df = pl.DataFrame({"utilisation": util, "bad": bad}).with_columns(
     .otherwise(pl.col("utilisation")).alias("utilisation")
 )
 
-bins = fit_bins(df["utilisation"], df["bad"], QuantileBinning(4), special_values=[-1.0])
-print(bin_table(df["utilisation"], df["bad"], bins).select("bin", "count", "bad_rate", "woe", "iv"))
+bins = fit_bins(df, target="bad", method=QuantileBinning(4), special_values=[-1.0])
+print(iv_table(df["utilisation"], df["bad"], bins["utilisation"]).select("bin", "count", "bad_rate", "woe", "iv"))
 print(apply_bins(df["utilisation"], bins).head(4).to_list())
 ```
 
@@ -42,16 +42,16 @@ shape: (6, 5)
 │ -1           ┆ 144   ┆ 0.194444 ┆ -0.04422  ┆ 0.00004  │
 │ missing      ┆ 250   ┆ 0.24     ┆ -0.305199 ┆ 0.005005 │
 └──────────────┴───────┴──────────┴───────────┴──────────┘
-[-0.3051986347048023, -0.044220278503612036, 0.9703921528042123, -0.023784772680561013]
+[-0.3051986347048023, -0.04422027850361192, 0.9703921528042125, -0.023784772680561127]
 ```
 
 ## How it works
 
-1. `fit_bins(feature, target, method)` learns the cuts and, because a target is given, the WOE of each bin. It takes a single Series.
+1. `fit_bins(df, target="bad", method=...)` learns the cuts of every column except the target (and `weight`), and, because a target is given, the WOE of each bin. The columns are fitted in parallel, one thread per CPU core; `parallel=False` fits them one by one. It returns `Bins`, the bins of every feature by name, and `bins["utilisation"]` is the `FeatureBins` of one feature. A single Series works too: `fit_bins(df["utilisation"], df["bad"])` returns a `Bins` holding just `utilisation`.
 2. `QuantileBinning(4)` makes four bins with about the same number of rows each.
 3. Missing values (null or NaN) always get their own `missing` bin; `apply_bins(..., nan_handling="error")` raises on a NaN instead. Each entry in `special_values` also gets its own bin, so a sentinel like `-1` is never mixed into a real range.
-4. `bin_table` shows count, bad rate, WOE and IV per bin. Positive WOE means fewer bads than average.
-5. `apply_bins` swaps each value for its bin's WOE. Use `to="bin"` for the label or `to="index"` for the position.
+4. `iv_table` shows count, bad rate, WOE and IV per bin. Positive WOE means fewer bads than average.
+5. `apply_bins` swaps each value for its bin's WOE, finding the bins by the column's name. It takes a series, a whole frame (every column must have bins; select the binned ones with `df.select(list(bins))`) or a record dict. Use `to="bin"` for the label or `to="index"` for the position.
 
 ## Choose your own cuts
 
@@ -61,7 +61,7 @@ Use `ManualBinning` when policy or domain knowledge sets the boundaries.
 from decikit.analytics import ManualBinning
 
 manual = fit_bins(df["utilisation"], df["bad"], ManualBinning([0.3, 0.6]))
-print([b.label for b in manual.bins])
+print([b.label for b in manual["utilisation"].bins])
 ```
 
 ```text
@@ -72,17 +72,17 @@ print([b.label for b in manual.bins])
 
 ## Save and load
 
-`Bins` round-trips through JSON or YAML, so the exact cuts used in training can ship with the model.
+`Bins` saves every feature's bins as one JSON or YAML file, so the exact cuts used in training ship with the model. It reads as a dict of `FeatureBins` by feature, so every function that takes a dict of bins takes it too.
 
 ```python
 from decikit.types.bins import Bins
 
-bins.save("utilisation_bins.json")
-print(Bins.load("utilisation_bins.json") == bins)
+bins.save("bins.json")
+print(list(Bins.load("bins.json")), Bins.load("bins.json") == bins)
 ```
 
 ```text
-True
+['utilisation'] True
 ```
 
 ## Common mistakes

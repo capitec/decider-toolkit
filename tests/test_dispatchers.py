@@ -10,11 +10,11 @@ import pytest
 from decikit._utils.function_dispatch import CompileProperties, Dispatcher, decikit_function
 from decikit.analytics._managers import BoundFunction
 from decikit.analytics.scoring import points
-from decikit.pipeline.steps.scorecard import PointsStep
+from decikit.analytics.scoring import PointsStep
 from decikit.pipeline._engine.params import input, missing_as, param
 from decikit.pipeline.ir import to_ir
 from decikit.pipeline.steps._function import FunctionStep, step
-from decikit.types.bins import ScoredBin, ScoredBins
+from decikit.types.bins import Bin, FeatureBins, Scorecard
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -115,17 +115,17 @@ def test_bound_function_reads_a_missing_as_argument_from_its_column():
 
 
 def test_points_binds_to_a_points_step():
-    age = _age_bins()
+    age = _age_card()
 
     card = points.bind(scorecard=age)
 
     assert type(card) is PointsStep
-    assert card.run(pl.DataFrame({"age": [20.0, 31.0]}))["score"].to_list() == [points(age, 20.0), points(age, 31.0)]
+    assert card.run(pl.DataFrame({"age": [20.0, 31.0]}))["score"].to_list() == [points(age, {"age": 20.0}),
+                                                                                points(age, {"age": 31.0})]
 
 
-def _age_bins() -> ScoredBins:
-    return ScoredBins(feature="age", pdo=20, base_score=600, base_odds=50, default_points=0,
-                      bins=[ScoredBin(upper_bound=25, woe=-0.4, points=5), ScoredBin(lower_bound=25, woe=0.3, points=10)])
+def _age_card() -> Scorecard:
+    return Scorecard.of(age=FeatureBins(bins=[Bin(upper_bound=25, woe=-0.4, points=5), Bin(lower_bound=25, woe=0.3, points=10)]))
 
 
 def _margin(price: float, cost: float) -> float:
@@ -137,7 +137,7 @@ margin = decikit_function(_margin, name="margin", bind=BoundFunction.bind)
 
 @pytest.mark.parametrize("make", [
     lambda *name: margin.bind(*name),
-    lambda *name: points.bind(*name, scorecard=_age_bins()),
+    lambda *name: points.bind(*name, scorecard=_age_card()),
 ], ids=["bound_function", "scorecard"])
 def test_bind_names_the_step_positionally(make):
     s = make("placed")
@@ -253,7 +253,7 @@ def test_a_step_binds_to_its_own_arguments():
         return value * factor
 
     s = scaled.bind("triple", factor=3)
-    card = points.bind("card", scorecard=_age_bins(), output_name="points")
+    card = points.bind("card", scorecard=_age_card(), output_name="points")
 
     assert (s.name, s.outputs) == ("triple", ("scaled",))
     assert s.run(pl.DataFrame({"value": [1.0]}))["scaled"].to_list() == [3.0]

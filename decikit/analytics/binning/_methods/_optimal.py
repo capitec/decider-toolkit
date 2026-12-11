@@ -66,7 +66,7 @@ class OptimalBinning:
     The candidate cuts are the quantiles of 20 equal-frequency pre-bins. A
     categorical feature is binned by ordering its levels by bad rate and solving on
     that order, so each bin is a group of levels with similar bad rates. Rows whose
-    target is missing are left out, as in ``bin_table``. A weight is a count: the
+    target is missing are left out, as in ``iv_table``. A weight is a count: the
     size, bad and good limits compare sums of weights, so a row of weight 2 counts as
     two rows.
 

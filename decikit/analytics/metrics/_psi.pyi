@@ -1,10 +1,10 @@
 from decikit.analytics._base_stub import BaseStub
 from typing import overload
 
-from decikit.types.bins import Bins
+from decikit.types.bins import FeatureBins
 from decikit.types.data_frame import PandasDataFrame, PandasSeries, PolarsDataFrame, PolarsSeries
 
-BinsLike = Bins | list[int | float] | tuple[int | float, ...]
+BinsLike = FeatureBins | list[int | float] | tuple[int | float, ...]
 
 class _Psi(BaseStub):
     @overload

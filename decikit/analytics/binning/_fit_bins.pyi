@@ -4,7 +4,7 @@ from typing import overload
 
 from decikit.analytics.binning._methods import BinningMethod
 from decikit.types.bins import Bins, SpecialCode
-from decikit.types.data_frame import PandasSeries, PolarsSeries
+from decikit.types.data_frame import PandasDataFrame, PandasSeries, PolarsDataFrame, PolarsLazyFrame, PolarsSeries
 
 class _FitBins(BaseStub):
     @overload
@@ -15,6 +15,8 @@ class _FitBins(BaseStub):
         method: BinningMethod = ...,
         special_values: Sequence[SpecialCode] | None = None,
         weight: PolarsSeries | None = None,
+        *,
+        parallel: bool = True,
     ) -> Bins: ...
     @overload
     def __call__(
@@ -24,6 +26,19 @@ class _FitBins(BaseStub):
         method: BinningMethod = ...,
         special_values: Sequence[SpecialCode] | None = None,
         weight: PandasSeries | None = None,
+        *,
+        parallel: bool = True,
+    ) -> Bins: ...
+    @overload
+    def __call__(
+        self,
+        feature: PolarsDataFrame | PolarsLazyFrame | PandasDataFrame,
+        target: str | None = None,
+        method: BinningMethod = ...,
+        special_values: Sequence[SpecialCode] | None = None,
+        weight: str | None = None,
+        *,
+        parallel: bool = True,
     ) -> Bins: ...
 
 fit_bins: _FitBins

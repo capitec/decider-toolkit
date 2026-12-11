@@ -64,7 +64,7 @@ if TYPE_CHECKING:
     from decikit.pipeline._engine.run.engines import PolarsEngine
     from decikit.pipeline._engine.run import Engine, Executable, FusedEngine, InterpretedEngine, NumbaEngine, SteppedEngine
     from decikit.pipeline._engine.run.engines import engine
-    from decikit.pipeline.steps.scorecard import ScorecardConfig
+    from decikit.analytics.scoring import ScorecardConfig
     from decikit.analytics.tables.step import DecisionTableConfig
     from decikit.analytics.trees.step import TreeConfig
 
@@ -90,7 +90,7 @@ _LAZY = {
     "engine": "decikit.pipeline._engine.run.engines",
     "TreeConfig": "decikit.analytics.trees.step",
     "DecisionTableConfig": "decikit.analytics.tables.step",
-    "ScorecardConfig": "decikit.pipeline.steps.scorecard",
+    "ScorecardConfig": "decikit.analytics.scoring",
 }
 
 

@@ -6,7 +6,7 @@ from polars.testing import assert_frame_equal
 
 from decikit.analytics.binning import QuantileBinning, fit_bins
 from decikit.analytics.metrics import psi, psi_table
-from decikit.types.bins import Bins
+from decikit.types.bins import FeatureBins
 
 BASELINE = pl.Series("x", [1, 3, 3, 5, 7, 9, 9, 9, 9, 11])
 CURRENT = pl.Series("x", [1, 1, 3, 5, 5, 5, 7, 9, 11, 11])
@@ -49,14 +49,14 @@ def test_missing_values_are_their_own_bin():
 
 
 def test_bins_default_to_the_deciles_of_the_baseline(scored):
-    deciles = fit_bins(scored["score"], method=QuantileBinning(10))
+    deciles = fit_bins(scored["score"], method=QuantileBinning(10))["score"]
 
     assert_frame_equal(psi_table(scored["score"], scored["current"]),
                        psi_table(scored["score"], scored["current"], deciles))
 
 
 def test_special_values_travel_inside_bins():
-    bins = Bins.from_cuts([5], special_values=[-999])
+    bins = FeatureBins.from_cuts([5], special_values=[-999])
 
     table = psi_table(pl.Series("x", [-999, 1, 9, 9]), pl.Series("x", [1, 1, 9, 9]), bins)
 

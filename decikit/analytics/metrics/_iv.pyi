@@ -2,7 +2,7 @@ from decikit.analytics._base_stub import BaseStub
 from collections.abc import Sequence
 from typing import overload
 
-from decikit.types.bins import Bins
+from decikit.types.bins import FeatureBins
 from decikit.types.data_frame import PandasSeries, PolarsSeries
 
 class _Iv(BaseStub):
@@ -11,7 +11,7 @@ class _Iv(BaseStub):
         self,
         feature: PolarsSeries,
         target: PolarsSeries,
-        bins: Bins | Sequence[int | float],
+        bins: FeatureBins | Sequence[int | float],
         weight: PolarsSeries | None = None,
     ) -> float: ...
     @overload
@@ -19,7 +19,7 @@ class _Iv(BaseStub):
         self,
         feature: PandasSeries,
         target: PandasSeries,
-        bins: Bins | Sequence[int | float],
+        bins: FeatureBins | Sequence[int | float],
         weight: PandasSeries | None = None,
     ) -> float: ...
 

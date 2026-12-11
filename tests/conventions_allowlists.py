@@ -42,10 +42,10 @@ PRIVATE_IMPORT: dict[str, str] = {  # {"importer -> imported": reason}
     "analytics.trees.schema.tree -> types._serde": "TStruct has no public home",
     "analytics.trees.schema.tree -> types._serde.schema": "ExplicitType and handle_type have no public home",
     # bins
-    "analytics.binning._apply_bins -> types.bins._missing_index": "the bin readers are shared with the scorecard step and have no public home",
-    "analytics.binning._apply_bins -> types.bins._values": "the bin readers are shared with the scorecard step and have no public home",
-    "pipeline.steps.scorecard._step -> types.bins._missing_index": "the bin readers are shared with analytics and have no public home",
-    "pipeline.steps.scorecard._step -> types.bins._values": "the bin readers are shared with analytics and have no public home",
+    "analytics.binning._apply_bins -> types.bins._missing_index": "the bin readers are shared with BinsStep and have no public home",
+    "analytics.binning._apply_bins -> types.bins._values": "the bin readers are shared with BinsStep and have no public home",
+    "analytics.binning._bins_step -> types.bins._missing_index": "the bin readers are shared with apply_bins and have no public home",
+    "analytics.binning._bins_step -> types.bins._values": "the bin readers are shared with apply_bins and have no public home",
     # analytics functions and step types built on the engine
     "_utils.function_dispatch -> pipeline.steps._base": "decikit_function binds through Bindable, which has no public home",
     "_utils.function_dispatch -> pipeline.steps._function": "decikit_function binds through FunctionStep, which has no public home",
@@ -100,6 +100,7 @@ PRIVATE_IMPORT: dict[str, str] = {  # {"importer -> imported": reason}
 UPWARD_IMPORT: dict[str, str] = {  # {"importer module -> imported module": reason}
     "_utils.function_dispatch -> pipeline.steps._base": "analytics functions bind as steps; the dispatcher sits in _utils, below pipeline",
     "_utils.function_dispatch -> pipeline.steps._function": "analytics functions bind as steps; the dispatcher sits in _utils, below pipeline",
+    "pipeline -> analytics.scoring": "decikit.pipeline exports ScorecardConfig, loaded on first use",
     "pipeline -> analytics.tables.step": "decikit.pipeline exports DecisionTableConfig, loaded on first use",
     "pipeline -> analytics.trees.step": "decikit.pipeline exports TreeConfig, loaded on first use",
     "pipeline.steps.flowfile._load -> analytics.trees": "a flow file's expression condition becomes a one-output tree",
@@ -113,7 +114,31 @@ SHARED_STATE: dict[str, str] = {  # {"path::Class.method": reason}
 
 KERNEL_DECORATOR: dict[str, str] = {  # {path relative to decikit/: reason}
     "pipeline/_engine/compile/kernel.py": "the fused kernel body is an intrinsic built per process; fused kernels are never disk-cached",
-    "pipeline/steps/scorecard/_kernels.py": "_points is reached from the row functions' globals, so their cache key covers its code",
+    "analytics/binning/_kernels.py": "_points is reached from the row functions' globals, so their cache key covers its code",
     "analytics/tables/_matcher.py": "match's cache is keyed by every file of analytics/tables, analytics/trees and pipeline/steps/expr",
     "analytics/trees/_walker.py": "walk's and match's caches are keyed by every file of analytics/trees",
+}
+
+
+STEP_MODULE: dict[str, str] = {  # {"path relative to decikit/::Class": reason}
+    "analytics/tables/step.py::DecisionTableConfig": "public module from before the _<name>_step.py rule; rename pending",
+    "analytics/trees/step.py::TreeConfig": "public module from before the _<name>_step.py rule; rename pending",
+}
+
+NAMESPACE_PRIVATE_IMPORT: dict[str, str] = {  # {"importer module -> imported module.name": reason}
+    "analytics.scoring._apply_scorecard -> analytics.binning._apply_bins._index_expr":
+        "apply_scorecard needs bin indexes with no missing fallback and a known dtype, which apply_bins does not take",
+    "analytics.metrics._iv_table -> analytics.binning._apply_bins._feature_series":
+        "iv_table bins one unnamed series with one FeatureBins; apply_bins takes a table and a Bins",
+    "analytics.metrics._psi_table -> analytics.binning._apply_bins._feature_series":
+        "psi_table bins one unnamed series with one FeatureBins; apply_bins takes a table and a Bins",
+    "analytics.tables._encode -> analytics.trees._encode": "decision tables reuse the tree encoder and walker, which have no public home",
+    "analytics.tables._encode -> analytics.trees._ops": "decision tables reuse the tree encoder and walker, which have no public home",
+    "analytics.tables._impl -> analytics.trees._encode": "decision tables reuse the tree encoder and walker, which have no public home",
+    "analytics.tables._impl -> analytics.trees._walker": "decision tables reuse the tree encoder and walker, which have no public home",
+    "analytics.tables._matcher -> analytics.trees._walker": "decision tables reuse the tree encoder and walker, which have no public home",
+    "analytics.tables._matcher -> analytics.trees._walker._compare": "decision tables reuse the tree encoder and walker, which have no public home",
+    "analytics.tables._matcher -> analytics.trees._walker._kind": "decision tables reuse the tree encoder and walker, which have no public home",
+    "analytics.tables._matcher -> analytics.trees._walker._matches": "decision tables reuse the tree encoder and walker, which have no public home",
+    "analytics.tables._reference -> analytics.trees._walker": "decision tables reuse the tree encoder and walker, which have no public home",
 }

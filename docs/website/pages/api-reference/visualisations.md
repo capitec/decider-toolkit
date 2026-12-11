@@ -1,3 +1,7 @@
+---
+icon: lucide/chart-line
+---
+
 ::: decikit.visualisations
     options:
         show_root_heading: true

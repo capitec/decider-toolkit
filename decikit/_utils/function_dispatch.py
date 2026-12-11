@@ -189,8 +189,8 @@ def decikit_function(
     With ``bind=``, ``bind`` makes another kind of step:
 
     >>> @decikit_function(bind=PointsStep.bind)
-    ... def points(scorecard: dict[str, ScoredBins], record: dict) -> float: ...
-    >>> card = points.bind(scorecard={"age": age_bins})      # PointsStep.bind(points, scorecard=...)
+    ... def points(scorecard: Scorecard, record: dict) -> float: ...
+    >>> card = points.bind(scorecard=scorecard)               # PointsStep.bind(points, scorecard=...)
     """
     if func is None:
         return lambda f: decikit_function(f, name=name, bind=bind, compile=compile)

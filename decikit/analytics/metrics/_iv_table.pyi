@@ -2,14 +2,14 @@ from decikit.analytics._base_stub import BaseStub
 from collections.abc import Mapping, Sequence
 from typing import overload
 
-from decikit.types.bins import Bins
+from decikit.types.bins import FeatureBins
 from decikit.types.data_frame import PandasDataFrame, PandasSeries, PolarsDataFrame, PolarsLazyFrame, PolarsSeries
 
 LAPLACE_ADJUSTMENT: float
 
-BinsLike = Bins | Sequence[int | float]
+BinsLike = FeatureBins | Sequence[int | float]
 
-class _BinTable(BaseStub):
+class _IvTable(BaseStub):
     @overload
     def __call__(
         self,
@@ -31,7 +31,7 @@ class _BinTable(BaseStub):
         self,
         feature: PolarsDataFrame | PolarsLazyFrame,
         target: str,
-        bins: Mapping[str, Bins],
+        bins: Mapping[str, FeatureBins],
         weight: str | None = None,
     ) -> PolarsDataFrame: ...
     @overload
@@ -39,8 +39,8 @@ class _BinTable(BaseStub):
         self,
         feature: PandasDataFrame,
         target: str,
-        bins: Mapping[str, Bins],
+        bins: Mapping[str, FeatureBins],
         weight: str | None = None,
     ) -> PandasDataFrame: ...
 
-bin_table: _BinTable
+iv_table: _IvTable

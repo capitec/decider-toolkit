@@ -9,8 +9,8 @@ import pytest
 
 from decikit.exceptions import FallbackWarning
 from decikit.pipeline.steps._values import ParamRef
-from decikit.pipeline.steps.scorecard import ScorecardConfig
-from decikit.pipeline.steps.scorecard import (
+from decikit.analytics.scoring import ScorecardConfig
+from decikit.analytics.scoring.schema import (
     AdjustedVariable,
     BoundBin,
     ConstantScore,

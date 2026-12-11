@@ -4,14 +4,14 @@ import polars as pl
 
 from decikit._utils.function_dispatch import decikit_function
 from decikit.analytics._pandas import series_from_pandas
-from decikit.analytics.binning._apply_bins import apply_bins
-from decikit.types.bins import Bins
+from decikit.analytics.binning._apply_bins import _feature_series
+from decikit.types.bins import FeatureBins
 from decikit.types.data_frame import PandasDataFrame, PandasSeries, PolarsDataFrame, PolarsLazyFrame, PolarsSeries
 
 LAPLACE_ADJUSTMENT: float = 0.5
 """Count added to every good/bad tally so empty bins still yield a finite WOE."""
 
-BinsLike = Bins | Sequence[int | float]
+BinsLike = FeatureBins | Sequence[int | float]
 
 
 # ----------------------------------------------------------------------------
@@ -20,7 +20,7 @@ BinsLike = Bins | Sequence[int | float]
 
 
 @decikit_function
-def bin_table(
+def iv_table(
     feature: PolarsSeries,
     target: PolarsSeries,
     bins: BinsLike,
@@ -32,21 +32,22 @@ def bin_table(
 
     Matches every value of the feature to its bin, as ``apply_bins`` does, and counts
     the goods and bads of each bin against a binary target. Given a frame of features
-    and a dict of ``Bins``, it returns one long table with a ``feature`` column, so no
-    loop over features is needed.
+    and the ``Bins`` that ``fit_bins`` returns, it returns one long table with a
+    ``feature`` column, so no loop over features is needed.
 
     Parameters
     ----------
     feature : PolarsSeries | PandasSeries | PolarsDataFrame | PolarsLazyFrame | PandasDataFrame
-        The feature to evaluate, or a frame of features when ``bins`` is a dict.
+        The feature to evaluate, or a frame of features when ``bins`` is a ``Bins``.
     target : PolarsSeries | PandasSeries | str
         Binary target where 1 = event (bad/default) and 0 = non-event
         (good/non-default), on the sample being evaluated. With a frame, the name of
         its target column. Rows with a missing target are left out.
-    bins : Bins | list[float] | dict[str, Bins]
-        Fitted bins, or a plain cut list for quick use, e.g. ``[0, 2.5, 5]`` gives
-        ``(-inf, 0], (0, 2.5], (2.5, 5], (5, inf]`` and a ``missing`` bin. With a frame,
-        a dict of bins by feature name.
+    bins : FeatureBins | list[float] | Bins
+        One feature's fitted bins (``bins["income"]``), or a plain cut list for quick
+        use, e.g. ``[0, 2.5, 5]`` gives ``(-inf, 0], (0, 2.5], (2.5, 5], (5, inf]`` and
+        a ``missing`` bin. With a frame, the ``Bins`` of its features (or a dict of
+        ``FeatureBins`` by feature name).
     weight : PolarsSeries | PandasSeries | str | None, default=None
         Row weight, a count: a row of weight 2 counts as two rows, and counts are sums
         of weights. The smoothing below adds half a row, so scale relative or sampling
@@ -59,7 +60,7 @@ def bin_table(
         A DataFrame of the same framework as the inputs, one row per bin of ``bins``
         in bin order, empty bins included, with columns ``bin`` (an Enum of the bin
         labels), ``count``, ``count_share``, ``goods``, ``bads``, ``bad_rate``,
-        ``woe`` and ``iv``; with a dict of bins, ``feature`` first.
+        ``woe`` and ``iv``; with a frame, ``feature`` first.
 
     Notes
     -----
@@ -73,10 +74,10 @@ def bin_table(
     empty bin has a WOE of 0, so a value that falls in it later scores neutral. The
     Information Value of the feature is the sum of ``iv``; see ``iv``.
 
-    Changed from Credit Crate: was ``iv_table``. ``special_values`` travels inside
-    ``bins``; missing values have their own ``missing`` bin instead of a null bin;
-    every bin is reported, empty ones included; and ``count``, ``count_share`` and
-    ``bad_rate`` are added.
+    Changed from Credit Crate: moved from ``binning`` to ``metrics``, next to ``iv``.
+    ``special_values`` travels inside ``bins``; missing values have their own
+    ``missing`` bin instead of a null bin; every bin is reported, empty ones
+    included; and ``count``, ``count_share`` and ``bad_rate`` are added.
 
     Examples
     --------
@@ -87,7 +88,7 @@ def bin_table(
     ...     "credit_score": [580, 620, 680, 720, 750, 800],
     ...     "default_rate": [1, 1, 0, 0, 0, 0],
     ... })
-    >>> bin_table(df["credit_score"], df["default_rate"], bins=[600, 650, 700, 750])
+    >>> iv_table(df["credit_score"], df["default_rate"], bins=[600, 650, 700, 750])
     shape: (6, 8)
     ┌─────────────┬───────┬─────────────┬───────┬──────┬──────────┬───────────┬──────────┐
     │ bin         ┆ count ┆ count_share ┆ goods ┆ bads ┆ bad_rate ┆ woe       ┆ iv       │
@@ -104,40 +105,40 @@ def bin_table(
 
     For every feature of a frame at once:
 
-    >>> bins = fit_binning(train, target="bad")              # dict[str, Bins]
-    >>> bin_table(test, target="bad", bins=bins)              # feature × bin
+    >>> bins = fit_bins(train, target="bad")                 # Bins: every feature
+    >>> iv_table(test, target="bad", bins=bins)              # feature × bin
     """
     bins = _as_bins(bins, feature.name)
-    columns = {"index": apply_bins(feature, bins, to="index"), "target": target}
+    columns = {"index": _feature_series(feature, bins, to="index"), "target": target}
     if weight is not None:
         columns["weight"] = weight
     return _table(pl.LazyFrame(columns), bins, weight is not None).collect()
 
 
-@bin_table.register
-def _bin_table_pandas(
+@iv_table.register
+def _iv_table_pandas(
     feature: PandasSeries,
     target: PandasSeries,
     bins: BinsLike,
     weight: PandasSeries | None = None,
 ) -> PandasDataFrame:
-    return bin_table(
+    return iv_table(
         series_from_pandas(feature, "feature"), series_from_pandas(target, "target"), bins,
         None if weight is None else series_from_pandas(weight, "weight"),
     ).to_pandas()
 
 
-@bin_table.register
-def _bin_table_lazy(
+@iv_table.register
+def _iv_table_lazy(
     feature: PolarsLazyFrame,
     target: str,
-    bins: Mapping[str, Bins],
+    bins: Mapping[str, FeatureBins],
     weight: str | None = None,
 ) -> PolarsDataFrame:
     selected = [target, *bins, *([weight] if weight is not None else [])]
     data = feature.select(selected).collect()
     tables = [
-        bin_table(data[name], data[target], b, None if weight is None else data[weight])
+        iv_table(data[name], data[target], b, None if weight is None else data[weight])
         .select(pl.lit(name).alias("feature"), pl.all().exclude("bin"), pl.col("bin").cast(pl.String))
         .select("feature", "bin", pl.all().exclude("feature", "bin"))
         for name, b in bins.items()
@@ -145,24 +146,24 @@ def _bin_table_lazy(
     return pl.concat(tables, how="vertical_relaxed")
 
 
-@bin_table.register
-def _bin_table_frame(
+@iv_table.register
+def _iv_table_frame(
     feature: PolarsDataFrame,
     target: str,
-    bins: Mapping[str, Bins],
+    bins: Mapping[str, FeatureBins],
     weight: str | None = None,
 ) -> PolarsDataFrame:
-    return _bin_table_lazy(feature.lazy(), target, bins, weight)
+    return _iv_table_lazy(feature.lazy(), target, bins, weight)
 
 
-@bin_table.register
-def _bin_table_pandas_frame(
+@iv_table.register
+def _iv_table_pandas_frame(
     feature: PandasDataFrame,
     target: str,
-    bins: Mapping[str, Bins],
+    bins: Mapping[str, FeatureBins],
     weight: str | None = None,
 ) -> PandasDataFrame:
-    return _bin_table_lazy(pl.from_pandas(feature).lazy(), target, bins, weight).to_pandas()
+    return _iv_table_lazy(pl.from_pandas(feature).lazy(), target, bins, weight).to_pandas()
 
 
 # ----------------------------------------------------------------------------
@@ -170,18 +171,18 @@ def _bin_table_pandas_frame(
 # ----------------------------------------------------------------------------
 
 
-def _as_bins(bins: BinsLike, feature: str | None = None) -> Bins:
-    """`bins` as `Bins`: a plain cut list becomes `Bins.from_cuts`."""
-    if isinstance(bins, Bins):
+def _as_bins(bins: BinsLike, feature: str | None = None) -> FeatureBins:
+    """`bins` as `FeatureBins`: a plain cut list becomes `FeatureBins.from_cuts`."""
+    if isinstance(bins, FeatureBins):
         return bins
     if isinstance(bins, Mapping):
-        raise TypeError("a dict of Bins needs a frame of features and the target's column name, "
-                        "e.g. bin_table(df, target='bad', bins=bins)")
-    return Bins.from_cuts(list(bins), feature=feature)
+        raise TypeError(f"bins holds the bins of every feature; for one column pass its own, e.g. bins[{feature!r}], "
+                        "or pass a frame and the target's column name, e.g. iv_table(df, target='bad', bins=bins)")
+    return FeatureBins.from_cuts(list(bins), feature=feature)
 
 
-def _table(data: pl.LazyFrame, bins: Bins, weighted: bool) -> pl.LazyFrame:
-    """The bin table of a frame of `index` (bin position), `target` and optionally `weight`."""
+def _table(data: pl.LazyFrame, bins: FeatureBins, weighted: bool) -> pl.LazyFrame:
+    """The IV table of a frame of `index` (bin position), `target` and optionally `weight`."""
     w = pl.col("weight").cast(pl.Float64) if weighted else pl.lit(1, dtype=pl.Int64)
     counts = (
         data.filter(pl.col("target").is_not_null())

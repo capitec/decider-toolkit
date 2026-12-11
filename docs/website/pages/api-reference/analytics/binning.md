@@ -12,3 +12,10 @@
     options:
         show_root_heading: false
         heading_level: 2
+
+## Document grammar
+
+::: decikit.analytics.binning.schema
+    options:
+        show_root_heading: false
+        heading_level: 3

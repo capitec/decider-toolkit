@@ -1,4 +1,4 @@
-from decikit.pipeline.steps._base import Step
+from decikit.pipeline.steps._base import Bindable, Step
 from decikit.pipeline.steps._branch import branch
 from decikit.pipeline.steps._configurable import ConfigurableStep, StepRef
 from decikit.pipeline.steps._custom import CustomFunction
@@ -14,6 +14,6 @@ from decikit.pipeline.steps._values import ParamRef, Value
 from decikit.pipeline.steps.flowfile import load_flow
 
 __all__ = [
-    "step", "frame_step", "flow", "dag", "branch", "loop", "each", "optimise", "Step",
+    "step", "frame_step", "flow", "dag", "branch", "loop", "each", "optimise", "Step", "Bindable",
     "ConfigurableStep", "CustomFunction", "Value", "ParamRef", "StepRef", "allow_fallback", "helper", "load_flow",
 ]

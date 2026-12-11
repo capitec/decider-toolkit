@@ -2,18 +2,19 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Literal, Mapping, Sequence, TypeVar
+from typing import Any, Literal, Self, TypeVar
+from collections.abc import Iterator, Mapping, Sequence
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from decikit._utils.optional_imports import read_document, wrap_import_errors
 from decikit.types.variables import MISSING_VALUE, SpecialValue
 
-__all__ = ["Bin", "Bins", "Category", "NanHandling", "ScoredBin", "ScoredBins", "SpecialCode"]
+__all__ = ["Bin", "Bins", "Category", "FeatureBins", "NanHandling", "Scorecard", "SpecialCode"]
 
 Category = str | int | float
 SpecialCode = int | float | str | SpecialValue
-"""A special value as `Bins.from_cuts` takes it: a raw code such as `-999`, or a `SpecialValue`."""
+"""A special value as `FeatureBins.from_cuts` takes it: a raw code such as `-999`, or a `SpecialValue`."""
 NanHandling = Literal["missing", "error"]
 """What a NaN input does when bins score it: `"missing"` treats it as a null, `"error"` raises naming the feature."""
 T = TypeVar("T", bound="_Document")
@@ -51,7 +52,7 @@ class _Document(BaseModel):
         Examples
         --------
         ```python
-        Bins.load("bins/income.json") == bins   # True after bins.save(...)
+        FeatureBins.load("bins/income.json") == bins   # True after bins.save(...)
         ```
         """
         if isinstance(source, str) and source.lstrip().startswith("{"):
@@ -63,7 +64,7 @@ class Bin(_Document):
     """One bucket of a feature: an interval, a group of categories, or one special value.
 
     An interval has `lower_bound` and `upper_bound`, either `None` for open. Which
-    end belongs to the bin is the `closed` of its `Bins`.
+    end belongs to the bin is the `closed` of its `FeatureBins`.
 
     Examples
     --------
@@ -71,6 +72,7 @@ class Bin(_Document):
     Bin(upper_bound=25)                         # up to 25
     Bin(categories=("gold", "platinum"))
     Bin(special=MISSING_VALUE, label="missing")
+    Bin(upper_bound=25, woe=-0.4, points=12)    # fitted and scored
     ```
     """
 
@@ -80,6 +82,7 @@ class Bin(_Document):
     categories: tuple[Category, ...] | None = None
     special: SpecialValue | None = None
     woe: float | None = None
+    points: float | None = None
 
     @property
     def kind(self) -> Literal["interval", "categories", "special"]:
@@ -93,26 +96,12 @@ class Bin(_Document):
             raise ValueError("a bin holds categories or a special value, not both")
         if self.kind != "interval" and (self.lower_bound is not None or self.upper_bound is not None):
             raise ValueError(f"a {self.kind} bin has no lower_bound or upper_bound")
-        if None not in (self.lower_bound, self.upper_bound) and self.lower_bound >= self.upper_bound:
+        if self.lower_bound is not None and self.upper_bound is not None and self.lower_bound >= self.upper_bound:
             raise ValueError(f"lower_bound {self.lower_bound} must be below upper_bound {self.upper_bound}")
         return self
 
 
-class ScoredBin(Bin):
-    """A `Bin` with its WOE and points; every field is set.
-
-    Examples
-    --------
-    ```python
-    ScoredBin(upper_bound=25, woe=-0.4, points=12)
-    ```
-    """
-
-    woe: float
-    points: float
-
-
-class Bins(_Document):
+class FeatureBins(_Document):
     """The ordered bins of one feature, checked when built and immutable after.
 
     Interval bins must run in order from open to open with no gap or overlap, so
@@ -122,9 +111,9 @@ class Bins(_Document):
     Examples
     --------
     ```python
-    bins = Bins(feature="age", bins=[Bin(upper_bound=25), Bin(lower_bound=25),
-                                     Bin(special=MISSING_VALUE)])
-    bins.save("age.json"); Bins.load("age.json") == bins   # True
+    age = FeatureBins(feature="age", bins=[Bin(upper_bound=25), Bin(lower_bound=25),
+                                           Bin(special=MISSING_VALUE)])
+    fit_bins(df["age"], df["bad"])["age"]   # a FeatureBins, from a fitted Bins
     ```
     """
 
@@ -133,7 +122,7 @@ class Bins(_Document):
     closed: Literal["right", "left"] = "right"
 
     @model_validator(mode="after")
-    def _tile(self) -> Bins:
+    def _tile(self) -> FeatureBins:
         intervals = [(i, b) for i, b in enumerate(self.bins) if b.kind == "interval"]
         if intervals:
             if intervals[0][1].lower_bound is not None:
@@ -162,7 +151,7 @@ class Bins(_Document):
     @classmethod
     def from_cuts(cls, cuts: Sequence[float], special_values: Sequence[SpecialCode] | None = None, *,
                   closed: Literal["right", "left"] = "right", labels: Sequence[str] | None = None,
-                  feature: str | None = None) -> Bins:
+                  feature: str | None = None) -> FeatureBins:
         """The bins of interior cut points: `len(cuts) + 1` intervals, one bin per special value, and `missing`.
 
         Interval labels read as Polars `cut` writes them, `(-inf, 600]` for `closed="right"`.
@@ -173,7 +162,7 @@ class Bins(_Document):
         Examples
         --------
         ```python
-        Bins.from_cuts([25, 40], special_values=[-999])
+        FeatureBins.from_cuts([25, 40], special_values=[-999])
         # (-inf, 25], (25, 40], (40, inf], -999, missing
         ```
         """
@@ -191,7 +180,7 @@ class Bins(_Document):
     @classmethod
     def from_categories(cls, groups: Sequence[Category | Sequence[Category]],
                         special_values: Sequence[SpecialCode] | None = None, *,
-                        labels: Sequence[str] | None = None, feature: str | None = None) -> Bins:
+                        labels: Sequence[str] | None = None, feature: str | None = None) -> FeatureBins:
         """The bins of a categorical feature: one bin per group of levels, one per special value, and `missing`.
 
         A group is one level or a list of levels; its label is the levels joined by `, `. The null bin is
@@ -200,7 +189,7 @@ class Bins(_Document):
         Examples
         --------
         ```python
-        Bins.from_categories(["gold", ["silver", "bronze"]])
+        FeatureBins.from_categories(["gold", ["silver", "bronze"]])
         # gold, (silver, bronze), missing
         ```
         """
@@ -216,7 +205,7 @@ class Bins(_Document):
         """The label of every bin, in order; a bin without one is labelled as `from_cuts` would."""
         return tuple(_label(b, self.closed) for b in self.bins)
 
-    def with_woe(self, woe: Sequence[float]) -> Bins:
+    def with_woe(self, woe: Sequence[float]) -> FeatureBins:
         """A copy with each bin's WOE set, in bin order.
 
         Examples
@@ -230,8 +219,22 @@ class Bins(_Document):
         return self.model_copy(update={"bins": tuple(b.model_copy(update={"woe": float(w)})
                                                      for b, w in zip(self.bins, woe))})
 
+    def with_points(self, points: Sequence[float]) -> FeatureBins:
+        """A copy with each bin's points set, in bin order.
 
-def _values(bins: Bins, to: str) -> list[Any]:
+        Examples
+        --------
+        ```python
+        scored = fitted.with_points([5, 12, 20, 9])
+        ```
+        """
+        if len(points) != len(self.bins):
+            raise ValueError(f"{len(self.bins)} bins but {len(points)} points")
+        return self.model_copy(update={"bins": tuple(b.model_copy(update={"points": float(p)})
+                                                     for b, p in zip(self.bins, points))})
+
+
+def _values(bins: FeatureBins, to: str) -> list[Any]:
     """What each bin maps to, in bin order."""
     if to == "index":
         return list(range(len(bins.bins)))
@@ -245,7 +248,7 @@ def _values(bins: Bins, to: str) -> list[Any]:
     raise ValueError(f"to must be 'woe', 'bin' or 'index', not {to!r}")
 
 
-def _missing_index(bins: Bins) -> int | None:
+def _missing_index(bins: FeatureBins) -> int | None:
     return next((i for i, b in enumerate(bins.bins) if b.special is not None and b.special.code is None), None)
 
 
@@ -285,19 +288,95 @@ def _special_bins(special_values: Sequence[SpecialCode] | None, taken: Sequence[
     return bins
 
 
-class ScoredBins(Bins):
-    """The scored bins of one feature, the scaling they were scored with, and the points for a value in no bin.
+class Bins(_Document, Mapping[str, FeatureBins]):
+    """The bins of every feature, by feature name: what `fit_bins` returns, in one object and one file.
+
+    It reads as a dict of `FeatureBins`, so every function that takes `dict[str, FeatureBins]`
+    takes a `Bins` too. Each key is its `FeatureBins`' `feature`, filled in when it has none.
 
     Examples
     --------
     ```python
-    ScoredBins(feature="age", pdo=20, base_score=600, base_odds=50, default_points=0,
-               bins=[ScoredBin(upper_bound=25, woe=-0.4, points=5), ScoredBin(lower_bound=25, woe=0.3, points=10)])
+    bins = fit_bins(df, target="bad")                       # every column but the target
+    bins["age"].labels
+    bins.save("bins.json"); Bins.load("bins.json") == bins   # True
+    Bins.of(FeatureBins.from_cuts([25, 40], feature="age"))  # built by hand
     ```
     """
 
-    bins: tuple[ScoredBin, ...] = Field(min_length=1)
-    pdo: float = Field(gt=0)
-    base_score: float
-    base_odds: float = Field(gt=0)
-    default_points: float = 0.0
+    features: dict[str, FeatureBins] = Field(min_length=1)
+
+    @field_validator("features")
+    @classmethod
+    def _named(cls, features: dict[str, FeatureBins]) -> dict[str, FeatureBins]:
+        for name, bins in features.items():
+            if bins.feature not in (None, name):
+                raise ValueError(f"the bins under {name!r} are for feature {bins.feature!r}")
+        return {name: bins if bins.feature else bins.model_copy(update={"feature": name})
+                for name, bins in features.items()}
+
+    @classmethod
+    def of(cls, *bins: FeatureBins, **named: FeatureBins) -> Self:
+        """From `FeatureBins` that name their `feature`, and from `FeatureBins` passed by feature name."""
+        unnamed = [i for i, b in enumerate(bins) if b.feature is None]
+        if unnamed:
+            raise ValueError(f"FeatureBins {unnamed} have no feature; pass them by name, e.g. Bins.of(age=bins)")
+        features: list[tuple[str, FeatureBins]] = [*((b.feature, b) for b in bins if b.feature is not None),
+                                                   *named.items()]
+        repeated = sorted({f for f, _ in features if [g for g, _ in features].count(f) > 1})
+        if repeated:
+            raise ValueError(f"more than one FeatureBins for {repeated}")
+        return cls(features=dict(features))
+
+    def __getitem__(self, feature: str) -> FeatureBins:
+        return self.features[feature]
+
+    # Deliberate: a Bins iterates as a dict does, over its feature names, where BaseModel yields (field, value)
+    # pairs. Pydantic compares, copies and dumps through __dict__, not __iter__, so only `dict(bins)` and `list(bins)`
+    # see the difference.
+    def __iter__(self) -> Iterator[str]:  # ty: ignore[incompatible-method-override]
+        return iter(self.features)
+
+    def __len__(self) -> int:
+        return len(self.features)
+
+
+class Scorecard(Bins):
+    """A `Bins` with points in every bin: the scorecard a pipeline scores with.
+
+    `scorecard` fills in the model it was scored from (`pdo`, `base_score`,
+    `base_odds`, `intercept` and `coefficients`), and `default_points`, the points
+    of a value in no bin, per feature (0 when left out). A scorecard written by
+    hand leaves the model fields out.
+
+    Examples
+    --------
+    ```python
+    card = scorecard(bins, coefficients, intercept)
+    card.save("scorecard.json"); Scorecard.load("scorecard.json") == card   # True
+    Scorecard.of(age=FeatureBins(bins=[Bin(upper_bound=25, points=5), Bin(lower_bound=25, points=10)]))
+    ```
+    """
+
+    default_points: dict[str, float] = {}
+    pdo: float | None = Field(default=None, gt=0)
+    base_score: float | None = None
+    base_odds: float | None = Field(default=None, gt=0)
+    intercept: float | None = None
+    coefficients: dict[str, float] | None = None
+
+    @model_validator(mode="after")
+    def _scored(self) -> Scorecard:
+        for name, bins in self.features.items():
+            unscored = [b.label or i for i, b in enumerate(bins.bins) if b.points is None]
+            if unscored:
+                raise ValueError(f"bins {unscored} of {name!r} have no points")
+        if unknown := sorted(set(self.default_points) - set(self.features)):
+            raise ValueError(f"default_points for {unknown}, which the scorecard has no bins for")
+        model = {"pdo": self.pdo, "base_score": self.base_score, "base_odds": self.base_odds,
+                 "intercept": self.intercept, "coefficients": self.coefficients}
+        if None in model.values() and any(v is not None for v in model.values()):
+            raise ValueError(f"set all of {list(model)} or none; missing {[k for k, v in model.items() if v is None]}")
+        if self.coefficients is not None and set(self.coefficients) != set(self.features):
+            raise ValueError("coefficients must be given for exactly the scorecard's features")
+        return self

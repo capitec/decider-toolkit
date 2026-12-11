@@ -1,10 +1,8 @@
-from collections.abc import Mapping
-
 import polars as pl
 
 from decikit._utils.function_dispatch import decikit_function
 from decikit.analytics.binning._apply_bins import _index_expr
-from decikit.types.bins import NanHandling, ScoredBins
+from decikit.types.bins import FeatureBins, NanHandling, Scorecard
 from decikit.types.data_frame import PandasDataFrame, PolarsDataFrame, PolarsLazyFrame
 
 
@@ -17,7 +15,7 @@ from decikit.types.data_frame import PandasDataFrame, PolarsDataFrame, PolarsLaz
 def apply_scorecard(
     data: PolarsLazyFrame,
     /,
-    scorecard: Mapping[str, ScoredBins],
+    scorecard: Scorecard,
     only_total: bool = False,
     nan_handling: NanHandling = "missing",
 ) -> PolarsLazyFrame:
@@ -33,8 +31,8 @@ def apply_scorecard(
     ----------
     data : PolarsLazyFrame | PolarsDataFrame | PandasDataFrame
         The sample to score, with a column per variable of the scorecard.
-    scorecard : dict[str, ScoredBins]
-        Output of ``scorecard``, or ScoredBins loaded from a file, by variable.
+    scorecard : Scorecard
+        Output of ``scorecard``, or a ``Scorecard`` loaded from a file.
     only_total : bool, default=False
         Add only the total ``score``, not the points per variable.
     nan_handling : {"missing", "error"}, default="missing"
@@ -50,12 +48,12 @@ def apply_scorecard(
     Notes
     -----
     A missing value (null or NaN) scores the missing bin's points, and a value in no bin
-    (such as an unseen category) the variable's ``default_points``. Without a missing bin, a
-    null or NaN scores ``default_points``.
+    (such as an unseen category) the scorecard's ``default_points`` for that variable. Without a
+    missing bin, a null or NaN scores ``default_points``.
 
     Changed from Credit Crate: was ``variable_points``, which took hand-typed condition
     strings (``">= 25 and <= 35"``) and parsed integers only. It now takes the
-    ``ScoredBins`` that ``scorecard`` returns, keeps the input columns (they were
+    ``Scorecard`` that ``scorecard`` returns, keeps the input columns (they were
     dropped), names the points ``{variable}_points`` (was ``_pts``), and
     ``include_score`` is replaced by ``only_total``.
 
@@ -67,7 +65,8 @@ def apply_scorecard(
     >>> apply_scorecard(df, card, only_total=True)   # age, income, score
     """
     schema = data.collect_schema()
-    points = [_points(name, bins, nan_handling, schema.get(name)).alias(f"{name}_points")
+    points = [_points(name, bins, scorecard.default_points.get(name, 0.0), nan_handling, schema.get(name))
+              .alias(f"{name}_points")
               for name, bins in scorecard.items()]
     scored = data.with_columns(points)
     scored = scored.with_columns(score=pl.sum_horizontal(f"{name}_points" for name in scorecard))
@@ -80,7 +79,7 @@ def apply_scorecard(
 def _apply_scorecard_polars(
     data: PolarsDataFrame,
     /,
-    scorecard: Mapping[str, ScoredBins],
+    scorecard: Scorecard,
     only_total: bool = False,
     nan_handling: NanHandling = "missing",
 ) -> PolarsDataFrame:
@@ -91,7 +90,7 @@ def _apply_scorecard_polars(
 def _apply_scorecard_pandas(
     data: PandasDataFrame,
     /,
-    scorecard: Mapping[str, ScoredBins],
+    scorecard: Scorecard,
     only_total: bool = False,
     nan_handling: NanHandling = "missing",
 ) -> PandasDataFrame:
@@ -105,9 +104,10 @@ def _apply_scorecard_pandas(
 # ----------------------------------------------------------------------------
 
 
-def _points(name: str, bins: ScoredBins, nan_handling: NanHandling, dtype: pl.DataType | None) -> pl.Expr:
-    """The points of column `name`: its bin's, the missing bin's for a null or NaN, `default_points` in no bin."""
+def _points(name: str, bins: FeatureBins, default: float, nan_handling: NanHandling,
+            dtype: pl.DataType | None) -> pl.Expr:
+    """The points of column `name`: its bin's, the missing bin's for a null or NaN, `default` in no bin."""
     index = _index_expr(pl.col(name), bins, nan_handling, None, dtype)
     points = index.replace_strict(list(range(len(bins.bins))), [b.points for b in bins.bins],
                                   return_dtype=pl.Float64)
-    return points.fill_null(bins.default_points)
+    return points.fill_null(default)

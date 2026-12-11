@@ -79,7 +79,7 @@ def score_frame(
         if "missing_share" in metrics:
             row["missing_share"] = _missing_share(feature, weight)
         if target is not None and "iv" in metrics and _scorable(feature):
-            row["iv"] = _finite(iv(feature, target, fit_bins(feature, target, method, special_values, weight),
+            row["iv"] = _finite(iv(feature, target, fit_bins(feature, target, method, special_values, weight)[name],
                                    weight))
         if target is not None and "gini" in metrics and feature.dtype.is_numeric():
             row["gini"] = _finite(abs(gini(target, feature.fill_nan(None), weight)))
@@ -143,7 +143,7 @@ def _psi(
 ) -> float | None:
     if not _scorable(baseline) or current.len() == 0:
         return None
-    bins = fit_bins(baseline, None, method, special_values, baseline_weight)
+    bins = next(iter(fit_bins(baseline, None, method, special_values, baseline_weight).values()))
     return _finite(psi(baseline.alias("baseline"), current.alias("current"), bins, baseline_weight, current_weight))
 
 

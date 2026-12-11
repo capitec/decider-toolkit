@@ -1,9 +1,9 @@
 from decikit.analytics._base_stub import BaseStub
 from collections.abc import Mapping
-from typing import Any, overload
+from typing import Any
 
-from decikit.pipeline.steps.scorecard import PointsStep
-from decikit.types.bins import NanHandling, ScoredBins
+from decikit.analytics.scoring._points_step import PointsStep
+from decikit.types.bins import NanHandling, Scorecard
 
 class _Points(BaseStub):
     def bind(
@@ -11,22 +11,14 @@ class _Points(BaseStub):
         name: str | None = None,
         /,
         *,
-        scorecard: ScoredBins | Mapping[str, ScoredBins],
+        scorecard: Scorecard,
         output_name: str = "score",
         nan_handling: NanHandling = "missing",
     ) -> PointsStep: ...
-    @overload
     def __call__(
         self,
-        scorecard: Mapping[str, ScoredBins],
+        scorecard: Scorecard,
         record: Mapping[str, Any],
-        nan_handling: NanHandling = "missing",
-    ) -> float: ...
-    @overload
-    def __call__(
-        self,
-        scorecard: ScoredBins,
-        record: float | int | str | None,
         nan_handling: NanHandling = "missing",
     ) -> float: ...
 

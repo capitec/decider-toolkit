@@ -2,7 +2,7 @@ import math
 from collections.abc import Mapping
 
 from decikit._utils.function_dispatch import decikit_function
-from decikit.types.bins import Bins, ScoredBin, ScoredBins
+from decikit.types.bins import FeatureBins, Scorecard
 
 
 # ----------------------------------------------------------------------------
@@ -12,13 +12,13 @@ from decikit.types.bins import Bins, ScoredBin, ScoredBins
 
 @decikit_function
 def scorecard(
-    bins: Mapping[str, Bins],
+    bins: Mapping[str, FeatureBins],
     coefficients: Mapping[str, float],
     intercept: float,
     pdo: float = 20,
     base_score: float = 660,
     base_odds: float = 15,
-) -> dict[str, ScoredBins]:
+) -> Scorecard:
     """
     Turn fitted bins, logistic regression coefficients and a scaling into a scorecard
     with points per variable and bin.
@@ -30,7 +30,7 @@ def scorecard(
 
     Parameters
     ----------
-    bins : dict[str, Bins]
+    bins : Bins | dict[str, FeatureBins]
         Fitted bins per model feature, with every bin's WOE set (as ``fit_bins``
         returns them).
     coefficients : dict[str, float]
@@ -47,9 +47,11 @@ def scorecard(
 
     Returns
     -------
-    dict[str, ScoredBins]
-        ScoredBins per variable, with each bin's WOE and points and the scaling they
-        were scored with. ``ScoredBins.save`` writes the file a pipeline loads.
+    Scorecard
+        The bins of every feature with each bin's WOE and points, the points of a value
+        in no bin per feature, and the model they were scored from: the scaling, the
+        intercept and the coefficients. ``Scorecard.save`` writes the one file a
+        pipeline loads.
 
     Notes
     -----
@@ -67,10 +69,10 @@ def scorecard(
 
     Examples
     --------
-    >>> bins = fit_binning(train, target="bad", features=["age", "income"])
-    >>> woe = apply_binning(train, bins, to="woe")
-    >>> model = LogisticRegression().fit(woe[["age", "income"]], train["bad"])
-    >>> card = scorecard(bins, dict(zip(["age", "income"], model.coef_[0])), model.intercept_[0])
+    >>> bins = fit_bins(train.select("age", "income", "bad"), target="bad")
+    >>> woe = apply_bins(train.select(list(bins)), bins)
+    >>> model = LogisticRegression().fit(woe, train["bad"])
+    >>> card = scorecard(bins, dict(zip(bins, model.coef_[0])), model.intercept_[0])
     >>> apply_scorecard(test, card)
     """
     unknown = sorted(set(coefficients) - set(bins))
@@ -85,27 +87,16 @@ def scorecard(
     def points(coefficient: float, woe: float) -> float:
         return -(coefficient * woe + intercept / n) * factor + offset / n
 
-    card = {}
+    features, default_points = {}, {}
     for feature, feature_bins in bins.items():
         unfitted = [b.label for b in feature_bins.bins if b.woe is None]
         if unfitted:
             raise ValueError(f"bins {unfitted} of {feature!r} have no WOE; fit them with fit_bins(feature, target)")
         coefficient = float(coefficients[feature])
-        card[feature] = ScoredBins(
-            feature=feature_bins.feature or feature,
-            closed=feature_bins.closed,
-            bins=tuple(ScoredBin(**b.model_dump(exclude={"woe"}), woe=woe, points=points(coefficient, woe))
-                       for b, woe in zip(feature_bins.bins, _woes(feature_bins))),
-            pdo=pdo, base_score=base_score, base_odds=base_odds,
-            default_points=points(coefficient, 0.0),
-        )
-    return card
-
-
-# ----------------------------------------------------------------------------
-# Core Functions
-# ----------------------------------------------------------------------------
-
-
-def _woes(bins: Bins) -> list[float]:
-    return [0.0 if b.woe is None else b.woe for b in bins.bins]
+        # Every WOE is set (checked above); the `is not None` only tells the type checker.
+        features[feature] = feature_bins.with_points([points(coefficient, b.woe) for b in feature_bins.bins
+                                                      if b.woe is not None])
+        default_points[feature] = points(coefficient, 0.0)
+    return Scorecard(features=features, default_points=default_points, pdo=pdo, base_score=base_score,
+                     base_odds=base_odds, intercept=intercept,
+                     coefficients={f: float(c) for f, c in coefficients.items()})

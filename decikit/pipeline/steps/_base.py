@@ -265,9 +265,9 @@ class Bindable(ABC):
             return cls.from_bins(scorecard, output_name=output_name)
 
     @decikit_function(bind=PointsStep.bind)
-    def points(scorecard: dict[str, ScoredBins], record: dict) -> float: ...
+    def points(scorecard: Scorecard, record: dict) -> float: ...
 
-    points.bind("card", scorecard=age_bins)   # a PointsStep named "card"
+    points.bind("card", scorecard=scorecard)   # a PointsStep named "card"
     ```
     """
 
