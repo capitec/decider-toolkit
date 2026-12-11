@@ -9,9 +9,11 @@ from tests.conventions_allowlists import (
     KERNEL_DECORATOR,
     LAYER_CYCLE,
     LONG_FILE,
+    NAMESPACE_PRIVATE_IMPORT,
     NO_ALL,
     PRIVATE_IMPORT,
     SHARED_STATE,
+    STEP_MODULE,
     UPWARD_IMPORT,
 )
 
@@ -300,3 +302,56 @@ def test_cache_salt_covers_every_file_of_the_types_package():
     files = sorted(types.rglob("*.py"), key=lambda p: p.relative_to(types).as_posix())
     digest = hashlib.sha256(b"".join(p.read_bytes() for p in files)).hexdigest()
     assert SALT == f"{__version__}-{digest}", "SALT must hash every .py file under decikit/types/, found by walking"
+
+
+# --- steps and analytics namespaces ------------------------------------------
+
+ANALYTICS = DECIKIT / "analytics"
+
+
+def _namespace(p):
+    """The analytics namespace a file belongs to (`binning` for analytics/binning/_bins_step.py), or None."""
+    parts = p.relative_to(DECIKIT).parts
+    return parts[1] if len(parts) > 2 and parts[0] == "analytics" else None
+
+
+def test_analytics_steps_live_in_a_step_module_their_namespace_exports():
+    found, bad = set(), []
+    for p in _modules():
+        if _namespace(p) is None:
+            continue
+        for node in _tree(p).body:
+            if isinstance(node, ast.ClassDef) and any(_root(b) == "ConfigurableStep" or ast.unparse(b).endswith(
+                    ".ConfigurableStep") for b in node.bases):
+                key = f"{_rel(p)}::{node.name}"
+                found.add(key)
+                exported = [e.value for e in _all_names(ANALYTICS / _namespace(p) / "__init__.py") or ()
+                            if isinstance(e, ast.Constant)]
+                if not (p.name.startswith("_") and p.name.endswith("_step.py") and node.name in exported):
+                    bad.append(key)
+    _fail("define each analytics step in its namespace's _<name>_step.py and add it to the namespace __all__, "
+          "or allowlist it with a reason", [k for k in bad if k not in STEP_MODULE])
+    _stale(STEP_MODULE, found & set(bad), "STEP_MODULE")
+
+
+def test_built_in_step_tags_load_from_public_packages():
+    tree = _tree(DECIKIT / "pipeline" / "steps" / "_configurable.py")
+    calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "attr", None) == "lazy"]
+    assert calls, "ConfigurableStep.lazy({...}) not found in pipeline/steps/_configurable.py"
+    paths = {k.value: v.value for c in calls for d in c.args if isinstance(d, ast.Dict) for k, v in zip(d.keys, d.values)}
+    _fail("point each built-in tag at its public namespace package, not a private module",
+          [f"{tag}: {path}" for tag, path in paths.items() if any(_is_private(s) for s in path.split("."))])
+
+
+def test_no_private_imports_between_analytics_namespaces():
+    bad = {}
+    for p, line, module, name, _ in _edges():
+        parts = module.split(".")
+        here = _namespace(p)
+        if here is None or len(parts) < 3 or parts[1] != "analytics" or _is_private(parts[2]) or parts[2] == here:
+            continue
+        if name is not None or any(_is_private(s) for s in parts[3:]):
+            bad[f"{_dotted(p)} -> {module.removeprefix('decikit.')}{'.' + name if name else ''}"] = line
+    _fail("import the other namespace's public name, or allowlist the import with a reason",
+          [f"{k} (line {v})" for k, v in bad.items() if k not in NAMESPACE_PRIVATE_IMPORT])
+    _stale(NAMESPACE_PRIVATE_IMPORT, bad, "NAMESPACE_PRIVATE_IMPORT")

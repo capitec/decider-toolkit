@@ -1,8 +1,7 @@
 from decikit.analytics._base_stub import BaseStub
-from collections.abc import Mapping
 from typing import overload
 
-from decikit.types.bins import NanHandling, ScoredBins
+from decikit.types.bins import NanHandling, Scorecard
 from decikit.types.data_frame import PandasDataFrame, PolarsDataFrame, PolarsLazyFrame
 
 class _ApplyScorecard(BaseStub):
@@ -11,7 +10,7 @@ class _ApplyScorecard(BaseStub):
         self,
         data: PolarsLazyFrame,
         /,
-        scorecard: Mapping[str, ScoredBins],
+        scorecard: Scorecard,
         only_total: bool = False,
         nan_handling: NanHandling = "missing",
     ) -> PolarsLazyFrame: ...
@@ -20,7 +19,7 @@ class _ApplyScorecard(BaseStub):
         self,
         data: PolarsDataFrame,
         /,
-        scorecard: Mapping[str, ScoredBins],
+        scorecard: Scorecard,
         only_total: bool = False,
         nan_handling: NanHandling = "missing",
     ) -> PolarsDataFrame: ...
@@ -29,7 +28,7 @@ class _ApplyScorecard(BaseStub):
         self,
         data: PandasDataFrame,
         /,
-        scorecard: Mapping[str, ScoredBins],
+        scorecard: Scorecard,
         only_total: bool = False,
         nan_handling: NanHandling = "missing",
     ) -> PandasDataFrame: ...

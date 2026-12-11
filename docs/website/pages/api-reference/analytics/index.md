@@ -15,10 +15,9 @@ Model-development functions, from profiling raw data to scoring and monitoring. 
 | [**target**](target.md) | Define the target and observe how it matures over time. |
 | [**featurisation**](featurisation.md) | Ratio and window features. |
 | [**selection**](selection.md) | Rank and select features by Gini, IV, PSI and correlation. |
-| [**binning**](binning.md) | Fit, apply and tabulate bins. |
+| [**binning**](binning.md) | Fit and apply bins. |
 | [**scoring**](scoring.md) | Build scorecards and turn them into points, scores and PDs. |
-| [**metrics**](metrics.md) | Discrimination and stability metrics: Gini, AUC, IV, PSI. |
+| [**metrics**](metrics.md) | Discrimination and stability metrics: Gini, AUC, IV, PSI, and the per-bin IV and PSI tables. |
 | [**lending**](lending.md) | Loan arithmetic steps: instalments, principal, tiered fees. |
-| [**visualisations**](visualisations.md) | Plot builders for analytics output. |
 
 </div>

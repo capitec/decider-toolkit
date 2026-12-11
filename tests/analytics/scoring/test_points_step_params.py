@@ -9,8 +9,8 @@ from decikit.pipeline._engine import InterpretedEngine
 from decikit.pipeline._engine.compile import Fallback, Kernel, compile_plan, default_bundle
 from decikit.pipeline._engine.wiring import resolve
 from decikit.pipeline.steps import ParamRef
-from decikit.pipeline.steps.scorecard import ScorecardConfig
-from decikit.pipeline.steps.scorecard import (
+from decikit.analytics.scoring import ScorecardConfig
+from decikit.analytics.scoring.schema import (
     AdjustedVariable,
     BoundBin,
     ConstantScore,

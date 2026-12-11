@@ -74,7 +74,6 @@ nav = [
           { "scoring" = "pages/api-reference/analytics/scoring.md" },
           { "metrics" = "pages/api-reference/analytics/metrics.md" },
           { "lending" = "pages/api-reference/analytics/lending.md" },
-          { "visualisations" = "pages/api-reference/analytics/visualisations.md" },
         ] },
       { "Pipeline" = [
           "pages/api-reference/pipeline/index.md",
@@ -100,6 +99,7 @@ nav = [
           { "debug" = "pages/api-reference/lab/debug.md" },
           { "trace" = "pages/api-reference/lab/trace.md" },
         ] },
+      { "Visualisations" = "pages/api-reference/visualisations.md" },
     ] },
   { "Developers" = [
       "pages/contributing.md",
@@ -173,6 +173,7 @@ features = [
   "navigation.tabs",
   "navigation.top",
   "search.highlight",
+  "content.code.annotate",
 ]
 
 [[project.theme.palette]]

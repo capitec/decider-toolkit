@@ -127,7 +127,7 @@ Directories that hold no Python file are left out.
 | `types/__init__.py` | re-exports each domain's type: `Text`, `Currency`, `Decimal`, `Columnar`, `Struct`, `Percent`, `Duration`, `FieldMetadata` |
 | `types/text/`, `types/decimal/` | `Text`; `Decimal`, `Currency`, `Rounding`, `round`, `round_float`; each with its numba type in `_numba.py` and its overloads in `_operators.py` |
 | `types/nested.py`, `types/measures.py` | `Columnar[Item]` and `Struct[Item]`; `FieldMetadata`, `Percent`, `Duration`, `DecimalSpec`, `metadata_of` |
-| `types/bins.py`, `types/variables.py`, `types/data_frame.py` | `Bins`, `Bin`, `ScoredBin`; `SpecialValue`; aliases for the polars, pandas and Spark frame types |
+| `types/bins.py`, `types/variables.py`, `types/data_frame.py` | `Bin`, `FeatureBins`, `Bins`, `Scorecard`; `SpecialValue`; aliases for the polars, pandas and Spark frame types |
 | `types/_numba.py`, `types/_operators.py` | `_numba.py` imports the three `_operators` modules for their registrations and computes `SALT` over every `.py` file under `decikit/types/`; `_operators.py` holds the float and int overloads |
 | `types/numba_intrinsics.py` | intrinsics that load from, and call through, raw addresses |
 | `types/_serde/` | `FrameDoc` and `PolarsSchema`: frames and polars dtypes as JSON |
@@ -143,10 +143,9 @@ Directories that hold no Python file are left out.
 | `__init__.py` | the authoring vocabulary: the step constructors, `param`, the engines, `load_flow` |
 | `ir.py` | facade: node and declaration classes, `to_ir`, `step_map`, `iter_nodes`, `check_name`, `check_id` |
 | `registry.py` | `BaseRegistryModule`: type tags for pluggable documents, with entry-point lookup |
-| `steps/` | `Step` and the constructors (`step`, `flow`, `dag`, `branch`, `loop`, `each`, `optimise`, `frame_step`), `ConfigurableStep`, `ParamRef`, `helper`, `allow_fallback`, `_entry.py` (`import_flow`) |
+| `steps/` | `Step` and the constructors (`step`, `flow`, `dag`, `branch`, `loop`, `each`, `optimise`, `frame_step`), `ConfigurableStep`, `Bindable`, `ParamRef`, `helper`, `allow_fallback`, `_entry.py` (`import_flow`). Only ways to compose and extend steps: a step built for an analytics function lives in its analytics namespace |
 | `steps/expr/` | `parse`, `Expr`, `ExprError`: a closed arithmetic grammar for computed tree features, evaluated as postfix rows |
 | `steps/flowfile/` | `load_flow`, `read_flow`, `components`: YAML or JSON flow files as ordinary steps |
-| `steps/scorecard/` | `ScorecardConfig`, `PointsStep`, `BinsStep` and the functions their IR calls |
 | `config/` | `ConfigStore`, `JsonFileStore`, `Version`, `VersionPart`, `VersionedConfig` |
 | `_engine/` | `ir/`, `wiring/`, `params/`, `run/`, `compile/`, `boundary/`, `polars/`, `debug/`, `trace/`, plus `types.py`, `codec.py`, `concurrency.py` |
 
@@ -159,6 +158,8 @@ each folder.
 |---|---|
 | `__init__.py` | every analytics function, `from decikit.analytics import gini` |
 | `binning/`, `featurisation/`, `lending/`, `metrics/`, `profiling/`, `sampling/`, `scoring/`, `selection/`, `target/` | model-development functions, one package per modelling stage |
+| `binning/_bins_step.py`, `binning/schema.py`, `binning/_kernels.py` | `BinsStep` (what `apply_bins.bind` makes); the public bin-variable grammar (`ScoredVariable`, `BoundBin`, `ValuesBin`, `DefaultBin`) shared with scorecards; the bin-matching kernel |
+| `scoring/_points_step.py`, `scoring/schema.py`, `scoring/_kernels.py` | `PointsStep` and `ScorecardConfig` (what `points.bind` makes); the public scorecard grammar, which re-exports binning's; the adjust, constant and total kernels |
 | `trees/` | `TreeConfig`, `expr_condition`, the encoder, the one compiled walker (`_walker.py`) and its Python twin; `schema/` is the public tree grammar |
 | `tables/` | `DecisionTableConfig`, the encoder, the one compiled matcher (`_matcher.py`) and its Python twin; `schema.py` is the public table grammar |
 | `_managers.py`, `_pandas.py` | `BoundFunction`, the step an analytics function binds to; pandas at the edges |
@@ -241,8 +242,8 @@ module, never a class.
     fails the test and the key is reported as stale.
 
 `KERNEL_DECORATOR` holds four files outside `decikit/types/`, each with the reason it is safe: the fused kernel's body
-intrinsic in `pipeline/_engine/compile/kernel.py` is never disk-cached, the scorecard's `@register_jitable` helper is
-covered by its callers' fingerprint, and `analytics/tables/_matcher.py` and `analytics/trees/_walker.py` hold `match`
+intrinsic in `pipeline/_engine/compile/kernel.py` is never disk-cached, the bin-matching `@register_jitable` helper in
+`analytics/binning/_kernels.py` is covered by its callers' fingerprint, and `analytics/tables/_matcher.py` and `analytics/trees/_walker.py` hold `match`
 and `walk`, whose `cached_njit` caches are keyed by every file of the directories they compile from.
 
 ## Extension points and entry-point groups
@@ -308,7 +309,7 @@ flowchart TB
 |---|---|---|
 | a function users call inside a step, compiled too | `decikit/types/<domain>/__init__.py`, written once with `@register_jitable` | one source for the Python and the kernel side |
 | an operator or builtin that must answer as Python does in a kernel | `decikit/types/<domain>/_operators.py` | the overloads sit beside their type, and `SALT` covers every `.py` file under `decikit/types/` |
-| a new kind of configurable step | its own package with a thin `__init__.py` and a lazy alias in `pipeline/steps/_configurable.py` | the built-ins use the same extension point as a plugin |
+| a new kind of configurable step | a private `_<name>_step.py` in the analytics namespace it belongs to, re-exported by the namespace `__init__.py`, and a lazy alias in `pipeline/steps/_configurable.py` naming that public namespace package | the built-ins use the same extension point as a plugin; `test_conventions.py` checks the module, the export and the alias |
 | a new check | `lab/checks/_builtin/<family>.py` and an alias in the lazy table in `lab/checks/_base.py` | checks are registry modules with stable codes |
 | a new experiment metric, plot or report block | `lab/experiments/metrics/`, `plots/` or `report/` | each is a registry root that experiment JSON names |
 | a new CLI command | `_tooling/cli/_<command>.py`, added to the group in `cli/__init__.py` | launched, never imported |

@@ -195,3 +195,6 @@ examples/*/decikit-cpu-target.json
 
 # Backup of the docs from before the docs/website move; kept locally only.
 docs/old/
+
+# debugging
+debug/

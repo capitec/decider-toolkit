@@ -10,11 +10,11 @@ The code lives in a handful of files:
 
 | File | What it holds |
 |---|---|
-| `decikit/steps/_configurable.py` | `ConfigurableStep`, `StepRef`, and the lazy aliases for the built-in types |
-| `decikit/_registry.py` | `BaseRegistryModule` (tag registration and lookup) and `ref()` |
-| `decikit/steps/_values.py` | `Value[T]`, `ParamRef`, `TableRef`, `TableValue` |
+| `decikit/pipeline/steps/_configurable.py` | `ConfigurableStep`, `StepRef`, and the lazy aliases for the built-in types |
+| `decikit/pipeline/registry.py` | `BaseRegistryModule` (tag registration and lookup) and `ref()` |
+| `decikit/pipeline/steps/_values.py` | `Value[T]`, `ParamRef`, `TableRef`, `TableValue` |
 | `decikit/pipeline/_engine/ir/context.py` | `IRContext`: `call`, `expand`, `value`, `table`, `origin` |
-| `decikit/steps/trees/`, `tables/`, `scorecard/` | The three built-in types, one page each: [trees](trees.md), [tables](tables.md), [scorecards](scorecards.md) |
+| `decikit/analytics/trees/`, `tables/`, `scoring/` (with the bin grammar in `binning/`) | The built-in types, each in the analytics namespace it belongs to, one page each: [trees](trees.md), [tables](tables.md), [scorecards](scorecards.md) |
 
 How to author and run these steps is in the [trees, tables and scorecards guide](../../guides/pipeline/trees-tables-scorecards.md); this page and the four after it cover how they work inside.
 
@@ -201,7 +201,7 @@ The three built-in types load lazily. The last statement in `_configurable.py` i
 
 ```python
 ConfigurableStep.lazy({"tree": "decikit.steps.trees", "decision_table": "decikit.steps.tables",
-                       "scorecard": "decikit.steps.scorecard"})
+                       "scorecard": "decikit.analytics.scoring", "bins": "decikit.analytics.binning"})
 ```
 
 so `import decikit` does not pull in numba-heavy modules, and a document with `"type": "tree"` still loads without the user importing anything. `decikit/pipeline/__init__.py` does the same for the names `TreeConfig`, `DecisionTableConfig` and `ScorecardConfig` through a module `__getattr__`.

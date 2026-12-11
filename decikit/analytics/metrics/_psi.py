@@ -36,8 +36,8 @@ def psi(
     current : PolarsSeries | PandasSeries
         The comparison population, such as a recent or out-of-time sample. It may
         differ in length from ``baseline``.
-    bins : Bins | list[float] | None, default=None
-        The bins to compare on: fitted ``Bins`` or interior cut points. Defaults to the
+    bins : FeatureBins | list[float] | None, default=None
+        The bins to compare on: fitted ``FeatureBins`` or interior cut points. Defaults to the
         deciles of ``baseline``. See ``psi_table``.
     baseline_weight : PolarsSeries | PandasSeries | None, default=None
         Row weight of ``baseline``.

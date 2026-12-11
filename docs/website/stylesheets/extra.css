@@ -152,28 +152,15 @@
   }
 }
 
-/* The Overview section in the left nav stays open: its pages are always listed and the chevron is hidden. */
-.md-nav__item--nested:has(> .md-nav :is(a[href$="model-development/"], a[href$="pipeline/"])) > .md-nav {
-  display: block !important;
-  max-height: none !important;
-  opacity: 1 !important;
-  overflow: visible !important;
-  visibility: visible !important;
-}
-
-.md-nav__item--nested:has(> .md-nav :is(a[href$="model-development/"], a[href$="pipeline/"])) > .md-nav__container > label {
-  display: none;
-}
-
 /* Overview page: two minimal cards stacked, with a bent arrow that leaves the left of the first and enters the left of the second.
    The pastel blue and red match the landing page. */
 .duo {
   column-gap: 0;
-  max-width: 28rem;
+  max-width: 34rem;
   display: grid;
-  grid-template-columns: 2rem minmax(0, 1fr);
-  margin: 1.5rem 0;
-  row-gap: 0.9rem;
+  grid-template-columns: 1.75rem minmax(0, 1fr);
+  margin: 1rem 0;
+  row-gap: 0.5rem;
 }
 
 .duo-dev {
@@ -193,7 +180,7 @@
   border-left: 3px solid var(--duo-color);
   border-radius: 0.5rem;
   cursor: pointer;
-  padding: 0.1rem 0.85rem 0.15rem;
+  padding: 0 0.6rem 0.1rem;
   position: relative;
   transition: box-shadow 0.2s, transform 0.2s;
 }
@@ -203,33 +190,30 @@
   border-left-color: var(--duo-color);
 }
 
-/* The explore arrow sits in the top-right corner; its ::after stretches over the whole card so the card is the click target. */
+/* The explore link stretches over the whole card so the card is the click target, with its arrow in the top-right corner. */
 .duo-card p:last-child {
   margin: 0;
-  position: absolute;
-  right: 0.7rem;
-  top: 0.35rem;
 }
 
 .duo-card p {
-  font-size: 0.75rem;
-  margin-block: 0.25em;
+  font-size: 0.7rem;
+  margin-block: 0.15em;
 }
 
 .duo-card a {
   color: var(--md-default-fg-color--light);
-  font-size: 0.9rem;
+  font-size: 0.8rem;
   text-decoration: none;
-  transition: color 0.2s, transform 0.2s;
+  transition: color 0.2s;
 }
 
-.duo-card:hover p:last-child a {
-  transform: translate(1px, -1px);
-}
-
-.duo-card a::after {
-  content: "";
+.duo-card p:last-child a {
+  align-items: flex-start;
+  border-radius: inherit;
+  display: flex;
   inset: 0;
+  justify-content: flex-end;
+  padding: 0.2rem 0.5rem;
   position: absolute;
 }
 
@@ -242,13 +226,13 @@
 .duo-card pre,
 .duo-card code {
   background: transparent;
-  font-size: 0.65rem;
+  font-size: 0.6rem;
   margin: 0;
   padding: 0;
 }
 
 .duo-card .highlight {
-  margin: 0.2rem 0 0;
+  margin: 0.1rem 0 0;
 }
 
 .duo-card .md-code__nav,
@@ -267,9 +251,9 @@
 
 .duo-bend-a {
   align-self: end;
-  border-left: 1.5px solid #6fa8f0;
-  border-radius: 1.5rem 0 0 0;
-  border-top: 1.5px solid #6fa8f0;
+  border-left: 2px solid #6fa8f0;
+  border-radius: 1.25rem 0 0 0;
+  border-top: 2px solid #6fa8f0;
   grid-row: 1;
   margin-bottom: -0.75rem;
   animation: mm-fade 0.6s ease-out 0.3s both;
@@ -277,24 +261,50 @@
 
 .duo-bend-b {
   align-self: start;
-  border-bottom: 1.5px solid #f08a92;
-  border-left: 1.5px solid #f08a92;
-  border-radius: 0 0 0 1.5rem;
+  border-bottom: 2px solid #f08a92;
+  border-left: 2px solid #f08a92;
+  border-radius: 0 0 0 1.25rem;
   grid-row: 2;
   margin-top: -0.75rem;
   animation: mm-fade 0.6s ease-out 0.3s both;
 }
 
-/* Arrowhead at the end of B, pointing into the second card. */
-.duo-bend-b::after {
-  animation: mm-fade 0.4s ease-out 0.7s both;
-  border-bottom: 5px solid transparent;
-  border-left: 8px solid #f08a92;
-  border-top: 5px solid transparent;
-  bottom: -5.75px;
+/* A dot where A leaves the first card, and an open chevron in the line's own stroke where B enters the second. */
+.duo-bend-a::after {
+  background: #6fa8f0;
+  border-radius: 50%;
   content: "";
+  height: 8px;
   position: absolute;
-  right: -3px;
+  right: 0;
+  top: -5px;
+  width: 8px;
+}
+
+.duo-bend-b::after {
+  animation: duo-arrow-in 0.4s ease-out 0.7s both;
+  border-right: 2px solid #f08a92;
+  border-top: 2px solid #f08a92;
+  bottom: -5px;
+  box-sizing: border-box;
+  content: "";
+  height: 8px;
+  position: absolute;
+  right: 1px;
+  transform: rotate(45deg);
+  width: 8px;
+}
+
+@keyframes duo-arrow-in {
+  from {
+    opacity: 0;
+    transform: translateX(-4px) rotate(45deg);
+  }
+
+  to {
+    opacity: 1;
+    transform: rotate(45deg);
+  }
 }
 
 @media (max-width: 640px) {
@@ -332,7 +342,7 @@
 /* Card titles take the colour of the card's top edge. */
 .duo-card > p:first-child strong {
   color: var(--duo-color);
-  font-size: 0.7rem;
+  font-size: 0.62rem;
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
@@ -366,4 +376,63 @@
 .version-switcher option {
   background: var(--md-default-bg-color);
   color: var(--md-default-fg-color);
+}
+
+/* Code annotation markers, the (1)! buttons in code blocks: a see-through accent colour all the time, not grey until hovered. */
+.md-typeset .md-annotation__index {
+  width: 2.3ch;
+}
+
+.md-typeset .md-annotation__index::before,
+.md-typeset .md-annotation__index::after {
+  height: 2.3ch;
+  top: -0.15ch;
+  width: 2.3ch;
+}
+
+.md-typeset .md-annotation__index::after {
+  background-color: color-mix(in srgb, var(--md-accent-fg-color) 55%, transparent);
+}
+
+.md-typeset :hover > .md-annotation__index::after {
+  background-color: var(--md-accent-fg-color);
+  transform: scale(1.1);
+}
+
+/* The marker is an "i" for information that breathes gently; it stops and stays upright, at full colour, while hovered or open. */
+:root {
+  --md-annotation-icon: url('data:image/svg+xml;charset=utf-8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 9h-2V7h2m0 10h-2v-6h2m-1-9A10 10 0 0 0 2 12a10 10 0 0 0 10 10 10 10 0 0 0 10-10A10 10 0 0 0 12 2"/></svg>');
+}
+
+.md-typeset [data-md-visible] > .md-annotation__index {
+  animation: info-breathe 2.4s ease-in-out infinite;
+}
+
+.md-typeset :hover > .md-annotation__index,
+.md-typeset .md-tooltip--active + .md-annotation__index {
+  animation-play-state: paused;
+}
+
+.md-typeset .md-tooltip--active + .md-annotation__index::after {
+  background-color: var(--md-accent-fg-color);
+  transform: scale(1.1);
+}
+
+@keyframes info-breathe {
+  0%,
+  100% {
+    opacity: 0.75;
+    transform: scale(0.92);
+  }
+
+  50% {
+    opacity: 1;
+    transform: scale(1.05);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .md-typeset [data-md-visible] > .md-annotation__index {
+    animation: none;
+  }
 }

@@ -2,14 +2,15 @@ import polars as pl
 
 from decikit._utils.function_dispatch import decikit_function
 from decikit.analytics._pandas import series_from_pandas
-from decikit.analytics.binning import QuantileBinning, apply_bins, fit_bins
-from decikit.types.bins import Bins
+from decikit.analytics.binning import QuantileBinning, fit_bins
+from decikit.analytics.binning._apply_bins import _feature_series
+from decikit.types.bins import FeatureBins
 from decikit.types.data_frame import PandasDataFrame, PandasSeries, PolarsDataFrame, PolarsSeries
 
 MIN_SHARE: float = 0.0001
 """Floor on a bin's share before the log, so an empty bin gives a finite contribution."""
 
-BinsLike = Bins | list[int | float] | tuple[int | float, ...]
+BinsLike = FeatureBins | list[int | float] | tuple[int | float, ...]
 
 
 # ----------------------------------------------------------------------------
@@ -51,11 +52,11 @@ def psi_table(
     current : PolarsSeries | PandasSeries
         The comparison population, such as a recent or out-of-time sample. It may
         differ in length from ``baseline``.
-    bins : Bins | list[float] | None, default=None
-        The bins to compare on: fitted ``Bins``, or interior cut points such as
+    bins : FeatureBins | list[float] | None, default=None
+        The bins to compare on: fitted ``FeatureBins``, or interior cut points such as
         ``[2, 4, 6]`` for ``(-inf, 2]``, ``(2, 4]``, ``(4, 6]``, ``(6, inf]``. Defaults
         to the deciles of ``baseline`` (``fit_bins(baseline,
-        method=QuantileBinning(10))``). Special values travel inside ``Bins``.
+        method=QuantileBinning(10))``). Special values travel inside ``FeatureBins``.
     baseline_weight : PolarsSeries | PandasSeries | None, default=None
         Row weight of ``baseline``.
     current_weight : PolarsSeries | PandasSeries | None, default=None
@@ -144,18 +145,18 @@ def _psi_table_pandas(
 # ----------------------------------------------------------------------------
 
 
-def _bins(baseline: PolarsSeries, bins: BinsLike | None, weight: PolarsSeries | None) -> Bins:
+def _bins(baseline: PolarsSeries, bins: BinsLike | None, weight: PolarsSeries | None) -> FeatureBins:
     if bins is None:
-        return fit_bins(baseline, method=QuantileBinning(10), weight=weight)
-    if isinstance(bins, Bins):
+        return next(iter(fit_bins(baseline, method=QuantileBinning(10), weight=weight).values()))
+    if isinstance(bins, FeatureBins):
         return bins
-    return Bins.from_cuts(list(bins), feature=baseline.name)
+    return FeatureBins.from_cuts(list(bins), feature=baseline.name)
 
 
-def _counts(values: PolarsSeries, bins: Bins, weight: PolarsSeries | None, name: str) -> pl.LazyFrame:
+def _counts(values: PolarsSeries, bins: FeatureBins, weight: PolarsSeries | None, name: str) -> pl.LazyFrame:
     if weight is not None and len(weight) != len(values):
         raise ValueError(f"{name.removesuffix('_count')} has {len(values)} rows but its weight {len(weight)}")
-    index = apply_bins(values, bins, to="index").alias("index")
+    index = _feature_series(values, bins, to="index").alias("index")
     if weight is None:
         return pl.LazyFrame({"index": index}).group_by("index").agg(pl.len().cast(pl.Int64).alias(name))
     return (pl.LazyFrame({"index": index, "weight": weight.cast(pl.Float64)})

@@ -8,8 +8,8 @@ import pytest
 
 from decikit.analytics.binning import QuantileBinning, apply_bins, fit_bins
 from decikit.analytics.scoring import apply_scorecard, credit_score, points, scorecard
-from decikit.pipeline.steps.scorecard import PointsStep
-from decikit.types.bins import MISSING_VALUE, ScoredBin, ScoredBins, SpecialValue
+from decikit.analytics.scoring import PointsStep
+from decikit.types.bins import MISSING_VALUE, Bin, Bins, FeatureBins, Scorecard, SpecialValue
 
 COEFFICIENTS = {"age": -1.0, "income": -0.9}
 INTERCEPT = -1.0
@@ -25,13 +25,14 @@ def sample() -> pl.DataFrame:
 
 
 @pytest.fixture(scope="module")
-def card(sample) -> dict[str, ScoredBins]:
-    bins = {c: fit_bins(sample[c], sample["bad"], QuantileBinning(5)) for c in COEFFICIENTS}
-    return scorecard(bins, COEFFICIENTS, INTERCEPT)
+def card(sample) -> Scorecard:
+    collection = fit_bins(sample.select(*COEFFICIENTS, "bad"), target="bad", method=QuantileBinning(5))
+    return scorecard(collection, COEFFICIENTS, INTERCEPT)
 
 
 def test_the_points_sum_to_the_credit_score_of_the_models_pd(sample, card):
-    log_odds = INTERCEPT + sum(c * apply_bins(sample[f], card[f]) for f, c in COEFFICIENTS.items())
+    woe = apply_bins(sample.select(*COEFFICIENTS), card)
+    log_odds = INTERCEPT + sum(c * woe[f] for f, c in COEFFICIENTS.items())
     pd_ = pl.Series("pd", 1 / (1 + np.exp(-log_odds.to_numpy())))
 
     score = apply_scorecard(sample, card)["score"]
@@ -45,14 +46,15 @@ def test_a_bins_points_follow_the_formula(card):
     b = card["age"].bins[0]
 
     assert b.points == pytest.approx(-(COEFFICIENTS["age"] * b.woe + INTERCEPT / 2) * factor + offset / 2)
-    assert (card["age"].pdo, card["age"].base_score, card["age"].base_odds) == (20, 660, 15)
+    assert (card.pdo, card.base_score, card.base_odds) == (20, 660, 15)
+    assert (card.intercept, card.coefficients) == (INTERCEPT, COEFFICIENTS)
 
 
 def test_a_value_in_no_bin_scores_a_neutral_woe(card):
     factor = 20 / math.log(2)
     offset = 660 - factor * math.log(15)
 
-    assert card["age"].default_points == pytest.approx(-(INTERCEPT / 2) * factor + offset / 2)
+    assert card.default_points["age"] == pytest.approx(-(INTERCEPT / 2) * factor + offset / 2)
 
 
 def test_bins_and_coefficients_must_name_the_same_features(card):
@@ -62,11 +64,13 @@ def test_bins_and_coefficients_must_name_the_same_features(card):
 
 def test_the_bins_must_be_fitted(sample):
     with pytest.raises(ValueError, match="have no WOE"):
-        scorecard({"age": fit_bins(sample["age"])}, {"age": -1.0}, 0.0)
+        scorecard(fit_bins(sample["age"]), {"age": -1.0}, 0.0)
 
 
-def test_scored_bins_round_trip_through_json(card):
-    assert ScoredBins.load(card["age"].to_json()) == card["age"]
+def test_the_scorecard_round_trips_through_one_json_file(card, tmp_path):
+    card.save(tmp_path / "scorecard.json")
+
+    assert Scorecard.load(tmp_path / "scorecard.json") == card
 
 
 def test_apply_scorecard_keeps_every_input_column(sample, card):
@@ -92,15 +96,15 @@ def test_a_missing_value_scores_the_missing_bin_and_an_unseen_level_the_default(
     from decikit.analytics.binning import ManualBinning
 
     tiers = pl.Series("tier", ["gold", "silver", "gold", "silver"])
-    bins = {"tier": fit_bins(tiers, pl.Series([0, 1, 0, 0]), ManualBinning(["gold", "silver"]))}
+    bins = fit_bins(tiers, pl.Series([0, 1, 0, 0]), ManualBinning(["gold", "silver"]))
     card = scorecard(bins, {"tier": -1.0}, 0.0)
     missing_points = card["tier"].bins[-1].points
 
     out = apply_scorecard(pl.DataFrame({"tier": [None, "platinum"]}), card)
 
-    assert out["tier_points"].to_list() == pytest.approx([missing_points, card["tier"].default_points])
+    assert out["tier_points"].to_list() == pytest.approx([missing_points, card.default_points["tier"]])
     assert points(card, {"tier": None}) == pytest.approx(missing_points)
-    assert points(card, {"tier": "platinum"}) == pytest.approx(card["tier"].default_points)
+    assert points(card, {"tier": "platinum"}) == pytest.approx(card.default_points["tier"])
 
 
 def test_a_nan_scores_the_missing_bins_points_in_every_form(card):
@@ -112,7 +116,7 @@ def test_a_nan_scores_the_missing_bins_points_in_every_form(card):
 
     assert out["age_points"].to_list() == pytest.approx([missing["age"]] * 2)
     assert points(card, {"age": math.nan, "income": math.nan}) == pytest.approx(sum(missing.values()))
-    assert points(card["age"], math.nan) == pytest.approx(missing["age"])
+    assert points(Scorecard.of(age=card["age"]), {"age": math.nan}) == pytest.approx(missing["age"])
     assert PointsStep.from_bins(card).run(frame)["score"].to_list() == pytest.approx(out["score"].to_list())
 
 
@@ -129,10 +133,10 @@ def test_nan_handling_error_raises_in_every_form(card):
 
 
 def test_numeric_levels_score_a_nan_and_a_special_code_as_the_points_step_does():
-    card = {"grade": ScoredBins(feature="grade", pdo=20, base_score=600, base_odds=50, default_points=7.0, bins=[
-        ScoredBin(categories=[1.0, 2.0], woe=0.1, points=3.0),
-        ScoredBin(special=SpecialValue(code=-999, name="unknown"), woe=0.2, points=9.0),
-        ScoredBin(special=MISSING_VALUE, woe=0.0, points=1.0)])}
+    card = Scorecard(features={"grade": FeatureBins(feature="grade", bins=[
+        Bin(categories=[1.0, 2.0], woe=0.1, points=3.0),
+        Bin(special=SpecialValue(code=-999, name="unknown"), woe=0.2, points=9.0),
+        Bin(special=MISSING_VALUE, woe=0.0, points=1.0)])}, default_points={"grade": 7.0})
     frame = pl.DataFrame({"grade": [1.0, -999.0, 5.0, math.nan, None]})
 
     out = apply_scorecard(frame, card)["grade_points"].to_list()
@@ -147,7 +151,7 @@ def test_points_scores_one_record_as_apply_scorecard_does(sample, card):
 
     for row in out.head(20).iter_rows(named=True):
         assert points(card, row) == pytest.approx(row["score"])
-        assert points(card["age"], row["age"]) == pytest.approx(row["age_points"])
+        assert points(Scorecard.of(age=card["age"]), {"age": row["age"]}) == pytest.approx(row["age_points"])
 
 
 def test_the_points_step_gives_apply_scorecards_points(sample, card):
@@ -164,13 +168,13 @@ def test_the_points_step_gives_apply_scorecards_points(sample, card):
         assert out[column].to_list() == pytest.approx(expected[column].to_list())
 
 
-def _card(*bins) -> ScoredBins:
-    return ScoredBins(feature="x", pdo=20, base_score=600, base_odds=50, default_points=-1.0,
-                      bins=[*bins, ScoredBin(special=MISSING_VALUE, woe=0.0, points=40.0)])
+def _card(*bins) -> Scorecard:
+    return Scorecard(features={"x": FeatureBins(feature="x", bins=[*bins, Bin(special=MISSING_VALUE, woe=0.0, points=40.0)])},
+                     default_points={"x": -1.0})
 
 
-def _bin(points, **kind) -> ScoredBin:
-    return ScoredBin(woe=0.0, points=points, **kind)
+def _bin(points, **kind) -> Bin:
+    return Bin(woe=0.0, points=points, **kind)
 
 
 INTERVALS = _card(_bin(10.0, upper_bound=600), _bin(20.0, lower_bound=600),
@@ -180,7 +184,7 @@ LEVELS = _card(_bin(10.0, categories=["gold"]), _bin(20.0, categories=["silver",
 CODES = _card(_bin(30.0, special=SpecialValue(code=-999, name="unknown")))
 MIXED = _card(_bin(10.0, categories=[1, "NaN"]), _bin(20.0, categories=[2]))
 FLAGS = _card(_bin(10.0, categories=["false"]), _bin(20.0, categories=["true"]))
-# (bins, value, column dtype, apply_bins index, points); a value in no bin is the missing bin's to apply_bins
+# (scorecard, value, column dtype, apply_bins index, points); a value in no bin is the missing bin's to apply_bins
 # and default_points (-1) to a scorecard.
 CASES = {
     "intervals-nan": (INTERVALS, math.nan, pl.Float64, 3, 40.0),
@@ -217,20 +221,21 @@ def _first(value):
 @pytest.mark.parametrize("nan_handling", ["missing", "error"])
 @pytest.mark.parametrize("case", CASES.values(), ids=CASES.keys())
 def test_every_entry_point_bins_and_scores_a_value_alike(case, nan_handling):
-    bins, value, dtype, index, expected = case
+    card, value, dtype, index, expected = case
     frame = pl.DataFrame({"x": pl.Series("x", [value], dtype=dtype)})
     shapes = {"frame": frame, "record": {"x": value}}
     indexes = {
-        "scalar": lambda: apply_bins(value, bins, to="index", nan_handling=nan_handling),
-        "series": lambda: apply_bins(frame["x"], bins, to="index", nan_handling=nan_handling)[0],
-        "expr": lambda: frame.select(apply_bins(pl.col("x"), bins, to="index", nan_handling=nan_handling)).item(),
-        **{f"bins-step-{e}-{s}": lambda e=e, d=d: _first(apply_bins.bind(bins=bins, to="index", nan_handling=nan_handling)
+        "record": lambda: apply_bins({"x": value}, card, to="index", nan_handling=nan_handling)["x"],
+        "series": lambda: apply_bins(frame["x"], card, to="index", nan_handling=nan_handling)[0],
+        "frame": lambda: apply_bins(frame, card, to="index", nan_handling=nan_handling)["x"][0],
+        "lazy": lambda: apply_bins(frame.lazy(), card, to="index", nan_handling=nan_handling).collect()["x"][0],
+        **{f"bins-step-{e}-{s}": lambda e=e, d=d: _first(apply_bins.bind(bins=card, to="index", nan_handling=nan_handling)
            .compile(e).run(d)["x_index"]) for e in ENGINES for s, d in shapes.items()},
     }
     scores = {
-        "points": lambda: points(bins, value, nan_handling=nan_handling),
-        "apply_scorecard": lambda: apply_scorecard(frame, {"x": bins}, nan_handling=nan_handling)["x_points"][0],
-        **{f"points-step-{e}-{s}": lambda e=e, d=d: _first(PointsStep.from_bins(bins, nan_handling=nan_handling)
+        "points": lambda: points(card, {"x": value}, nan_handling=nan_handling),
+        "apply_scorecard": lambda: apply_scorecard(frame, card, nan_handling=nan_handling)["x_points"][0],
+        **{f"points-step-{e}-{s}": lambda e=e, d=d: _first(PointsStep.from_bins(card, nan_handling=nan_handling)
            .compile(e).run(d)["x_points"]) for e in ENGINES for s, d in shapes.items()},
     }
     refuses = isinstance(value, float) and math.isnan(value) and nan_handling == "error"

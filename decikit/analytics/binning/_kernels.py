@@ -1,4 +1,4 @@
-"""What scorecards share: the functions the IR calls, plain numeric Python that numba also compiles."""
+"""The bin-matching kernel a `ScoredVariable` node calls: plain numeric Python that numba also compiles."""
 from __future__ import annotations
 
 from numba.extending import register_jitable
@@ -47,18 +47,3 @@ def score_levels(row, params, consts):
     if isinstance(x, bool):
         x = str(x).lower()
     return (score_bins_tuned if params else score_bins)((x,), params, consts)
-
-
-def adjust(score, scale, offset):
-    return score * scale + offset
-
-
-def constant(score):
-    return score
-
-
-def total(row, params, consts):
-    t = 0.0
-    for v in row:
-        t += v
-    return (t,)

@@ -350,7 +350,8 @@ def test_fallback_warnings_are_silenced_by_their_category(mode):
 @pytest.mark.parametrize("bad", ["flow", "scorecard", "frame_step"])
 def test_allow_fallback_refuses_a_step_it_could_not_reach(bad):
     from decikit.pipeline.steps import frame_step
-    from decikit.pipeline.steps.scorecard import DefaultBin, ScorecardConfig, ScoredVariable, ValuesBin
+    from decikit.analytics.scoring import ScorecardConfig
+    from decikit.analytics.scoring.schema import DefaultBin, ScoredVariable, ValuesBin
 
     targets = {
         "flow": lambda: flow(half, name="p"),

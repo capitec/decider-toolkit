@@ -8,9 +8,10 @@ The user-side guide is [trees, tables and scorecards](../../guides/pipeline/tree
 
 | File | Role |
 |---|---|
-| `decikit/steps/scorecard/__init__.py` | Exports `ScorecardConfig` |
-| `decikit/steps/scorecard/_config.py` | The document model (`ScorecardConfig`, the three variable kinds, the three bin kinds), bin validation, and the lowering in each variable's `nodes()` |
-| `decikit/steps/scorecard/_kernels.py` | `score_bins`, `score_bins_tuned`, `adjust`, `constant` and `total`: plain numeric Python that numba also compiles |
+| `decikit/analytics/scoring/_points_step.py` | `PointsStep` (alias `ScorecardConfig`), exported by `decikit.analytics.scoring`, and `points_of` |
+| `decikit/analytics/scoring/schema.py` | The scorecard-only variable kinds (`AdjustedVariable`, `ConstantScore`) and the `Variable` union, with the bin grammar re-exported |
+| `decikit/analytics/binning/schema.py` | The bin grammar shared with `BinsStep`: `ScoredVariable`, the three bin kinds, bin validation, the lowering in `nodes()` and `value_of` |
+| `decikit/analytics/binning/_kernels.py`, `decikit/analytics/scoring/_kernels.py` | `score_bins`, `score_bins_tuned` and `score_levels`; `adjust`, `constant` and `total`: plain Python that numba also compiles |
 
 ## The document model
 

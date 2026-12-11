@@ -124,5 +124,4 @@ class RuleSet(ConfigurableStep):
 
 # Built-in types load by tag without their (numba-heavy) modules imported up front.
 ConfigurableStep.lazy({"tree": "decikit.analytics.trees", "decision_table": "decikit.analytics.tables",
-                       "scorecard": "decikit.pipeline.steps.scorecard",
-                       "bins": "decikit.pipeline.steps.scorecard"})
+                       "scorecard": "decikit.analytics.scoring", "bins": "decikit.analytics.binning"})

@@ -418,9 +418,9 @@ one per variable plus a total:
 ```text
 CallNode[row] 'fraud_rules'  (amount [missing_as]) -> (hit)  params=[big_amount]  consts=(('ints', 94080279287568), ('floats', 94080275608880), ('chars', 94080273005424), ('layout', (0, 30, 30, 1, 32, 32, 33, 34, 0, 0, 1)), ('outputs', ((-1, 35, 2, 0),)))  source=decikit.steps.trees:TreeConfig
 CallNode[row] 'band'  (bureau_score [missing_as]) -> (band)  consts=(('program', 94080281968864), ('entry', 0), ('outputs', ((1, 0),)), ('rows', Rows(ints=94080281973760, floats=94080281969216, chars=94080281972368, n=3)))  source=decikit.steps.tables:DecisionTableConfig
-SequenceNode 'card' emits=('age_score', 'score')  source=decikit.steps.scorecard._config:ScorecardConfig
-  CallNode[row] 'card/age'  (age<-x [optional]) -> (age_score)  params=[young]  consts=(('nb', 2), ...)  source=decikit.steps.scorecard._config:ScorecardConfig
-  CallNode[row] 'card/score'  (age_score) -> (score)  source=decikit.steps.scorecard._config:ScorecardConfig
+SequenceNode 'card' emits=('age_score', 'score')  source=decikit.analytics.scoring._points_step:PointsStep
+  CallNode[row] 'card/age'  (age<-x [optional]) -> (age_score)  params=[young]  consts=(('nb', 2), ...)  source=decikit.analytics.scoring._points_step:PointsStep
+  CallNode[row] 'card/score'  (age_score) -> (score)  source=decikit.analytics.scoring._points_step:PointsStep
 ```
 
 A threshold written as `{"param": ...}` becomes a `ParamDecl` (`big_amount`, `young`); everything else in the

@@ -21,7 +21,7 @@ def make(n, shift=0.0):
     return pl.DataFrame({"utilisation": util, "default": (rng.random(n) < p).astype(int)})
 
 train, oot = make(5000), make(2000, shift=0.1)
-bins = fit_bins(train["utilisation"], train["default"], ManualBinning([0.3, 0.5, 0.7]))
+bins = fit_bins(train["utilisation"], train["default"], ManualBinning([0.3, 0.5, 0.7]))["utilisation"]
 
 print("gini", round(gini(oot["default"], oot["utilisation"]), 3))
 print("auc ", round(roc_auc(oot["default"], oot["utilisation"]), 3))
@@ -60,7 +60,7 @@ negated 0.393
 
 1. `train` is the build sample and `oot` is a later, out-of-time sample whose utilisation has drifted up by 0.1. `fit_bins` cuts the build sample once, and every metric below reuses those `bins`.
 2. `gini(target, prediction)` and `roc_auc(target, prediction)` measure ranking on the out-of-time data. They are linked: Gini is `2 * AUC - 1`. A Gini of 0.39 means a modest but real separation.
-3. `iv(feature, target, bins)` is the information value of the feature: how much the bins separate goods from bads. Around 0.5 is strong. It is computed on the build sample, where the target is known and the bins were fitted.
+3. `iv(feature, target, bins)` is the information value of the feature: how much the bins separate goods from bads. Around 0.5 is strong. It is computed on the build sample, where the target is known and the bins were fitted. `iv_table` shows each bin's share of it, the way `psi_table` does for PSI below.
 4. `psi(baseline, current, bins)` compares the share of accounts per bin between the two samples. `psi_table` shows where the shift comes from: here the lowest and highest bins carry almost all of the 0.22.
 5. As a rule of thumb, PSI under 0.1 is stable, 0.1 to 0.25 is worth watching, and above 0.25 is a real shift. `select_by_psi` uses 0.25 as its default limit.
 

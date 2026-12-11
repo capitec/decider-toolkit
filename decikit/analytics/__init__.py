@@ -5,11 +5,10 @@ from .binning import (
     OptimalBinning,
     QuantileBinning,
     apply_bins,
-    bin_table,
     fit_bins,
 )
 from .featurisation import Ratio, WindowFeature, ratio_pairs, window_features
-from .metrics import gini, iv, psi, psi_table, roc_auc
+from .metrics import gini, iv, iv_table, psi, psi_table, roc_auc
 from .profiling import describe_categorical, describe_numeric
 from .sampling import filter_month_end
 from .scoring import apply_scorecard, credit_score, points, probability_default, scorecard
@@ -28,9 +27,9 @@ __all__ = [
     # selection
     "correlation_clusters", "feature_scores", "select_by_gini", "select_by_iv", "select_by_psi",
     # binning
-    "BinningMethod", "ManualBinning", "OptimalBinning", "QuantileBinning", "apply_bins", "bin_table", "fit_bins",
+    "BinningMethod", "ManualBinning", "OptimalBinning", "QuantileBinning", "apply_bins", "fit_bins",
     # scoring
     "apply_scorecard", "credit_score", "points", "probability_default", "scorecard",
     # metrics
-    "gini", "iv", "psi", "psi_table", "roc_auc",
+    "gini", "iv", "iv_table", "psi", "psi_table", "roc_auc",
 ]

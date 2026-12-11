@@ -31,7 +31,7 @@ def test_gini_matches_credit_crate(credit):
 def test_iv_equals_iv_on_quantile_bins(credit):
     scores = feature_scores(credit, "default", n_bins=5)
 
-    bins = fit_bins(credit["utilisation"], credit["default"], QuantileBinning(5))
+    bins = fit_bins(credit["utilisation"], credit["default"], QuantileBinning(5))["utilisation"]
     expected = iv(credit["utilisation"], credit["default"], bins)
     assert scores.filter(feature="utilisation")["iv"].item() == pytest.approx(expected)
 
@@ -188,7 +188,7 @@ def test_the_iv_is_weighted_through_the_bins_and_the_counts(credit):
 
     got = feature_scores(credit, "default", weight=weight).filter(feature="utilisation")["iv"].item()
 
-    bins = fit_bins(feature, target, QuantileBinning(10), None, weight)
+    bins = fit_bins(feature, target, QuantileBinning(10), None, weight)["utilisation"]
     assert got == pytest.approx(iv(feature, target, bins, weight))
 
 

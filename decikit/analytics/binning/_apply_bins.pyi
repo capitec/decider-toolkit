@@ -1,11 +1,13 @@
 from decikit.analytics._base_stub import BaseStub
+from collections.abc import Mapping
 from typing import Literal, overload
 
-from decikit.pipeline.steps.scorecard import BinsStep
+from decikit.analytics.binning._bins_step import BinsStep
 from decikit.types.bins import Bins, NanHandling
-from decikit.types.data_frame import Expr, PandasSeries, PolarsSeries
+from decikit.types.data_frame import PandasDataFrame, PandasSeries, PolarsDataFrame, PolarsLazyFrame, PolarsSeries
 
 To = Literal["woe", "bin", "index"]
+Value = float | int | str | None
 
 class _ApplyBins(BaseStub):
     def bind(
@@ -15,29 +17,44 @@ class _ApplyBins(BaseStub):
         *,
         bins: Bins,
         to: Literal["woe", "index"] = "woe",
-        feature: str | None = None,
         nan_handling: NanHandling = "missing",
     ) -> BinsStep: ...
     @overload
     def __call__(
         self,
-        feature: float | int | str | None,
+        data: Mapping[str, Value],
         bins: Bins,
         to: To = "woe",
         nan_handling: NanHandling = "missing",
-    ) -> float | int | str | None: ...
+    ) -> dict[str, Value]: ...
     @overload
     def __call__(
         self,
-        feature: Expr,
+        data: PolarsLazyFrame,
         bins: Bins,
         to: To = "woe",
         nan_handling: NanHandling = "missing",
-    ) -> Expr: ...
+    ) -> PolarsLazyFrame: ...
     @overload
     def __call__(
         self,
-        feature: PolarsSeries,
+        data: PolarsDataFrame,
+        bins: Bins,
+        to: To = "woe",
+        nan_handling: NanHandling = "missing",
+    ) -> PolarsDataFrame: ...
+    @overload
+    def __call__(
+        self,
+        data: PandasDataFrame,
+        bins: Bins,
+        to: To = "woe",
+        nan_handling: NanHandling = "missing",
+    ) -> PandasDataFrame: ...
+    @overload
+    def __call__(
+        self,
+        data: PolarsSeries,
         bins: Bins,
         to: To = "woe",
         nan_handling: NanHandling = "missing",
@@ -45,7 +62,7 @@ class _ApplyBins(BaseStub):
     @overload
     def __call__(
         self,
-        feature: PandasSeries,
+        data: PandasSeries,
         bins: Bins,
         to: To = "woe",
         nan_handling: NanHandling = "missing",

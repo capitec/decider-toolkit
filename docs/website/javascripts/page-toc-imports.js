@@ -167,86 +167,51 @@ function rewritePageToc() {
             return;
         }
 
-        // Collect childless top-level entries (h2s with no nested h3s)
-        // into a single `from <prefix> import a, b` line.
-        const topLis = Array.from(toc.querySelectorAll(':scope > ul > li'));
-        const orphans = [];
+        // Each heading's anchor is its full dotted path, e.g.
+        // `#decikit.analytics.profiling.describe_numeric`, so a name is
+        // importable from `prefix` when its anchor is `<prefix>.<name>`.
+        // Deeper anchors (class methods) are skipped, and so is the page
+        // title. Any other heading (e.g. `## Steps`) starts a labelled
+        // group with its own import line.
+        if (!prefix) return;
+        const links = Array.from(toc.querySelectorAll('a'));
+        const title = toc.querySelector(':scope > ul > li > a');
+        const groups = [{ label: null, entries: [] }];
 
-        topLis.forEach(topLi => {
-            const topLink = topLi.querySelector(':scope > a');
-            if (!topLink) return;
-            const raw = topLink.textContent.trim();
-            const m = raw.match(/[A-Za-z_][A-Za-z0-9_.]*/);
-            let moduleName = m ? m[0] : raw;
-            if (prefix && !moduleName.startsWith(prefix + '.') &&
-                moduleName !== prefix) {
-                moduleName = `${prefix}.${moduleName}`;
+        links.forEach(a => {
+            if (a === title) return;
+            const href = a.getAttribute('href') || '';
+            const id = decodeURIComponent(href.replace(/^#/, ''));
+            if (id.startsWith(prefix + '.')) {
+                const name = id.slice(prefix.length + 1);
+                if (!name.includes('.')) {
+                    groups[groups.length - 1].entries.push({ name, href });
+                }
+            } else if (!id.includes('.')) {
+                groups.push({ label: a.textContent.trim(), href, entries: [] });
             }
-
-            const nestedUl = topLi.querySelector(':scope > ul');
-            if (!nestedUl || nestedUl.querySelectorAll(':scope > li > a').length === 0) {
-                const nm = raw.match(/[A-Za-z_][A-Za-z0-9_]*$/);
-                orphans.push({
-                    name: nm ? nm[0] : raw,
-                    href: topLink.getAttribute('href') || '',
-                    li: topLi,
-                });
-                return;
-            }
-
-            topLink.innerHTML =
-                `<span class="tok-mod">${escapeHtml(raw)}</span>`;
-
-            // Collapse all leaves under this top-level entry into a
-            // single `from <module> import a, b, c` line. Each name
-            // keeps its own anchor href so jumping to a heading still
-            // works.
-            const leaves = Array.from(
-                nestedUl.querySelectorAll(':scope > li > a')
-            );
-
-            const entries = leaves.map(leaf => {
-                const leafRaw = leaf.textContent.trim();
-                const nm = leafRaw.match(/[A-Za-z_][A-Za-z0-9_]*$/);
-                return {
-                    name: nm ? nm[0] : leafRaw,
-                    href: leaf.getAttribute('href') || '',
-                };
-            });
-
-            const body = buildBody(entries);
-            const combined =
-                '<span class="tok-kw">from</span> ' +
-                `<span class="tok-mod">${escapeHtml(moduleName)}</span> ` +
-                '<span class="tok-kw">import</span> ' +
-                body.html;
-
-            const copyText = `from ${moduleName} import ${body.text}`;
-            nestedUl.innerHTML =
-                `<li class="page-toc-import" data-copy-text="${escapeHtml(copyText)}">` +
-                `${combined}</li>`;
         });
 
-        if (orphans.length > 0 && prefix) {
-            const body = buildBody(orphans);
+        const items = groups.filter(g => g.entries.length > 0).map(g => {
+            const body = buildBody(g.entries);
+            const copyText = `from ${prefix} import ${body.text}`;
             const line =
+                `<li class="page-toc-import" data-copy-text="${escapeHtml(copyText)}">` +
                 '<span class="tok-kw">from</span> ' +
                 `<span class="tok-mod">${escapeHtml(prefix)}</span> ` +
                 '<span class="tok-kw">import</span> ' +
-                body.html;
-            const copyText = `from ${prefix} import ${body.text}`;
-            const orphanLi = document.createElement('li');
-            orphanLi.className = 'page-toc-import';
-            orphanLi.dataset.copyText = copyText;
-            orphanLi.innerHTML = line;
+                `${body.html}</li>`;
+            if (g.label === null) return line;
+            return `<li><a href="${escapeHtml(g.href)}">` +
+                `<span class="tok-mod">${escapeHtml(g.label)}</span></a>` +
+                `<ul>${line}</ul></li>`;
+        });
 
-            const ul = toc.querySelector(':scope > ul');
-            if (ul) {
-                orphans.forEach(o => o.li.remove());
-                ul.insertBefore(orphanLi, ul.firstChild);
-            }
+        if (items.length === 0) {
+            wrapper.hidden = true;
+            return;
         }
-
+        toc.innerHTML = `<ul>${items.join('')}</ul>`;
         installCopyButtons(toc);
     });
 }
