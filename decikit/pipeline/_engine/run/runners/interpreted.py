@@ -8,10 +8,11 @@ import numpy as np
 import polars as pl
 
 from decikit.pipeline._engine.boundary.dtypes import decimal_mantissa
-from decikit.pipeline._engine.boundary.whole import check_series, int64_array
+from decikit.pipeline._engine.boundary.whole import check_series, int64_array, refuse_text
 from decikit.exceptions import MissingInputError
 from decikit.pipeline._engine.compile.declared import check_output
 from decikit.pipeline._engine.compile.rows import build_rows, rows_needs_no_fill
+from decikit.pipeline._engine.compile.structs import check_fields
 from decikit.pipeline._engine.ir.decls import Input, NullPolicy, base_annotation, stored_fill
 from decikit.pipeline._engine.params.validate import _local_view
 from decikit.pipeline._engine.run.params import RunParams
@@ -23,6 +24,7 @@ from decikit.pipeline._engine.trace.sink import ByRecord
 from decikit.pipeline._engine.types import (Representation, columnar_item, decimal_boxer, decimal_scale, item_schema,
                                    raw_values, representation_for)
 from decikit.pipeline._engine.wiring.plan import Branch, Call, Loop, Plan, Resolved, ScatterGather, Sequence, NodeVersion
+from decikit.types.nested import struct_item
 
 # Below this many exploded elements the polars explode+gather (about ten lazy collects, each with
 # Python/Rust round-trip overhead) costs more than the per-element Python loop it replaces.
@@ -224,8 +226,8 @@ class InterpretedRunner:
         active = scope.child()
         for carry in loop.carries:
             values, valid = state.read(carry.initial, scope.rows)
-            # A copy: later iterations write into the carried array in place.
-            state.write(carry.version, values.copy(), scope.rows, valid)
+            # Copies: later iterations write into the carried array and mask in place.
+            state.write(carry.version, values.copy(), scope.rows, None if valid is None else valid.copy())
             active.names[carry.version.name] = carry.version
         # ponytail: rows still looping at max_iterations stop silently; raise or flag them if that hides bugs.
         for i in range(1, loop.node.max_iterations + 1):
@@ -269,8 +271,11 @@ class InterpretedRunner:
             offsets.append(offsets[-1] + len(items))
         elem_state = State(state.plan, pl.DataFrame(), offsets[-1])
         for (name, v) in sg.fields:
-            values, valid = _array(tuple(raw_values(v.annotation, flat[name])), dtype_of(base_annotation(v.annotation)),
-                                   lambda k: f"item field '{name}' of {node.origin.path}")
+            values, dtype = tuple(raw_values(v.annotation, flat[name])), dtype_of(base_annotation(v.annotation))
+            subject = lambda k: f"item field '{name}' of {node.origin.path}"
+            if dtype != object:
+                refuse_text(values, dtype, subject)
+            values, valid = _array(values, dtype, subject)
             elem_state.write(v, values, valid=valid)
         parents = np.arange(state.n) if scope.rows is None else scope.rows
         elem_scope = _item_scope(scope, elem_state, sg.fields, np.repeat(parents, np.diff(offsets)))
@@ -302,6 +307,8 @@ class InterpretedRunner:
             values, valid = from_series(column if scale is None else decimal_mantissa(column, scale))
             dtype = dtype_of(base_annotation(v.annotation))
             if values.dtype != dtype:
+                if values.dtype == object:
+                    refuse_text(values, dtype, lambda k: f"item field '{name}' of {node.origin.path}")
                 if dtype == np.int64 and (column.dtype.is_float() or column.dtype == pl.Decimal):
                     check_series(column)
                 values = values.astype(dtype)
@@ -362,6 +369,8 @@ def _argument(state: State, version: NodeVersion, decl: Input, rows: np.ndarray 
             schema = item_schema(item)
             values = state.representation(version, ("rows", schema),
                                           lambda v, s, a: build_rows(v, schema, s, a))
+        elif (struct := struct_item(decl.annotation)) is not None:
+            check_fields(item_schema(struct), values, decl.name)
         elif base_annotation(decl.annotation) in (str, bytes):
             # Never the row-only span/code shape here: interpreted trees keep real str/bytes values.
             kind = representation_for(decl.annotation, row=False)

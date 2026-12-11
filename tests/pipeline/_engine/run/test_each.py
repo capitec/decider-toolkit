@@ -122,6 +122,29 @@ def test_a_decimal_item_field_reads_as_its_value_not_its_whole_part(mode, n):
     assert pipe.compile(mode).run({"items": [{"amount": StdDecimal("1.25")}]})["items"][0]["doubled"] == Currency("2.5")
 
 
+def flagged(vip: bool) -> bool:
+    return vip
+
+
+def priced(price: float) -> float:
+    return price
+
+
+def counted(count: int) -> int:
+    return count
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("step, field, text", [(flagged, "vip", "False"), (priced, "price", "1.5"),
+                                               (counted, "count", "2")], ids=["bool", "float", "int"])
+def test_text_in_an_item_field_declared_a_number_is_refused(mode, step, field, text):
+    exe = flow(each("items", flow(step, name="item"), name="items"), name="order").compile(mode)
+    for data in ({"items": [{field: text}]}, pl.DataFrame({"items": [[{field: text}]]}),
+                 pl.DataFrame({"items": [[{field: text}] * 1100]})):
+        with pytest.raises(TypeError, match=f"'{field}'"):
+            exe.run(data)
+
+
 def many(n: int) -> bool:
     return n > 1
 

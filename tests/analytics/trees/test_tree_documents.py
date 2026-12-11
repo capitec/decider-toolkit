@@ -256,6 +256,12 @@ def test_without_subtrees_the_first_root_listed_wins():
         ({"nodes": [_unary("a"), _unary("b")], "edges": [_edge("a", "b", 0), _edge("b", "a", 0)]}, "no root"),
         ({"nodes": [_unary("r"), _unary("a"), _unary("b")],
           "edges": [_edge("r", "a", 0), _edge("a", "b", 0), _edge("b", "a", 0)]}, "cycle"),
+        ({"nodes": [_unary("r"), _leaf("a"), _leaf("b")], "edges": [_edge("r", "a", 0), _edge("r", "b", 0)]},
+         "branch 0 of node 'r' is wired to both 'a' and 'b'"),
+        ({"nodes": [_unary("r"), _leaf("a"), _leaf("b")], "edges": [_edge("r", "a", 0), _edge("r", "b", 2)]},
+         "branch 2 of node 'r', which has branches 0 to 1"),
+        ({"nodes": [_unary("r"), _leaf("a"), _leaf("b")], "edges": [_edge("r", "a", 0), _edge("a", "b", 0)]},
+         "branch 0 of node 'a', which has no branches"),
     ],
 )
 def test_a_malformed_v3_graph_is_rejected(doc, message):

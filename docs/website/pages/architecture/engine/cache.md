@@ -44,9 +44,10 @@ however many threads ask (see [concurrency](concurrency.md)).
   plus the functions, submodules and data the code reaches through it (so editing `rates.rate`
   changes a caller of `rates.rate(x)`, and editing `rates.LIMIT` changes a caller of `rates.LIMIT`),
   a literal by value, a numpy array or polars frame by its data, a class by `module:qualname` plus
-  its own methods (by bytecode) and constants (an enum also by its members), an enum member by class
-  and name, a date, Decimal, regex or `lru_cache` wrapper (by the function it wraps) by value, a tuple,
-  list, dict or set by its contents, and anything else by identity;
+  its own methods (by bytecode) and constants (an enum also by its members), an enum member by class,
+  name and value, a date, Decimal, regex or `lru_cache` wrapper (by the function it wraps) by value, a tuple,
+  list, dict or set by its contents (a namedtuple also by its class and field names), and anything
+  else by identity;
 - a function of the standard library or an installed package is keyed by module, qualname, the
   package version, its own bytecode and its closure values, not walked: its helpers and constants
   are not the step's data. Two lambdas of one module, or two closures from one factory, share a
@@ -104,7 +105,8 @@ editing one step recompiles only its kernel.
 
 ## The disk cache
 
-`jit(fn)` returns `(key, dispatcher)`. The first time a content key is seen it wraps `njit(fn)` and
+`jit(fn)` returns `(key, dispatcher)`. The first time a content key is seen it wraps
+`njit(fn, pipeline_class=StepCompiler)` and
 attaches a `_SaltedCache`, a subclass of numba's `FunctionCache` whose index key appends `SALT` and
 `fingerprint(fn)` to numba's own `(signature, CPU target, sha256 of co_code and closure)`.
 The package's own shared kernels (`walk` for trees, `match` for tables, `string_spans`) use the same cache
@@ -294,8 +296,10 @@ EngineError : loan/uses_regex runs in Python, row by row:
 
 Each call of a kernel compiled alone, but a kernel can still fail as a whole when it is launched:
 a value numba only meets then (a param it cannot type, for instance) makes the kernel's own
-compile fail. `Kernel.run` catches `FALLBACK_ERRORS` on that launch, replaces itself with one
-`Fallback` per call for the rest of its life, and reruns. The split is reported like a build-time
+compile fail. `Kernel.run` catches `FALLBACK_ERRORS` on that launch, keeps one `Fallback` per call
+in `split` for the rest of its life, and returns without storing anything; the runner then runs
+those fallbacks as it runs a build-time one, on the values a Python step reads (a `Text` input as
+`Text`, a `str` param as `str`). The split is reported like a build-time
 fallback, through the `on_split` callback the runner installs: listed in `fallbacks()` as
 `split at launch: <error>`, warned about in fused mode, refused under `strict_compile`. A step
 returning a `dict`, a TypedDict, a `list`, a `tuple`, a `set` or an array never reaches a kernel:

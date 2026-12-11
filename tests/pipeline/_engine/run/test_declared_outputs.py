@@ -15,7 +15,7 @@ import typing_extensions
 from pydantic import Field
 
 from decikit.pipeline._engine.run import Engine, FusedEngine
-from decikit.pipeline.steps import allow_fallback, flow
+from decikit.pipeline.steps import allow_fallback, flow, step
 from decikit.pipeline.config import JsonFileStore
 from decikit.exceptions import FallbackWarning
 from decikit.types import Columnar, Struct
@@ -334,6 +334,25 @@ def test_a_typeddict_that_holds_itself_is_an_output_checked_against_its_fields(m
         bound(wrong_folder, mode).run({"x": 2.0})
 
 
+def folder_size(folder: Folder) -> float:
+    return folder["size"] + sum(f["size"] for f in folder["inside"])
+
+
+@pytest.mark.parametrize("mode", (*MODES, "polars"))
+def test_a_typeddict_that_holds_itself_is_an_input_of_a_frame_run(mode):
+    assert bound(folder_size, mode).run(pl.DataFrame({"folder": [folder(2.0)]}))["folder_size"].to_list() == [3.0]
+
+
+def test_a_typeddict_that_holds_itself_is_an_input_a_handler_serves(tmp_path):
+    store = JsonFileStore(basepath=str(tmp_path / "configs"))
+    store.create_version({"params": {}})
+    handler = RequestHandler(store, lambda: flow(folder_size, name="p"))
+    handler.stage()
+    handler.activate()
+    body = handler.process_fn(json.dumps({"folder": folder(2.0)}).encode(), "application/json", "application/json")
+    assert json.loads(body.content)["folder_size"] == 3.0
+
+
 class Flagged(TypedDict):
     amount: float
     ok: bool
@@ -367,3 +386,58 @@ def test_a_datetime_output_in_the_zone_of_a_typed_input_column_stays_typed_in_it
     assert out.schema["later"] == pl.Datetime("us", zone)
     assert out["later"].to_list() == [v + dt.timedelta(hours=1) for v in frame["ts"].to_list()]
     out.write_parquet(io.BytesIO())
+
+
+@step(outputs=("score", "limit"))
+def too_few_by_name(name: str, x: float) -> tuple[float, float]:
+    return (x,)
+
+
+@step(outputs=("score", "limit"))
+def too_few(x: float) -> tuple[float, float]:
+    return (x,)
+
+
+@step(outputs=("score", "limit"))
+def too_many(x: float) -> tuple[float, float]:
+    return (x, x, x)
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("fn, count", [(too_few_by_name, 1), (too_few, 1), (too_many, 3)])
+def test_a_step_returning_more_or_fewer_values_than_its_outputs_is_refused(mode, fn, count):
+    exe = bound(fn, mode)
+    for data in (pl.DataFrame({"name": ["a", "b"], "x": [1.5, 2.5]}), {"name": "a", "x": 1.5}):
+        with pytest.raises(ValueError, match=f"p/{fn.name}: returned {count} values per row, but declares 2 outputs"):
+            exe.run(data)
+
+
+class Quote(TypedDict):
+    term: int
+    rate: float
+
+
+@step(outputs=("offer", "score"))
+def quote(months: float) -> tuple[Struct[Quote], float]:
+    return (months * 1.5, 0.1), months
+
+
+@step(outputs=("offer", "score"))
+def quote_dict(months: float) -> tuple[Struct[Quote], float]:
+    return {"term": 1, "rate": months}, months
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("months", [21.6, math.nan])
+def test_a_float_for_an_int_field_of_a_struct_beside_other_outputs_is_refused(mode, months):
+    exe = bound(quote, mode)
+    for data in (pl.DataFrame({"months": [months]}), {"months": months}):
+        with pytest.raises(ValueError, match="step p/quote: output 'offer' row 0, field term"):
+            exe.run(data)
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_dict_for_a_struct_beside_other_outputs_runs_in_python(mode):
+    exe = bound(quote_dict, mode)
+    assert exe.run({"months": 2.5})["offer"] == {"term": 1, "rate": 2.5}
+    assert exe.run(pl.DataFrame({"months": [2.5]}))["offer"].to_list() == [{"term": 1, "rate": 2.5}]

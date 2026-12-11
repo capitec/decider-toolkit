@@ -38,6 +38,15 @@ def test_missing_values_are_dropped():
         gini(pl.Series([0, 1, 1, 1]), pl.Series([0.1, 0.35, 0.8, 0.7])))
 
 
+def test_a_nan_target_or_weight_is_dropped_like_a_null():
+    target = pl.Series([0.0, 0.0, 1.0, 1.0, 1.0, math.nan])
+    prediction = pl.concat([PREDICTION, pl.Series([0.05])])
+    weight = pl.Series([1.0] * 5 + [math.nan])
+
+    assert gini(target, prediction) == pytest.approx(gini(TARGET, PREDICTION))
+    assert gini(target.fill_nan(1.0), prediction, weight) == pytest.approx(gini(TARGET, PREDICTION))
+
+
 def test_one_class_only_is_nan():
     assert math.isnan(gini(pl.Series([1, 1]), pl.Series([0.1, 0.2])))
     assert math.isnan(roc_auc(pl.Series([0, 0]), pl.Series([0.1, 0.2])))

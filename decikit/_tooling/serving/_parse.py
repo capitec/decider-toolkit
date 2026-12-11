@@ -43,12 +43,19 @@ def media_type(value: str) -> tuple[str, dict[str, str]]:
 
 
 def has_date(annotation: t.Any) -> bool:
-    if isinstance(annotation, type) and issubclass(annotation, dt.date):
-        return True
-    # A TypedDict stays a dict for the step, so its date fields can be coerced in place.
-    if te.is_typeddict(annotation):
-        return any(has_date(h) for h in te.get_type_hints(annotation).values())
-    return any(has_date(a) for a in t.get_args(annotation))
+    # A TypedDict stays a dict for the step, so its date fields can be coerced in place; one that holds itself
+    # is looked at once.
+    seen, todo = set(), [annotation]
+    while todo:
+        a = todo.pop()
+        if isinstance(a, type) and issubclass(a, dt.date):
+            return True
+        if not te.is_typeddict(a):
+            todo += t.get_args(a)
+        elif a not in seen:
+            seen.add(a)
+            todo += te.get_type_hints(a).values()
+    return False
 
 
 def has_nested_datetime(annotation: t.Any) -> bool:
@@ -186,15 +193,19 @@ _DUMMY = {bool: False, int: 1, str: "", bytes: "", dt.date: dt.date(2000, 1, 1),
           dt.datetime: dt.datetime(2000, 1, 1)}
 
 
-def dummy(annotation: t.Any) -> t.Any:
+def dummy(annotation: t.Any, _within: tuple = ()) -> t.Any:
     # 1 rather than 0 so an ordinary ratio doesn't divide by zero; one element so a list has a dtype.
+    # A TypedDict inside itself is None, and a list of it empty.
     a = base_annotation(annotation)
     a = struct_item(a) or a   # `Struct[Item]` is Item's dict at this boundary
+    if a in _within:
+        return None
     origin = t.get_origin(a) or a
     if origin is list:
-        return [dummy(t.get_args(a)[0])] if t.get_args(a) else [1.0]
+        item = dummy(t.get_args(a)[0], _within) if t.get_args(a) else 1.0
+        return [] if item is None else [item]
     if te.is_typeddict(a):
-        return {k: dummy(h) for k, h in te.get_type_hints(a).items()}
+        return {k: dummy(h, (*_within, a)) for k, h in te.get_type_hints(a).items()}
     if origin is dict:
         return {}
     return _DUMMY.get(origin, 1.0)

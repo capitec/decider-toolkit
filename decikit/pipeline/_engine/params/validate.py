@@ -3,6 +3,7 @@ from __future__ import annotations
 import decimal
 import hashlib
 import json
+import pickle
 from dataclasses import dataclass
 from typing import Any, Iterable, Mapping
 from warnings import warn
@@ -140,9 +141,15 @@ def validate_node(node: NodeParams, doc: Mapping) -> Validation:
 
 
 def _encode(value: Any) -> str:
-    if isinstance(value, (decimal.Decimal, Decimal)):
-        return repr(value)
-    raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
+    # A value JSON can't write (a Decimal, a date, a numpy number) is keyed by its type and content. A Decimal's
+    # repr is all of its value; anything else is pickled, since a repr can shorten a large value, and two
+    # values sharing a key would share a validation.
+    try:
+        content = (repr(value) if isinstance(value, (decimal.Decimal, Decimal))
+                   else hashlib.sha256(pickle.dumps(value)).hexdigest())
+    except Exception:
+        content = repr(value)
+    return f"{type(value).__module__}.{type(value).__qualname__}:{content}"
 
 
 def document_key(doc: Mapping) -> str:
@@ -154,7 +161,6 @@ def document_key(doc: Mapping) -> str:
     key = document_key({"shared": {"base_rate": 5.0}})
     ```
     """
-    # ponytail: JSON content plus decimals; key DataFrames by identity when table params arrive.
     return hashlib.sha256(json.dumps(doc, sort_keys=True, default=_encode).encode()).hexdigest()
 
 

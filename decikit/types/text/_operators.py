@@ -6,6 +6,7 @@ from __future__ import annotations
 import operator
 
 import numpy as np
+from numba import literal_unroll
 from numba.core import types
 from numba.core.errors import TypingError
 from numba.extending import intrinsic, overload, overload_method, register_jitable
@@ -103,10 +104,26 @@ def _span_len(x):
     return impl
 
 
+# str's tuple form: true when any element matches. A `str` param is a bare pair, so
+# `_comparable` claims it before a tuple can.
+def _any_startswith(a, b):
+    hit = False
+    for p in literal_unroll(b):
+        hit = hit or a.startswith(p)
+    return hit
+
+
+def _any_endswith(a, b):
+    hit = False
+    for p in literal_unroll(b):
+        hit = hit or a.endswith(p)
+    return hit
+
+
 @overload_method(SpanType, "startswith", target="cpu", prefer_literal=True)
 def _span_startswith(a, b):
     if not _comparable(b):
-        return None
+        return _any_startswith if isinstance(b, types.BaseTuple) else None
     lit = _constant("startswith", b)
     if lit is None:
         return lambda a, b: b[1] >= 0 and a[1] >= b[1] and _same(a[0], b[0], b[1])
@@ -117,7 +134,7 @@ def _span_startswith(a, b):
 @overload_method(SpanType, "endswith", target="cpu", prefer_literal=True)
 def _span_endswith(a, b):
     if not _comparable(b):
-        return None
+        return _any_endswith if isinstance(b, types.BaseTuple) else None
     lit = _constant("endswith", b)
     if lit is None:
         return lambda a, b: b[1] >= 0 and a[1] >= b[1] and _same(a[0] + a[1] - b[1], b[0], b[1])

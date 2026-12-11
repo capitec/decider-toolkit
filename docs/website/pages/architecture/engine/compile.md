@@ -230,6 +230,7 @@ source is a tagged tuple, tagged by `SrcKind`:
 | `VAR v` | a variable set by a `Fork` merge or a `Repeat` carry |
 | `PAR p` | element `p` of the flattened params tuple (bundle values, then consts) |
 | `DEC scale src` | an int64 source seen as a decimal of that scale |
+| `F64 src` | an int or bool made in this kernel, cast to float64 for a `float` reader |
 | `RAG schema b` | row `i`'s items of a `Columnar[Item]` input, sliced from `flats[b:]` |
 | `SINK b` | a growable output buffer shared by every row |
 | `ROW (src, ...)` | several sources packed into one tuple argument (a row node's feature tuple) |
@@ -417,10 +418,12 @@ Python-driven path of stepped mode, which gives the same answers:
 
 - every call inside (condition, arms, body, nested branches and loops) is a scalar call that
   `compile_call` compiles, and none is in the runner's forced-Python set;
-- no call inside has a nullable output;
+- no call inside has a nullable or `Columnar[...]` output;
 - every merged or carried name is `float`, `int`, `bool` or a `Struct[Item]`, with one dtype across
-  the arms or the carry's versions;
-- nothing made inside, other than what the branch merges or the loop carries, is a pipeline output;
+  the arms or the carry's versions, and is set on every path through its arm or body: a value an arm
+  emits from a nested arm or loop body is not;
+- nothing made inside, other than what the branch merges or the loop carries, is a pipeline output
+  or merged by a branch around it (an arm's emit);
 - with `params_validation="lazy"`, no call except the construct's own condition has params,
   because launching the kernel validates every call in it.
 

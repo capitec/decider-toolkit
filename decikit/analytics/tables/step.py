@@ -10,8 +10,8 @@ from decikit.pipeline.ir import CallNode, Output
 from decikit.pipeline.steps import ConfigurableStep
 from decikit.pipeline.steps._values import TableRef, TableValue
 from decikit.analytics.tables._impl import (
-    Shape, check_columns, check_int_rows, check_rows, output_choices, dtype_name, dtypes, input_decl, kind, kind_of,
-    leaves, match, pack, program, reference, typed, variables,
+    Shape, check_columns, check_int_rows, check_rows, output_choices, dtype_name, dtypes, exact, input_decl, kind,
+    kind_of, leaves, match, pack, program, reference, typed, variables,
 )
 from decikit.analytics.tables.schema import Expression
 
@@ -138,6 +138,9 @@ class DecisionTableConfig(ConfigurableStep):
         if self.default is not None and len(self.default) != len(self.outputs):
             raise ValueError(f"Default values length ({len(self.default)}) must match outputs "
                              f"length ({len(self.outputs)})")
+        for output, d in zip(self.outputs, self.default or ()):
+            if d is not None and types[output] in ("int", "bool"):
+                exact(d, types[output], self.columns[output], f"default for output {output!r} is")
         check_columns(self.expression, types)
         kinds = variables(self.expression, types, self.variable_types)
         if not isinstance(self.rows, TableRef):

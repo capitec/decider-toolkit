@@ -18,7 +18,7 @@ overloads with `target="cpu"`, which outrank numba's generic builtins for the sa
 
 | Module | Registers |
 |---|---|
-| `types/_operators.py` | `int`, `math.floor`, `math.ceil`, `math.trunc` and one-argument `round` on a float, which raise where CPython does; `n ** k` and `n **= k` on two ints |
+| `types/_operators.py` | `int`, `math.floor`, `math.ceil`, `math.trunc` and one-argument `round` on a float, which raise where CPython does; `n ** k` and `n **= k` on two ints; it also defines `StepCompiler` (below) |
 | `types/decimal/_operators.py` | every operator, `abs`, `min`, `max`, `float`, `int`, `bool`, the `Decimal(...)` and `Currency(...)` constructors, `.raw`, and `decimal.round` on `DecimalType`; also `round(x, n)` and `x ** n` on a float |
 | `types/text/_operators.py` | `==`, `!=`, `len`, `in`, `startswith`, `endswith` and `[]` on `SpanType` |
 
@@ -27,6 +27,14 @@ for the first step. They are global to the process: once `decikit.pipeline._engi
 plain `@njit` function written outside any pipeline gets them too. Every overload is keyed on its
 own type (`DecimalType`, `SpanType`) or on float operands, so plain int arithmetic, tuples and
 arrays keep numba's own behaviour.
+
+`~` on a bool is CPython's int -2 or -1 but numba's negation, and an overload cannot refuse it without
+changing every `@njit` function in the process. So `jit(fn)` compiles a step or a `@helper` with
+`StepCompiler`, numba's nopython pipeline plus one check after typing: `~` on a bool (or `bool | None`)
+in that function's own body raises TypeError, and the step runs in Python, where every engine gives
+CPython's answer, with "write `not x`" in its FallbackWarning. A user's own `@njit` function is not
+compiled by decikit and keeps numba's `~`, the negation, on every engine (interpreted calls it
+compiled too), including when a step calls it.
 
 The same import computes `SALT`, a sha256 over the bytes of every `.py` file under `decikit/types/` (`_FILES`):
 the overloads and intrinsics, and the jitted bodies a type's own module holds, such as the `@register_jitable`
@@ -127,6 +135,12 @@ divisor before dividing (the LLVM listing on [compilation](compile.md) shows the
 interpreted runner and the Python fallback pass each column through `.tolist()`, so a step sees a
 Python `float`; a numpy scalar would warn and return `inf`.
 
+Other float math that CPython refuses is not tested: `math.log(0.0)`, `math.sqrt(-1.0)`,
+`math.exp(1000.0)` and `0.0 ** -2` keep libm's `-inf`, `nan` or `inf` in a kernel, where interpreted
+mode raises (`design_decisions/known-limitations.md`). A check on every such call measured no
+single-record cost but 18 to 23% more time on a two-million-row frame of a float-heavy step, and it
+would turn a value some formulas rely on (`exp` overflowing in a logistic) into an error.
+
 ## Integers
 
 An `int` is an int64 in every mode, and a kernel wraps on overflow without an error, except in
@@ -147,8 +161,10 @@ OverflowError: Python int too large to convert to C long
 ```
 
 The true product is 40,000,000,000,000,000,000; int64 keeps its low 64 bits. The modes disagree
-only where the answer was already out of range, and the `int64_overflow` check (DCD101, see
-[checks](../../guides/pipeline/checks.md)) flags the products that can reach it. A sum-of-squares accumulator over loan amounts in cents wrapped at 2,667 rows,
+there, where the answer was already out of range, and where an int past 2**53 meets a float (a kernel
+compares it with a float, divides it with `/` and applies `round(n, -k)` to it as a float64; see
+`design_decisions/known-limitations.md`). The `int64_overflow` check (DCD101, see
+[checks](../../guides/pipeline/checks.md)) flags the products that can overflow. A sum-of-squares accumulator over loan amounts in cents wrapped at 2,667 rows,
 which is why running totals that can grow accumulate in float64, exact to 2**53.
 
 ## Decimal and Currency

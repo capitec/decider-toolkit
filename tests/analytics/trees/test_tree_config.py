@@ -325,6 +325,17 @@ def test_a_path_output_named_like_an_output_column_is_refused():
         engine.to_ir(_two_leaves_one_row().model_copy(update={"path_output": "pts"}))
 
 
+@pytest.mark.parametrize("dtype, value", [("Int64", 2.7), ("Boolean", "false"), ("Int64", float("nan")),
+                                          ("Int64", float("inf"))])
+@pytest.mark.parametrize("mode", ["interpreted", "stepped", "fused", "polars"])
+def test_an_output_value_its_column_type_would_change_is_refused_in_every_mode(mode, dtype, value):
+    tree = TreeConfig(name="t", tree={"type": "flat_rule", "rule": {"rule": {
+        "type": "unary", "condition": {"op": "<", "feature": "x", "threshold": 1}, "then": {"type": "leaf", "result_idx": 0}}},
+        "output": {"data": [{"limit": value}], "dtypes": [["limit", dtype]]}})
+    with pytest.raises(ValueError, match=f"output column 'limit' holds {value!r}"):
+        Engine.resolve(mode)().bind(tree).run(pl.DataFrame({"x": [0.0, 5.0]}))
+
+
 _CHILD = """
 import contextlib, io, json
 import polars as pl
@@ -372,3 +383,7 @@ def test_a_string_feature_given_a_number_is_a_type_error_naming_it():
     for mode in ("interpreted", "stepped", "fused"):
         with pytest.raises(TypeError, match="'s' is a string input"):
             Engine.resolve(mode)().bind(cfg).run({"s": 1})
+    for mode in ("interpreted", "stepped", "fused", "polars"):
+        for column in ([5, 7, 9], [1.5], [True]):
+            with pytest.raises(TypeError, match="'s' is a string input"):
+                Engine.resolve(mode)().bind(cfg).run(pl.DataFrame({"s": column}))

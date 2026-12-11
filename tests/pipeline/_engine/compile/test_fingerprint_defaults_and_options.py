@@ -1,5 +1,5 @@
 """A walked function's default arguments and a jitted helper's numba options are part of its key."""
-from numba import njit
+from numba import njit, types
 
 from decikit.pipeline import missing_as, param
 from decikit.pipeline._engine.compile import fingerprint
@@ -46,6 +46,22 @@ def test_numba_options_of_a_called_dispatcher_change_the_key():
     python_model = step_calling(njit(error_model="python")(divide))
     assert fingerprint(numpy_model) != fingerprint(python_model)
     assert fingerprint(numpy_model) == fingerprint(step_calling(njit(error_model="numpy")(divide)))
+
+
+def test_explicit_signatures_and_locals_of_a_called_dispatcher_change_the_key():
+    def half(x):
+        y = x / 2
+        return y
+
+    def key(dispatcher):
+        return fingerprint(step_calling(dispatcher))
+
+    assert key(njit("int64(int64)")(half)) != key(njit("float64(float64)")(half))
+    assert key(njit(locals={"y": types.int64})(half)) != key(njit(locals={"y": types.float64})(half))
+    lazy = njit(half)
+    before = key(lazy)
+    lazy(1.0)
+    assert key(lazy) == before
 
 
 def test_a_param_or_missing_as_default_of_a_called_function_is_keyed_by_its_value():

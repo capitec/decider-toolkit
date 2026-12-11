@@ -59,8 +59,6 @@ class QuantileBinning:
             order = np.argsort(values.to_numpy(), kind="stable")
             sorted_values = values.to_numpy()[order]
             weights = weight.to_numpy()[order].astype(float)
-            if not (np.isfinite(weights) & (weights >= 0)).all():
-                raise ValueError("weight must be finite and not negative")
             if not weights.any():
                 return []
             weights /= weights.max()

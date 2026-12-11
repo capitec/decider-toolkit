@@ -7,8 +7,9 @@ from decikit.pipeline._engine.compile.njit import compile_call
 from decikit.pipeline._engine.compile.outputs import output_dtype
 from decikit.pipeline._engine.compile.units import Kernel, Layout
 from decikit.pipeline._engine.ir.decls import NullPolicy, base_annotation, is_typed, nullable
+from decikit.pipeline._engine.types import columnar_item
 from decikit.pipeline._engine.wiring.plan import (Branch, Call, Loop, NodeVersion, Plan, Resolved, ScatterGather,
-                                                  Sequence, children)
+                                                  Sequence, children, walk)
 from decikit.types.nested import struct_item
 
 
@@ -43,13 +44,15 @@ def compile_packed(plan: Plan, lazy: bool = False, python: Collection[int] = ())
     """Every branch and loop that runs as one kernel, by path.
 
     One packs when every call in it (condition, arms, body, nested branches
-    and loops) is a scalar or row (tree, table) call numba compiles, with no nullable output, and
-    none of them is in `python` (call ids that must run in Python);
+    and loops) is a scalar or row (tree, table) call numba compiles, with no
+    nullable or `Columnar[...]` output, and none of them is in `python` (call
+    ids that must run in Python);
     every merged or carried name is a `float`, `int` or `bool` of one dtype
-    throughout; and nothing made inside it but what it merges or carries is
-    a pipeline output. With `lazy` params validation, a call that may not
-    run (anything but its own condition) must also have no params, since
-    launching the kernel validates every call in it.
+    throughout, and written on every path to where it is merged; and
+    nothing made inside it but what it merges or carries is a pipeline
+    output or merged by a branch around it. With `lazy` params validation,
+    a call that may not run (anything but its own condition) must also have
+    no params, since launching the kernel validates every call in it.
 
     Examples
     --------
@@ -59,10 +62,14 @@ def compile_packed(plan: Plan, lazy: bool = False, python: Collection[int] = ())
     ```
     """
     outputs = {v.id for v in plan.outputs.values()}
+    merges = [m for b in walk(plan.root) if isinstance(b, Branch) for m in b.merges]
     found = {}
     for r in _constructs(plan.root):
+        # A branch around this one may merge what an arm emits from inside it: that value leaves the kernel too.
+        own = {id(m) for b in walk(r) if isinstance(b, Branch) for m in b.merges}
+        read = outputs | {v.id for m in merges if id(m) not in own for v in m.arms if v is not None}
         try:
-            found[r.node.origin.path] = _pack(r, outputs, lazy, python)
+            found[r.node.origin.path] = _pack(r, read, lazy, python)
         except _Unpackable:
             pass
     return found
@@ -107,7 +114,11 @@ def _pack(top: Branch | Loop, outputs: set[int], lazy: bool, python: Collection[
         raise _Unpackable
     compiled = {}
     for c in calls:
-        if c.node.kind not in ("scalar", "row") or any(nullable(o.annotation) for o in c.node.outputs):
+        # A `Columnar[...]` output lands in a sink the pack has no slot for, and a reader in the same arm
+        # would get the item count the wrapper returns instead of the rows.
+        if c.node.kind not in ("scalar", "row") or any(
+                nullable(o.annotation) or columnar_item(base_annotation(o.annotation)) is not None
+                for o in c.node.outputs):
             raise _Unpackable
         key, fn, reason, _ = compile_call(c.node)
         if reason is not None:
@@ -127,36 +138,43 @@ def _pack(top: Branch | Loop, outputs: set[int], lazy: bool, python: Collection[
         variables.append(output_dtype(v.annotation))
         return len(variables) - 1
 
-    def value(v: NodeVersion, into: int) -> tuple:
-        if output_dtype(v.annotation) != variables[into]:
+    def value(v: NodeVersion, into: int, done: set[int]) -> tuple:
+        # One written inside a nested arm or loop body (an emit) is not set on every path here.
+        if output_dtype(v.annotation) != variables[into] or v.id in inner and v.id not in done:
             raise _Unpackable
         if v.id not in inner and v not in passthrough:
             passthrough.append(v)
         return lay.source(v)
 
-    def block(r: Resolved) -> list:
+    # `done`: the versions every path to this point has set.
+    def block(r: Resolved, done: set[int]) -> list:
         if isinstance(r, Call):
             refs.append(r.id + 1)
+            done.update(v.id for v in r.writes)
             return [lay.spec(r, *compiled[r.id])]
         if isinstance(r, Sequence):
-            return [x for child in r.children for x in block(child)]
+            return [x for child in r.children for x in block(child, done)]
         if isinstance(r, Branch):
-            program = block(r.condition)
+            program = block(r.condition, done)
             test = lay.produced[r.condition.writes[0].id]
-            arms = tuple(tuple(block(arm)) for arm in r.arms)
+            ends = [set(done) for _ in r.arms]
+            arms = tuple(tuple(block(arm, end)) for arm, end in zip(r.arms, ends))
             slots = [var(m.version) for m in r.merges]
-            merges = tuple((s, tuple(value(m.arms[k] or m.prior, s) for k in range(len(arms))))
+            merges = tuple((s, tuple(value(m.arms[k] or m.prior, s, ends[k]) for k in range(len(arms))))
                            for s, m in zip(slots, r.merges))
+            done.update(m.version.id for m in r.merges)
             return program + [Fork(test, arms, merges)]
         slots = [var(c.version) for c in r.carries]
-        carries = tuple((s, value(c.initial, s)) for s, c in zip(slots, r.carries))
-        condition = tuple(block(r.condition))
+        carries = tuple((s, value(c.initial, s, done)) for s, c in zip(slots, r.carries))
+        inside = done | {c.version.id for c in r.carries}
+        condition = tuple(block(r.condition, inside))
         test = lay.produced[r.condition.writes[0].id]
-        body = tuple(block(r.body))
-        updates = tuple((s, value(c.last, s)) for s, c in zip(slots, r.carries))
+        body = tuple(block(r.body, inside))
+        updates = tuple((s, value(c.last, s, inside)) for s, c in zip(slots, r.carries))
+        done.update(c.version.id for c in r.carries)
         return [Repeat(carries, condition, test, body, updates, r.node.max_iterations)]
 
-    program = tuple(block(top))
+    program = tuple(block(top, set()))
     kept = [m.version for m in top.merges] if isinstance(top, Branch) else [c.version for c in top.carries]
     if outputs & (inner - {v.id for v in kept}):
         raise _Unpackable

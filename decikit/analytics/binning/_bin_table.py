@@ -48,8 +48,10 @@ def bin_table(
         ``(-inf, 0], (0, 2.5], (2.5, 5], (5, inf]`` and a ``missing`` bin. With a frame,
         a dict of bins by feature name.
     weight : PolarsSeries | PandasSeries | str | None, default=None
-        Row weight, such as the weight ``downsample`` adds; counts are then sums of
-        weights. With a frame, the name of its weight column.
+        Row weight, a count: a row of weight 2 counts as two rows, and counts are sums
+        of weights. The smoothing below adds half a row, so scale relative or sampling
+        weights so a typical row weighs about 1. With a frame, the name of its weight
+        column.
 
     Returns
     -------

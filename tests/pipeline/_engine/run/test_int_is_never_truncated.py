@@ -1,5 +1,6 @@
 """A float where an `int` is declared must be whole: 7.0 is accepted, 7.5, NaN and inf are refused, in every mode."""
 from decimal import Decimal
+from typing import TypedDict
 
 import polars as pl
 import pytest
@@ -7,6 +8,7 @@ import pytest
 from decikit.pipeline.steps import allow_fallback, each, flow
 from decikit.exceptions import DecikitError, NotIntegralError
 from decikit.analytics.trees import TreeConfig
+from decikit.types import Struct
 
 NOT_WHOLE = [7.5, float("nan"), float("inf"), -float("inf")]
 HALVES_TO_A_FRACTION = [15.0, float("nan"), float("inf"), -float("inf")]
@@ -161,3 +163,23 @@ def test_a_tree_int_feature_refuses_a_fraction_in_a_record_and_a_frame(bind):
 def test_an_int_input_next_to_a_float_step_is_read_unchanged(bind):
     exe = bind(flow(source, reader, name="p"))
     assert exe.run({"y": 0.5})["reader"] is True
+
+
+class App(TypedDict):
+    income: float
+    dependants: int
+
+
+def allowance(app: Struct[App]) -> int:
+    return app["dependants"] * 10
+
+
+@pytest.mark.parametrize("engine", ["interpreted", "stepped", "fused", "polars"])
+@pytest.mark.parametrize("value", NOT_WHOLE)
+def test_a_struct_int_field_refuses_a_float_that_is_not_whole_as_a_record_and_a_frame(engine, value):
+    exe = flow(allowance, name="p").compile(engine)
+    with pytest.raises(NotIntegralError, match="input 'app.dependants'"):
+        exe.run({"app": {"income": 1.0, "dependants": value}})
+    with pytest.raises(NotIntegralError, match="input 'app.dependants'"):
+        exe.run(pl.DataFrame({"app": [{"income": 1.0, "dependants": 2.0}, {"income": 1.0, "dependants": value}]}))
+    assert exe.run({"app": {"income": 1.0, "dependants": 2.0}})["allowance"] == 20

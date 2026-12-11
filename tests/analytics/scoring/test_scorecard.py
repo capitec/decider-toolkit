@@ -179,6 +179,7 @@ LEVELS = _card(_bin(10.0, categories=["gold"]), _bin(20.0, categories=["silver",
                _bin(30.0, special=SpecialValue(code="N/A", name="unknown")))
 CODES = _card(_bin(30.0, special=SpecialValue(code=-999, name="unknown")))
 MIXED = _card(_bin(10.0, categories=[1, "NaN"]), _bin(20.0, categories=[2]))
+FLAGS = _card(_bin(10.0, categories=["false"]), _bin(20.0, categories=["true"]))
 # (bins, value, column dtype, apply_bins index, points); a value in no bin is the missing bin's to apply_bins
 # and default_points (-1) to a scorecard.
 CASES = {
@@ -201,7 +202,16 @@ CASES = {
     "mixed-text-nan": (MIXED, "nan", pl.String, 2, -1.0),
     "mixed-int": (MIXED, 1, pl.Int64, 0, 10.0),
     "mixed-float": (MIXED, 2.0, pl.Float64, 1, 20.0),
+    "mixed-bool": (MIXED, True, pl.Boolean, 2, -1.0),
+    "flags-true": (FLAGS, True, pl.Boolean, 1, 20.0),
+    "flags-false": (FLAGS, False, pl.Boolean, 0, 10.0),
+    "flags-null": (FLAGS, None, pl.Boolean, 2, 40.0),
 }
+ENGINES = ("interpreted", "stepped", "fused")
+
+
+def _first(value):
+    return value[0] if isinstance(value, pl.Series) else value
 
 
 @pytest.mark.parametrize("nan_handling", ["missing", "error"])
@@ -209,18 +219,19 @@ CASES = {
 def test_every_entry_point_bins_and_scores_a_value_alike(case, nan_handling):
     bins, value, dtype, index, expected = case
     frame = pl.DataFrame({"x": pl.Series("x", [value], dtype=dtype)})
+    shapes = {"frame": frame, "record": {"x": value}}
     indexes = {
         "scalar": lambda: apply_bins(value, bins, to="index", nan_handling=nan_handling),
         "series": lambda: apply_bins(frame["x"], bins, to="index", nan_handling=nan_handling)[0],
         "expr": lambda: frame.select(apply_bins(pl.col("x"), bins, to="index", nan_handling=nan_handling)).item(),
-        **{f"bins-step-{e}": lambda e=e: apply_bins.bind(bins=bins, to="index", nan_handling=nan_handling)
-           .compile(e).run(frame)["x_index"][0] for e in ("interpreted", "stepped", "fused")},
+        **{f"bins-step-{e}-{s}": lambda e=e, d=d: _first(apply_bins.bind(bins=bins, to="index", nan_handling=nan_handling)
+           .compile(e).run(d)["x_index"]) for e in ENGINES for s, d in shapes.items()},
     }
     scores = {
         "points": lambda: points(bins, value, nan_handling=nan_handling),
         "apply_scorecard": lambda: apply_scorecard(frame, {"x": bins}, nan_handling=nan_handling)["x_points"][0],
-        **{f"points-step-{e}": lambda e=e: PointsStep.from_bins(bins, nan_handling=nan_handling)
-           .compile(e).run(frame)["x_points"][0] for e in ("interpreted", "stepped", "fused")},
+        **{f"points-step-{e}-{s}": lambda e=e, d=d: _first(PointsStep.from_bins(bins, nan_handling=nan_handling)
+           .compile(e).run(d)["x_points"]) for e in ENGINES for s, d in shapes.items()},
     }
     refuses = isinstance(value, float) and math.isnan(value) and nan_handling == "error"
 

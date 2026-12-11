@@ -184,6 +184,27 @@ def test_an_enum_member_is_keyed_by_class_and_name_and_its_class_by_its_members(
     assert key(make_enum(1).UP) != key(make_enum(1).DOWN)
 
 
+def test_an_enum_member_held_in_a_constant_is_keyed_by_its_value():
+    import enum
+
+    def gold(value):
+        return enum.IntEnum("Tier", {"GOLD": value, "SILVER": 1}).GOLD
+
+    assert key(gold(3)) == key(gold(3)) != key(gold(4))
+    assert key((gold(3), "premium")) != key((gold(4), "premium"))
+    with pytest.raises(ValueError, match="no content key"):
+        key(enum.Enum("Op", {"ADD": object()}).ADD)
+
+
+def test_a_namedtuple_constant_is_keyed_by_its_field_names():
+    import collections
+
+    def limits(fields):
+        return collections.namedtuple("Limits", fields)(100.0, 500.0)
+
+    assert key(limits("floor cap")) == key(limits("floor cap")) != key(limits("cap floor"))
+
+
 DISTINCT = [
     (1, "1"), (1, True), (1, 1.0), ((1, (2,)), ((1,), 2)), ([1], (1,)), ({1: 2}, {2: 1}), ({1, 2}, frozenset({1, 2})),
     ({"a": 1, "b": 2}, {"b": 2, "a": 1}), (Decimal("1.5"), Decimal("1.50")), (Decimal("1.5"), 1.5), (Fraction(1, 3), 0.5),

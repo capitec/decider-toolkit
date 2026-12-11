@@ -290,6 +290,81 @@ def test_a_document_holding_decimals_has_a_key_that_follows_their_values():
 
 
 def test_a_document_holding_a_currency_has_a_key_that_follows_its_value():
-    from decikit.types import Currency
+    from decimal import Decimal as StdDecimal
+
+    from decikit.types import Currency, Decimal
 
     assert document_key({"rate": Currency("2.50")}) != document_key({"rate": Currency("3.50")})
+    assert document_key({"rate": Currency("2.50")}) == document_key({"rate": Currency("2.50")})
+    assert document_key({"rate": Currency("2.50")}) != document_key({"rate": Currency("2.50", units="ZAR")})
+    assert document_key({"rate": Decimal("2.50", 2)}) != document_key({"rate": StdDecimal("2.50")})
+
+
+def test_a_document_holding_a_date_or_a_numpy_number_has_a_key_that_follows_its_value():
+    import datetime
+
+    import numpy as np
+
+    day = datetime.date(2023, 1, 1)
+    assert document_key({"start": day}) == document_key({"start": datetime.date(2023, 1, 1)})
+    assert document_key({"start": day}) != document_key({"start": datetime.date(2023, 1, 2)})
+    assert document_key({"start": day}) != document_key({"start": "2023-01-01"})
+    assert document_key({"n": np.int64(4)}) != document_key({"n": np.int64(5)})
+    # A list param takes an array, whose repr leaves out the middle.
+    edited = np.arange(5000)
+    edited[2500] = -1
+    assert document_key({"rows": np.arange(5000)}) != document_key({"rows": edited})
+
+
+def test_a_run_takes_a_date_or_a_numpy_number_that_validate_accepts():
+    import datetime
+
+    import numpy as np
+
+    from decikit.pipeline.steps import flow
+
+    def days(x: float, start: datetime.date = param(datetime.date(2020, 1, 1)), n: int = param(3)) -> int:
+        return (datetime.date(2024, 1, 1) - start).days * n
+
+    pipeline = flow(days, name="p")
+    doc = {"p": {"days": {"start": datetime.date(2023, 1, 1), "n": np.int64(2)}}}
+    assert pipeline.parameters().validate(doc).errors == ()
+    assert pipeline.compile("interpreted").run({"x": 2.0}, params=doc)["days"] == 730
+
+
+
+# --- values beyond int64 -------------------------------------------------------
+
+
+@pytest.mark.parametrize("engine", ["interpreted", "stepped", "fused", "polars"])
+def test_an_int_param_beyond_int64_is_refused_on_every_engine(engine):
+    from decikit.pipeline.steps import flow
+
+    def limit(x: int, n: int = param(3)) -> int:
+        return n
+
+    pipeline, doc = flow(limit, name="p"), {"p": {"limit": {"n": 2**63}}}
+    assert pipeline.parameters().validate(doc).errors == (
+        "p/limit: param 'n': Value error, doesn't fit in int64 (got 9223372036854775808)",)
+    with pytest.raises(ParamsError, match="doesn't fit in int64"):
+        pipeline.compile(engine).run({"x": 1}, params=doc)
+    assert pipeline.compile(engine).run({"x": 1}, params={"p": {"limit": {"n": 2**63 - 1}}})["limit"] == 2**63 - 1
+
+
+def _amount_node(policy):
+    from decikit.types import Decimal
+
+    def fee(x: float, amount: Decimal[18, 2] = param(Decimal("1.00", 2), on_invalid=policy)) -> float:
+        return x
+
+    return node_for("fee", fee)
+
+
+def test_a_decimal_param_beyond_int64_is_invalid_and_on_invalid_applies():
+    big = {"fee": {"amount": "123456789012345678.5"}}
+    error = validate_node(_amount_node("error"), big)
+    assert error.errors == ("fee: param 'amount': Value error, doesn't fit a Decimal's int64 at scale 2 "
+                            "(got '123456789012345678.5')",)
+    with pytest.raises(ParamsError):
+        error.check()
+    assert validate_node(_amount_node("default"), big).bundle.amount == 100

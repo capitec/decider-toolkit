@@ -72,6 +72,15 @@ def test_a_weight_of_two_counts_a_row_twice():
                        bin_table(feature, target, [5]), check_dtypes=False)
 
 
+def test_counts_aggregated_by_value_and_target_give_the_row_level_table():
+    rows = pl.DataFrame({"x": [i % 6 for i in range(600)], "bad": [int(i % 7 < i % 6) for i in range(600)]})
+    counted = rows.group_by("x", "bad").len("w")
+    bins = {"x": Bins.from_cuts([0, 1, 2, 3, 4])}
+
+    assert_frame_equal(bin_table(counted, target="bad", bins=bins, weight="w"),
+                       bin_table(rows, target="bad", bins=bins), check_dtypes=False)
+
+
 def test_pandas_gives_pandas():
     table = bin_table(DATA["age"].to_pandas(), DATA["default"].to_pandas(), [29, 38, 48])
 

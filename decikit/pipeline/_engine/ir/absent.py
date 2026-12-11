@@ -13,9 +13,18 @@ from decikit.pipeline._engine.types import annotation_cache
 @annotation_cache
 def has_optional_key(annotation: Any) -> bool:
     """Whether `annotation` is, or holds, a TypedDict with a `NotRequired` key."""
-    if te.is_typeddict(annotation):
-        return bool(annotation.__optional_keys__) or any(has_optional_key(h) for h in te.get_type_hints(annotation).values())
-    return any(has_optional_key(a) for a in get_args(annotation))
+    # A TypedDict that holds itself is looked at once.
+    seen, todo = set(), [annotation]
+    while todo:
+        a = todo.pop()
+        if not te.is_typeddict(a):
+            todo += get_args(a)
+        elif a.__optional_keys__:
+            return True
+        elif a not in seen:
+            seen.add(a)
+            todo += te.get_type_hints(a).values()
+    return False
 
 
 @lru_cache(maxsize=256)

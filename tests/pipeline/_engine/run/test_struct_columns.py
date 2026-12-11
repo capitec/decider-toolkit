@@ -1,8 +1,10 @@
 """`Struct[Item]`: a struct column as one record per row, read in a kernel."""
 from __future__ import annotations
 
+import datetime as dt
 import gc
-from typing import TypedDict
+from decimal import Decimal as D
+from typing import Literal, TypedDict
 
 import numpy as np
 import polars as pl
@@ -11,7 +13,7 @@ import pytest
 from decikit.pipeline._engine.run import Engine, FusedEngine
 from decikit.pipeline.steps import branch, flow, frame_step, step
 from decikit.pipeline._engine.params import missing_as
-from decikit.types import Struct
+from decikit.types import Currency, Struct, Text
 from decikit.exceptions import FallbackWarning, MissingInputError, WiringError
 from decikit.lab.testing import assert_equivalent
 
@@ -92,6 +94,52 @@ def test_float_int_and_bool_fields_all_read():
                       schema={"applicant": pl.Struct({"income": pl.Float64, "age": pl.Int64,
                                                       "flagged": pl.Boolean})})
     assert assert_equivalent(flow(score_it, name="p"), df)["score_it"].to_list() == [4.0, 7.0]
+
+
+def mixed_score(applicant: Struct[Mixed]) -> float:
+    return applicant["income"] + applicant["age"] + (1.0 if applicant["flagged"] else 0.0)
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("field, text", [("income", "1200"), ("age", "2"), ("flagged", "False")])
+def test_text_in_a_number_field_of_a_record_is_refused(mode, field, text):
+    exe = Engine.resolve(mode)().bind(flow(mixed_score, name="p"))
+    with pytest.raises(TypeError, match=f"'applicant.{field}'"):
+        exe.run({"applicant": {"income": 1.0, "age": 2, "flagged": True, field: text}})
+
+
+class Account(TypedDict):
+    tier: Literal["gold", "silver"]
+    code: Text
+    name: str
+    opened: dt.date
+    limit: Currency
+    closed: int | None
+    rate: float
+    years: int
+
+
+def account_score(acct: Struct[Account]) -> float:
+    return acct["rate"] * acct["years"] + (1.0 if acct["tier"] == "gold" else 0.0)
+
+
+ACCOUNT = {"tier": "gold", "code": "AB", "name": "x", "opened": dt.date(2020, 1, 2), "limit": D("10.50"),
+           "closed": None, "rate": 1.5, "years": 2}
+
+
+@pytest.mark.filterwarnings("ignore::decikit.exceptions.FallbackWarning")
+@pytest.mark.parametrize("engine", (*MODES, "polars"))
+@pytest.mark.parametrize("shape", ("record", "frame"))
+def test_fields_that_are_not_numbers_read_beside_number_fields(engine, shape):
+    rec = {"acct": ACCOUNT}
+    out = flow(account_score, name="p").compile(engine).run(rec if shape == "record" else pl.DataFrame([rec]))
+    assert (out if shape == "record" else out.row(0, named=True))["account_score"] == 4.0
+
+
+def test_text_in_a_number_field_beside_text_fields_is_refused_on_interpreted():
+    exe = Engine.resolve("interpreted")().bind(flow(account_score, name="p"))
+    with pytest.raises(TypeError, match="'acct.rate'"):
+        exe.run({"acct": {**ACCOUNT, "rate": "1.5"}})
 
 
 def test_two_steps_must_declare_the_same_fields_of_one_column():

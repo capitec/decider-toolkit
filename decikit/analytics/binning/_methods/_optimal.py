@@ -65,7 +65,10 @@ class OptimalBinning:
     -----
     The candidate cuts are the quantiles of 20 equal-frequency pre-bins. A
     categorical feature is binned by ordering its levels by bad rate and solving on
-    that order, so each bin is a group of levels with similar bad rates.
+    that order, so each bin is a group of levels with similar bad rates. Rows whose
+    target is missing are left out, as in ``bin_table``. A weight is a count: the
+    size, bad and good limits compare sums of weights, so a row of weight 2 counts as
+    two rows.
 
     Changed from Credit Crate: was ``CPBinningConfig``. Field names follow
     optbinning. ``show_logs``, ``user_splits_fixed`` (use ``ManualBinning``) and the
@@ -108,8 +111,11 @@ class OptimalBinning:
         if target is None:
             raise ValueError("OptimalBinning fits bins against the target; pass target=")
         w = pl.Series("w", np.ones(len(levels))) if weight is None else weight.alias("w")
-        rates = (pl.DataFrame({"level": levels, "target": target, "w": w})
-                 .group_by("level").agg(rate=(pl.col("target") * pl.col("w")).sum() / pl.col("w").sum())
+        labelled = (pl.col("target") == 0) | (pl.col("target") == 1)
+        rates = (pl.DataFrame({"level": levels, "target": target.cast(pl.Float64), "w": w})
+                 .group_by("level")
+                 .agg(rate=((pl.col("target") * pl.col("w")).filter(labelled).sum()
+                            / pl.col("w").filter(labelled).sum()).fill_nan(0.0))
                  .sort("rate", "level"))
         order = rates["level"].to_list()
         rank = {level: i for i, level in enumerate(order)}

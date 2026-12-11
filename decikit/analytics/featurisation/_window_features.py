@@ -3,6 +3,7 @@ from collections.abc import Sequence
 import polars as pl
 
 from decikit._utils.function_dispatch import decikit_function
+from decikit.analytics._dates import in_months, offset_by
 from decikit.analytics.featurisation._ratio import Ratio
 from decikit.analytics.featurisation._window_feature import WindowFeature
 from decikit.types.data_frame import PandasDataFrame, PolarsDataFrame, PolarsLazyFrame
@@ -67,7 +68,9 @@ def window_features(
 
     Notes
     -----
-    Windows in months follow calendar months. A value is null unless the account's own
+    Windows in months (``mo``, ``q`` or ``y``) follow calendar months, and from a month-end date the window starts
+    at a month-end: ``"1mo"`` on 30 April is ``(31 March, 30 April]``, so month-end data
+    holds one row per month. A value is null unless the account's own
     history covers the whole window, that is ``t - window`` is not before the account's
     first observation date; a feature without a window uses all history up to ``t`` and
     is always covered. Periods are observation rows, which are months on month-end data.
@@ -170,9 +173,12 @@ def _column(feature: WindowFeature | Ratio, observation_date: str, account: str 
 def _window(feature: WindowFeature, observation_date: str, account: str | None) -> pl.Expr:
     """The operation over `(t - window, t]`, null where the account's history does not cover the window."""
     date = pl.col(observation_date)
-    value = _OPERATIONS[feature.operation](pl.col(feature.feature)).rolling(
-        date, period=feature.window or ALL_HISTORY
-    )
+    operation = _OPERATIONS[feature.operation](pl.col(feature.feature))
+    value = operation.rolling(date, period=feature.window or ALL_HISTORY)
+    if feature.window is not None and in_months(feature.window):
+        # From a month-end, roll from the next day so the window starts at a month-end too.
+        shifted = operation.rolling(date.dt.offset_by("1d"), period=feature.window)
+        value = pl.when(date == date.dt.month_end()).then(shifted).otherwise(value)
     if account is None:
         first = date.min()
     else:
@@ -180,4 +186,4 @@ def _window(feature: WindowFeature, observation_date: str, account: str | None) 
         first = date.min().over(account)
     if feature.window is None:
         return value
-    return pl.when(date.dt.offset_by(f"-{feature.window}") >= first).then(value)
+    return pl.when(offset_by(date, f"-{feature.window}") >= first).then(value)

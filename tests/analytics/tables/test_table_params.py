@@ -73,6 +73,7 @@ def test_editing_inline_rows_rebuilds_the_node_but_never_recompiles(mode):
     ([{**THREE[0], "surplus": 1}], "does not declare"),
     ([{k: v for k, v in THREE[0].items() if k != "pts"}], "lack the declared column"),
     ([THREE[0], THREE[2]], "ranges are not contiguous"),
+    ([{**THREE[0], "pts": 2.7}], "row 0, column 'pts' holds 2.7, which is not a Int64"),
 ])
 def test_rows_that_break_the_declared_columns_are_invalid_params(data, message):
     with pytest.raises(ParamsError, match=message):

@@ -3,8 +3,9 @@ import polars as pl
 import pytest
 
 from decikit.pipeline.steps import branch, flow, loop, step
+from decikit.pipeline import missing_as
 from decikit.pipeline._engine.params import param
-from decikit.pipeline._engine import FusedEngine
+from decikit.pipeline._engine import FusedEngine, to_ir
 from decikit.exceptions import WiringError
 from decikit.lab.testing import assert_equivalent
 
@@ -198,3 +199,58 @@ def test_a_null_carry_never_iterated_stays_null_in_every_mode():
     with pytest.raises(ValueError, match="best_offer"):
         search.run(frame)
     assert assert_equivalent(guarded, frame)["best_offer"].to_list() == [90.0, None]
+
+
+@pytest.mark.parametrize("engine", ["interpreted", "stepped", "fused"])
+def test_a_loop_leaves_the_nulls_of_the_value_it_started_from_alone(engine):
+    @step(output="balance")
+    def start(x: float) -> float | None:
+        return None if x < 0 else x
+
+    def small(balance: float | None) -> bool:
+        return balance is None or balance < 5.0
+
+    @step(output="balance")
+    def grow(balance: float = missing_as(1.0)) -> float:
+        return balance * 2
+
+    grown = loop(small, grow, carries=["balance"], max_iterations=10, name="g")
+    exe = flow(start, grown, name="p").emit("balance@p/start").compile(engine)
+    out = exe.run(pl.DataFrame({"x": [-1.0, 3.0]}))
+    assert out["balance@p/start"].to_list() == [None, 3.0]
+    assert out["balance"].to_list() == [8.0, 6.0]
+    assert exe.run({"x": -1.0})["balance@p/start"] is None
+
+
+# --- relabel ------------------------------------------------------------------------------
+
+
+def unpaid(balance: float) -> bool:
+    return balance > 0.0
+
+
+@step(output="balance")
+def pay(balance: float) -> float:
+    return balance - 40.5
+
+
+@step(output="months")
+def tick(months: int) -> int:
+    return months + 1
+
+
+repay = loop(unpaid, flow(pay, tick, name="month"), carries=["balance", "months"], max_iterations=50, name="repay")
+
+
+@pytest.mark.parametrize("reads, writes, column, out", [
+    ({}, {"balance": "closing"}, "balance", "closing"),
+    ({"balance": "opening"}, {}, "opening", "balance"),
+    ({"balance": "opening"}, {"balance": "closing"}, "opening", "closing"),
+])
+def test_a_relabelled_carry_starts_from_its_read_name_and_leaves_under_its_written_name(reads, writes, column, out):
+    renamed = repay.relabel(reads=reads, writes=writes)
+    # An int column: the start is read at the carry's type, as without the relabel.
+    got = assert_equivalent(renamed, pl.DataFrame({column: [100, 0], "months": [0, 0]}))
+    assert got[out].to_list() == [-21.5, 0.0]
+    assert got["months"].to_list() == [3, 0]
+    assert to_ir(renamed).interface() == ({column, "months"}, {out, "months"})

@@ -79,11 +79,12 @@ class _CPBinning:
         self.cfg = method
 
     def fit(self, x: np.ndarray, y: np.ndarray, w: np.ndarray | None, n_pre_bins: int) -> list[float]:
-        x = np.asarray(x, dtype=float)
-        y = np.asarray(y)
+        y = np.asarray(y, dtype=float)
+        labelled = (y == 0) | (y == 1)
+        x, y = np.asarray(x, dtype=float)[labelled], y[labelled]
         if len(x) == 0 or len(np.unique(y)) < 2:
             return []
-        weights = np.ones(len(x)) if w is None else np.asarray(w, dtype=float)
+        weights = np.ones(len(x)) if w is None else np.asarray(w, dtype=float)[labelled]
 
         # Pre-bin edges are unweighted quantiles of x, even when weights are given.
         split_points = np.unique(np.quantile(x, np.linspace(0, 1, n_pre_bins + 1)[1:-1]))
@@ -138,7 +139,7 @@ class _CPBinning:
         n_bins = sum(x[i, i] for i in range(n))
 
         if cfg.gamma:
-            reg = int(np.ceil(_M * cfg.gamma / total_records))
+            reg = int(np.ceil(_M * cfg.gamma / max(total_records, 1)))
             pmax = model.NewIntVar(0, total_records, "pmax")
             pmin = model.NewIntVar(0, total_records, "pmin")
             model.Maximize(iv_expr - reg * (pmax - pmin))

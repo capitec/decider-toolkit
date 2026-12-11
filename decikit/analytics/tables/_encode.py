@@ -23,6 +23,7 @@ from decikit.analytics.tables.schema import (
     groups,
     leaves,
 )
+from decikit.analytics.trees._encode import exact
 from decikit.analytics.trees._ops import GE, GT, LE, LT
 
 # Condition kinds, the columns of a program row, and the two ends of a program.
@@ -206,12 +207,20 @@ def typed(data: list[dict], types: dict[str, t.Any]) -> list[dict]:
     except Exception as e:  # polars raises several unrelated types for a value that doesn't fit
         raise ValueError(f"rows don't fit the declared columns: {_misfit(data, types) or e}; "
                          f"{expected(types)}") from None
-    # An Enum column turns a value outside its categories into a null rather than failing.
+    # An Enum column turns a value outside its categories into a null rather than failing; an int or Boolean one
+    # turns 2.7 into 2 and 2 into True.
+    kinds = {c: kind(d, c) for c, d in types.items()}
     for r, (raw, row) in enumerate(zip(data, cast)):
         for column, value in row.items():
             if value is None and raw.get(column) is not None:
                 raise ValueError(f"rows don't fit the declared columns: row {r}, column {column!r}: "
                                  f"{raw[column]!r} is not a {types[column]}; {expected(types)}")
+            if value is not None and kinds[column] in ("int", "bool"):
+                exact(raw[column], kinds[column], types[column], f"row {r}, column {column!r} holds")
+            elif value is not None and kinds[column] == "list[int]":
+                for v in raw[column]:
+                    if v is not None:
+                        exact(v, "int", types[column].inner, f"row {r}, column {column!r} holds")
     return cast
 
 
@@ -234,7 +243,7 @@ def check_int_rows(expression: t.Any, kinds: dict[str, str], data: list[dict]) -
                    else [leaf.value_column] if isinstance(leaf, EqExpression) else [leaf.values_column])
         for r, row in enumerate(data):
             for column in filter(None, columns):
-                for v in row[column] if isinstance(leaf, InExpression) and row[column] else [row[column]]:
+                for v in (row[column] or []) if isinstance(leaf, InExpression) else [row[column]]:
                     if v is not None and not -(2**63) <= v < 2**63:
                         raise ValueError(f"row {r}, column {column!r}: {v} does not fit int64, which the int "
                                          f"variable {leaf.variable!r} is compared as")

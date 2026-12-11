@@ -185,6 +185,12 @@ def test_expression_nested_past_the_cap_is_a_clean_error_not_a_recursion_error()
         expr.parse("-" * 500 + "x")
 
 
+@pytest.mark.parametrize("source", ["x" + " ** x" * 5000, "-" * 20000 + "x"], ids=["power_chain", "minus_run"])
+def test_an_expression_too_deep_for_pythons_parser_is_an_expr_error(source):
+    with pytest.raises(expr.ExprError, match="nests more than"):
+        expr.parse(source)
+
+
 def test_a_very_long_expression_reports_every_one_of_its_names():
     names = [f"n{i}" for i in range(150)]
     source = " + ".join(names)

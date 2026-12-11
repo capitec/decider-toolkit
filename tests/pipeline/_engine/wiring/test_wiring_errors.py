@@ -3,10 +3,11 @@ from __future__ import annotations
 
 import inspect
 import warnings
+from typing import TypedDict
 
 import pytest
 
-from decikit.pipeline.steps import dag, flow, step
+from decikit.pipeline.steps import dag, each, flow, step
 from decikit.pipeline._engine.params import param
 from decikit.pipeline._engine.wiring import resolve
 
@@ -112,6 +113,22 @@ def test_an_input_read_with_two_types_is_an_error_naming_both_readers():
 
     with pytest.raises(ValueError, match=r"as_float reads input column 'dependants' as float, but as_int reads it as int"):
         resolve(flow(as_float, as_int))
+
+
+class Parcel(TypedDict):
+    weight: float
+
+
+def test_two_list_types_of_one_input_column_are_named_in_full():
+    def heavy(weight: float) -> bool:
+        return weight > 20.0
+
+    def count(items: list[Parcel]) -> int:
+        return len(items)
+
+    with pytest.raises(ValueError, match=r"p/flagged reads input column 'items' as list\[dict\], but p/count reads it "
+                                         r"as list\[Parcel\]"):
+        resolve(flow(each("items", flow(heavy, name="item"), name="flagged", output="flagged"), count, name="p"))
 
 
 def test_an_input_read_with_one_type_and_its_optional_form_is_fine():

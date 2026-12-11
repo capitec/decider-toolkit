@@ -47,6 +47,9 @@ Impact: a served tree with many nullable features pays a compile per new pattern
 **int64 arithmetic wraps silently.** Kernels do not saturate, and interpreted mode raises `OverflowError` where fused wraps. A float turned into an int inside a step (`int(x)`, `round(x)`, `math.floor/ceil/trunc`) raises `ValueError` for NaN and `OverflowError` for inf or a value beyond int64 in a kernel, where interpreted mode returns a big int for the latter.
 Workaround: `Decimal` / `Currency` for money, and the `int64_overflow` check (DCD101).
 
+**An int past 2^53 meets a float as a float64 in a kernel.** Comparing an int with a float, `int / int` and `round(n, -k)` turn the int into a float64 first, so beyond 2^53 (about 9.0e15) a kernel answers on the rounded value: `2**53 + 1 > 9007199254740992.0` is False, `(2**53 + 1) / 3` is `3002399751580330.5` and `round(2**62, -1)` is `2**62`. Interpreted mode compares exactly and rounds once: True, `3002399751580331.0` and `4611686018427387900`.
+Workaround: compare such ints with ints, and divide them with `//` and `%`, which are exact in every mode.
+
 **`decimal.round` is approximate in two corners.** It is one ulp off on rare halfway cases just past 2^53, and approximate beyond 22 digits (`ops/decimal.py`).
 Impact: only matters for very large or very precise values.
 
@@ -56,10 +59,13 @@ Workaround: write a variable exponent if bit-equality with CPython matters.
 **`n ** k` with int `n` and `k` is an exact int64 power in a kernel, so two Python results are errors there.** A kernel types the result once, so a negative `k` raises `ValueError` (CPython gives a float) and a result beyond int64 raises `OverflowError` (CPython gives a big int); `0 ** negative` raises `ZeroDivisionError` as in Python. The same holds for a literal or a variable `k` (`types/_operators.py`); interpreted runs keep Python's results.
 Workaround: `float(n) ** k` where a float result is wanted.
 
+**Float math that Python refuses gives nan or inf in a kernel.** `math.log(0.0)` is `-inf`, `math.sqrt(-1.0)` and `(-4.0) ** 0.5` are `nan`, and `math.exp(1000.0)`, `1e200 ** 2.0` and `0.0 ** -2` are `inf` on the stepped, fused and polars engines, where interpreted mode raises `ValueError`, `OverflowError` or `ZeroDivisionError` (or fails storing a complex). The other `math` functions numba compiles (`log10`, `acos`, `math.pow`, ...) behave the same way; `x / 0.0` raises in every mode. A nan compares false against every threshold, so a rule after it takes its `else` arm.
+Workaround: guard the domain in the step (`math.log(x) if x > 0 else floor`), and run edge records on a compiled engine as well as interpreted.
+
 **Decimal does not mix with floats freely.** `float / Decimal` and `Decimal ± float` are errors in Python and kernels; a float may multiply or divide a decimal.
 Workaround: `float(d)` for ratios; see the [types guide](../guides/types-and-money.md).
 
-**A float read as an `int` must be whole.** `7.0` is accepted; `7.5`, NaN and inf raise `NotIntegralError` naming the input or step, for an `int` step input, an `int` tree feature, and an `-> int` output, in frames, records and every mode. A step that reads a float another step wrote as `int` receives the float unchanged (only an `int` output is checked), and `-2**63` still reads as null in a tree.
+**A float read as an `int` must be whole.** `7.0` is accepted; `7.5`, NaN and inf raise `NotIntegralError` naming the input or step, for an `int` step input, an `int` field of a `Struct[...]` or `Columnar[...]` input, an `int` tree feature, and an `-> int` output, in frames, records and every mode. A step that reads a float another step wrote as `int` receives the float unchanged (only an `int` output is checked), and `-2**63` still reads as null in a tree.
 Workaround: round in a step (`int(x)`, `round(x)`), or declare the column `float` (the tree `feature_types` entry `float`).
 
 ## Steps and flows
@@ -70,10 +76,13 @@ Workaround: return floats for float fields, and keep values inside int64.
 **A `Currency` or `Decimal` output inside `each` is a float in a frame.** `run(record)` returns the `Currency` the body built; a frame's gathered list holds it as `Float64`, and the polars engine refuses an `each` with a `Decimal` or `Currency` item field or body output.
 Workaround: run such a pipeline on the numba engines, and read money from records, or keep it outside the `each`.
 
+**A typed reader of the list column an `each` keeps is refused.** `each(..., output=...)` leaves its input list in place, but the `each` reads that column as `list[dict]`, and every typed reader of an input column must declare the same type, so a `Columnar[Item]` or `list[Item]` reader of it raises `WiringError` (`p/flagged reads input column 'items' as list[dict], but p/count reads it as list[Item]`).
+Workaround: declare that reader `list[dict]`; it then runs in Python.
+
 **Frame-step `writes` dtypes are not verified or cast.** A declared dtype is kept when the step returns it, but a different dtype is accepted as-is (only missing columns and row-count changes raise).
 Impact: a wrong dtype surfaces later, at the reader; declare `writes={"col": pl.Float64}` and return exactly that.
 
-**An all-null output of a type polars cannot name comes back `Null`.** An all-null or empty output takes its declared dtype when the annotation names one: numbers, `str`, `bytes`, `date`, `datetime`, `time`, a `Literal` of strings, `list[T]` of those, `Struct[...]`, `Columnar[...]` and a `TypedDict` of numbers, text and bools. A bare `dict` or `list`, `list[dict]`, `dict[str, T]`, `Any`, `timedelta`, a `Literal` of numbers and a `TypedDict` with a field outside those take their dtype from the values (`declared_dtype` and `annotated_dtype` in `_engine/run/state.py`). So does an `each`'s gathered list whose item or body output has no declared type, or whose items hold a field the declaration lacks. The polars engine types the others from the declaration, so it differs from the numba engines there only, and `assert_equivalent` accepts that.
+**An all-null output of a type polars cannot name comes back `Null`.** An all-null or empty output takes its declared dtype when the annotation names one: numbers, `str`, `bytes`, `date`, `datetime`, `time`, a `Literal` of strings, `list[T]` of those, `Struct[...]`, `Columnar[...]`, a `TypedDict` of numbers, text and bools, and a `Decimal` or `Currency` (`Decimal(38, scale)`). A bare `dict` or `list`, `list[dict]`, `dict[str, T]`, `Any`, `timedelta`, a `Literal` of numbers and a `TypedDict` with a field outside those take their dtype from the values (`declared_dtype` and `annotated_dtype` in `_engine/run/state.py`). So does an `each`'s gathered list whose item or body output has no declared type, or whose items hold a field the declaration lacks. The polars engine types the others from the declaration, so it differs from the numba engines there only, and `assert_equivalent` accepts that.
 Impact: such a column's dtype depends on the data; declare a typed shape where a consumer needs a fixed schema.
 
 **An output with no return annotation, or `-> Any`, is stored differently by a kernel.** A step numba compiles writes it into a float64 column with no null mask (`numpy_dtype` reads an unknown annotation as float), while the interpreted engine, and a step running in Python, keep the value as it is. A step returning an int gives `Int64` and `3` from `run(record)` on the interpreted engine, but `Float64` and `3.0` on the stepped and fused engines; one returning `None` on some rows gives a null on the interpreted engine and raises `TypeError: expected int64, got None` (`float64` for a float) on the other two.
@@ -147,6 +156,14 @@ Impact: in a pipeline with a frame step, a record's offsets are already turned i
 Workaround: convert in the first step (`ts.astimezone(...)`) to one zone, or read the timestamp in a row step.
 
 **Zone-aware and naive timestamps cannot share a column.** A request input that mixes them, between the rows of a batch or inside one record's list or struct, is refused (a 400), and so is a batch whose `datetime` output (top level or nested) mixes them at one place (an `EngineError`), because a polars column has one zone or none. A declared `list[datetime]` output (or another declared list holding a `datetime`) is built with polars' naive type, so its aware values come back as naive UTC times (`10:00+02:00` as `08:00`, no offset) when they share one named zone, as from a typed `Datetime(tz)` input, and always in a frame-step pipeline; offsets from a request in a row-step pipeline are kept.
+
+## Analytics
+
+**An Information Value can be slightly negative.** `bin_table` multiplies each bin's smoothed WOE (0.5 added to every count) by the unsmoothed share difference, as Credit Crate's `iv_table` does, so when a class total is small the two can disagree in sign: 1,000 goods and 10 bads split 120/880 and 1/9 give an `iv` of -0.0029 where the unsmoothed formula gives +0.0041.
+Impact: only a feature with almost no information is affected; it ranks below 0 in `feature_scores` and fails any `min_iv`. Using one set of shares in both factors would change every IV from Credit Crate's numbers.
+
+**A weight is a row count.** A row of weight 2 counts as two rows in `bin_table`, `fit_bins`, `iv`, `feature_scores`, `select_by_iv`, `roc_auc` and `gini`, and in `OptimalBinning`'s size and event limits, so data aggregated to counts (`group_by("x", "y").len("w")`, then `weight="w"`) gives the row-level WOE and IV. The WOE and IV smoothing adds half a row (0.5 of weight) to the goods and the bads of every bin and of the totals, so weights summing to a small total count as little data and are smoothed hard: weights of 1/1000 on 1,000 rows turn a WOE of [-0.71, +1.42] into [-0.41, -0.05].
+Impact: a caller with relative or sampling weights (normalised to sum to 1, or 1/1000) should scale them so a typical row weighs about 1, e.g. `w / w.mean()`. `QuantileBinning`'s cuts depend only on the weights' ratios.
 
 ## Tree editor dataset stores
 

@@ -61,6 +61,11 @@ def test_category_groups_make_one_bin_each():
     assert bins.feature == "tier"
 
 
+def test_the_null_bin_gives_way_to_a_label_already_called_missing():
+    assert Bins.from_cuts([0], special_values=["missing"]).labels[2:] == ("missing", "missing (null)")
+    assert Bins.from_categories(["missing", "gold"]).labels == ("missing", "gold", "missing (null)")
+
+
 def test_a_level_in_two_groups_is_refused():
     with pytest.raises(ValueError, match="more than one bin"):
         Bins.from_categories(["gold", ["gold", "silver"]])

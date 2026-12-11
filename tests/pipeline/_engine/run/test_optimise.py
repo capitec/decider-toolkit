@@ -7,7 +7,7 @@ import polars as pl
 import pytest
 
 from decikit.pipeline._engine.run import FusedEngine
-from decikit.pipeline.steps import flow, optimise, step
+from decikit.pipeline.steps import branch, each, flow, optimise, step
 from decikit.pipeline._engine.params import param
 from decikit.types import Columnar, Struct
 from decikit.exceptions import WiringError
@@ -230,3 +230,45 @@ def test_a_nan_score_never_wins_and_is_counted_as_disqualified(with_record):
         {"best_index": 3, "best_score": 3.0, "evaluated": 2, "disqualified": 1}]
     if with_record:
         assert out["record"].to_list() == [{"total": 3.0, "weight": 0.0}]
+
+
+@step(output="count")
+def terms(n: int) -> int:
+    return n
+
+
+@step(output="score")
+def closeness(index: int, w: float) -> float:
+    return -abs(index - w)
+
+
+def eligible(flag: bool) -> bool:
+    return flag
+
+
+def test_optimise_runs_inside_a_branch_arm_and_an_each_item_as_at_the_top():
+    best = optimise(terms, flow(closeness, name="evaluate"), max_candidates=8, name="best")
+    frame = pl.DataFrame({"n": [5, 2], "w": [3.2, 9.0], "flag": [True, False]})
+    top = assert_equivalent(flow(best, name="o"), frame)
+    assert top.columns == ["n", "w", "flag", "best_index", "best_score", "evaluated", "disqualified"]
+    arm = assert_equivalent(flow(branch(eligible, best, modifies=["best_index"], name="b"), name="o"), frame)
+    assert arm["best_index"].to_list() == [3, None]
+    items = pl.DataFrame({"items": [[{"n": 5, "w": 3.2}, {"n": 2, "w": 9.0}]]},
+                         schema={"items": pl.List(pl.Struct({"n": pl.Int64, "w": pl.Float64}))})
+    out = assert_equivalent(flow(each("items", flow(best, name="item"), name="items"), name="o"), items)
+    assert [item["best_index"] for item in out["items"][0]] == [3, 2]
+
+
+@pytest.mark.filterwarnings("ignore::decikit.exceptions.FallbackWarning")  # a dict-returning record step runs in Python
+def test_a_dict_returning_record_step_gives_none_where_nothing_survives():
+    @step(output="score")
+    def _gap(index: int, w: float) -> float:
+        return w - index
+
+    @step(output="record")
+    def _offer(index: int, w: float) -> Struct[Offer]:
+        return {"total": float(index), "weight": w}
+
+    p = flow(optimise(terms, flow(_gap, _offer, name="e"), max_candidates=8, name="best", record=Offer), name="o")
+    out = assert_equivalent(p, pl.DataFrame({"n": [2, 0, 1], "w": [1.0, 2.0, 3.0]}))
+    assert out["record"].to_list() == [{"total": 1.0, "weight": 1.0}, None, {"total": 1.0, "weight": 3.0}]

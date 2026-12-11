@@ -116,11 +116,15 @@ def test_equal_weights_match_unweighted(data):
     assert _cuts(data, w=np.full(len(data[0]), 2.0), max_n_bins=5) == base
 
 
+def test_weights_with_a_small_total_fit(data):
+    assert len(_cuts(data, w=np.full(len(data[0]), 1 / len(data[0])), max_n_bins=5)) >= 1
+
+
 def test_weights_scale_size_constraints(data):
-    w = np.full(len(data[0]), 2.0)
-    cuts = _cuts(data, w=w, min_bin_size=600)
+    cuts = _cuts(data, w=np.full(len(data[0]), 2.0), min_bin_size=1200)
     n, _, _ = _stats(data, cuts)
-    assert 2 * n.min() >= 600
+    assert len(cuts) >= 1
+    assert 2 * n.min() >= 1200
 
 
 def test_pure_pre_bins_are_merged_without_losing_records():

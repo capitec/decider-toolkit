@@ -136,15 +136,17 @@ def _describe(data: pl.LazyFrame, name: str, values: Sequence[float]) -> pl.Lazy
     missing = column.is_null() | column.is_nan()
     is_special = column.is_in(pl.Series(list(values), dtype=pl.Float64).implode()) if values else pl.lit(False)
     kept = column.filter(~missing & ~is_special)
-    top = kept.mode().min()
+    # Counted on the column's own values: a cast merges distinct integers beyond 2**53.
+    exact = pl.col(name).filter(~missing & ~is_special)
+    top = exact.mode().min()
     count = kept.len()
-    top_count = (kept == top).sum()
+    top_count = (exact == top).sum()
     expressions = [
         pl.lit(name).alias("feature"),
         count.cast(pl.Int64).alias("count"),
         missing.sum().cast(pl.Int64).alias("missing_count"),
         pl.when(pl.len() > 0).then(missing.sum() / pl.len()).alias("missing_share"),
-        kept.n_unique().cast(pl.Int64).alias("n_unique"),
+        exact.n_unique().cast(pl.Int64).alias("n_unique"),
         kept.mean().alias("mean"),
         kept.std().alias("std"),
         kept.min().alias("min"),
@@ -156,7 +158,7 @@ def _describe(data: pl.LazyFrame, name: str, values: Sequence[float]) -> pl.Lazy
         kept.max().alias("max"),
         (kept == 0).sum().cast(pl.Int64).alias("zero_count"),
         (kept < 0).sum().cast(pl.Int64).alias("negative_count"),
-        top.alias("top_1"),
+        top.cast(pl.Float64).alias("top_1"),
         top_count.cast(pl.Int64).alias("top_1_count"),
         pl.when(count > 0).then(top_count / count).alias("top_1_share"),
         *(

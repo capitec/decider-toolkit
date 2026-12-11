@@ -31,7 +31,7 @@ from decikit.pipeline._engine.wiring.plan import Call, Plan, NodeVersion
 class Compiled(NamedTuple):
     plan: Plan | None
     units: dict[int, Unit]
-    reads: dict[int, tuple[tuple[Input, NodeVersion, str, np.dtype | None, Any, Any, bool], ...]]
+    reads: dict[int, tuple[tuple[Input, NodeVersion, str, np.dtype | None, Any, Any, bool, Any], ...]]
     strs: dict[int, tuple[str, ...]]
     fallbacks: dict[str, str]
     python: dict[int, str]
@@ -107,10 +107,10 @@ class SteppedRunner(InterpretedRunner):
                 and (names := tuple(d.name for d in c.node.params if d.annotation is str))}
         units = compile_plan(plan, fuse=self.fuse, python=python)
         fallbacks = self._report(u for u in units.values() if isinstance(u, Fallback))
+        reads = {id(unit): _external(unit) for unit in units.values()}
         for unit in units.values():
             if isinstance(unit, Kernel):
-                unit.on_split = partial(self._split, plan)
-        reads = {id(unit): _external(unit) for unit in units.values()}
+                unit.on_split = partial(self._split, plan, reads)
         return Compiled(plan, units, reads, strs, fallbacks, python, {}, {})
 
     def _report(self, units: Iterable[Fallback]) -> dict[str, str]:
@@ -132,9 +132,11 @@ class SteppedRunner(InterpretedRunner):
                     warnings.warn(message, FallbackWarning, stacklevel=6)
         return fallbacks
 
-    def _split(self, plan: Plan, units: tuple[Fallback, ...]) -> None:
+    def _split(self, plan: Plan, reads: dict, units: tuple[Fallback, ...]) -> None:
         # A kernel splitting at a launch after the build: reported like a build-time fallback, once.
         with self._lock:
+            # Every thread's split, the one its kernel keeps included, reads what a Python step reads.
+            reads.update((id(u), _external(u)) for u in units)
             now = self._compiled
             if now.plan is plan and units[0].calls[0].node.origin.path in now.fallbacks:
                 return   # another thread's launch split it first
@@ -152,6 +154,10 @@ class SteppedRunner(InterpretedRunner):
         self._run(unit, state, params, scope)
 
     def _run(self, unit: Unit, state: State, params: RunParams, scope: _Scope) -> None:
+        if isinstance(unit, Kernel) and unit.split:
+            for fallback in unit.split:
+                self._run(fallback, state, params, scope)
+            return
         rows = scope.rows
         n = scope.count(state.n)
         # A genuinely interpreted fallback runs Python code, which takes Python values: real strings,
@@ -167,7 +173,7 @@ class SteppedRunner(InterpretedRunner):
         values: dict[int, np.ndarray] = {}
         valid: dict[int, np.ndarray] = {}
         alive: list = []
-        for decl, v, path, want, kind, build, raw in compiled.reads[id(unit)]:
+        for decl, v, path, want, kind, build, raw, key in compiled.reads[id(unit)]:
             x, mask = state.read(v, rows)
             filled = False
             # `Text` and `Columnar[...]` are a contract about the value, not an optimisation, so
@@ -178,7 +184,7 @@ class SteppedRunner(InterpretedRunner):
                     # A boxed number (a `missing_as` fill, an input absent from the frame): just cast it.
                     if mask is not None:
                         x = np.where(mask, x, 0)
-                    x = x.astype(build)
+                    x = x.astype(build) if build is not None else _own_number(x, mask)
                 elif _fills(decl, mask, kind):
                     # The fill belongs in the strings: a span or a code cannot be filled afterwards,
                     # and the fill is this reader's, not the shared representation's.
@@ -197,7 +203,7 @@ class SteppedRunner(InterpretedRunner):
                     # A struct's records come back as dicts beside the fill, as a Python body takes them.
                     x = fill_missing(x, mask, stored_fill(decl)).astype(object if x.dtype.names else x.dtype, copy=False)
                 valid[v.id] = mask
-            values.setdefault(read_key(v, decl), x)
+            values.setdefault(key, x)
         try:
             trace = ctx.trace
             # In-kernel capture only at a plain top-level scope: a packed
@@ -208,9 +214,6 @@ class SteppedRunner(InterpretedRunner):
             top = scope.rows is None and scope.arm is None and scope.iteration is None
             captured = (unit.run(values, valid, bundles, n, trace, ctx.table)
                         if trace is not None and isinstance(unit, Kernel) and top else unit.run(values, valid, bundles, n))
-            if trace is not None and not captured:
-                for c in unit.calls:
-                    _emit_rows(Kind.STEP, c.node.origin, scope, n, step=c.id + 1)
         except Exception as e:
             paths = [c.node.origin.path for c in unit.calls]
             where = (f"step {paths[0]}" if len(paths) == 1 else
@@ -220,6 +223,12 @@ class SteppedRunner(InterpretedRunner):
                 raise NotIntegralError(f"in {where}: {e.message}") from None
             e.add_note(f"in {where}")
             raise
+        if captured is None and isinstance(unit, Kernel):
+            # Split at this launch, with nothing run: its steps run as Python steps instead.
+            return self._run(unit, state, params, scope)
+        if trace is not None and not captured:
+            for c in unit.calls:
+                _emit_rows(Kind.STEP, c.node.origin, scope, n, step=c.id + 1)
         for v, _ in unit.writes:
             state.write(v, values[v.id], rows, valid.get(v.id))
             scope.names[v.name] = v
@@ -240,7 +249,7 @@ class SteppedRunner(InterpretedRunner):
         return entry[0]
 
 
-def _external(unit: Unit) -> tuple[tuple[Input, NodeVersion, str, np.dtype | None, Any, Any, bool], ...]:
+def _external(unit: Unit) -> tuple[tuple[Input, NodeVersion, str, np.dtype | None, Any, Any, bool, Any], ...]:
     # What a unit reads from outside itself, with the null policy that applies, the dtype a number is
     # read as, and how an object array of it becomes what the kernel takes. Everything here is decided
     # once per plan: a single record has no time for annotation introspection per call.
@@ -256,7 +265,7 @@ def _external(unit: Unit) -> tuple[tuple[Input, NodeVersion, str, np.dtype | Non
     # `Text` objects; a compiled body reads the `(address, length)` pairs through span overloads.
     python = isinstance(unit, Fallback) and not isinstance(unit.fn, Dispatcher)
     return tuple((i, v, path, numpy_dtype(b) if is_typed(b := base_annotation(i.annotation)) else None,
-                  *_boxed(i, row, path, kernel, python), _declared(i.annotation, row)) for i, v, path in reads)
+                  *_boxed(i, row, path, kernel, python), _declared(i.annotation, row), read_key(v, i)) for i, v, path in reads)
 
 
 def _boxed(decl: Input, row: bool, path: str, kernel: bool = False,
@@ -277,7 +286,7 @@ def _boxed(decl: Input, row: bool, path: str, kernel: bool = False,
         return ("rows", schema), lambda values, source, alive: build_rows(values, schema, source, alive)
     annotation = base_annotation(decl.annotation)
     if annotation not in (str, bytes):
-        return None, numpy_dtype(annotation)
+        return None, None if annotation is Any else numpy_dtype(annotation)
     kind = representation_for(decl.annotation, row=row)
     if kind is Representation.RAW_BYTES:
         # The same key interpreted uses, so both share one built representation.
@@ -291,6 +300,15 @@ def _boxed(decl: Input, row: bool, path: str, kernel: bool = False,
     # A step reading semantic strings runs one compiled call per row, which takes the Python
     # values as they are: numba types them as its own unicode.
     return kind, lambda values, source, alive: values
+
+
+def _own_number(x: np.ndarray, mask: np.ndarray | None) -> np.ndarray:
+    # An untyped number is a float, so a record of any number type runs the one kernel, unless it is an int
+    # a float would round: that keeps its own type, as a frame column of it does. With a null it is a float.
+    values = x.tolist()
+    if mask is None and any(isinstance(v, (int, np.integer)) and not -2**53 <= v <= 2**53 for v in values):
+        return np.array(values)
+    return x.astype(np.float64)
 
 
 def _declared(annotation: Any, row: bool) -> bool:

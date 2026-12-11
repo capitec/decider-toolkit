@@ -135,7 +135,7 @@ Why the engine (IR, wiring, runners, kernels, compile cache, fallback, `run`'s r
 
 ## A branch or loop of plain scalar steps packs into one kernel
 
-- Fused mode emits a `Fork` (`if/else`, `switch`) or `Repeat` (counted loop) as LLVM blocks in the same intrinsic. Packs only if every call is scalar and compilable, none has a nullable output, merged or carried names share one numeric, bool or `Struct[Item]` dtype, and nothing inside but the merge or carry is an output; otherwise the same answers come from the unpacked path, also taken per launch on a guarded null or `ArmOutOfRange`.
+- Fused mode emits a `Fork` (`if/else`, `switch`) or `Repeat` (counted loop) as LLVM blocks in the same intrinsic. Packs only if every call is scalar and compilable, none has a nullable or `Columnar[...]` output, merged or carried names share one numeric, bool or `Struct[Item]` dtype, and nothing inside but the merge or carry is an output; otherwise the same answers come from the unpacked path, also taken per launch on a guarded null or `ArmOutOfRange`.
 - Why: the old opcode program with a float64 register per row ran a branch at 3.3M rows/s; emitted blocks run 41.6 to 44.3M (loop 0.64M against 6.33M).
 - See: [experiment](../experiments/decider-vs-decider2.md), `decikit/_engine/compile/packed.py`
 

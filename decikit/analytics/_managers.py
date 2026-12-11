@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 from decikit.pipeline._engine.ir.decls import Input, NullPolicy, Output, ParamDecl, nullable
 from decikit.pipeline.ir import CallNode
-from decikit.pipeline._engine.params import InputRef, ParamSpec
+from decikit.pipeline._engine.params import InputRef, MissingAs, ParamSpec
 from decikit.pipeline.steps._base import Bindable, DataclassStep
 
 if t.TYPE_CHECKING:
@@ -21,7 +21,8 @@ _SCALARS = (int, float, bool, str)
 class BoundFunction(DataclassStep, Bindable):
     """A per-record function with each argument wired: an input column, a param or a fixed value.
 
-    An argument left out reads the input column of its own name, or keeps its default.
+    An argument left out reads the input column of its own name, or keeps its default;
+    a `missing_as` default reads the column and fills its nulls.
 
     Examples
     --------
@@ -59,7 +60,9 @@ class BoundFunction(DataclassStep, Bindable):
         inputs, params, consts = [], [], []
         for p in sig.parameters.values():
             ann = t.Any if p.annotation is p.empty else p.annotation
-            v = given.get(p.name, InputRef(p.name) if p.default is p.empty else p.default)
+            d = p.default
+            v = given.get(p.name, InputRef(p.name) if d is p.empty else
+                          InputRef(p.name, d.fill) if isinstance(d, MissingAs) else d)
             if isinstance(v, InputRef):
                 policy = NullPolicy.MISSING_AS if v.fills else NullPolicy.OPTIONAL if nullable(ann) else NullPolicy.REQUIRED
                 inputs.append(Input(v.name, ann, policy, v.missing if v.fills else None, arg=p.name))

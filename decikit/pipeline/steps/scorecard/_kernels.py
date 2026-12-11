@@ -41,6 +41,14 @@ def score_bins_tuned(row, params, consts):
     return (_points(row[0], nb, vals, items, item_bin, on_nan),)
 
 
+def score_levels(row, params, consts):
+    # Text levels run in Python, row by row. A bool is the level a Boolean column casts to: "true" or "false".
+    x = row[0]
+    if isinstance(x, bool):
+        x = str(x).lower()
+    return (score_bins_tuned if params else score_bins)((x,), params, consts)
+
+
 def adjust(score, scale, offset):
     return score * scale + offset
 

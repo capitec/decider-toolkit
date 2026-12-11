@@ -79,7 +79,10 @@ runner never inspects annotations per call.
 `Sequence(node, children)` keeps the IR's shape. `Branch(node, condition, arms, merges)` holds one
 `Merge(version, prior, arms)` per `modifies` name: on each row, `version` takes the taken arm's `arms[k]`, or
 `prior` when that arm leaves the name alone (`arms[k] is None`). `prior` is `None` only when every arm writes the
-name, so a name every arm writes need not exist before the branch.
+name, so a name every arm writes need not exist before the branch. A name two or more arms emit (`.emit("name")` on
+the arm's own flow, as every scorecard does) gets a `Merge` too, after the `modifies` ones: each row takes its own
+arm's emitted version, and an arm that emits none gives `prior`, a version nothing writes, so null. That merged
+version is the output column; it is not in `chains` and not in sight after the branch.
 
 `Loop(node, condition, body, carries)` holds one `Carry(version, initial, last)` per carried name. `version` starts
 as `initial`, is what the condition and the body read on every iteration, is set from `last` at the end of each
@@ -129,13 +132,14 @@ For each node the walk does this:
   path. A frame step with unknown outputs clears the scope and becomes the barrier.
 - A `SequenceNode` walks its children in the same scope, then records its `emits` and `drops`.
 - A `BranchNode` runs the condition in a child scope, each arm in a child of that, then makes one merged version per
-  `modifies` name and puts only those back in the parent scope. The condition's output is for routing and is not
-  visible after the branch.
+  `modifies` name and puts only those back in the parent scope, then one per name its arms emit in different
+  versions. The condition's output is for routing and is not visible after the branch.
 - A `LoopNode` looks up each carry's initial version, makes the carried version, walks the condition and body in a
   child scope where the carry names point at the carried versions, and takes each carry's `last` version from what
   the body left. The carried version is moved to the end of its chain, after the body's versions.
 - A `ScatterGatherNode` reads its list column (as `list[dict]`), makes a synthetic version for each name the body
-  reads but never writes (the item's fields), walks the body in a child scope, and writes its output.
+  reads but never writes (the item's fields), walks the body in a child scope, and writes its output. An emit
+  inside the body adds no output column: what the body writes is gathered into each item anyway.
 
 After the walk, `finish` builds the outputs and checks the drops.
 
@@ -218,10 +222,13 @@ WiringError: kyc/a reads input column 'age' as int, but kyc/b reads it as
   in the step that needs the other type.
 ```
 
-The column's `Input` in `plan.inputs` comes from its first typed reader. An untyped reader (a frame step) that
-comes first is replaced by the next typed one, so it does not hide a later step's `date` annotation. A Decimal adds
+The column's `Input` in `plan.inputs` comes from its first typed reader, found before any version is made
+(`typed_inputs` in `plan.py`), so an untyped reader (a frame step, an argument with no annotation) that comes first
+neither hides a later step's `date` annotation nor reads the column at another type. A name some step writes, and an
+`each` body's reads, are not looked at there: a typed reader of those may read another value. A Decimal adds
 its scale: a reader and writer of one produced value must agree on Decimal-or-not and on the scale, or the reader
-would see the wrong digits.
+would see the wrong digits. A step argument with no type takes the Decimal type of what it reads (`as_read` in
+`plan.py`), so it gets the amount, not the stored int64.
 
 ## Scopes: branches and loops
 
@@ -250,9 +257,13 @@ WiringError: branch credit/by_employment: the arms disagree on the type of
   'limit': credit/by_employment/hi writes float,
   credit/by_employment/lo_int writes int
 WiringError: loop repay: carries 'balance', but the body never writes it
+WiringError: loop repay: the starting value and the body disagree on the type
+  of 'months': start writes int, repay/month/tick writes float
 ```
 
-Arms must agree on a modified name's type because one merged column holds rows from different arms.
+Arms must agree on a modified name's type because one merged column holds rows from different arms. A loop's
+starting value and body must agree on a carry's type for the same reason: the body's value is copied into the
+carried column, which takes the starting value's type.
 
 The loop carry works like this on the repayment loop from the [runners](runners.md) page:
 
@@ -314,7 +325,8 @@ barrier may write what the branch modifies, and `final` asks the barrier for it.
 - every value read after a barrier;
 - every emitted value.
 
-`emit("name")` adds the latest version of a name. `emit("name@path")` adds one version by its producer, the path
+`emit("name")` adds the latest version of a name, unless a branch inside already emits a later one (its arms'
+merged column), which it keeps: emitting a name twice outputs what emitting it once does. `emit("name@path")` adds one version by its producer, the path
 relative to the flow that declares the emit or absolute, as `step_map` and run reports use it; the column is named
 as written. `emit("name@*")` adds every version, each as `name@<relative path>`. Emitting an input column nothing
 reads makes it required.

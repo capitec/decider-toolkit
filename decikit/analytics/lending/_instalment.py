@@ -6,7 +6,7 @@ from decikit._utils.function_dispatch import decikit_function
 from decikit.pipeline import missing_as, param
 from decikit.types.data_frame import Expr, PandasSeries, PolarsSeries
 
-from ._columns import as_expr, on_pandas, on_polars
+from ._columns import as_expr, on_pandas, on_polars, round_exact
 
 
 # ----------------------------------------------------------------------------
@@ -124,19 +124,17 @@ def _instalment_expr(
     monthly_fee, insurance_rate, broken_period_days, capitalised_fee = (
         as_expr(e).fill_null(0.0) for e in (monthly_fee, insurance_rate, broken_period_days, capitalised_fee))
     periodic = ((1 + (annual_rate / 12 + insurance_rate)) ** 12) ** (1 / periods_per_year) - 1
-    periods = (term / 12 * periods_per_year).round(1)
+    periods = round_exact(term / 12 * periods_per_year, 1)
     fee = monthly_fee * 12 / periods_per_year
-    premium = (12 * principal * insurance_rate / periods_per_year).round(decimals)
+    premium = round_exact(12 * principal * insurance_rate / periods_per_year, decimals)
     pv = principal + principal * broken_period_days * annual_rate / 365 + capitalised_fee + premium
     grown = (1 + periodic) ** (periods - 1)
-    return (
+    level = (
         pl.when(periodic == 0)
         .then((pv + fee * (periods - 1)) / periods)
         .otherwise((pv * (grown * periodic) + fee * (grown - 1)) / ((1 + periodic) ** periods - 1))
-        .round(decimals)
-        .fill_null(math.nan)
-        .name.keep()
     )
+    return round_exact(level, decimals).fill_null(math.nan).name.keep()
 
 
 @instalment.register

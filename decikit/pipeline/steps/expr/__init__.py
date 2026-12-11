@@ -109,6 +109,9 @@ def _syntax_tree(source: str) -> ast.expr:
         return ast.parse(source, mode="eval").body
     except SyntaxError as e:
         raise ExprError(f"{source!r} is not a valid expression: {e.msg} (line {e.lineno}, column {e.offset or 0})") from e
+    except (MemoryError, RecursionError) as e:
+        # Python's parser gives up on deep nesting before `_check` can count it.
+        raise ExprError(f"expression nests more than {MAX_DEPTH} levels deep; split it into a step") from e
 
 
 def _reject(node: ast.AST, source: str, reason: str) -> ExprError:

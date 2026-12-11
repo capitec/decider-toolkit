@@ -1,11 +1,12 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import Any, Iterator, Union
+from dataclasses import dataclass, field, replace
+from typing import Any, Collection, Iterator, Union
 
-from decikit.pipeline._engine.ir.decls import Input
+from decikit.pipeline._engine.ir.decls import Input, base_annotation
 from decikit.pipeline._engine.codec import Codec, codec_for
-from decikit.pipeline._engine.ir.nodes import BranchNode, CallNode, LoopNode, SequenceNode, ScatterGatherNode
+from decikit.pipeline._engine.types import is_decimal
+from decikit.pipeline._engine.ir.nodes import BranchNode, CallNode, IRNode, LoopNode, SequenceNode, ScatterGatherNode
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -59,6 +60,34 @@ class Call:
                             for decls in (node.inputs, node.params, node.outputs))
 
 
+def as_read(node: CallNode, reads: tuple[NodeVersion, ...] | None) -> CallNode:
+    # A Decimal is stored as its int64, so a step argument with no type that reads one is declared as that
+    # Decimal: the step gets the amount, not 10**scale times it.
+    if node.kind != "scalar" or not reads:
+        return node
+    inputs = tuple(replace(i, annotation=v.annotation) if base_annotation(i.annotation) is Any
+                   and is_decimal(v.annotation) else i for i, v in zip(node.inputs, reads))
+    return node if inputs == node.inputs else replace(node, inputs=inputs)
+
+
+def typed_inputs(ir: IRNode, written: Collection[str]) -> dict[str, Input]:
+    # Each input column's first typed reader, in written order: the column has its type, so an untyped reader
+    # before it reads that type too. A name some step writes is left out (a typed reader may read that value),
+    # and so is an `each` body, which reads its item's fields.
+    found: dict[str, Input] = {}
+    pending = [ir]
+    while pending:
+        n = pending.pop(0)
+        if isinstance(n, CallNode):
+            for i in n.inputs or ():
+                if i.name not in written and base_annotation(i.annotation) not in (None, Any):
+                    found.setdefault(i.name, i)
+        else:
+            kids = n.children()
+            pending[:0] = kids[1:] if isinstance(n, ScatterGatherNode) else kids
+    return found
+
+
 @dataclass(frozen=True, slots=True, eq=False)
 class Sequence:
     """A `SequenceNode` whose children are resolved, in execution order."""
@@ -69,11 +98,12 @@ class Sequence:
 
 @dataclass(frozen=True, slots=True, eq=False)
 class Merge:
-    """How a branch combines one `modifies` name.
+    """How a branch combines one `modifies` name, or one name its arms emit in different versions.
 
     On each row, `version` takes the value of the taken arm's `arms[k]`, or
     `prior` when that arm leaves the name alone (`arms[k] is None`). `prior`
-    is `None` only when every arm writes the name.
+    is `None` only when every arm writes the name. For an emitted name it is
+    a version nothing writes (null), and neither it nor `version` is in `chains`.
     """
 
     version: NodeVersion
@@ -83,7 +113,7 @@ class Merge:
 
 @dataclass(frozen=True, slots=True, eq=False)
 class Branch:
-    """A `BranchNode` resolved: its condition, its arms and one `Merge` per `modifies` name."""
+    """A `BranchNode` resolved: its condition, its arms, one `Merge` per `modifies` name, then any emitted ones."""
 
     node: BranchNode
     condition: Call
@@ -169,7 +199,7 @@ class Plan:
     versions : tuple[NodeVersion, ...]
         every `NodeVersion`; `versions[i].id == i`.
     inputs : tuple[Input, ...]
-        the pipeline input columns, as declared by their first reader.
+        the pipeline input columns, as declared by their first typed reader.
         Their versions are the ones with `producer is None`.
     outputs : dict[str, NodeVersion]
         output column name -> version: input columns, values nothing

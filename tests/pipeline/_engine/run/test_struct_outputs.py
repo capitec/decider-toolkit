@@ -6,10 +6,10 @@ from typing import TypedDict
 import polars as pl
 import pytest
 
-from decikit.pipeline._engine.run import FusedEngine, InterpretedEngine, SteppedEngine
+from decikit.pipeline._engine.run import Engine, FusedEngine, InterpretedEngine, SteppedEngine
 from decikit.pipeline.steps import allow_fallback, branch, flow, loop, step
 from decikit.pipeline._engine.params import missing_as
-from decikit.exceptions import FallbackWarning
+from decikit.exceptions import FallbackWarning, MissingInputError
 from decikit.types import Columnar, Struct
 from decikit.lab.testing import assert_equivalent
 
@@ -356,3 +356,108 @@ def test_a_columnar_output_item_field_of_an_unsupported_type_stays_on_the_python
         out = exe.run(pl.DataFrame({"n": [2]}))
     assert out["items"].to_list() == [[{"label": "a"}, {"label": "a"}]]
     assert "must be float, int or bool" in exe.fallbacks()["p/tagged"]
+
+
+class IntFirst(TypedDict):
+    tier: int
+    limit: float
+
+
+def int_first(score: float) -> Struct[IntFirst]:
+    return {"tier": 1 if score > 600 else 2, "limit": score * 10.0}
+
+
+@pytest.mark.filterwarnings("ignore::decikit.exceptions.FallbackWarning")
+@pytest.mark.parametrize("mode", ["interpreted", "stepped", "fused", "polars"])
+def test_a_dict_returning_struct_whose_first_field_is_an_int_runs_in_python(mode):
+    exe = flow(int_first, name="p").compile(mode)
+    out = exe.run(pl.DataFrame({"score": [650.0, 500.0]}))
+    assert out["int_first"].to_list() == [{"tier": 1, "limit": 6500.0}, {"tier": 2, "limit": 5000.0}]
+    assert exe.run({"score": 650.0})["int_first"] == {"tier": 1, "limit": 6500.0}
+
+
+class Part(TypedDict):
+    amount: float
+
+
+@step(output="parts")
+def split_in_two(x: float) -> Columnar[Part]:
+    return [(x / 2,), (x / 2,)]
+
+
+@step(output="total")
+def sum_parts(parts: Columnar[Part]) -> float:
+    s = 0.0
+    for a in parts.amount:
+        s += a
+    return s
+
+
+@step(output="total")
+def keep_x(x: float) -> float:
+    return x
+
+
+@step(output="x")
+def halve_total(total: float) -> float:
+    return total / 2
+
+
+@step(output="i")
+def advance_i(i: int) -> int:
+    return i + 1
+
+
+def is_big(x: float) -> bool:
+    return x > 1.0
+
+
+def under_three(i: int) -> bool:
+    return i < 3
+
+
+@pytest.mark.parametrize("mode", ["interpreted", "stepped", "fused"])
+def test_a_branch_or_loop_that_makes_and_reads_a_columnar_output_answers_as_interpreted(mode):
+    branched = flow(branch(is_big, flow(split_in_two, sum_parts, name="big"), keep_x, modifies=["total"], name="b"),
+                    name="p")
+    looped = flow(loop(under_three, flow(split_in_two, sum_parts, halve_total, advance_i, name="body"),
+                       carries=["x", "i"], max_iterations=5, name="l"), name="q")
+    exe = Engine.resolve(mode)().bind(branched)
+    assert exe.run(pl.DataFrame({"x": [4.0, 0.5]}))["total"].to_list() == [4.0, 0.5]
+    assert exe.run({"x": 4.0})["total"] == 4.0
+    exe = Engine.resolve(mode)().bind(looped)
+    assert exe.run(pl.DataFrame({"x": [8.0], "i": [0]})).to_dicts() == [{"x": 1.0, "i": 3}]
+    assert exe.run({"x": 8.0, "i": 0})["x"] == 1.0
+
+
+@step(output="offer")
+def best_unless_dear(rate: float, code: int) -> Struct[Product]:
+    return None if rate > 0.25 else {"rate": rate, "code": code}
+
+
+@step(output="score")
+def scored(offer: Struct[Product]) -> float:
+    return offer["rate"] * 10.0 + offer["code"]
+
+
+@step(output="score")
+def unscored(rate: float) -> float:
+    return -1.0
+
+
+def cheap(rate: float) -> bool:
+    return rate < 0.25
+
+
+@pytest.mark.filterwarnings("ignore::decikit.exceptions.FallbackWarning")  # the dict-returning step runs in Python
+def test_a_compiled_struct_reader_in_an_arm_reads_only_its_own_rows_of_a_python_struct():
+    # Row 1 skips the outer arm; row 2 gets a null offer the inner arm never reads.
+    inner = branch(cheap, scored, unscored, modifies=["score"], name="inner")
+    pipeline = flow(branch(positive, flow(best_unless_dear, inner, name="priced"), unscored,
+                           modifies=["score"], name="outer"), name="order")
+    assert assert_equivalent(pipeline, MIXED)["score"].to_list() == [2.0, -1.0, -1.0]
+    unguarded = flow(branch(positive, flow(best_unless_dear, scored, name="priced"), unscored,
+                            modifies=["score"], name="outer"), name="order")
+    for engine in ("interpreted", "stepped", "fused", "polars"):
+        with pytest.raises(MissingInputError, match="input 'offer' of step 'order/outer/priced/scored'"):
+            unguarded.run(MIXED, engine=engine)

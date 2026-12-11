@@ -93,8 +93,10 @@ def _tiered_fee_expr(
         + pl.min_horizontal(amount, bracket) * first_rate,
         cap,
     )
-    # min_ and max_horizontal skip nulls, so a missing input is checked for explicitly; a missing cap is no cap.
-    present = pl.all_horizontal(e.is_not_null() for e in (amount, bracket, first_rate, excess_rate))
+    # min_ and max_horizontal skip null and NaN, so a missing input is checked for explicitly; a missing cap is no cap.
+    # Only a float can be NaN, and polars has no is_nan for a Decimal.
+    present = pl.all_horizontal(e.is_not_null() & e.cast(pl.Float64).is_not_nan()
+                                for e in (amount, bracket, first_rate, excess_rate))
     return pl.when(present).then(fee).otherwise(math.nan).name.keep()
 
 

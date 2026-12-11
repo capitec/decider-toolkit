@@ -8,7 +8,7 @@ import pytest
 from numba.core import types
 
 from decikit.pipeline._engine.run import Engine, FusedEngine, InterpretedEngine, SteppedEngine
-from decikit.pipeline.steps import allow_fallback, branch, flow, loop, step
+from decikit.pipeline.steps import allow_fallback, branch, flow, frame_step, loop, step
 from decikit.pipeline._engine.params import missing_as, param
 from decikit.pipeline._engine.compile import default_bundle
 from decikit.types.decimal._numba import DecimalType
@@ -60,12 +60,19 @@ def test_a_decimal_step_compiles_with_no_fallback(mode):
 
 # ---- run() on a record takes anything the construction rules take, and gives back Decimal or Currency
 
+def tag(df):
+    return df.with_columns(pl.lit(1).alias("t"))
+
+
 @pytest.mark.parametrize("mode", MODES)
 @pytest.mark.parametrize("value", [Currency("2000.5"), Decimal("2000.5000"), D("2000.5"), 2000.5, "2000.5", Decimal("2000.5", units="$")])
-def test_a_record_run_accepts_every_way_to_write_an_amount(mode, value):
-    out = Engine.resolve(mode)().bind(flow(instalment)).run({"principal": value})
+@pytest.mark.parametrize("before", [(), (frame_step(tag, reads=[], writes={"t": pl.Int32}),)],
+                         ids=["row steps", "with a frame step"])
+def test_a_record_run_accepts_every_way_to_write_an_amount(mode, value, before):
+    out = Engine.resolve(mode)().bind(flow(*before, instalment)).run({"principal": value})
     assert out["instalment"] == Currency("7.09") and type(out["instalment"]) is Currency
     assert out["instalment"].units == "R" and repr(out["instalment"]) == "R 7.0900"
+    assert out["principal"] is value
 
 
 def test_a_record_run_rounds_an_input_to_the_declared_scale_half_even():
@@ -102,6 +109,15 @@ def test_a_decimal_column_too_wide_for_int64_is_an_error_naming_the_column():
     frame = pl.DataFrame({"x": [D("9" * 30)]}, schema={"x": pl.Decimal(38, 0)})
     with pytest.raises(Exception, match=r"column 'x'.*does not fit a Decimal at scale 2"):
         FusedEngine().bind(flow(passthrough)).run(frame)
+
+
+@pytest.mark.parametrize("mode", (*MODES, "polars"))
+@pytest.mark.parametrize("dtype", [pl.Int128, pl.UInt128])
+def test_a_128_bit_integer_column_is_whole_units_and_one_past_int64_is_refused_naming_it(mode, dtype):
+    exe = flow(passthrough).compile(mode)
+    assert exe.run(pl.DataFrame({"x": pl.Series([3, 4], dtype=dtype)}))["passthrough"].to_list() == [D("3.00"), D("4.00")]
+    with pytest.raises(Exception, match=r"column 'x'.*does not fit a Decimal at scale 2"):
+        exe.run(pl.DataFrame({"x": pl.Series([2 ** 70], dtype=dtype)}))
 
 
 def test_nulls_in_and_out_of_a_decimal_column_follow_the_null_policy():
@@ -198,6 +214,49 @@ def test_two_steps_reading_one_input_column_at_different_scales_are_refused():
 
     with pytest.raises(WiringError, match="an input column has one type"):
         InterpretedEngine().bind(flow(a, b))
+
+
+def test_an_untyped_argument_reading_a_decimal_gets_the_amount_not_its_stored_int64():
+    def fee(x: int) -> Currency:
+        return x
+
+    def share(fee) -> float:
+        return float(fee) / 2
+
+    def kept(amount: Currency) -> Currency:
+        return amount
+
+    def half(amount) -> float:
+        return float(amount) / 2
+
+    frame = pl.DataFrame({"x": [3, 5], "amount": [D("1.50"), D("7")]},
+                         schema={"x": pl.Int64, "amount": pl.Decimal(19, 4)})
+    out = assert_equivalent(flow(fee, share, kept, half, name="p"), frame)
+    assert out["share"].to_list() == [1.5, 2.5]
+    assert out["half"].to_list() == [0.75, 3.5]
+
+
+def _half(amount) -> float:
+    return float(amount) / 2
+
+
+@allow_fallback
+def _half_in_python(amount) -> float:
+    return float(str(amount)) / 2
+
+
+@pytest.mark.parametrize("untyped", [_half, _half_in_python])
+@pytest.mark.parametrize("untyped_first", [True, False])
+def test_an_untyped_reader_of_a_decimal_input_column_gets_the_amount_before_or_after_a_typed_one(untyped,
+                                                                                               untyped_first):
+    def whole(amount: Currency) -> float:
+        return float(amount)
+
+    half = step(untyped, output="half")
+    frame = pl.DataFrame({"amount": [D("3.25"), D("7")]}, schema={"amount": pl.Decimal(19, 4)})
+    out = assert_equivalent(flow(*((half, whole) if untyped_first else (whole, half)), name="p"), frame)
+    assert out["half"].to_list() == [1.625, 3.5]
+    assert out["whole"].to_list() == [3.25, 7.0]
 
 
 # ---- annotations
@@ -328,6 +387,30 @@ def test_a_decimal_loop_and_branch_pack_into_kernels_and_agree_with_python():
     exe = FusedEngine(strict_compile=True).bind(pipeline)
     exe.run(frame)
     assert sorted(exe.runner.packed) == ["plan/big", "plan/repay"]
+
+
+def gold(segment: str) -> bool:
+    return segment == "gold"
+
+
+@step(output="fee")
+def low_fee(amount: Currency) -> Currency:
+    return amount * 0.01
+
+
+@step(output="fee")
+def high_fee(amount: Currency) -> Currency:
+    return amount * 0.02
+
+
+@pytest.mark.filterwarnings("ignore::decikit.exceptions.FallbackWarning")  # a `str` input runs in Python
+@pytest.mark.parametrize("mode", (*MODES, "polars"))
+def test_a_python_branch_writing_currency_keeps_its_dtype_on_zero_rows(mode):
+    exe = flow(branch(gold, low_fee, high_fee, modifies=["fee"], name="tier"), name="p").compile(mode)
+    frame = pl.DataFrame({"segment": ["gold", "silver"], "amount": [D("100"), D("200")]},
+                         schema={"segment": pl.String, "amount": pl.Decimal(18, 2)})
+    assert exe.run(frame.clear())["fee"].dtype == pl.Decimal(38, 4)
+    assert exe.run(frame)["fee"].to_list() == [D("1.0000"), D("4.0000")]
 
 
 # ---- debugging

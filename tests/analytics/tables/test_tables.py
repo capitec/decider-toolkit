@@ -42,6 +42,15 @@ def test_the_first_matching_row_wins(run):
     assert run(table, pl.DataFrame({"k": ["a", "b", "c"]}))["pts"].to_list() == [1, 3, 0]
 
 
+@pytest.mark.parametrize("mode", ["interpreted", "stepped", "fused", "polars"])
+def test_a_string_variable_given_a_number_column_is_a_type_error_naming_it(mode):
+    table = DecisionTableConfig(
+        name="first", columns={"key": "String", "pts": "Int64"}, rows=[{"key": "5", "pts": 1}],
+        expression={"type": "eq", "variable": "k", "value_column": "key"}, outputs=["pts"], default=[0])
+    with pytest.raises(TypeError, match="'k' is a string input"):
+        Engine.resolve(mode)().bind(table).run(pl.DataFrame({"k": [5, 7]}))
+
+
 def test_or_of_two_bands(run):
     table = DecisionTableConfig(
         name="either", columns={"lo": "Float64", "hi": "Float64", "alt_lo": "Float64", "alt_hi": "Float64",
@@ -169,6 +178,29 @@ def test_a_malformed_table_is_rejected_when_it_loads(change, message):
            "expression": {"type": "between", "variable": "v", "lower_bound_column": "lo", "upper_bound_column": "hi"}}
     with pytest.raises(ValueError, match=message):
         DecisionTableConfig.load({**doc, **change})
+
+
+@pytest.mark.parametrize("default, bad", [([2.7, True], 2.7), ([2, "false"], "false"),
+                                          ([float("inf"), True], float("inf"))])
+def test_a_default_its_output_type_would_change_is_refused_when_it_loads(default, bad):
+    doc = {"type": "decision_table", "name": "dt", "columns": {"k": "String", "limit": "Int64", "flag": "Boolean"},
+           "rows": [{"k": "a", "limit": 1, "flag": True}], "outputs": ["limit", "flag"], "default": default,
+           "expression": {"type": "eq", "variable": "x", "value_column": "k"}}
+    with pytest.raises(ValueError, match=f"default for output '(limit|flag)' is {bad!r}"):
+        DecisionTableConfig.load(doc)
+
+
+@pytest.mark.parametrize("column, value", [("limit", 2.7), ("limit", "2"), ("flag", 2), ("ks", [2.7]),
+                                           ("ks", [float("nan")])])
+def test_a_row_value_its_int_or_bool_column_would_change_is_refused_when_it_loads(column, value):
+    row = {"k": "a", "ks": [1], "limit": 1, "flag": True, column: value}
+    doc = {"type": "decision_table", "name": "dt", "rows": [row], "outputs": ["limit", "flag"],
+           "columns": {"k": "String", "ks": {"type": "List", "inner": "Int64"}, "limit": "Int64", "flag": "Boolean"},
+           "expression": {"type": "and", "expressions": [{"type": "eq", "variable": "x", "value_column": "k"},
+                                                         {"type": "in", "variable": "y", "values_column": "ks"}]}}
+    bad = value[-1] if isinstance(value, list) else value
+    with pytest.raises(ValueError, match=f"row 0, column '{column}' holds {bad!r}, which is not a"):
+        DecisionTableConfig.load(doc)
 
 
 def test_a_table_round_trips_through_json(run):
