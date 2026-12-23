@@ -65,7 +65,9 @@ def transition_matrix(
     For a window in months (``mo``, ``q`` or ``y``), a month-end date maps to the month-end of the target month
     (31 Jan + ``"1mo"`` is 29 Feb, and 29 Feb + ``"1mo"`` is 31 Mar), so month-end data lines
     up. Rows with no partner, or with a missing arrears on either side, are dropped.
-    Every row is a from-snapshot, so an account is counted once for each of its dates.
+    Every date is a from-snapshot, so an account is counted once for each of its dates.
+    When an account has several rows on one date, the latest with a known arrears is used,
+    with its group; for equal times that is the last in input order.
 
     Changed from Credit Crate: was ``roll_rate``. The window is calendar based
     (``performance_window``) instead of ``from_on_book`` and ``to_on_book`` after the
@@ -100,7 +102,7 @@ def transition_matrix(
     edges = _edges(bands)
     labels = _labels(edges)
     columns = [arrears.alias("__arrears"), account.alias("__account"),
-               observation_date.cast(pl.Date).alias("__date"), *(group_by or [])]
+               observation_date.alias("__observed"), *(group_by or [])]
     return _matrix(pl.LazyFrame(columns), [g.name for g in group_by or []], edges, labels,
                    performance_window).collect()
 
@@ -151,18 +153,23 @@ def _labels(edges: list[int | float]) -> list[str]:
 def _matrix(data: pl.LazyFrame, groups: list[str], edges: list[int | float], labels: list[str],
             window: str) -> pl.LazyFrame:
     band = pl.Enum(labels)
+    # One row per account and date, or the join pairs every repeat with every other.
+    daily = (
+        data.with_columns(
+            __date=pl.col("__observed").cast(pl.Date),
+            from_band=pl.col("__arrears").cut(edges, labels=labels, left_closed=False).cast(pl.String).cast(band),
+        )
+        .filter(pl.col("from_band").is_not_null())
+        .sort("__observed", maintain_order=True)
+        .unique(["__account", "__date"], keep="last", maintain_order=True)
+    )
     paired = (
-        data.with_columns(__target_date=offset_by(pl.col("__date"), window))
+        daily.with_columns(__target_date=offset_by(pl.col("__date"), window))
         .join(
-            data.select("__account", pl.col("__date").alias("__target_date"), pl.col("__arrears").alias("__to_arrears")),
+            daily.select("__account", pl.col("__date").alias("__target_date"), pl.col("from_band").alias("__to_band")),
             on=["__account", "__target_date"], how="inner",
         )
-        .filter(pl.col("__arrears").is_not_null() & pl.col("__to_arrears").is_not_null())
-        .select(
-            *groups,
-            pl.col("__arrears").cut(edges, labels=labels, left_closed=False).cast(pl.String).cast(band).alias("from_band"),
-            pl.col("__to_arrears").cut(edges, labels=labels, left_closed=False).cast(pl.String).alias("__to_band"),
-        )
+        .select(*groups, "from_band", "__to_band")
     )
     counts = paired.group_by(*groups, "from_band").agg(
         *[(pl.col("__to_band") == label).sum().cast(pl.Int64).alias(label) for label in labels]
