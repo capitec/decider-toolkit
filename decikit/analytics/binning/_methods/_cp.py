@@ -231,8 +231,10 @@ class _CPBinning:
             for i in range(2, n):
                 for j in range(1, i):
                     for k in range(j):
-                        model.Add(
-                            sign * (R[i] - 2 * R[j] + R[k]) >= _M * (x[i, i] + x[j, j] + x[k, k] - 3)
+                        # Neighbouring bins only: k+1..j is a bin and j+1..i is the next. Three rates on a
+                        # straight line can miss it by 2 once each is truncated to an integer.
+                        model.Add(sign * (R[i] - 2 * R[j] + R[k]) >= -2).OnlyEnforceIf(
+                            [x[k, k], x[j, k + 1], x[i, j + 1]]
                         )
         elif trend in ("peak", "valley"):
             # y[i] = 1 for bins up to the change point t.
