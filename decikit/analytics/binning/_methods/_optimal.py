@@ -29,7 +29,8 @@ class OptimalBinning:
     monotonic_trend : str | None, default=None
         Shape the event rate must follow across bins: ``"ascending"``,
         ``"descending"``, ``"concave"``, ``"convex"``, ``"peak"`` or ``"valley"``.
-        ``None`` imposes no shape.
+        ``"concave"`` keeps each bin's rate at or above the average of its two
+        neighbours' rates, ``"convex"`` at or below it. ``None`` imposes no shape.
     min_n_bins : int | None, default=None
         Smallest number of bins.
     max_n_bins : int | None, default=None

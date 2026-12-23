@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import itertools
 import math
 
 import numpy as np
@@ -67,6 +68,46 @@ def test_ascending_trend_on_reversed_data(data):
 def test_shape_trends_solve(data, trend):
     cuts = _cuts(data, monotonic_trend=trend, max_n_bins=5)
     assert 0 <= len(cuts) <= 4
+
+
+def _one_value_per_bin(bads, goods):
+    x = np.repeat(np.arange(len(bads), dtype=float), np.add(bads, goods))
+    y = np.concatenate([np.repeat([1.0, 0.0], pair) for pair in zip(bads, goods)])
+    return x, y
+
+
+@pytest.mark.parametrize("trend, bads, size, expected", [
+    ("concave", [90, 80, 80, 40], 100, [0.9, 0.8, 0.4]),  # bad rates above 50%
+    ("convex", [90, 90, 70], 100, [0.9, 0.7]),
+    ("concave", [20, 110, 180, 230, 260], 1000, [0.02, 0.11, 0.18, 0.23, 0.26]),  # more than three bins
+    ("convex", [20, 50, 100, 170, 260], 1000, [0.02, 0.05, 0.1, 0.17, 0.26]),
+    ("concave", [10, 20, 30, 40], 100, [0.1, 0.2, 0.3, 0.4]),  # a straight line is both
+    ("convex", [10, 20, 30, 40], 100, [0.1, 0.2, 0.3, 0.4]),
+    ("concave", [40, 41, 42], 80, [0.5, 0.5125, 0.525]),  # straight, but not once rounded to 1e-6
+    ("convex", [82, 123, 164], 320, [0.25625, 0.384375, 0.5125]),
+])
+def test_curved_trends_accept_bad_rates_that_have_the_shape(trend, bads, size, expected):
+    data = _one_value_per_bin(bads, np.subtract(size, bads))
+    _, _, rate = _stats(data, _cuts(data, monotonic_trend=trend, gamma=0))
+    assert rate.tolist() == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("trend, sign", [("concave", -1), ("convex", 1)])
+@pytest.mark.parametrize("seed", range(5))
+def test_curved_trends_find_the_best_iv_of_every_possible_merge(trend, sign, seed):
+    rng = np.random.default_rng(seed)
+    bads = rng.integers(10, 90, 7)
+    data = _one_value_per_bin(bads, 100 - bads)
+
+    def iv(cuts):
+        n, e, rate = _stats(data, cuts)
+        p, q = e / e.sum(), (n - e) / (n - e).sum()
+        return ((p - q) * np.log(p / q)).sum(), (sign * np.diff(rate, 2) >= -5e-6).all()
+
+    merges = (iv(cuts) for k in range(7) for cuts in itertools.combinations(np.arange(6.0), k))
+    found, has_shape = iv(_cuts(data, monotonic_trend=trend, gamma=0))
+    assert has_shape
+    assert found == pytest.approx(max(value for value, ok in merges if ok), abs=1e-5)
 
 
 def test_min_bin_size(data):
