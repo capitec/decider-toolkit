@@ -94,6 +94,19 @@ def test_left_closed_bins_put_the_edge_in_the_upper_bin():
     assert apply_bins(600, bins) == 2.0
 
 
+@pytest.mark.parametrize("closed", ["right", "left"])
+@pytest.mark.parametrize("dtype", [pl.Float16, pl.Float32])
+def test_a_short_float_column_is_compared_with_the_exact_cut(dtype, closed):
+    cuts = [k / 100 for k in range(1, 100)]
+    bins = Bins.from_cuts(cuts, closed=closed, feature="rate")
+    rates = pl.Series("rate", cuts, dtype=dtype)
+    expected = [apply_bins(v, bins, to="index") for v in rates.to_list()]
+
+    assert apply_bins(rates, bins, to="index").to_list() == expected
+    assert apply_bins(rates.cast(pl.Float64), bins, to="index").to_list() == expected
+    assert apply_bins(rates.to_pandas(), bins, to="index").to_list() == expected
+
+
 def test_categorical_and_boolean_columns_match_string_levels():
     flags = Bins.from_categories(["true", "false"]).with_woe([1.0, -1.0, 0.0])
 

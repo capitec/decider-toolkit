@@ -199,6 +199,8 @@ def _index_expr(feature: pl.Expr, bins: Bins, nan_handling: NanHandling, unmatch
     numeric = dtype.is_numeric()
     kind = pl.Float64 if numeric else pl.String
     value = feature.cast(kind)
+    # polars rounds a bound to the precision of a Float16 or Float32 column it is compared with.
+    x = value if dtype.is_float() else feature
     branches: list[tuple[pl.Expr, int | None]] = [(missing, _missing_index(bins))]
     for i, b in enumerate(bins.bins):
         code = None if b.special is None else b.special.code
@@ -213,9 +215,9 @@ def _index_expr(feature: pl.Expr, bins: Bins, nan_handling: NanHandling, unmatch
             lo, hi = b.lower_bound, b.upper_bound
             conditions = []
             if lo is not None:
-                conditions.append(feature > lo if bins.closed == "right" else feature >= lo)
+                conditions.append(x > lo if bins.closed == "right" else x >= lo)
             if hi is not None:
-                conditions.append(feature <= hi if bins.closed == "right" else feature < hi)
+                conditions.append(x <= hi if bins.closed == "right" else x < hi)
             branches.append((pl.all_horizontal(conditions) if conditions else pl.lit(True), i))
     chain: Any = pl
     for condition, i in branches:
