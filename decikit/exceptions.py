@@ -98,7 +98,8 @@ class WiringError(DecikitError, ValueError):
     """A pipeline can't be wired: its message names the step path and suggests a fix.
 
     Raised for a bad step name, duplicate paths, a likely typo, a read of a
-    name a branch arm keeps to itself, a dag cycle, a bad emit or drop.
+    name a branch arm keeps to itself, a dag cycle, a bad emit or drop, one
+    param name with two defaults, types or places in a step.
 
     Examples
     --------

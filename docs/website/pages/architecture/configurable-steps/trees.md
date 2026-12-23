@@ -128,7 +128,7 @@ Empty cases nodes are accepted and always take `otherwise`.
 
 The unary conditions are `<`, `<=`, `==`, `>`, `>=`, `!=` (with a `threshold`), `between` (closed at both ends, either bound optional), `isin` (a list of values, or one `ParamRef` meaning equality with that param), `string_match` (patterns plus `match_type`, `case_sensitive`, `trim_whitespace` and `null_handling`), `is_true` and `is_false`.
 
-A threshold is `Value[int | float]`. It stays an int when written as one, so an int64 id above 2**53 is compared exactly instead of being rounded through a float. Bounds, values and patterns all accept `ParamRef`s.
+A threshold is `Value[int | float]`. It stays an int when written as one, so an int64 id above 2**53 is compared exactly instead of being rounded through a float. Bounds, values and patterns all accept `ParamRef`s. A name used in several nodes is one param of the tree, so its defaults (the `parameters` block's included) must be equal and it is local or shared everywhere; otherwise building the tree is an error naming the node.
 
 ## Features and their kinds
 

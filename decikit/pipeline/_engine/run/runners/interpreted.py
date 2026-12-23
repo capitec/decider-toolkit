@@ -156,7 +156,7 @@ class InterpretedRunner:
         try:
             if node.kind == "scalar":
                 args = [i.arg for i in node.inputs]
-                fixed = {**dict(node.consts), **{d.arg: b for d, b in zip(node.params, bundle)}}
+                fixed = {**dict(node.consts), **{a: b for d, b in zip(node.params, bundle) for a in d.args}}
                 for row in rows:
                     append(node.fn(**dict(zip(args, row)), **fixed))
             else:
@@ -455,7 +455,7 @@ def _frame(call: Call, state: State, scope: _Scope, bundle: tuple) -> None:
     path = node.origin.path
     df = state.frame_of(scope.base, scope.names, scope.rows)
     try:
-        out = node.fn(df, **{d.arg: b for d, b in zip(node.params, bundle)})
+        out = node.fn(df, **{a: b for d, b in zip(node.params, bundle) for a in d.args})
     except Exception as e:
         e.add_note(f"in frame step {path}")
         raise

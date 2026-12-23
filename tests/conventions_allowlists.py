@@ -55,6 +55,7 @@ PRIVATE_IMPORT: dict[str, str] = {  # {"importer -> imported": reason}
     "analytics.tables._encode -> pipeline._engine.params.tables": "rows_like has no public home",
     "analytics.tables.step -> pipeline.steps._values": "TableRef and TableValue have no public home",
     "analytics.trees._encode -> pipeline._engine.compile.outputs": "lookup has no public home",
+    "analytics.trees._encode -> pipeline._engine.params": "merge_params has no public home",
     "analytics.trees._encode -> pipeline.steps.expr._postfix": "the tree encoder compiles expression features to postfix rows",
     "analytics.trees._walker -> pipeline.steps.expr._postfix": "the tree walker evaluates expression features with the postfix kernel",
     "lab.diff._smt -> analytics.tables._encode": "the prover reads a table's encoded variables, which have no public home",

@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import numpy as np
 import polars as pl
+import pytest
 
+from decikit.exceptions import WiringError
 from decikit.pipeline import _engine as engine
 from decikit.pipeline._engine import InterpretedEngine
 from decikit.pipeline._engine.compile import Fallback, Kernel, compile_plan, default_bundle
@@ -101,3 +103,43 @@ def test_string_values_bins_fall_back_to_python_when_compiled():
         variable_name="status", bins=[ValuesBin(value=50.0, items=["vip"])], default=DefaultBin(value=0.0))])
     units = compile_plan(resolve(sc))
     assert any(isinstance(u, Fallback) for u in units.values())
+
+
+ENGINES = ("interpreted", "stepped", "fused", "polars")
+
+
+def _two_bins(low, high):
+    return ScorecardConfig(name="card", variables=[ScoredVariable(
+        variable_name="age", default=DefaultBin(value=0.0),
+        bins=[BoundBin(value=low, upper_bound=25.0), BoundBin(value=high, lower_bound=25.0)])])
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+@pytest.mark.parametrize("low, high", [({"default": 5}, {"default": 5}), ({"default": 5}, {}), ({}, {"default": 5})])
+def test_one_param_in_two_bins_has_one_default(low, high, engine):
+    sc = _two_bins({"param": "pts", **low}, {"param": "pts", **high})
+    assert sc.parameters() == {"card/age": {"pts": {"type": "float", "default": 5}}}
+    df = pl.DataFrame({"age": [20.0, 30.0]})
+    assert sc.run(df, engine=engine)["score"].to_list() == [5.0, 5.0]
+    assert sc.run(df, params={"card": {"age": {"pts": 7.0}}}, engine=engine)["score"].to_list() == [7.0, 7.0]
+
+
+def test_two_defaults_for_one_param_of_a_variable_are_refused():
+    with pytest.raises(WiringError, match="scored variable 'age': param 'pts' has two defaults, 5 and 10"):
+        engine.to_ir(_two_bins({"param": "pts", "default": 5}, {"param": "pts", "default": 10}))
+
+
+def test_a_local_and_a_shared_param_of_one_name_in_a_variable_are_refused():
+    with pytest.raises(WiringError, match="scored variable 'age': param 'pts' is read from .*shared.pts"):
+        engine.to_ir(_two_bins({"param": "pts", "default": 5}, {"param": "pts", "default": 5, "shared": True}))
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_one_param_is_both_the_scale_and_the_offset(engine):
+    k = {"param": "k", "default": 2.0}
+    sc = ScorecardConfig(name="card", variables=[
+        AdjustedVariable(variable=_two_bins(5.0, 10.0).variables[0], scale=k, offset=k)])
+    df = pl.DataFrame({"age": [20.0, 30.0]})
+    assert sc.run(df, engine=engine)["score"].to_list() == [12.0, 22.0]
+    doc = {"card": {"age_adjusted_score": {"k": 3.0}}}
+    assert sc.run(df, params=doc, engine=engine)["score"].to_list() == [18.0, 33.0]

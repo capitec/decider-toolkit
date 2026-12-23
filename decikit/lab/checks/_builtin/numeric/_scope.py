@@ -57,7 +57,8 @@ class Scope:
             self._declare(i.arg, i.annotation, _meta(i.annotation))
             self.inputs.add(i.arg)
         for p in node.params:
-            self._declare(p.arg, p.annotation, [p.field_info, *_meta(p.annotation)])
+            for arg in p.args:
+                self._declare(arg, p.annotation, [p.field_info, *_meta(p.annotation)])
         for name, value in node.consts:
             if not isinstance(value, bool):
                 self.types[name] = INT if isinstance(value, int) else FLOAT if isinstance(value, float) else None

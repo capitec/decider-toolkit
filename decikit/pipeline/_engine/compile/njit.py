@@ -462,7 +462,8 @@ def _probe_signature(node: CallNode) -> tuple | None:
         # A `str` param of a node reading `bytes` (or a `Columnar[...]` item field) reaches the kernel
         # as a span of its UTF-8 bytes; otherwise as the int32 code of its literal.
         par = types.UniTuple(types.int64, 2) if _has_span(ins) else types.int32
-        by_arg |= {d.arg: par if d.annotation is str else _param_type(d, v) for d, v in zip(node.params, bundle)}
+        by_arg |= {a: par if d.annotation is str else _param_type(d, v)
+                   for d, v in zip(node.params, bundle) for a in d.args}
         by_arg |= {name: typeof(v) for name, v in node.consts}
         return tuple(by_arg[p] for p in parameters(node.fn))
     except (ValueError, KeyError):
