@@ -141,3 +141,20 @@ def test_a_half_cent_rounds_alike_as_a_number_and_in_a_column():
     assert instalment(**{c: loans[c] for c in loans.columns}).to_list() == numbers
     assert instalment(**{c: loans[c].to_pandas() for c in loans.columns}).tolist() == numbers
     assert loans.select(instalment(**{c: pl.col(c) for c in loans.columns})).to_series().to_list() == numbers
+
+
+@pytest.mark.parametrize(("dtype", "loan"), [
+    (pl.Int8, 100), (pl.UInt8, 200), (pl.Int16, 30_000), (pl.UInt16, 60_000), (pl.Int32, 2_000_000_000),
+    (pl.UInt32, 4_000_000_000), (pl.Float32, 16_777_215),
+])
+def test_columns_of_a_narrow_type_give_the_instalment_of_their_numbers(dtype, loan):
+    rates = {"annual_rate": 0.245, "insurance_rate": 0.0045}
+    loans = pl.DataFrame({"principal": [loan], "term": [36], "monthly_fee": [69], "broken_period_days": [15],
+                          "capitalised_fee": [34]}).cast(dtype)
+    expected = [instalment(float(loan), term=36, monthly_fee=69.0, broken_period_days=15.0, capitalised_fee=34.0,
+                           **rates)]
+
+    assert instalment(**{c: loans[c] for c in loans.columns}, **rates).to_list() == expected
+    assert instalment(**{c: loans[c].to_pandas() for c in loans.columns}, **rates).tolist() == expected
+    lazy = loans.lazy().select(instalment(**{c: pl.col(c) for c in loans.columns}, **rates)).collect()
+    assert lazy["principal"].to_list() == expected

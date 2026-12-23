@@ -1,4 +1,5 @@
 import math
+from datetime import date
 from decimal import Decimal
 
 import polars as pl
@@ -111,3 +112,32 @@ def test_a_decimal_or_int_column_gives_the_fee_of_its_numbers(dtype):
     assert tiered_fee(column, **terms).to_list() == pytest.approx(expected)
     lazy = pl.LazyFrame({"amount": column}).select(tiered_fee(pl.col("amount"), **terms))
     assert lazy.collect().to_series().to_list() == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("dtype", [pl.UInt8, pl.UInt16, pl.UInt32, pl.UInt64])
+def test_an_unsigned_amount_below_its_bracket_gives_the_fee_of_its_numbers(dtype):
+    loans = pl.DataFrame({"amount": [50, 200], "bracket": [100, 100]}, schema={"amount": dtype, "bracket": dtype})
+    rates = {"first_rate": 0.165, "excess_rate": 0.1}
+    expected = [tiered_fee(50.0, 100.0, **rates), tiered_fee(200.0, 100.0, **rates)]
+
+    assert tiered_fee(loans["amount"], loans["bracket"], **rates).to_list() == expected
+    assert tiered_fee(loans["amount"].to_pandas(), loans["bracket"].to_pandas(), **rates).tolist() == expected
+    lazy = loans.lazy().select(tiered_fee(pl.col("amount"), pl.col("bracket"), **rates)).collect()
+    assert lazy["amount"].to_list() == expected
+
+
+def test_a_float32_amount_gives_the_fee_of_its_number():
+    amounts = pl.Series("amount", [2_621_931.0, 5000.1], dtype=pl.Float32)
+    rates = {"bracket": 1000.0, "first_rate": 0.165, "excess_rate": 0.1}
+    expected = [tiered_fee(amount, **rates) for amount in amounts]
+
+    assert tiered_fee(amounts, **rates).to_list() == expected
+    assert tiered_fee(amounts.to_pandas(), **rates).tolist() == expected
+
+
+@pytest.mark.parametrize("argument", ["amount", "bracket"])
+@pytest.mark.parametrize("values", [["5000"], [date(2026, 1, 1)]], ids=["text", "date"])
+def test_a_column_that_is_not_a_number_is_refused(argument, values):
+    terms = {"amount": pl.Series([5000.0]), "bracket": 1000.0, argument: pl.Series(values)}
+    with pytest.raises(pl.exceptions.InvalidOperationError):
+        tiered_fee(**terms, first_rate=0.165, excess_rate=0.1)
