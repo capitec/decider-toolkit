@@ -49,8 +49,9 @@ flowchart TD
 
 `write(version, values, rows=None, valid=None)` with `rows=None` stores the array as is, without copying. With
 `rows`, it scatters the values into a full-length array, creating one of zeros (or `None`s) with an all-false mask
-first, so the rows a write never touches stay null. `read(version, rows=None)` returns the values and mask on those
-rows; a version never written reads as all null.
+first, so the rows a write never touches stay null. A number the array's dtype cannot hold widens it first: a
+fraction merged beside, or carried over, an int column nothing declares makes it float64.
+`read(version, rows=None)` returns the values and mask on those rows; a version never written reads as all null.
 
 The input columns are loaded once, as nullable, by `State.from_frame` (through the [boundary](boundary.md)) or by
 `load_record` on the record path. Raw values plus masks are loaded because

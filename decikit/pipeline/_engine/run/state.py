@@ -96,7 +96,8 @@ class State:
         """Store `values` for `version` on `rows`; `valid` marks which of them are non-null.
 
         With `rows=None` the array is stored as is (not copied). Rows a write
-        never touches stay null.
+        never touches stay null. A number the stored dtype cannot hold widens
+        it, as a fraction written over an int column does.
         """
         vid = version.id
         self._representations.pop(vid, None)   # built from the values this write replaces
@@ -128,6 +129,12 @@ class State:
             else:
                 # Records beside a Python step's dicts (another arm, a loop's seed): all dicts, losing neither.
                 values = _objects(values)
+        elif values.dtype != target.dtype and not _holds(target.dtype, values):
+            # Nothing declares the type of the first write (a frame step's int column, say): numpy would truncate or
+            # wrap a value it cannot hold. No integer type holds a uint64 and a negative, so those become Python ints.
+            wide = np.result_type(target.dtype, values.dtype)
+            mixed = wide.kind == "f" and target.dtype.kind in "iu" and values.dtype.kind in "iu"
+            target = self.values[vid] = target.astype(object if mixed else wide)
         target[rows] = values
         mask = self.valid.get(vid)
         if mask is None:
@@ -329,6 +336,14 @@ def _objects(values: np.ndarray) -> np.ndarray:
     if values.dtype.names is None:
         return values.astype(object)
     return np.fromiter((dict(zip(values.dtype.names, row)) for row in values.tolist()), object, len(values))
+
+
+def _holds(dtype: np.dtype, values: np.ndarray) -> bool:
+    # Whether an array of `dtype` keeps every number of `values`; anything but numbers is left to numpy.
+    if dtype.kind not in "biuf" or values.dtype.kind not in "biuf" or np.can_cast(values.dtype, dtype):
+        return True
+    with np.errstate(invalid="ignore", over="ignore"):
+        return bool((values.astype(dtype) == values).all())
 
 
 def all_set(mask: np.ndarray) -> bool:
