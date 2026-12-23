@@ -144,3 +144,119 @@ def test_an_undeclared_value_no_decimal_can_be_is_an_error_naming_the_branch_and
     with pytest.raises(ValueError, match="not a number: 'n/a'") as error:
         p.compile(engine).run(FRAME)
     assert error.value.__notes__ == ["in p/b, storing the 'fee' of p/load as a Decimal"]
+
+
+@step(output="fee")
+def triple(amount: Currency) -> Currency:
+    return amount * 3
+
+
+@step(output="fee")
+def bare(whole):
+    return whole
+
+
+@frame_step(reads=["whole"], writes=["fee"])
+def loaded(df):
+    return df.with_columns(fee=pl.col("whole"))
+
+
+@step(output="i")
+def tick(i: int) -> int:
+    return i + 1
+
+
+def inner_arm(sub: int) -> int:
+    return sub
+
+
+def more(i: int, sub: int) -> bool:
+    return i < sub
+
+
+def repeat(*body):
+    return loop(more, flow(*body, tick, name="body"), carries=["fee", "i"], max_iterations=3, name="l")
+
+
+# Row by row: the outer arm's 3 * amount, the undeclared 101, the inner arm's (or the loop's) 2 * amount.
+NESTED = pl.DataFrame({"kind": [0, 1, 1], "sub": [0, 0, 1], "i": 0, "whole": 101, "amount": [D("4.00")] * 3},
+                      schema_overrides={"amount": pl.Decimal(18, 2)})
+UNDECLARED = pytest.mark.parametrize("undeclared", [loaded, bare], ids=["frame step", "no annotation"])
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+@UNDECLARED
+def test_a_decimal_arm_after_an_undeclared_one_is_the_amount(engine, undeclared):
+    p = flow(branch(inner_arm, undeclared, fee, modifies=["fee"], name="b"), name="p")
+    check(p, engine, [D(101), D(101), D(8)], NESTED)
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+@UNDECLARED
+def test_a_decimal_arm_after_an_undeclared_one_is_the_amount_after_a_branch_around_it(engine, undeclared):
+    inner = branch(inner_arm, undeclared, fee, modifies=["fee"], name="in")
+    check(flow(branch(arm, triple, inner, modifies=["fee"], name="out"), name="p"), engine, [D(12), D(101), D(8)], NESTED)
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+@UNDECLARED
+def test_a_decimal_arm_after_an_undeclared_one_is_the_amount_a_later_branch_keeps(engine, undeclared):
+    p = flow(branch(inner_arm, undeclared, fee, modifies=["fee"], name="in"),
+             branch(arm, triple, skip, modifies=["fee"], name="out"), name="p")
+    check(p, engine, [D(12), D(101), D(8)], NESTED)
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+@UNDECLARED
+def test_a_decimal_a_loop_writes_over_an_undeclared_start_is_the_amount(engine, undeclared):
+    check(flow(undeclared, repeat(fee), name="p"), engine, [D(101), D(101), D(8)], NESTED)
+    p = flow(undeclared, repeat(fee), branch(arm, triple, skip, modifies=["fee"], name="out"), name="p")
+    check(p, engine, [D(12), D(101), D(8)], NESTED)
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_an_undeclared_amount_an_arm_or_a_loop_writes_over_a_decimal_is_the_amount(engine):
+    kept = branch(inner_arm, bare, skip, modifies=["fee"], name="b")
+    check(flow(triple, kept, name="p"), engine, [D(101), D(101), D(12)], NESTED)
+    check(flow(triple, repeat(bare), name="p"), engine, [D(12), D(12), D(101)], NESTED)
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+@UNDECLARED
+def test_a_decimal_emitted_after_an_undeclared_value_is_the_amount(engine, undeclared):
+    arms = [flow(x, skip, name=n).emit("fee") for x, n in ((undeclared, "a"), (fee, "b"))]
+    check(flow(branch(inner_arm, *arms, modifies=["note"], name="b"), name="p"), engine, [D(101), D(101), D(8)], NESTED)
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+@UNDECLARED
+def test_a_step_reads_the_amount_merged_from_an_undeclared_and_a_decimal_arm(engine, undeclared):
+    @step(output="twice")
+    def twice(fee: Currency) -> Currency:
+        return fee * 2
+
+    p = flow(branch(inner_arm, undeclared, fee, modifies=["fee"], name="b"), twice, name="p")
+    check(p, engine, [D(202), D(202), D(16)], NESTED, "twice")
+
+
+@pytest.mark.parametrize("engine", ENGINES[:3])   # the polars engine outputs no `name@path`
+@UNDECLARED
+def test_a_loop_carries_the_scale_its_body_writes_whatever_a_later_step_writes(engine, undeclared):
+    @step(output="fee")
+    def cents(kind: int) -> Decimal[18, 2]:
+        return kind
+
+    p = flow(undeclared, repeat(fee), cents, name="p").emit("fee@l")
+    check(p, engine, [D(101), D(101), D(8)], NESTED, "fee@l")
+    check(p, engine, [D(0), D(1), D(1)], NESTED)
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_a_loop_whose_body_leaves_an_undeclared_value_keeps_its_digits(engine):
+    @step(output="fee")
+    def share(whole):
+        return whole / 1024
+
+    p = flow(bare, repeat(fee, share), name="p").compile(engine)
+    assert p.run(NESTED)["fee"].to_list() == [101, 101, 101 / 1024]
+    assert [p.run(row)["fee"] for row in NESTED.to_dicts()] == [101, 101, 101 / 1024]

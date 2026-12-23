@@ -265,6 +265,17 @@ Arms must agree on a modified name's type because one merged column holds rows f
 starting value and body must agree on a carry's type for the same reason: the body's value is copied into the
 carried column, which takes the starting value's type.
 
+A value nothing declares (a frame step's `writes=["fee"]`, a step with no return annotation) agrees with every type.
+Beside a Decimal, the merged or carried version is that Decimal and the runner converts the undeclared amounts
+(`stored_as`, see [Runners](runners.md)), because in an untyped column the Decimal's stored int64 would read as the
+amount. A carry is made before its body is wired, so `carried_type` in `plan.py` looks ahead for a Decimal the body
+leaves. One it can't see, such as a relabelled branch keeping another name's value, is an error:
+
+```text
+WiringError: loop repay: repay/month/pick writes 'fee' as a Decimal; annotate
+  its starting value too
+```
+
 The loop carry works like this on the repayment loop from the [runners](runners.md) page:
 
 ```text

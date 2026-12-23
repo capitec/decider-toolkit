@@ -88,6 +88,27 @@ def typed_inputs(ir: IRNode, written: Collection[str]) -> dict[str, Input]:
     return found
 
 
+def carried_type(start: Any, body: IRNode, name: str) -> Any:
+    # A carry has its starting value's type. When that declares none, a Decimal the body leaves in `name` types it:
+    # the body's int64s would otherwise be taken for amounts.
+    left = _left(body, name, []) if base_annotation(start) in (None, Any) else []
+    return next(filter(is_decimal, left), start)
+
+
+def _left(node: IRNode, name: str, before: list[Any]) -> list[Any]:
+    # The types `name` may have after `node`, given those it may have before it.
+    if isinstance(node, SequenceNode):
+        for child in node.children_:
+            before = _left(child, name, before)
+    elif isinstance(node, BranchNode) and name in node.modifies:
+        return [t for arm in node.arms for t in _left(arm, name, before)]
+    elif isinstance(node, LoopNode) and name in node.carries:
+        return before + _left(node.body, name, before)
+    elif isinstance(node, CallNode):
+        return [o.annotation for o in node.outputs or () if o.name == name] or before
+    return before
+
+
 @dataclass(frozen=True, slots=True, eq=False)
 class Sequence:
     """A `SequenceNode` whose children are resolved, in execution order."""

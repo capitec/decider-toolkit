@@ -371,6 +371,44 @@ def test_a_loop_body_writing_its_carry_at_another_decimal_scale_than_its_seed_is
         resolve(flow(seed_two_dp, grow))
 
 
+def test_an_undeclared_value_beside_a_decimal_takes_its_type():
+    @step(output="amt")
+    def bare(x):
+        return x
+
+    def more(n: int) -> bool:
+        return n < 3
+
+    merged = resolve(flow(branch(small, bare, two_dp, modifies=["amt"], name="by_flag")))
+    assert merged.outputs["amt"].annotation == Decimal[18, 2]
+    # The body's own scale, not a later writer's.
+    carried = resolve(flow(bare, loop(more, two_dp, carries=["amt"], max_iterations=3, name="l"), four_dp).emit("amt@l"))
+    assert carried.outputs["amt@l"].annotation == Decimal[18, 2]
+    assert carried.outputs["amt"].annotation == Decimal[18, 4]
+
+
+def test_a_loop_that_keeps_another_names_decimal_over_an_undeclared_start_is_an_error():
+    @step(output="amt")
+    def bare(x):
+        return x
+
+    @step(output="amt")
+    def bump(amt):
+        return amt + 1
+
+    @step(output="note")
+    def skip() -> int:
+        return 1
+
+    def more(n: int) -> bool:
+        return n < 3
+
+    pick = branch(small, bump, skip, modifies=["amt"], name="pick").relabel(reads={"amt": "base"})
+    grow = loop(more, pick, carries=["amt"], max_iterations=3, name="grow")
+    with pytest.raises(WiringError, match="loop grow: grow/pick writes 'amt' as a Decimal; annotate its starting value too"):
+        resolve(flow(two_dp.relabel(writes={"amt": "base"}), bare, grow))
+
+
 @pytest.mark.parametrize("engine", ["interpreted", "stepped", "fused", "polars"])
 def test_a_loop_body_writing_a_float_into_an_int_carry_is_an_error(engine):
     @step(output="n")
