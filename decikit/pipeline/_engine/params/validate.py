@@ -108,7 +108,7 @@ def validate_node(node: NodeParams, doc: Mapping) -> Validation:
         return Validation(None, (f"{node.path}: expected a mapping of params, got {local!r}",))
     shared = doc.get("shared", {})
     errors = []
-    by_arg = {d.arg: d.name for d in node.decls if d.shared_key is None and d.arg != d.name}
+    by_arg = {a: d.name for d in node.decls if d.shared_key is None for a in d.args if a != d.name}
     for key in local:
         if key not in node.local_names:
             close = suggest(key, node.local_names)

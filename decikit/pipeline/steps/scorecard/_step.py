@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag, field_val
 
 from decikit.pipeline._engine.ir.decls import Input, NullPolicy, Output, ParamDecl
 from decikit.pipeline._engine.ir.nodes import CallNode, SequenceNode
+from decikit.pipeline._engine.params import merge_params
 from decikit.pipeline.steps._base import Bindable
 from decikit.pipeline.steps._configurable import ConfigurableStep
 from decikit.pipeline.steps._values import ParamRef, Value
@@ -190,7 +191,7 @@ class ScoredVariable(_Model):
         return cls(variable_name=name, bins=out, default=DefaultBin(value=default), missing=missing,
                    nan_handling=nan_handling, **extra)
 
-    def tables(self, value: t.Callable[[t.Any], t.Any]) -> tuple[list[ParamDecl], list[tuple[str, t.Any]], bool]:
+    def tables(self, value: t.Callable[[t.Any], t.Any]) -> tuple[tuple[ParamDecl, ...], list[tuple[str, t.Any]], bool]:
         """The kernel's params and consts; `value` turns a `Value[float]` into a literal or a `ParamDecl`."""
         bound = [b for b in self.bins if isinstance(b, BoundBin)]
         values = [b for b in self.bins if isinstance(b, ValuesBin)]
@@ -200,18 +201,11 @@ class ScoredVariable(_Model):
         highs = [b.upper_bound or (bound[i + 1].lower_bound if i + 1 < nb else None) for i, b in enumerate(bound)]
         slots = [*lows, *highs, *(b.value for b in bound), *(b.value for b in values),
                  (self.missing or self.default).value, self.default.value]
-        decls: list[ParamDecl] = []
-        lits, where = [], []
-        for v in slots:
-            r = value(v)
-            if isinstance(r, ParamDecl):
-                if r not in decls:
-                    decls.append(r)
-                where.append(decls.index(r))
-                r = None
-            else:
-                where.append(-1)
-            lits.append(math.nan if r is None else float(r))
+        found = [value(v) for v in slots]
+        decls = merge_params((r for r in found if isinstance(r, ParamDecl)), f"scored variable {self.variable_name!r}")
+        index = {d.name: k for k, d in enumerate(decls)}
+        where = [index[r.name] if isinstance(r, ParamDecl) else -1 for r in found]
+        lits = [math.nan if r is None or isinstance(r, ParamDecl) else float(r) for r in found]
         items = [x for b in values for x in b.items]
         text = any(isinstance(x, str) for x in items)
         on_nan = f"input '{self.variable_name}' is NaN and nan_handling is 'error'"
@@ -229,7 +223,7 @@ class ScoredVariable(_Model):
         fn = kernels.score_levels if text else kernels.score_bins_tuned if decls else kernels.score_bins
         return [CallNode(
             ctx.origin(owner, self.variable_name), "row", fn,
-            (x,), (Output(self.output(), float),), tuple(decls), consts=tuple(consts),
+            (x,), (Output(self.output(), float),), decls, consts=tuple(consts),
         )]
 
 

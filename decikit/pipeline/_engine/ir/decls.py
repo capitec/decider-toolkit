@@ -196,9 +196,10 @@ class ParamDecl:
     schema : tuple[tuple[str, str], ...] | None
         for a table-valued param, its `(column, dtype)` pairs
         (`(("product", "str"), ("rate", "float"))`); `None` otherwise.
-    arg : str | None
+    arg : str | tuple[str, ...] | None
         the function argument a scalar call passes it as (default:
-        `name`), for a config param whose document key differs from it.
+        `name`), for a config param whose document key differs from it;
+        a tuple when one param feeds several arguments.
     seeded_from : str | None
         for a table, the config document its default rows were read from.
     allow_override : bool
@@ -221,7 +222,7 @@ class ParamDecl:
     shared_key: str | None = None
     on_invalid: OnInvalid = "error"
     schema: tuple[tuple[str, str], ...] | None = None
-    arg: str | None = None
+    arg: str | tuple[str, ...] | None = None
     seeded_from: str | None = None
     allow_override: bool = False
 
@@ -229,3 +230,8 @@ class ParamDecl:
         if self.arg is None:
             object.__setattr__(self, "arg", self.name)
         object.__setattr__(self, "annotation", text_as_str(self.annotation))
+
+    @property
+    def args(self) -> tuple[str, ...]:
+        """Every function argument it feeds."""
+        return (self.arg,) if isinstance(self.arg, str) else self.arg

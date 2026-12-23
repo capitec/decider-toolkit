@@ -6,6 +6,8 @@ from typing import Any, Callable, Iterator, Literal
 
 from decikit.pipeline._engine.ir.decls import Input, Output, ParamDecl
 from decikit.pipeline._engine.ir.origin import Origin
+from decikit.pipeline._engine.params.models import merge_params
+from decikit.exceptions import IRError
 
 
 class IRNode(ABC):
@@ -62,6 +64,10 @@ class CallNode(IRNode):
     - `frame`: `fn(df) -> df`. `inputs`/`outputs` of `None` mean unknown
       lineage: names read after it are checked at run time.
 
+    `params` holds one declaration per param name. Several of one name are
+    merged, a scalar call passing the one value to each argument they feed;
+    ones that disagree (two defaults, a local and a shared param) are an error.
+
     `consts` are named literal arguments, such as a config's inline
     `Value[T]`. Like params they arrive as arguments at run time, never baked
     into compiled code, so changing one never recompiles.
@@ -83,6 +89,17 @@ class CallNode(IRNode):
     reference: Callable | None = None
     nogil: bool = False
     consts: tuple[tuple[str, Any], ...] = ()
+
+    def __post_init__(self) -> None:
+        # `to_ir` refuses params that are not all `ParamDecl`s.
+        if len(self.params) < 2 or not all(isinstance(d, ParamDecl) for d in self.params):
+            return
+        path = getattr(self.origin, "path", None)
+        params = merge_params(self.params, path)
+        if self.kind == "row" and len(params) < len(self.params):
+            raise IRError(f"{path}: a row function reads its params by position, so declare each once; "
+                          f"got {[d.name for d in self.params]}")
+        object.__setattr__(self, "params", params)
 
     def children(self) -> tuple[IRNode, ...]:
         return ()

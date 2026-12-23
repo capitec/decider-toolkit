@@ -217,7 +217,7 @@ A numeric scorecard compiles completely: `test_compiled_kernels_give_the_interpr
 
 ## Retuning and params
 
-Every param of a scored variable lives under `<scorecard>/<variable_name>`, because the variable's node is named with `ctx.origin(owner, self.variable_name)` inside the scorecard's child context. A constant's and an adjusted variable's params live under their output names (`card/base`, `card/segment_adjusted_score`). A `ParamRef` used twice in one variable (the `young` edge above) is one `ParamDecl`, deduplicated by equality, so one knob moves both sides of the edge.
+Every param of a scored variable lives under `<scorecard>/<variable_name>`, because the variable's node is named with `ctx.origin(owner, self.variable_name)` inside the scorecard's child context. A constant's and an adjusted variable's params live under their output names (`card/base`, `card/segment_adjusted_score`). A `ParamRef` used twice in one variable (the `young` edge above) is one `ParamDecl`, merged by name (`merge_params`), so one knob moves both sides of the edge; two different defaults for it, or a local and a shared ref of one name, are a `WiringError`.
 
 Retuning changes only the params tuple. `test_retuning_an_edge_and_points_changes_the_output_without_rebuilding_ir` checks that the IR object is the same before and after.
 

@@ -155,7 +155,7 @@ class Fallback:
         node = call.node
         in_codecs, param_codecs, out_codecs = call.codecs
         self._boxes = ({i.arg: c.decode for i, c in zip(node.inputs, in_codecs) if c.decode}
-                       | {d.arg: c.decode for d, c in zip(node.params, param_codecs) if c.decode})
+                       | {a: c.decode for d, c in zip(node.params, param_codecs) if c.decode for a in d.args})
         self._encodes = tuple(c.encode for c in out_codecs)
         self._tables = tuple(CodeTable(*c) if node.kind == "row" and (c := coded_values(o.annotation)) is not None
                              else None for o in node.outputs)
@@ -176,7 +176,7 @@ class Fallback:
         outs = [np.empty(n, dtype) for _, dtype in self.writes]
         masks: list = [None] * len(outs)  # made when a null turns up
         consts = tuple(v for _, v in node.consts)
-        fixed = dict(node.consts) | {d.arg: b for d, b in zip(node.params, bundle)}
+        fixed = dict(node.consts) | {a: b for d, b in zip(node.params, bundle) for a in d.args}
         boxes = self._boxes
         fixed = {a: boxes[a](x) if a in boxes else x for a, x in fixed.items()}
         encodes, whole, ks = self._encodes, self._whole, self._ks
@@ -413,7 +413,7 @@ class Layout:
             self._p += 2
         else:
             by_arg = {i.arg: src for i, src in zip(node.inputs, sources)}
-            by_arg |= {d.arg: _decimal((SrcKind.PAR, p + k), d.annotation) for k, d in enumerate(node.params)}
+            by_arg |= {a: _decimal((SrcKind.PAR, p + k), d.annotation) for k, d in enumerate(node.params) for a in d.args}
             p += len(node.params)
             by_arg |= {name: (SrcKind.PAR, p + k) for k, (name, _) in enumerate(node.consts)}
             self._p = p + len(node.consts)

@@ -54,6 +54,14 @@ The set started as `CallNode`, `SequenceNode`, `BranchNode` and `LoopNode`. `Sca
 only `name`, so a renamed input still reaches its argument. `ParamDecl.arg` does the same for params: the document
 key is `name`, the argument is `arg`.
 
+`params` holds one `ParamDecl` per name. A `CallNode` given several of one name merges them (`merge_params`), and a
+param that feeds several arguments of a scalar call has a tuple of them as its `arg`. Two that disagree on the
+default, the type or `shared_key` are a `WiringError`:
+
+```text
+WiringError: capped: param 'level' has two defaults, 2.0 and 5.0; give it one, or split it into two params
+```
+
 A `row` node is what a tree or a decision table compiles to, and what a scorecard totals its bins with. Its `fn`
 is a numba kernel. When it has a `reference(row, params, consts, visit)`, its plain-Python twin, the interpreted
 runner calls that instead and passes a `visit` callback, which the tree calls with each internal node's locator. That is how a debug session steps inside a tree.
@@ -296,7 +304,7 @@ and switch on them, so their values are fixed; `test_feature_kind_values_are_fix
 | `shared_key` | read from `doc["shared"][shared_key]` instead of the node's own entry |
 | `on_invalid` | `"error"`, `"warn"` or `"default"` |
 | `schema` | a table's `(column, dtype)` pairs, else `None` |
-| `arg` | the function argument it feeds (default `name`) |
+| `arg` | the function argument it feeds (default `name`), or a tuple of several; `args` is always the tuple |
 
 `default` and `field_info` are left out of `==` and `hash`, because a default may be a list or dict. A
 `ParamDecl` is therefore hashable whatever its default, and two declarations differing only in default compare

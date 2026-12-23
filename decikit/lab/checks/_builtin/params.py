@@ -105,6 +105,6 @@ class ParamUnused(Check):
                 continue
             used = {n.id for n in ast.walk(src.tree) if isinstance(n, ast.Name)}
             for p in node.params:
-                if p.arg not in used:
+                if used.isdisjoint(p.args):
                     yield ctx.finding(node, f"param {p.name!r} of {node.origin.path} is declared but never read",
                                       fix="remove it, or use it", param=p.name)

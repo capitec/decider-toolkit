@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from decikit.pipeline._engine.compile.outputs import lookup
+from decikit.pipeline._engine.params import merge_params
 from decikit.pipeline.ir import Input, NullPolicy, Output, ParamDecl
 from decikit.pipeline.steps.expr._postfix import to_postfix
 from decikit.analytics.trees._ops import EQ, GE, GT, LE, LT, NE, OPCODE
@@ -201,13 +202,9 @@ class _Encoder:
         # node's otherwise branch is this row's `then`.
         return self.add(kind, slot, op, thr, then, other, then if flip else other)
 
-    def param(self, ref: ParamRef, kind: str, where: str) -> ParamDecl:
+    def param(self, ref: ParamRef, kind: str, where: str) -> None:
         decl = self.value(ref, TYPES[kind])
-        seen = self.params.setdefault(decl.name, decl)
-        if seen.annotation is not decl.annotation:
-            raise ValueError(f"{where}: param {decl.name!r} is used as {seen.annotation.__name__} and as "
-                             f"{kind}; one param has one type, so split it into two")
-        return seen
+        self.params[decl.name], = merge_params((self.params.get(decl.name, decl), decl), where)
 
     def threshold(self, value: t.Any, kind: str, where: str) -> int:
         if isinstance(value, ParamRef):

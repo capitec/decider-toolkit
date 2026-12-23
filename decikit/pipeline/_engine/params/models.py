@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any, Iterable
 
 import decimal as stdlib
@@ -9,7 +10,7 @@ from pydantic import AfterValidator, BeforeValidator, ConfigDict, Field, TypeAda
 
 from decikit.pipeline._engine.ir.decls import ParamDecl
 from decikit.pipeline._engine.params.bundles import bundle_class
-from decikit.exceptions import IRError
+from decikit.exceptions import IRError, WiringError
 from decikit.pipeline._engine.ir.decls import base_annotation, nullable
 from decikit.pipeline._engine.types import decimal_info, to_raw_input
 
@@ -41,6 +42,43 @@ def record_shared_type(types: dict[str, tuple[Any, str]], decl: ParamDecl, path:
             f"shared param '{decl.shared_key}' is declared {type_name(seen_type)} by {seen_path} "
             f"and {type_name(decl.annotation)} by {path}"
         )
+
+
+def merge_params(decls: Iterable[ParamDecl], where: str | None) -> tuple[ParamDecl, ...]:
+    """One declaration per param name of one node, in the order first met; raise if two of a name disagree.
+
+    A default given by one of them is the param's default, and each argument they feed is fed by it.
+
+    Examples
+    --------
+    ```python
+    low, high = (ParamDecl("level", float, 2.0, arg=a) for a in ("low", "high"))
+    merge_params([low, high], "clip")   # (ParamDecl("level", float, 2.0, arg=("low", "high")),)
+    ```
+    """
+    merged: dict[str, ParamDecl] = {}
+    for d in decls:
+        seen = merged.setdefault(d.name, d)
+        if seen is not d:
+            merged[d.name] = _merged(seen, d, f"{where}: param {d.name!r}")
+    return tuple(merged.values())
+
+
+def _merged(a: ParamDecl, b: ParamDecl, what: str) -> ParamDecl:
+    if a.shared_key != b.shared_key:
+        one, two = (f"shared.{d.shared_key}" if d.shared_key else "the step's own params" for d in (a, b))
+        raise WiringError(f"{what} is read from {one} and from {two}; these are two values, so rename one")
+    if a.annotation != b.annotation:
+        raise WiringError(f"{what} is used as {type_name(a.annotation)} and as {type_name(b.annotation)}; "
+                          "one param has one type, so split it into two")
+    # By `repr` too, since a NaN default does not equal itself.
+    if not (a.required or b.required or repr(a.default) == repr(b.default) or a.default == b.default):
+        raise WiringError(f"{what} has two defaults, {a.default!r} and {b.default!r}; "
+                          "give it one, or split it into two params")
+    if (a.field_info, a.schema, a.on_invalid) != (b.field_info, b.schema, b.on_invalid):
+        raise WiringError(f"{what} is declared twice with different bounds, columns or on_invalid; rename one")
+    args = tuple(dict.fromkeys(a.args + b.args))
+    return replace(b if a.required else a, arg=args if len(args) > 1 else args[0])
 
 
 def _std(value: Any) -> Any:

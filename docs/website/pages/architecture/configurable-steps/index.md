@@ -216,6 +216,8 @@ The measurements behind this: decider_old rebuilt a discriminated union over eve
 
 A document field that the business may retune is typed `Value[T]`, which is `Union[T, ParamRef]`. A literal (`0.45`) is fixed in the document; a `ParamRef` (`{"param": "max_dti", "default": 0.45}`) is read from the params document at run time. `{"param": "base_rate", "shared": true}` reads `shared.base_rate`, so several steps share one knob. A param name must be a Python identifier that does not start with `_`, because it becomes a field of the step's params namedtuple; the validator suggests a fix (`'cf-0412'` becomes `'cf_0412'`).
 
+A name written several times in one step (in one variable of a scorecard) is one param: one knob moves every place it is written, and a default given in one place holds for all. Building the step raises a `WiringError` when the places disagree: two different defaults, two types, or one local and one `shared`.
+
 `IRContext.value(v, annotation, arg=...)` turns either form into what a node needs:
 
 | Document value | `ctx.value(...)` returns | Where it goes on the node |
