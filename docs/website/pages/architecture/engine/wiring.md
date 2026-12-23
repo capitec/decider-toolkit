@@ -263,7 +263,9 @@ WiringError: loop repay: the starting value and the body disagree on the type
 
 Arms must agree on a modified name's type because one merged column holds rows from different arms. A loop's
 starting value and body must agree on a carry's type for the same reason: the body's value is copied into the
-carried column, which takes the starting value's type.
+carried column, which takes the starting value's type. A value nothing declares (a frame step's column with no
+dtype in `writes`) passes the check; the run then widens the column when it cannot hold what the body
+writes ([runners](runners.md)).
 
 The loop carry works like this on the repayment loop from the [runners](runners.md) page:
 
