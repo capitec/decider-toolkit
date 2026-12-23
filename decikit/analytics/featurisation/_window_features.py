@@ -22,6 +22,9 @@ _OPERATIONS = {
     "last": pl.Expr.last,
 }
 
+_SUM_DTYPES = {pl.Int32: pl.Int64, pl.UInt32: pl.Int64, pl.Float16: pl.Float64, pl.Float32: pl.Float64}
+"""The dtype a column is summed in, where polars would sum it in its own and overflow or round."""
+
 
 # ----------------------------------------------------------------------------
 # Functions
@@ -74,7 +77,8 @@ def window_features(
     history covers the whole window, that is ``t - window`` is not before the account's
     first observation date; a feature without a window uses all history up to ``t`` and
     is always covered. Periods are observation rows, which are months on month-end data.
-    A ratio is null where its denominator is zero or null.
+    A ratio is null where its denominator is zero or null. A ``sum`` is calculated in 64 bits:
+    it is ``Int64`` over an ``Int32`` or ``UInt32`` column and ``Float64`` over a ``Float32`` one.
 
     Only the ``sum``, ``mean``, ``max``, ``min``, ``first`` and ``last`` operations are
     available; the remaining operations of the specification raise ``NotImplementedError``
@@ -123,7 +127,8 @@ def window_features(
     │ b       ┆ 2024-05-01 ┆ 30      ┆ 100.0    ┆ null            ┆ null                            │
     └─────────┴────────────┴─────────┴──────────┴─────────────────┴─────────────────────────────────┘
     """
-    columns = [_column(feature, observation_date, account) for feature in features]
+    schema = data.collect_schema()
+    columns = [_column(feature, schema, observation_date, account) for feature in features]
     keys = [account, observation_date] if account is not None else [observation_date]
     return (
         data.with_row_index(_ROW)
@@ -161,19 +166,23 @@ def _window_features_pandas(
 # ----------------------------------------------------------------------------
 
 
-def _column(feature: WindowFeature | Ratio, observation_date: str, account: str | None) -> pl.Expr:
+def _column(feature: WindowFeature | Ratio, schema: pl.Schema, observation_date: str, account: str | None) -> pl.Expr:
     """The expression of one output column, for a frame sorted by account and date."""
     if isinstance(feature, Ratio):
-        numerator = _window(feature.numerator, observation_date, account)
-        denominator = _window(feature.denominator, observation_date, account)
+        numerator = _window(feature.numerator, schema, observation_date, account)
+        denominator = _window(feature.denominator, schema, observation_date, account)
         return pl.when(denominator != 0).then(numerator / denominator).alias(feature.name)
-    return _window(feature, observation_date, account).alias(feature.name)
+    return _window(feature, schema, observation_date, account).alias(feature.name)
 
 
-def _window(feature: WindowFeature, observation_date: str, account: str | None) -> pl.Expr:
+def _window(feature: WindowFeature, schema: pl.Schema, observation_date: str, account: str | None) -> pl.Expr:
     """The operation over `(t - window, t]`, null where the account's history does not cover the window."""
     date = pl.col(observation_date)
-    operation = _OPERATIONS[feature.operation](pl.col(feature.feature))
+    values = pl.col(feature.feature)
+    sum_dtype = _SUM_DTYPES.get(schema.get(feature.feature))
+    if feature.operation == "sum" and sum_dtype is not None:
+        values = values.cast(sum_dtype)
+    operation = _OPERATIONS[feature.operation](values)
     value = operation.rolling(date, period=feature.window or ALL_HISTORY)
     if feature.window is not None and in_months(feature.window):
         # From a month-end, roll from the next day so the window starts at a month-end too.
