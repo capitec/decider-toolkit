@@ -164,3 +164,33 @@ def test_a_quarter_or_year_window_on_month_ends_matches_its_months(window, month
     d = pl.DataFrame({"date": ends, "x": [2.0 ** i for i in range(len(ends))]})
     out = window_features(d, [WindowFeature("x", "sum", window), WindowFeature("x", "sum", months)], "date")
     assert out[f"x_sum_{window}"].to_list() == out[f"x_sum_{months}"].to_list()
+
+
+@pytest.mark.parametrize("account", ["account", None])
+@pytest.mark.parametrize(("dtype", "value"), [
+    (pl.Int8, 100), (pl.UInt8, 200), (pl.Int16, 30_000), (pl.UInt16, 60_000),
+    (pl.Int32, 2_000_000_000), (pl.UInt32, 4_000_000_000), (pl.Int64, 2**40),
+])
+def test_a_sum_does_not_overflow_the_dtype_of_its_column(dtype, value, account):
+    # From month-ends and mid-month dates, which roll separately.
+    for day in (1, 31):
+        dates = [date(2024, m, min(day, calendar.monthrange(2024, m)[1])) for m in (1, 2, 3, 4)]
+        d = pl.DataFrame({"account": ["a"] * 4, "date": dates, "x": pl.Series([value] * 4, dtype=dtype)})
+        ratio = Ratio(WindowFeature("x", "sum", "3mo"), WindowFeature("x", "mean", "3mo"))
+        out = run(d, [WindowFeature("x", "sum", "3mo"), WindowFeature("x", "sum"), ratio], account)
+        assert out.row(-1)[3:] == (3 * value, 4 * value, 3.0)
+        assert out.schema["x_sum_all"] == pl.Int64
+        assert out.schema["x"] == dtype
+
+
+@pytest.mark.parametrize("account", ["account", None])
+def test_a_sum_of_a_float32_column_keeps_float64_precision(account):
+    x = pl.Series([16_777_216.0, 1.0, 1.0, 1.0], dtype=pl.Float32)
+    d = pl.DataFrame({"account": ["a"] * 4, "date": MONTHS[:4], "x": x})
+    out = run(d, [WindowFeature("x", "sum")], account)
+    assert out["x_sum_all"].to_list() == [16_777_216.0, 16_777_217.0, 16_777_218.0, 16_777_219.0]
+
+
+def test_a_sum_of_an_int32_pandas_column_does_not_overflow():
+    frame = pd.DataFrame({"date": pd.to_datetime(MONTHS[:2]), "x": pd.array([2_000_000_000] * 2, dtype="int32")})
+    assert window_features(frame, [WindowFeature("x", "sum")], "date")["x_sum_all"].tolist() == [2_000_000_000, 4_000_000_000]
