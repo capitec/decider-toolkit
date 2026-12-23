@@ -7,6 +7,7 @@ import pytest
 from numba import njit
 
 from decikit.exceptions import FallbackWarning, StrictCompileError
+from decikit.pipeline import ParamTable, param_table
 from decikit.pipeline.steps import flow, helper
 from decikit.pipeline._engine import Engine
 
@@ -79,3 +80,14 @@ def test_plain_njit_code_keeps_numbas_invert():
         return ~flag
 
     assert (flip(True), flip(np.bool_(False))) == (False, True)
+
+
+def flipped_with_table(flag: bool, bands: ParamTable = param_table({"cap": float}, default=[{"cap": 1.0}])) -> int:
+    return ~flag
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning", "ignore::decikit.exceptions.FallbackWarning")
+@pytest.mark.parametrize("engine", ENGINES)
+def test_invert_of_a_bool_in_a_step_with_a_param_table_is_the_python_int_in_every_engine(engine):
+    exe = flow(flipped_with_table, name="p").compile(engine)
+    assert [exe.run({"flag": b})["flipped_with_table"] for b in (True, False)] == [-2, -1]
