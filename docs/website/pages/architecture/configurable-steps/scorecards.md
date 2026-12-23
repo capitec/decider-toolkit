@@ -55,6 +55,8 @@ These checks use a `ParamRef`'s default in place of its value. A param moved at 
 
 `ScorecardConfig._unique_names` refuses two scored or adjusted variables with the same `variable_name`, because the name becomes a path segment and a params key.
 
+`ScorecardConfig._unique_outputs` refuses two variables that write one column (an adjusted variable also writes its unadjusted points), and a variable that writes the `output_name` of a card with several variables. The total reads each variable's points by column name, so a shared column would add the last one twice.
+
 ## A worked example
 
 ```python
@@ -227,6 +229,7 @@ Retuning changes only the params tuple. `test_retuning_an_edge_and_points_change
 |---|---|
 | `ValidationError` at `variables.0.scored` | a bin rule above; the message names the bin index |
 | `Duplicate variable_name 'age' found in ScoreCard variables` | two variables scoring the same input |
+| `Duplicate output name 'points' found in ScoreCard 'card'` | two variables, or a variable and the total, writing one column |
 | `FallbackWarning: card/segment runs in Python, row by row: reads 'segment' as str` | string items in a values bin; expected |
 | A value of 0 scores in an unexpected bin | a literal bound of 0 counts as unset, and the neighbour's bound (or no bound) is used instead |
 | A retuned edge overlaps its neighbour | params are not re-checked against the bin order; the first matching bin wins |

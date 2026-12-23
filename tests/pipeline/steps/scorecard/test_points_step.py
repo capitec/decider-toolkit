@@ -205,6 +205,37 @@ def test_a_variable_may_appear_only_once():
         _sc([_age(), AdjustedVariable(variable=_age())])
 
 
+def _income(**kw) -> ScoredVariable:
+    return ScoredVariable(variable_name="income", bins=[BoundBin(value=200.0)], default=DefaultBin(value=0.0), **kw)
+
+
+@pytest.mark.parametrize("variables, message", [
+    ([_age(value_output_name="points"), _income(value_output_name="points")], "'points'.*'age' and 'income'"),
+    ([_age(), ConstantScore(score=600.0, output_name="age_score")], "'age_score'.*'age' and a constant"),
+    ([ConstantScore(score=600.0, output_name="age_score"), AdjustedVariable(variable=_age())],
+     "'age_score'.*a constant and 'age'"),
+    ([ConstantScore(score=600.0), ConstantScore(score=50.0)], "'constant_score'.*a constant and a constant"),
+    ([_age(value_output_name="score"), _income()], "'score'.*'age' and the total"),
+    ([AdjustedVariable(variable=_age(value_output_name="score")), _income()], "'score'.*'age' and the total"),
+])
+def test_two_things_a_scorecard_writes_may_not_share_a_name(variables, message):
+    with pytest.raises(ValueError, match=message):
+        _sc(variables)
+
+
+@pytest.mark.parametrize("engine", ["interpreted", "stepped", "fused", "polars"])
+@pytest.mark.parametrize("variable, expected", [
+    (_age(value_output_name="score"), {"age": 30.0, "score": 10.0}),
+    (_age(value_output_name="age"), {"age": 10.0, "score": 10.0}),
+    (AdjustedVariable(variable=_age(), scale=2.0, variable_output_name="{score_value_output_name}"),
+     {"age": 30.0, "age_score": 20.0, "score": 20.0}),
+])
+def test_one_variable_may_reuse_its_own_column_name(engine, variable, expected):
+    card = _sc([variable]).compile(engine)
+    assert card.run(pl.DataFrame({"age": [30.0]})).to_dicts() == [expected]
+    assert {"age": 30.0} | dict(card.run({"age": 30.0})) == expected
+
+
 @pytest.mark.parametrize("mode", ["stepped", "fused"])
 def test_value_bins_match_strings_in_compiled_modes(mode):
     from decikit.pipeline._engine import Engine

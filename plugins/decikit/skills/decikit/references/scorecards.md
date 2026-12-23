@@ -19,7 +19,7 @@ Use a scorecard to turn inputs into points and sum them: each variable's value f
 ```
 
 - `name`, `output_name` (default `score`): the total, the sum of every variable's output.
-- `variables` (at least one, `variable_name`s unique):
+- `variables` (at least one; `variable_name`s unique, and no two write the same output column, nor the total's):
   - `scored`: bins `variable_name` into points, written to `{variable_name}_score` (`value_output_name` renames it).
   - `adjusted`: wraps a `scored` variable and writes `points * scale + offset` to `{variable_name}_adjusted_score`; the total adds the adjusted points, and the plain points are written too.
   - `constant`: the same `score` for every row, written to `output_name`.

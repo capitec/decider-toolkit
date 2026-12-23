@@ -299,7 +299,8 @@ class PointsStep(ConfigurableStep, Bindable):
     Every bound and every points value is a `Value[float]`, so moving a bin
     edge through the params document never rebuilds anything. Bins are
     checked in order, values bins first; a null or NaN input scores the missing bin, else the default.
-    A variable's params live under `<scorecard>/<variable_name>`.
+    A variable's params live under `<scorecard>/<variable_name>`. Two variables, or a variable and the
+    total of several, may not write one column.
 
     Examples
     --------
@@ -331,6 +332,22 @@ class PointsStep(ConfigurableStep, Bindable):
             raise ValueError(f"Duplicate variable_name '{dup}' found in ScoreCard variables. "
                              "Each ScoredVariable must have a unique variable_name.")
         return variables
+
+    @model_validator(mode="after")
+    def _unique_outputs(self) -> PointsStep:
+        writes = [(repr(v.variable_name) if hasattr(v, "variable_name") else "a constant",
+                   {v.output(), getattr(v, "variable", v).output()}) for v in self.variables]
+        # The total of one variable repeats its points, so it may take their column.
+        if len(writes) > 1:
+            writes.append(("the total", {self.output_name}))
+        writer: dict[str, str] = {}
+        for who, names in writes:
+            for name in sorted(names):
+                if name in writer:
+                    raise ValueError(f"Duplicate output name '{name}' found in ScoreCard '{self.name}': "
+                                     f"{writer[name]} and {who} both write it. Give each its own output name.")
+                writer[name] = who
+        return self
 
     @classmethod
     def from_bins(cls, bins: ScoredBins | t.Mapping[str, ScoredBins], name: str = "scorecard",
