@@ -49,9 +49,8 @@ DEFAULT_INPUT_HANDLERS = {
     "application/jsonl": functools.partial(_from_all_rows, pl.scan_ndjson),
     "application/x-parquet": pl.read_parquet,
     "text/csv": functools.partial(_from_all_rows, pl.scan_csv),
-    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": functools.partial(
-        pl.read_excel, infer_schema_length=None),
-    "application/vnd.ms-excel": functools.partial(pl.read_excel, infer_schema_length=None),
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": pl.read_excel,
+    "application/vnd.ms-excel": pl.read_excel,
 }
 
 
