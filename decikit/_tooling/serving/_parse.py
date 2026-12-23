@@ -24,15 +24,18 @@ def parse_application_json(data: bytes) -> t.Union[t.Dict[str, t.Any], pl.DataFr
     return pl.from_dicts(value, infer_schema_length=None)
 
 
+# Polars otherwise takes the columns and types from the first 100 rows, and drops a JSONL key first sent later.
+_ALL_ROWS = {"infer_schema_length": None}
+
 DEFAULT_INPUT_HANDLERS = {
     "application/json": parse_application_json,
     "application/vnd.apache.arrow.stream": pl.read_ipc_stream,
     "application/vnd.apache.arrow.file": pl.read_ipc,
-    "application/jsonl": pl.read_ndjson,
+    "application/jsonl": functools.partial(pl.read_ndjson, **_ALL_ROWS),
     "application/x-parquet": pl.read_parquet,
-    "text/csv": pl.read_csv,
-    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": pl.read_excel,
-    "application/vnd.ms-excel": pl.read_excel,
+    "text/csv": functools.partial(pl.read_csv, **_ALL_ROWS),
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": functools.partial(pl.read_excel, **_ALL_ROWS),
+    "application/vnd.ms-excel": functools.partial(pl.read_excel, **_ALL_ROWS),
 }
 
 

@@ -5,6 +5,7 @@ import json
 import pytest
 from typing_extensions import NotRequired, TypedDict
 
+from decikit.pipeline import missing_as
 from decikit.pipeline.steps import flow
 from decikit.types import Columnar, Struct
 from decikit.pipeline.config import JsonFileStore
@@ -208,3 +209,31 @@ def test_an_array_mixing_timestamps_with_and_without_a_zone_is_a_parsing_error(t
     rows = [{"d": "2026-01-15", "ts": "2026-01-15T10:00:00"}, {"d": "2026-01-15", "ts": "2026-01-15T10:00:00Z"}]
     with pytest.raises(DecikitError, match="time zone"):
         _send(handler, rows)
+
+
+def exposure(loan: float, arrears: float = missing_as(0.0)) -> float:
+    return loan + arrears
+
+
+def _lines(rows, kind) -> bytes:
+    if kind == "text/csv":
+        return "\n".join([",".join(rows[0]), *(",".join(map(str, r.values())) for r in rows)]).encode()
+    return "\n".join(map(json.dumps, rows)).encode()
+
+
+@PYTHON_PATH
+@pytest.mark.parametrize("engine", ["interpreted", "stepped", "fused"])
+@pytest.mark.parametrize("kind, step, first, last", [
+    ("application/jsonl", exposure, {"loan": 1.0}, {"loan": 1.0, "arrears": 50.0}),
+    ("application/jsonl", shape_plain, {"plain": [{"balance": 1.0}]}, {"plain": [{"balance": 1.0, "limit": 5.0}]}),
+    ("application/jsonl", exposure, {"loan": 1.0, "arrears": None}, {"loan": 1.0, "arrears": 50.5}),
+    ("application/jsonl", exposure, {"loan": 1}, {"loan": 1.75}),
+    ("text/csv", exposure, {"loan": 1}, {"loan": 1.75}),
+], ids=["key", "nested-key", "value-after-nulls", "float-after-ints", "csv-float-after-ints"])
+def test_a_key_or_type_first_sent_far_into_a_jsonl_or_csv_body_scores_as_in_a_json_array(
+        tmp_path, kind, step, first, last, engine):
+    handler = _handler(tmp_path, step, engine=engine)
+    rows = [first] * 150 + [last]
+    got = json.loads(handler.process_fn(_lines(rows, kind), "application/json", kind).content)
+    assert got[-1][step.__name__] == _send(handler, last)[step.__name__]
+    assert got == _send(handler, rows)
