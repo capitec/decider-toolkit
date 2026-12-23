@@ -102,7 +102,7 @@ The first version of an empty store is `0.0.0`. Each later one is the latest bum
 
 ### Reading
 
-`read(version)` parses the version, checks that the directory exists, then reads every `*.json` under it recursively (`rglob`, sorted) and turns each relative path back into a dotted key. Files with another suffix are ignored. A version that does not exist is `FileNotFoundError: config version 9.9.9 not found in 'store_demo'`.
+`read(version)` parses the version, checks that the directory exists, then reads every `*.json` under it recursively (`Path.walk`, sorted) and turns each relative path back into a dotted key. Files with another suffix are ignored. A directory that cannot be listed raises its `PermissionError` (`test_reading_a_directory_that_cannot_be_listed_raises`); `rglob` would skip it and return the version without its documents. A version that does not exist is `FileNotFoundError: config version 9.9.9 not found in 'store_demo'`.
 
 `versions()` lists the entries of `basepath`, keeps the directories whose name parses as a version and returns them sorted. A name that does not parse is skipped, which is how unfinished writes stay invisible. An absent `basepath` is an empty store, not an error.
 
@@ -122,7 +122,7 @@ sequenceDiagram
     S->>S: copy.deepcopy(config)
     S->>J: _write(VersionedConfig)
     J->>FS: final dir exists? raise FileExistsError
-    J->>FS: mkdtemp(prefix=".", dir=basepath)
+    J->>FS: mkdir a hidden staging dir in basepath
     loop each key
         J->>J: reject "", ".", "..", "/", "\\", NUL in a part
         J->>FS: write staging/part/.../key.json
@@ -131,13 +131,14 @@ sequenceDiagram
     S-->>U: VersionedConfig
 ```
 
-Three properties come out of this:
+Four properties come out of this:
 
 - A version is immutable. `_write` refuses a version directory that already exists, and `create_version` deep-copies the caller's dicts so a later edit to them cannot change what was stored (`test_stored_version_is_unaffected_by_later_edits_to_the_input`).
 - A version appears whole or not at all. Files go into a hidden staging directory first, and one `os.rename` puts it in place. The rename is atomic on a single filesystem, so a reader never sees half a version (`test_failed_write_leaves_no_version`).
+- A version is as readable as a plain `mkdir` would make it. The staging directory follows the umask like the files in it, so the user who serves a version need not be the one who wrote it (`test_a_version_directory_gets_the_mode_of_a_plain_mkdir`).
 - A key cannot escape its version directory. Each dotted part is checked, and `"../escape"`, `"a..b"` (an empty part) and `"a/b"` are refused with `ValueError: config key '../escape' is not a safe path: a dotted key must be plain names`.
 
-A refused write leaves its hidden staging directory behind (the check runs after `mkdtemp`). `versions()` skips it because `.64g1dze8` does not parse as a version, but the directory stays on disk until someone deletes it. A value `json.dumps` cannot write (an arbitrary object) fails the same way with a `TypeError`.
+A refused write removes its hidden staging directory (`test_rejected_create_version_leaves_the_store_untouched`). A value `json.dumps` cannot write (an arbitrary object) fails the same way with a `TypeError`. A process killed mid-write leaves the directory on disk until someone deletes it; `versions()` skips it because its name does not parse as a version.
 
 The failure messages, from a script that tries each one against a store holding only `0.0.0`:
 
@@ -153,19 +154,19 @@ store._write(store.read("0.0.0"))            # FileExistsError
 ```
 
 ```text
-ValueError: invalid version '1.2'; expected 'major.minor.patch'
-ValueError: invalid literal for int() with base 10: 'v1'
-ValueError: invalid literal for int() with base 10: 'x'
+ValueError: invalid version '1.2'; expected 'major.minor.patch' without signs or leading zeros
+ValueError: invalid version 'v1.2.0'; expected 'major.minor.patch' without signs or leading zeros
+ValueError: invalid version '1.2.x'; expected 'major.minor.patch' without signs or leading zeros
 ValueError: config key '../escape' is not a safe path: a dotted key must be plain names
 ValueError: config key 'a..b' is not a safe path: a dotted key must be plain names
 ValueError: config key 'a/b' is not a safe path: a dotted key must be plain names
-['.64g1dze8', '.h_qz9pao', '.ny0y_vdl', '0.0.0']
+['0.0.0']
 [Version(major=0, minor=0, patch=0)]
 FileNotFoundError: config version 9.9.9 not found in 'store_demo'
 FileExistsError: config version 0.0.0 already exists in 'store_demo'
 ```
 
-The three refused keys left three hidden directories; the store still has one version.
+The three refused keys left nothing behind; the store still has one version.
 
 ### A document round trip
 
@@ -281,6 +282,7 @@ DECIKIT_CONFIG__BASEPATH=configs
 | Symptom | Cause | What to do |
 |---|---|---|
 | `FileNotFoundError: config version 9.9.9 not found in 'configs'` | the version directory does not exist under `basepath` | check `DECIKIT_CONFIG__BASEPATH` and the server's working directory; `store.versions()` lists what is there |
+| `PermissionError: [Errno 13] Permission denied: 'configs/1.2.0'` from `read` | the user reading the version may not list its directory | give that user read and search access, for example `chmod -R a+rX configs`; older releases created version directories with mode 0700 |
 | `json.JSONDecodeError` from `read` | a hand-edited file is not valid JSON | fix the file; a stored version should not be edited by hand at all |
 | `RuntimeError: the config store has no versions to stage.` | an empty or wrong `basepath` | the first `create_version` writes `0.0.0` |
 | `KeyError: the config version has no 'band' document ...` at stage | `build(band)` needs a key the version lacks | add the document to a new version |

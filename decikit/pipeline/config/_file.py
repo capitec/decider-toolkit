@@ -3,12 +3,16 @@ from __future__ import annotations
 import json
 import os
 import shutil
-import tempfile
 import typing as t
 from pathlib import Path
+from uuid import uuid4
 
 from ._store import ConfigStore
 from ._versions import _CANONICAL, Version, VersionedConfig
+
+
+def _raise(error: OSError) -> t.NoReturn:
+    raise error
 
 
 class JsonFileStore(ConfigStore):
@@ -39,9 +43,11 @@ class JsonFileStore(ConfigStore):
         root = Path(self.basepath, str(version))
         if not root.is_dir():
             raise FileNotFoundError(f"config version {version} not found in {self.basepath!r}")
+        # Not rglob: it skips a directory it cannot list, so its documents would go missing without an error.
+        paths = [folder / name for folder, dirs, files in root.walk(on_error=_raise) for name in dirs + files]
         config = {
             ".".join(path.relative_to(root).with_suffix("").parts): json.loads(path.read_bytes())
-            for path in sorted(root.rglob("*.json"))
+            for path in sorted(paths) if path.match("*.json")
         }
         return VersionedConfig(version, config)
 
@@ -51,7 +57,9 @@ class JsonFileStore(ConfigStore):
             raise FileExistsError(f"config version {versioned.version} already exists in {self.basepath!r}")
         os.makedirs(self.basepath, exist_ok=True)
         # Written aside and renamed into place, so a failed write never shows up as a version.
-        staging = Path(tempfile.mkdtemp(prefix=".", dir=self.basepath))
+        # Not mkdtemp: its directory is private to this user, and the version keeps that mode.
+        staging = Path(self.basepath, f".{uuid4().hex}")
+        staging.mkdir()
         try:
             for key, value in versioned.config.items():
                 parts = key.split(".")
