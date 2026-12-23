@@ -182,14 +182,17 @@ sequenceDiagram
 | `Content-Type` | Parser | Becomes |
 |---|---|---|
 | `application/json` | `parse_application_json` (`pydantic_core.from_json`) | an object is a `dict`; an array of objects is a frame via `pl.from_dicts(..., infer_schema_length=None)`; `[]` is a 400 |
-| `application/jsonl` | `pl.read_ndjson(..., infer_schema_length=None)` | frame |
-| `text/csv` | `pl.read_csv(..., infer_schema_length=None)` | frame |
+| `application/jsonl` | `_from_all_rows` over `pl.scan_ndjson` | frame |
+| `text/csv` | `_from_all_rows` over `pl.scan_csv` | frame |
 | `application/x-parquet` | `pl.read_parquet` | frame |
 | `application/vnd.apache.arrow.stream` | `pl.read_ipc_stream` | frame |
 | `application/vnd.apache.arrow.file` | `pl.read_ipc` | frame |
 | `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`, `application/vnd.ms-excel` | `pl.read_excel(..., infer_schema_length=None)` | frame |
 
-The text formats and Excel take their columns and types from every row, not from polars' default sample of 100: a JSONL key first sent on line 101 would otherwise be dropped without an error.
+JSONL, CSV and Excel bodies take their columns and types from every row, not from polars' default sample of 100, which drops a JSONL key first sent on line 101 without an error. For JSONL and CSV, later rows can add keys and widen numbers, but whether a column is text is decided by its first 100 rows:
+
+- Text further down a number column is a 400, not a text column in which `n == 1` is false for every row. A number polars reads but does not recognise as one (` 2`, `+2`, `nan`) still parses.
+- A CSV column blank for its first 100 rows is text, so a code such as `0071` keeps its zeros. If the input is declared a number the request is refused; send JSONL or JSON instead, where a null does not decide the type.
 
 The media type is compared case-insensitively and its parameters are ignored, so `application/json; charset=utf-8`, `application/json;charset=UTF-8` and `Application/JSON` all reach the JSON parser. The bodies are decoded as UTF-8, so a `charset` other than `utf-8` is a 415 rather than a silent mis-decode:
 
