@@ -111,6 +111,25 @@ def test_min_event_rate_diff(data):
     assert np.all(np.abs(np.diff(rate)) >= 0.05 - 1e-9)
 
 
+def _two_halves(bads_low, bads_high):
+    """1000 rows at 0 and 1000 at 1, with this many bads out of every 10."""
+    x = np.repeat([0.0, 1.0], 1000)
+    y = np.concatenate([np.tile(np.arange(10) < bads, 100) for bads in (bads_low, bads_high)])
+    return x, y.astype(float)
+
+
+@pytest.mark.parametrize("weight", [None, 0.3])
+@pytest.mark.parametrize("low, high, diff", [(6, 5, 0.1), (5, 6, 0.1), (3, 2, 0.1), (4, 2, 0.2), (7, 5, 0.2)])
+def test_bins_exactly_min_event_rate_diff_apart_are_allowed(low, high, diff, weight):
+    w = None if weight is None else np.full(2000, weight)
+    assert _cuts(_two_halves(low, high), w, min_event_rate_diff=diff) == [0.0]
+
+
+@pytest.mark.parametrize("low, high, diff", [(6, 5, 0.100001), (5, 5, 1e-12)])
+def test_bins_closer_than_min_event_rate_diff_are_refused(low, high, diff):
+    assert _cuts(_two_halves(low, high), min_n_bins=2, min_event_rate_diff=diff) == []
+
+
 def test_equal_weights_match_unweighted(data):
     base = _cuts(data, max_n_bins=5)
     assert _cuts(data, w=np.full(len(data[0]), 2.0), max_n_bins=5) == base
