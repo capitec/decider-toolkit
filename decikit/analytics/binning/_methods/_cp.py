@@ -121,7 +121,6 @@ class _CPBinning:
         n_records = np.rint(n_event + n_nonevent).astype(np.int64).tolist()
         ev = np.rint(n_event).astype(np.int64).tolist()
         nev = np.rint(n_nonevent).astype(np.int64).tolist()
-        total_records = int(sum(n_records))
 
         model = cp_model.CpModel()
         x = {(i, j): model.NewBoolVar(f"x[{i}, {j}]") for i in range(n) for j in range(i + 1)}
@@ -139,10 +138,14 @@ class _CPBinning:
         n_bins = sum(x[i, i] for i in range(n))
 
         if cfg.gamma:
-            reg = int(np.ceil(_M * cfg.gamma / max(total_records, 1)))
-            pmax = model.NewIntVar(0, total_records, "pmax")
-            pmin = model.NewIntVar(0, total_records, "pmin")
-            model.Maximize(iv_expr - reg * (pmax - pmin))
+            # A bin's cost is gamma times its share of the records, in the units of iv_expr. Rounding the
+            # running total keeps every bin within one unit.
+            share = (cum_e + cum_ne) / (t_event + t_nonevent)
+            cost = [int(v) for v in np.diff(np.rint(_M * max(cfg.gamma, 0) * share))]
+            total_cost = sum(cost)
+            pmax = model.NewIntVar(0, total_cost, "pmax")
+            pmin = model.NewIntVar(0, total_cost, "pmin")
+            model.Maximize(iv_expr - (pmax - pmin))
         else:
             model.Maximize(iv_expr)
 
@@ -176,8 +179,8 @@ class _CPBinning:
 
         if cfg.gamma:
             for i in range(n):
-                s = size(i, n_records)
-                model.Add(pmin <= total_records * (1 - x[i, i]) + s)
+                s = size(i, cost)
+                model.Add(pmin <= total_cost * (1 - x[i, i]) + s)
                 model.Add(pmax >= s)
             model.Add(pmin <= pmax)
 

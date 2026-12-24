@@ -161,3 +161,25 @@ def test_degenerate_inputs():
     assert engine.fit(np.arange(50.0), np.zeros(50), None, 20) == []
     assert engine.fit(np.arange(50.0), np.ones(50), None, 20) == []
     assert engine.fit(np.ones(50), np.tile([0.0, 1.0], 25), None, 20) == []
+
+
+@pytest.fixture(scope="module")
+def heavy_zero():
+    """Three in five records are 0, so one bin is always far larger than the rest."""
+    rng = np.random.default_rng(0)
+    x = np.where(rng.random(20_000) < 0.6, 0, rng.integers(1, 100, 20_000)).astype(float)
+    return x, (rng.random(20_000) < 0.03 + 0.005 * x).astype(float)
+
+
+@pytest.mark.parametrize("copies", [50, 5000])
+def test_balance_penalty_does_not_grow_with_the_number_of_records(heavy_zero, copies):
+    x, _ = heavy_zero
+    assert _cuts(heavy_zero, w=np.full(len(x), float(copies))) == _cuts(heavy_zero)
+
+
+def test_larger_gamma_gives_more_balanced_bins_on_a_large_sample(heavy_zero):
+    w = np.full(len(heavy_zero[0]), 50.0)
+    none, tiny, strong = (_cuts(heavy_zero, w=w, gamma=gamma) for gamma in (0, 1e-9, 2))
+    assert tiny == none
+    spreads = [np.ptp(_stats(heavy_zero, cuts)[0]) for cuts in (none, strong)]
+    assert spreads[1] < spreads[0]
