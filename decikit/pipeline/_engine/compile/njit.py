@@ -370,6 +370,10 @@ def _global_refs(code: py_types.CodeType) -> set[tuple[str, str | None]]:
 
 
 def _compile_helper(fn: Callable, signatures: tuple[tuple[tuple[type, ...], type], ...]) -> tuple[str, Dispatcher]:
+    # A step is called by the names of its signature, a helper by position. numba names both by the signature,
+    # which follows `__wrapped__`, so a helper is compiled without it.
+    fn = rebuilt(fn, fn.__globals__, fn.__closure__)
+    fn.__dict__.clear()
     key, dispatcher = jit(fn)
 
     def compile_all() -> None:

@@ -6,6 +6,7 @@ import fractions
 import functools
 import hashlib
 import importlib.metadata
+import inspect
 import os
 import re
 import sys
@@ -52,7 +53,8 @@ class _Walk:
 def fingerprint(fn: Callable, *, strict: bool = False) -> str:
     """A content hash of a function: what its compiled code depends on, and nothing else.
 
-    Covers the bytecode with its constants, the argument layout, closure cell
+    Covers the bytecode with its constants, the argument layout (for a
+    `functools.wraps` wrapper also the names it declares), closure cell
     values and the globals it reads: functions by their own content (an
     `lru_cache` wrapper by the function it wraps; one of the standard library or
     an installed package by its name, version, code and closure, not what it
@@ -196,6 +198,7 @@ def cpu_target() -> tuple[str, str, str]:
 
 
 def _function(w: _Walk, fn: Any, root: bool = False) -> None:
+    compiled = root or isinstance(fn, Dispatcher)
     if isinstance(fn, Dispatcher):
         # The signatures count only when it compiles no others: a lazy one's grow with its calls.
         locked = None if fn._can_compile else sorted(map(str, fn.nopython_signatures))
@@ -207,6 +210,9 @@ def _function(w: _Walk, fn: Any, root: bool = False) -> None:
     w.seen.add(id(fn))
     code = fn.__code__
     _code(w.h, code)
+    if compiled and (hasattr(fn, "__wrapped__") or hasattr(fn, "__signature__")):
+        # numba binds the arguments by the names of the signature, here not those of the code.
+        w.h.update(repr(tuple(inspect.signature(fn).parameters)).encode())
     if not root and _is_library(code.co_filename):
         # A callable of the standard library or an installed package is keyed by who and which version it is, not
         # walked: its helpers and constants are not the step's data. Its code and closure still count, as two

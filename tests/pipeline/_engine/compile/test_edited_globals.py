@@ -1,6 +1,7 @@
 """Compiled code keeps the values its content key was computed from, whichever signature is compiled later."""
 import functools
 import importlib
+import inspect
 import sys
 import types
 from collections import namedtuple
@@ -194,6 +195,26 @@ def swapped_beside_a_helper(f):
     return inner
 
 
+def renamed(f):
+    compiled = njit(f)
+
+    @functools.wraps(f)
+    def inner(x, y):
+        return compiled(x, y)
+
+    return inner
+
+
+def renamed_beside_a_helper(f):
+    compiled = njit(f)
+
+    @functools.wraps(f)
+    def inner(x, y):
+        return compiled(same(x), y)
+
+    return inner
+
+
 @pytest.mark.parametrize("engine", ENGINES)
 @pytest.mark.parametrize("wrap", [swapped, swapped_beside_a_helper])
 def test_a_wrapper_gets_its_inputs_by_name(engine, wrap):
@@ -204,6 +225,69 @@ def test_a_wrapper_gets_its_inputs_by_name(engine, wrap):
     exe = flow(less, name="p").compile(engine)
     assert exe.run({"a": 5.0, "b": 1.0})["less"] == 4.0
     assert exe.run(pl.DataFrame({"a": [5.0], "b": [1.0]}))["less"].to_list() == [4.0]
+
+
+def as_helper(wrap):
+    """`less` as a wrapped @helper, and a step that calls it by position."""
+    @helper(signatures=[((float, float), float)])
+    @wrap
+    def less(a: float, b: float) -> float:
+        return a - b
+
+    # Without a file, so that no machine code comes from the disk cache of an earlier run.
+    namespace = {"less": less}
+    exec("def margin(a: float, b: float) -> float:\n    return less(a, b)\n", namespace)
+    return less, namespace["margin"]
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+@pytest.mark.parametrize("wrap, expected", [(swapped, -4.0), (swapped_beside_a_helper, -4.0),
+                                            (renamed, 4.0), (renamed_beside_a_helper, 4.0)])
+def test_a_wrapped_helper_gets_its_inputs_by_position(engine, wrap, expected):
+    exe = flow(as_helper(wrap)[1], name="p").compile(engine)
+    assert exe.run({"a": 5.0, "b": 1.0})["margin"] == expected
+    assert exe.run(pl.DataFrame({"a": [5.0], "b": [1.0]}))["margin"].to_list() == [expected]
+    assert not exe.fallbacks()
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+@pytest.mark.parametrize("wrap", [swapped, swapped_beside_a_helper])
+@pytest.mark.parametrize("step_first", [True, False])
+def test_one_wrapper_may_be_both_a_step_and_a_helper(engine, wrap, step_first):
+    steps = as_helper(wrap)
+    exe = flow(*(steps if step_first else steps[::-1]), name="p").compile(engine)
+    out = exe.run({"a": 5.0, "b": 1.0})
+    assert (out["less"], out["margin"]) == (4.0, -4.0)
+    frame = exe.run(pl.DataFrame({"a": [5.0], "b": [1.0]}))
+    assert frame.select("less", "margin").row(0) == (4.0, -4.0)
+
+
+def _wrapping(declared):
+    @functools.wraps(declared)
+    def inner(b, a):
+        return a - b
+
+    return inner
+
+
+def _with_a_signature(declared):
+    def inner(b, a):
+        return a - b
+
+    inner.__name__, inner.__signature__ = declared.__name__, inspect.signature(declared)
+    return inner
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+@pytest.mark.parametrize("declare", [_wrapping, _with_a_signature, lambda f: njit(_wrapping(f))],
+                         ids=["wraps", "signature", "njit"])
+def test_wrappers_of_one_body_keep_the_argument_order_each_declares(engine, declare):
+    def a_first(a: float, b: float) -> float: ...
+
+    def b_first(b: float, a: float) -> float: ...
+
+    out = flow(declare(a_first), declare(b_first), name="p").compile(engine).run({"a": 5.0, "b": 1.0})
+    assert (out["a_first"], out["b_first"]) == (4.0, 4.0)
 
 
 def test_the_disk_cache_files_code_under_the_values_it_was_compiled_with(tmp_path, monkeypatch):

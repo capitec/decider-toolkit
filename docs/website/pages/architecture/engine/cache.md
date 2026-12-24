@@ -38,7 +38,8 @@ however many threads ask (see [concurrency](concurrency.md)).
 `fingerprint(fn)` is a sha256 over what the compiled code depends on and nothing else:
 
 - the bytecode and its constants (a set constant is sorted first, so the hash does not move with
-  the process's hash seed), and the argument layout;
+  the process's hash seed), and the argument layout. A `functools.wraps` wrapper also counts the argument
+  names of the function it wraps, as numba binds a step's inputs by those;
 - the value of every closure cell;
 - every global the function reads: a function by its own content (recursively), a module by name
   plus the functions, submodules and data the code reaches through it (so editing `rates.rate`
