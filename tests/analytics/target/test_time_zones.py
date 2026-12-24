@@ -1,4 +1,4 @@
-"""A zone-aware date counts as the day its own zone shows, as the same date without a zone does."""
+"""A zone-aware date counts as the day its own zone shows; a date column that holds no dates gives missing values."""
 from datetime import date, datetime
 
 import polars as pl
@@ -69,7 +69,43 @@ def test_expressions_use_the_local_date_in_a_lazy_frame(zone, hour):
     assert out["target_default"].to_list() == [1, None, None]
 
 
-def test_untyped_empty_dates_stay_missing():
-    account, dates = pl.Series([1, 1]), pl.Series([None, None])
-    assert cohort(account, dates).to_list() == [None, None]
-    assert transition_matrix(pl.Series([0, 20]), account, dates, [0], "1mo")[["0", "1+"]].rows() == [(0, 0), (0, 0)]
+# The types a date column can have when it holds no date, for example an empty column of a CSV file.
+in_each_empty_type = pytest.mark.parametrize("dtype, pandas", [
+    (pl.Null, False), (pl.String, False), (pl.Int64, False), (pl.Float64, False),
+    (object, True), (float, True), ("str", True),
+])
+
+
+def _no_dates(rows, dtype, pandas):
+    if pandas:
+        import pandas as pd
+        return pd.DataFrame({"account": [1] * rows, "flag": [0, 1][:rows], "date": pd.Series([None] * rows, dtype=dtype)})
+    return pl.DataFrame({"account": [1] * rows, "flag": [0, 1][:rows], "date": pl.Series([None] * rows, dtype=dtype)})
+
+
+@in_each_empty_type
+def test_a_date_column_without_dates_gives_missing_values(dtype, pandas):
+    data = _no_dates(2, dtype, pandas)
+    seen = _frame([(1, 31), (2, 29)], None, 0, pandas)["date"]
+    assert _values(cohort(data["account"], data["date"]), pandas) == [None, None]
+    assert _values(cohort(data["account"], seen, data["date"]), pandas) == [None, None]
+    table = transition_matrix(data["flag"], data["account"], data["date"], [0], "1mo")
+    assert table[["0", "1+"]].to_numpy().tolist() == [[0, 0], [0, 0]]
+
+
+@in_each_empty_type
+def test_a_frame_without_rows_gives_an_empty_result(dtype, pandas):
+    data = _no_dates(0, dtype, pandas)
+    assert len(cohort(data["account"], data["date"])) == 0
+    assert len(cohort(data["account"], data["date"], data["date"])) == 0
+    assert len(target_default(data["flag"], data["account"], data["date"], "1mo")) == 0
+    table = transition_matrix(data["flag"], data["account"], data["date"], [0], "1mo")
+    assert table[["0", "1+"]].to_numpy().tolist() == [[0, 0], [0, 0]]
+
+
+@pytest.mark.parametrize("dtype", [pl.Null, pl.String, pl.Int64])
+def test_an_open_date_column_without_dates_works_in_a_lazy_frame(dtype):
+    data = pl.LazyFrame({"account": [1, 2], "date": [date(2024, 1, 31)] * 2, "open": pl.Series([None] * 2, dtype=dtype)})
+    out = data.select(cohort(pl.col("account"), pl.col("date"), pl.col("open")))
+    assert out.collect_schema() == {"cohort": pl.Date}
+    assert out.collect()["cohort"].to_list() == [None, None]
