@@ -118,20 +118,15 @@ class _CPBinning:
         rate = [E[i] / (E[i] + NE[i]) for i in range(n)]
         D = [(rate[i] * _M).astype(np.int64).tolist() for i in range(n)]
         V = [(_jeffrey(E[i] / t_event, NE[i] / t_nonevent) * _M).astype(np.int64).tolist() for i in range(n)]
-        n_records = np.rint(n_event + n_nonevent).astype(np.int64).tolist()
-        ev = np.rint(n_event).astype(np.int64).tolist()
-        nev = np.rint(n_nonevent).astype(np.int64).tolist()
-        total_records = int(sum(n_records))
+        N = [E[i] + NE[i] for i in range(n)]
 
         model = cp_model.CpModel()
         x = {(i, j): model.NewBoolVar(f"x[{i}, {j}]") for i in range(n) for j in range(i + 1)}
 
-        def value(i):
-            # Event rate of the bin ending at i (0 when i is not a bin end).
-            return sum((D[i][j] - D[i][j + 1]) * x[i, j] for j in range(i)) + D[i][i] * x[i, i]
-
-        def size(i, counts):
-            return sum(counts[j] * x[i, j] for j in range(i + 1))
+        def chosen(i, table):
+            # The table's entry for the bin ending at i (0 when i is not a bin end).
+            row = table[i]
+            return sum((row[j] - row[j + 1]) * x[i, j] for j in range(i)) + row[i] * x[i, i]
 
         iv_expr = sum(
             V[i][i] * x[i, i] + sum((V[i][j] - V[i][j + 1]) * x[i, j] for j in range(i)) for i in range(n)
@@ -139,10 +134,15 @@ class _CPBinning:
         n_bins = sum(x[i, i] for i in range(n))
 
         if cfg.gamma:
-            reg = int(np.ceil(_M * cfg.gamma / max(total_records, 1)))
-            pmax = model.NewIntVar(0, total_records, "pmax")
-            pmin = model.NewIntVar(0, total_records, "pmin")
-            model.Maximize(iv_expr - reg * (pmax - pmin))
+            total = t_event + t_nonevent
+            # Fractional sizes are counted in units of 1 / scale, so the IV is scaled to match.
+            whole = all((row == np.rint(row)).all() for row in N)
+            scale = 1 if whole else max(1, int(_M / max(total, 1)))
+            sizes = [np.rint(row * scale).astype(np.int64).tolist() for row in N]
+            reg = int(np.ceil(_M * cfg.gamma / max(total, 1 / _M)))
+            pmax = model.NewIntVar(0, sizes[-1][0], "pmax")
+            pmin = model.NewIntVar(0, sizes[-1][0], "pmin")
+            model.Maximize(scale * iv_expr - reg * (pmax - pmin))
         else:
             model.Maximize(iv_expr)
 
@@ -161,23 +161,26 @@ class _CPBinning:
             model.Add(n_bins <= cfg.max_n_bins)
 
         for counts, lo, hi in (
-            (n_records, cfg.min_bin_size, cfg.max_bin_size),
-            (nev, cfg.min_bin_n_nonevent, cfg.max_bin_n_nonevent),
-            (ev, cfg.min_bin_n_event, cfg.max_bin_n_event),
+            (N, cfg.min_bin_size, cfg.max_bin_size),
+            (NE, cfg.min_bin_n_nonevent, cfg.max_bin_n_nonevent),
+            (E, cfg.min_bin_n_event, cfg.max_bin_n_event),
         ):
+            # Limits are whole numbers, so rounding a bin's total down for a minimum and up for a maximum
+            # is exact; 1e-9 absorbs the float error of summing the weights.
+            floor = [np.floor(row * (1 + 1e-9)).astype(np.int64).tolist() for row in counts]
+            ceil = [np.ceil(row * (1 - 1e-9)).astype(np.int64).tolist() for row in counts]
             for i in range(n):
-                s = size(i, counts)
                 if lo is not None:
-                    model.Add(s >= lo * x[i, i])
+                    model.Add(chosen(i, floor) >= lo * x[i, i])
                 if hi is not None:
-                    model.Add(s <= hi * x[i, i])
+                    model.Add(chosen(i, ceil) <= hi * x[i, i])
 
-        self._add_trend(model, n, x, value)
+        self._add_trend(model, n, x, lambda i: chosen(i, D))
 
         if cfg.gamma:
             for i in range(n):
-                s = size(i, n_records)
-                model.Add(pmin <= total_records * (1 - x[i, i]) + s)
+                s = chosen(i, sizes)
+                model.Add(pmin <= sizes[-1][0] * (1 - x[i, i]) + s)
                 model.Add(pmax >= s)
             model.Add(pmin <= pmax)
 
