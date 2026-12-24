@@ -9,7 +9,7 @@ from decikit.pipeline._engine.params import param
 from decikit.lab import checks
 from decikit.types.decimal import Currency
 from decikit.analytics.tables import DecisionTableConfig
-from decikit.analytics.trees import TreeConfig
+from decikit.analytics.trees import TreeConfig, expr_condition
 
 OUT = {"data": [{"o": 0}, {"o": 1}], "default": {"o": -1}, "dtypes": [["o", "Int64"]]}
 STRUCTURE = ["unreachable_branch", "dead_output", "shadowed_write", "unused_input", "unbounded_loop",
@@ -133,6 +133,12 @@ def test_a_tree_branch_no_input_can_take_is_reported():
     (f,) = _found(flow(tree, name="term"), "unreachable_branch")
     assert (f.code, f.detail["tree_node"], f.detail["branch"]) == ("DCD201", "n2", 0)
     assert f.step.path == "term/t"
+
+
+def test_a_condition_on_two_columns_that_never_holds_is_reported():
+    pytest.importorskip("z3")
+    (f,) = _found(flow(expr_condition("a > b and a < b", name="ok"), name="term"), "unreachable_branch")
+    assert (f.code, f.detail["branch"], f.step.path) == ("DCD201", 0, "term/ok")
 
 
 def test_a_tree_with_path_columns_still_has_its_branches_checked():

@@ -6,8 +6,8 @@ What is modelled, exactly:
 - tree conditions follow the Python walker: a test on a null is unknown, NOT keeps it unknown, AND and OR use
   three-valued logic, and a node takes its otherwise branch on unknown. A string match on a null is plain
   true or false (`null_handling`).
-- computed features: `+ - *`, unary `-` and `abs` over float64. Division, `//`, `%`, `**`, `min`, `max`,
-  comparisons and `and`/`or` are not modelled.
+- computed features: `+ - *`, unary `-`, `abs` and comparisons (1.0 or 0.0) over float64; a null input makes
+  the feature null. Division, `//`, `%`, `**`, `min`, `max` and `and`/`or`/`not` are not modelled.
 - string matches: exact, starts_with, ends_with and contains, case-sensitive and untrimmed.
 - tables: inline rows only; a null input never matches; the first matching row wins.
 What is not modelled makes the step unencodable, never a guess: params, `null_handling="error"`,
@@ -45,6 +45,7 @@ _ORDER = {"<": operator.lt, "<=": operator.le, ">": operator.gt, ">=": operator.
           "!=": operator.ne}
 _FP_ORDER = {"<": z3.fpLT, "<=": z3.fpLEQ, ">": z3.fpGT, ">=": z3.fpGEQ, "==": z3.fpEQ,
              "!=": lambda a, b: z3.Not(z3.fpEQ(a, b))}
+_SYMBOL = {ast.Lt: "<", ast.LtE: "<=", ast.Gt: ">", ast.GtE: ">=", ast.Eq: "==", ast.NotEq: "!="}
 _POLARS = {"float": pl.Float64, "int": pl.Int64, "bool": pl.Boolean, "str": pl.String}
 # Each takes (pattern, string): z3's PrefixOf and SuffixOf put the affix first, Contains the string first.
 _MATCH = {StringMatchType.exact: lambda p, s: s == p, StringMatchType.starts_with: z3.PrefixOf,
@@ -115,6 +116,9 @@ def _arith(node: ast.AST, env: Env, kinds: dict[str, str]) -> t.Any:
         return z3.fpNeg(_arith(node.operand, env, kinds))
     if isinstance(node, ast.Call) and node.func.id == "abs":
         return z3.fpAbs(_arith(node.args[0], env, kinds))
+    if isinstance(node, ast.Compare):
+        sides = [_arith(side, env, kinds) for side in (node.left, node.comparators[0])]
+        return z3.If(_FP_ORDER[_SYMBOL[type(node.ops[0])]](*sides), z3.FPVal(1.0, _F64), z3.FPVal(0.0, _F64))
     raise Unencodable(f"the computed feature uses {ast.unparse(node)!r}, which is not modelled")
 
 
@@ -129,7 +133,9 @@ class _Tests:
             k = self.kinds[f.root]
             return (k, *self.env.read(f.root, k))
         v = _arith(f.root.expr.node, self.env, self.kinds)
-        return "float", z3.fpIsNaN(v), v
+        # A comparison of a NaN is 0.0 or 1.0, so a null input is asked for by name.
+        nulls = [self.env.read(name, "float")[0] for name in sorted(f.root.expr.dependencies())]
+        return "float", z3.Or(z3.fpIsNaN(v), *nulls), v
 
     @staticmethod
     def known(null: t.Any, ok: t.Any) -> tuple[t.Any, t.Any]:
