@@ -2,10 +2,11 @@
 import datetime as dt
 import json
 
+import polars as pl
 import pytest
 from typing_extensions import NotRequired, TypedDict
 
-from decikit.pipeline.steps import flow
+from decikit.pipeline.steps import flow, frame_step
 from decikit.types import Columnar, Struct
 from decikit.pipeline.config import JsonFileStore
 from decikit._tooling.serving import RequestHandler
@@ -141,6 +142,45 @@ def test_an_optional_input_and_a_nullable_key_keep_their_null_in_an_array_as_in_
     body = {"accounts": [{"balance": 1.0, "note": None}, {"balance": 2.0, "note": "n"}], "bonus": None, "kind": "k"}
     assert _send(handler, [body, {**body, "bonus": 2.0}]) and [r["maybe"] for r in _send(handler, [body, {**body, "bonus": 2.0}])] == [
         _send(handler, body)["maybe"], _send(handler, {**body, "bonus": 2.0})["maybe"]]
+
+
+def income_spread(incomes: list[float]) -> float:
+    return float(max(incomes) - min(incomes))
+
+
+def balance_total(plain: list[Plain]) -> float:
+    return float(sum(a["balance"] for a in plain))
+
+
+@frame_step(reads=["score"], writes=["rank"])
+def rank(df):
+    return df.with_columns(rank=pl.col("score").rank())
+
+
+@PYTHON_PATH
+@pytest.mark.parametrize("engine", ["interpreted", "stepped", "fused"])
+@pytest.mark.parametrize("steps", [(income_spread, balance_total), (income_spread, balance_total, rank)],
+                         ids=["row steps", "frame step"])
+def test_a_list_mixing_whole_and_fractional_numbers_is_answered_in_every_body_and_reply(tmp_path, steps, engine):
+    # JSON writes 1.0 as 1. Staging scores the sample too, as a record and as a frame.
+    record = {"score": 640, "incomes": [1, 2.5], "plain": [{"balance": 1}, {"balance": 2.5, "limit": 3}]}
+    handler = _handler(tmp_path, *steps, sample=record, engine=engine)
+    array = _send(handler, [record, {**record, "incomes": [4], "plain": [{"balance": 2}]}])
+    assert [(r["income_spread"], r["balance_total"]) for r in array] == [(1.5, 3.5), (0.0, 2.0)]
+    body = json.dumps(record).encode()
+    for accept in ("application/json", "application/jsonl"):
+        reply = json.loads(handler.process_fn(body, accept, "application/json").content)
+        assert (reply["incomes"], reply["income_spread"], reply["balance_total"]) == ([1, 2.5], 1.5, 3.5)
+
+
+@PYTHON_PATH
+def test_a_reply_column_of_zoned_times_and_mixed_numbers_is_written(tmp_path):
+    def echo(ts: dt.datetime) -> dict:
+        return {"at": ts, "amounts": [1, 2.5]}
+
+    body = json.dumps([{"ts": "2026-01-15T10:00:00+02:00"}]).encode()
+    out = json.loads(_handler(tmp_path, echo).process_fn(body, "application/json", "application/json").content)
+    assert out["echo"]["amounts"] == [1.0, 2.5]
 
 
 class Signals(TypedDict):
