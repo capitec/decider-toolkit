@@ -79,6 +79,34 @@ def test_a_decimal_item_field_declared_int_refuses_a_fraction_on_every_each_path
         exe.run(pl.DataFrame({"items": items}))
 
 
+def items_of(value, dtype, copies):
+    # A null item beside it, so the column holds a null too.
+    return pl.DataFrame({"items": [[{"x": value}, {"x": None}]] * copies},
+                        schema={"items": pl.List(pl.Struct({"x": dtype}))})
+
+
+def to_optional_int(x: int | None) -> int | None:
+    return x
+
+
+@pytest.mark.parametrize("copies", [2, 700], ids=["python-path", "vectorised-path"])
+@pytest.mark.parametrize("value, dtype", [(2**63, pl.UInt64), (2.0**63, pl.Float64), (-1e19, pl.Float64), (1e19, pl.Float32),
+                                          (Decimal(2**63), pl.Decimal(38, 0)), (2**63, pl.Int128)], ids=str)
+def test_an_int_item_field_beyond_int64_is_refused_on_every_each_path(bind, copies, value, dtype):
+    exe = bind(flow(each("items", flow(to_optional_int, name="item"), name="items"), name="p"))
+    with pytest.raises(OverflowError):
+        exe.run(items_of(value, dtype, copies))
+
+
+@pytest.mark.parametrize("copies", [2, 700], ids=["python-path", "vectorised-path"])
+@pytest.mark.parametrize("value, dtype", [(2**63 - 1, pl.UInt64), (2.0**63 - 1024, pl.Float64), (-2.0**63, pl.Float64),
+                                          (Decimal(2**63 - 1), pl.Decimal(38, 0)), (-2**63, pl.Int128), (-4, pl.Int8)], ids=str)
+def test_an_int_item_field_at_the_ends_of_int64_is_read_exactly_on_every_each_path(bind, copies, value, dtype):
+    exe = bind(flow(each("items", flow(to_optional_int, name="item"), name="items"), name="p"))
+    out = exe.run(items_of(value, dtype, copies))["items"].to_list()
+    assert [[item["to_optional_int"] for item in row] for row in out] == [[int(value), None]] * copies
+
+
 @pytest.mark.parametrize("value", ["NaN", "Infinity", "-Infinity", "sNaN"])
 def test_a_decimal_that_is_not_finite_for_an_int_record_input_is_refused(bind, value):
     exe = bind(flow(to_int, name="p"))
