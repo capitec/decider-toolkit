@@ -387,6 +387,23 @@ def test_an_undeclared_value_beside_a_decimal_takes_its_type():
     assert carried.outputs["amt"].annotation == Decimal[18, 4]
 
 
+def test_an_input_column_is_the_decimal_its_reader_declares_whatever_reads_it_first():
+    @step(output="seen")
+    def see(amt):
+        return amt
+
+    @step(output="amt")
+    def add(amt: Decimal[18, 2]) -> Decimal[18, 2]:
+        return amt + 1
+
+    for arms in ((see, add), (add, see)):
+        plan = resolve(flow(branch(small, *arms, modifies=["amt"], name="by_flag")))
+        (column,) = [v for v in plan.versions if v.producer is None and v.name == "amt"]
+        assert column.annotation == Decimal[18, 2] == plan.outputs["amt"].annotation
+        (undeclared,) = [c for c in plan.calls if c.node.origin.path == "by_flag/see"]
+        assert undeclared.node.inputs[0].annotation == Decimal[18, 2]
+
+
 def test_a_loop_that_keeps_another_names_decimal_over_an_undeclared_start_is_an_error():
     @step(output="amt")
     def bare(x):

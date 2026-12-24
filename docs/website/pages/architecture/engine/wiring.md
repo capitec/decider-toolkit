@@ -224,11 +224,12 @@ WiringError: kyc/a reads input column 'age' as int, but kyc/b reads it as
 
 The column's `Input` in `plan.inputs` comes from its first typed reader, found before any version is made
 (`typed_inputs` in `plan.py`), so an untyped reader (a frame step, an argument with no annotation) that comes first
-neither hides a later step's `date` annotation nor reads the column at another type. A name some step writes, and an
-`each` body's reads, are not looked at there: a typed reader of those may read another value. A Decimal adds
-its scale: a reader and writer of one produced value must agree on Decimal-or-not and on the scale, or the reader
-would see the wrong digits. A step argument with no type takes the Decimal type of what it reads (`as_read` in
-`plan.py`), so it gets the amount, not the stored int64.
+neither hides a later step's `date` annotation nor reads the column at another type. Of a name some step also writes,
+only a Decimal reader that gets the column (nothing before it in its scope wrote the name) is looked at: the column
+is then loaded as int64s, which an untyped version would pass for amounts. An `each` body's reads are its item's
+fields, not columns. A Decimal adds its scale: a reader and writer of one produced value must agree on Decimal-or-not
+and on the scale, or the reader would see the wrong digits. A step argument with no type takes the Decimal type of
+what it reads (`as_read` in `plan.py`), so it gets the amount, not the stored int64.
 
 ## Scopes: branches and loops
 

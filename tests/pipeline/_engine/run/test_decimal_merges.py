@@ -260,3 +260,73 @@ def test_a_loop_whose_body_leaves_an_undeclared_value_keeps_its_digits(engine):
     p = flow(bare, repeat(fee, share), name="p").compile(engine)
     assert p.run(NESTED)["fee"].to_list() == [101, 101, 101 / 1024]
     assert [p.run(row)["fee"] for row in NESTED.to_dicts()] == [101, 101, 101 / 1024]
+
+
+@step(output="seen")
+def undeclared_reader(fee):
+    return fee * 1
+
+
+@frame_step(reads=["fee"], writes=["seen"])
+def frame_reader(df):
+    return df.with_columns(seen=pl.col("fee").cast(pl.Float64))
+
+
+@step(output="fee")
+def add_one(fee: Currency) -> Currency:
+    return fee + 1
+
+
+@step(output="twice")
+def twice(fee: Currency) -> Currency:
+    return fee * 2
+
+
+# An input column 'fee' that something undeclared reads before a Currency step does.
+COLUMN = pytest.mark.parametrize("fee", [pl.Series("fee", [8, 8, 8]), pl.Series("fee", [D("8.00")] * 3, pl.Decimal(18, 2))],
+                                 ids=["int", "decimal"])
+READER = pytest.mark.parametrize("reader", [undeclared_reader, frame_reader], ids=["no annotation", "frame step"])
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+@COLUMN
+@READER
+def test_a_money_column_read_undeclared_before_an_arm_rewrites_it_is_the_amount(engine, fee, reader):
+    frame = NESTED.with_columns(fee)
+    exe = flow(branch(inner_arm, reader, add_one, modifies=["fee"], name="b"), twice, name="p").compile(engine)
+    assert exe.run(frame)["fee"].to_list() == [D(8), D(8), D(9)]
+    assert exe.run(frame)["twice"].to_list() == [D(16), D(16), D(18)]
+    assert [exe.run(row)["twice"] for row in frame.to_dicts()] == [D(16), D(16), D(18)]
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+@COLUMN
+@READER
+def test_a_money_column_read_undeclared_before_a_loop_carries_it_is_the_amount(engine, fee, reader):
+    frame = NESTED.with_columns(fee)
+    exe = flow(branch(arm, reader, repeat(add_one), modifies=["fee"], name="b"), twice, name="p").compile(engine)
+    assert exe.run(frame)["fee"].to_list() == [D(8), D(8), D(9)]
+    assert [exe.run(row)["twice"] for row in frame.to_dicts()] == [D(16), D(16), D(18)]
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+@COLUMN
+def test_a_money_column_a_loop_starts_from_before_a_branch_reads_it_is_the_amount(engine, fee):
+    # The frame step, the last writer of 'fee', declares no type for the loop's start.
+    kept = branch(inner_arm, skip, add_one, loaded, modifies=["fee"], name="in")
+    p = flow(branch(arm, repeat(triple), kept, loaded, modifies=["fee"], name="b"), twice, name="p").compile(engine)
+    frame = NESTED.with_columns(fee, sub=pl.Series([0, 0, 1]))
+    assert p.run(frame)["fee"].to_list() == [D(8), D(8), D(9)]
+    assert [p.run(row)["twice"] for row in frame.to_dicts()] == [D(16), D(16), D(18)]
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+@COLUMN
+@READER
+def test_what_an_undeclared_reader_of_a_money_column_sees_is_the_amount(engine, fee, reader):
+    frame = NESTED.with_columns(fee)
+    seen = flow(reader, name="look").emit("seen")
+    exe = flow(branch(inner_arm, seen, add_one, modifies=["fee"], name="b"), name="p").compile(engine)
+    assert [exe.run(row)["seen"] for row in frame.to_dicts()] == [8, 8, None]
+    if engine != "polars":   # it types an undeclared output before it runs
+        assert exe.run(frame)["seen"].to_list() == [8, 8, None]
