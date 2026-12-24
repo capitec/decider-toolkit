@@ -94,6 +94,8 @@ PRIVATE_IMPORT: dict[str, str] = {  # {"importer -> imported": reason}
     "_tooling.cli.ids -> pipeline.steps.flowfile._schema": "the ids command needs the flow-file node names, which have no public home",
     "_tooling.mcp._tools -> lab._load": "read has no public home",
     "_tooling.serving._handler -> pipeline._engine.run.zones": "row_steps_only has no public home",
+    "_tooling.serving._handler -> pipeline._engine.run.loose": "rows_frame has no public home",
+    "_tooling.serving._parse -> pipeline._engine.run.loose": "rows_frame has no public home",
     "_tooling.serving._parse -> pipeline._engine.run.zones": "request parsing applies the engine's time-zone rules, which have no public home",
 }
 
