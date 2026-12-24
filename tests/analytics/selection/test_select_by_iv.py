@@ -73,6 +73,16 @@ def test_a_feature_with_no_score_is_dropped_unless_kept():
     assert select_by_iv(df, "bad", min_iv=0.0, keep=["empty"]).columns == ["x", "empty", "bad"]
 
 
+def test_nan_and_untyped_all_missing_features_are_dropped():
+    df = pl.DataFrame({"x": [1.0, 2, 3, 4, 5, 6], "nan": [float("nan")] * 6, "untyped": [None] * 6,
+                       "bad": [0, 0, 1, 0, 1, 1]})
+
+    assert select_by_iv(df, "bad", min_iv=0.0).columns == ["x", "bad"]
+    assert select_by_iv(df, "bad", min_iv=0.0, keep=["untyped"]).columns == ["x", "untyped", "bad"]
+    # Gini only judges numeric columns; one without a type passes through like a string column.
+    assert select_by_gini(df, "bad", min_gini=0.0).columns == ["x", "untyped", "bad"]
+
+
 def test_an_infinite_score_is_dropped():
     df = pl.DataFrame({"x": [1.0, 2, 3, 4], "bad": [0, 0, 0, 0]})
 
