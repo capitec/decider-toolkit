@@ -36,6 +36,37 @@ def grade_or(grade: int | None) -> int: return grade or 7
 def pair(grade: int | None) -> bool: return (grade, 1) == (1, 1)
 
 
+def in_seen(grade: int | None, last: int | None, before: int | None) -> bool:
+    seen = [last, before]
+    return grade in seen
+
+
+def not_in_seen(grade: int | None, last: int | None, before: int | None) -> bool:
+    seen = [last, before]
+    return grade not in seen
+
+
+def in_appended(grade: int | None, last: int | None) -> bool:
+    seen = [last]
+    seen.append(None)
+    return grade in seen
+
+
+def in_named_list(grade: int | None) -> bool:
+    known = [1, 2]
+    return grade in known
+
+
+def fee_in_paid(fee: Currency | None, paid: Currency | None, owed: Currency | None) -> bool:
+    amounts = [paid, owed]
+    return fee in amounts
+
+
+def fee_not_in_paid(fee: Currency | None, paid: Currency | None, owed: Currency | None) -> bool:
+    amounts = [paid, owed]
+    return fee not in amounts
+
+
 def is_rate(rate: float | None) -> bool: return rate == 1.5
 def not_rate(rate: float | None) -> bool: return rate != 1.5
 def if_rate(rate: float | None) -> float: return 1.0 if rate else 2.0
@@ -53,20 +84,26 @@ def no_fee(fee: Currency | None) -> bool: return not fee
 
 STEPS = (is_true, is_false, is_not_true, same_flag, other_flag, unset, not_flag, if_flag, either, both, minus_flag,
          is_one, not_one, in_tuple, not_in_tuple, in_list, in_set, in_dict, in_range, grade_or, pair,
+         in_seen, not_in_seen, in_appended, in_named_list, fee_in_paid, fee_not_in_paid,
          is_rate, not_rate, if_rate, not_any_rate, rate_is_grade, is_fee, not_fee, fee_is_text, fee_in, if_fee, no_fee)
 ROWS = {
     "flag": [None, None, None, True, True, False, False],
     "other": [None, True, False, True, None, False, None],
     "grade": [None, 0, 1, 2, 3, None, 1],
+    "last": [None, 1, 1, None, 1, 1, None],
+    "before": [3, None, 2, 2, 2, 2, 2],
     "rate": [None, 0.0, 1.5, 2.0, math.nan, None, 1.0],
     "fee": [None, "0", "1", "1.5", "2", None, "1"],
+    "paid": [None, "1", "1", None, "1", "1", None],
+    "owed": ["3", None, "2", "1.5", "2.5", "2", "2"],
 }
-FRAME = pl.DataFrame(ROWS).with_columns(pl.col("fee").cast(pl.Decimal(38, 4)))
+MONEY = ("fee", "paid", "owed")
+FRAME = pl.DataFrame(ROWS).with_columns(pl.col(*MONEY).cast(pl.Decimal(38, 4)))
 
 
 def _expected(step):
     names = step.__code__.co_varnames[:step.__code__.co_argcount]
-    values = {**ROWS, "fee": [None if v is None else Currency(v) for v in ROWS["fee"]]}
+    values = ROWS | {name: [None if v is None else Currency(v) for v in ROWS[name]] for name in MONEY}
     return [step(*args) for args in zip(*(values[n] for n in names))]
 
 

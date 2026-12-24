@@ -1,8 +1,9 @@
 # Operators on `Optional(T)`, the numba type of a `T | None` in a kernel, that answer as Python does when it is None.
 #
 # numba unwraps an optional for every operator but `is None`, so a None raised TypeError in `grade == 1`, `not flag`
-# and `if flag:`, and `flag is True` was the constant False. Here None equals only None, is false and is in no
-# container of numbers. Order and arithmetic on a None raise TypeError in Python too, so they keep numba's.
+# and `if flag:`, and `flag is True` was the constant False. Here None equals only None, is false, and is in a
+# container only if the container holds a None. Order and arithmetic on a None raise TypeError in Python too, so
+# they keep numba's.
 #
 # numba tries overloads in the order they are registered, and retries each with the optional unwrapped before it
 # tries the next. So the decimal and text `_operators` import this module: these must come first.
@@ -63,8 +64,8 @@ def _not(x):
 
 @overload(operator.contains, target="cpu")
 def _contains(box, x):
-    # `in` on a tuple compares with `==`, above.
-    if isinstance(x, types.Optional) and isinstance(box, (types.List, types.Set, types.DictType, types.RangeType)):
+    # These hold no None. A list and a tuple can: numba compares `x` with each item by the `==` above.
+    if isinstance(x, types.Optional) and isinstance(box, (types.Set, types.DictType, types.RangeType)):
         return lambda box, x: x is not None and _value(x) in box
 
 
