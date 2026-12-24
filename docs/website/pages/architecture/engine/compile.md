@@ -175,7 +175,8 @@ It answers in this order, cheapest first, and stops at the first reason:
    `None` stored as float64). Any other output (`Any`, a numpy number, a `NewType` of `float`) is
    left to numba.
 6. Output checks that need the compiled return type: a `Struct[...] | None` output, a `Struct`
-   returned as a dict, a `Columnar[...]` returned as a list of dicts, or one declared `| None`.
+   returned as a dict or as a record of other fields (another item, or the same fields in another order
+   or type), a `Columnar[...]` returned as a list of dicts, or one declared `| None`.
 7. A `Columnar[...]` input that is OPTIONAL, or read by a row node, runs as a per-row
    dispatcher outside the shared kernel. A `Columnar[Item]` output is wrapped to drain into a
    sink, described below.
@@ -419,6 +420,7 @@ Python-driven path of stepped mode, which gives the same answers:
 - every call inside (condition, arms, body, nested branches and loops) is a scalar call that
   `compile_call` compiles, and none is in the runner's forced-Python set;
 - no call inside has a nullable or `Columnar[...]` output;
+- no call inside reads a `Struct` a step wrote as another item;
 - every merged or carried name is `float`, `int`, `bool` or a `Struct[Item]`, with one dtype across
   the arms or the carry's versions, and is set on every path through its arm or body: a value an arm
   emits from a nested arm or loop body is not;
@@ -486,9 +488,12 @@ Kernel ['credit/offer_limit']
 
 Inside the first kernel, `offer` is a record pointer to a stack buffer; `offer_limit` reads the
 stored record array, so the run is split before it. A step returning a dict for a `Struct` output
-still runs, in Python. A struct column a kernel writes on some rows and a Python step on others (two
-branch arms, a loop's seed and its body) is held as the dicts a Python step returns, and a kernel
-reading it builds its records from them (`State.write`).
+still runs, in Python, and so does one handing on a record of another item: a kernel copies a record's
+bytes, so only one of the declared layout may be stored. A reader that declares another item than the
+writer gets its own record array, built by field name (`build_struct`). A struct column a kernel
+writes on some rows and a Python step on others (two branch arms, a loop's seed and its body) is held
+as the dicts a Python step returns, and a kernel reading it builds its records from them
+(`State.write`).
 
 ### Sinks: `Columnar` outputs
 

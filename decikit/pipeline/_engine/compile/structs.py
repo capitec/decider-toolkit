@@ -8,7 +8,7 @@ through the boundary an ordinary column uses.
 from __future__ import annotations
 
 import functools
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import numpy as np
@@ -69,6 +69,9 @@ def build_struct(schema: Schema, values: np.ndarray, source: pl.Series | None,
     elif values.dtype == struct_dtype(schema):
         # Already the record array a compiled step produced.
         return values
+    elif (names := values.dtype.names) is not None:
+        # Records a compiled step wrote as another Item: read by name, as a dict is.
+        _from_dicts(schema, [dict(zip(names, row)) for row in values.tolist()], out, name, path)
     else:
         raise TypeError(f"input {name!r} of step {path!r} is declared Struct[...], but column {name!r} "
                         f"holds {values.dtype} values, not structs; declare the type the data has")
@@ -119,7 +122,7 @@ def _number(value: Any, t: type, name: str, field: str, row: int, n: int) -> Non
         int64_array([value], subject)
 
 
-def _from_dicts(schema: Schema, values: np.ndarray, out: np.ndarray, name: str, path: str) -> None:
+def _from_dicts(schema: Schema, values: Sequence, out: np.ndarray, name: str, path: str) -> None:
     views = [out[f] for f, _ in schema]
     for i, row in enumerate(values):
         if row is None:

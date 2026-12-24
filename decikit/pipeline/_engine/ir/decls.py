@@ -9,7 +9,8 @@ from typing import Any, Literal
 
 import numpy as np
 from decikit.exceptions import IRError
-from decikit.pipeline._engine.types import annotation_cache, columnar_item, decimal_scale, is_decimal, is_raw, plain_annotation, raw_base, text_as_str, to_raw_input
+from decikit.pipeline._engine.types import annotation_cache, columnar_item, decimal_scale, is_decimal, is_raw, item_schema, plain_annotation, raw_base, text_as_str, to_raw_input
+from decikit.types.nested import struct_item
 
 OnInvalid = Literal["error", "warn", "default"]
 _FILL_TYPES = {int: numbers.Integral, float: numbers.Real, str: str, bool: bool}
@@ -155,11 +156,14 @@ def stored_fill(decl: Input) -> Any:
 
 def read_key(v: Any, decl: Input | None) -> int | tuple[int, str]:
     """Where a reader's array sits in a run's values: a `missing_as` reader has its own fill applied, and a reader of
-    another number type than the value's (an `int` read as `float`) its own cast, so each is its own array."""
+    another number type or `Struct` item than the value's (an `int` read as `float`) its own cast, so each is its own
+    array."""
     if decl is None or columnar_item(decl.annotation) is not None:
         return v.id
     want = base_annotation(decl.annotation)
     cast = f" as {want.__name__}" if want in TYPED and want is not base_annotation(v.annotation) else ""
+    if (item := struct_item(want)) is not None and want != base_annotation(v.annotation):
+        cast = f" as {item_schema(item)}"
     if decl.null_policy is not NullPolicy.MISSING_AS:
         return (v.id, cast) if cast else v.id
     return v.id, repr(decl.fill) + cast

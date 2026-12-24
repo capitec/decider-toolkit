@@ -6,8 +6,8 @@ from decikit.pipeline._engine.compile.kernel import Fork, Repeat, SrcKind, fused
 from decikit.pipeline._engine.compile.njit import compile_call
 from decikit.pipeline._engine.compile.outputs import output_dtype
 from decikit.pipeline._engine.compile.units import Kernel, Layout
-from decikit.pipeline._engine.ir.decls import NullPolicy, base_annotation, is_typed, nullable
-from decikit.pipeline._engine.types import columnar_item
+from decikit.pipeline._engine.ir.decls import Input, NullPolicy, base_annotation, is_typed, nullable
+from decikit.pipeline._engine.types import columnar_item, item_schema
 from decikit.pipeline._engine.wiring.plan import (Branch, Call, Loop, NodeVersion, Plan, Resolved, ScatterGather,
                                                   Sequence, children, walk)
 from decikit.types.nested import struct_item
@@ -46,7 +46,7 @@ def compile_packed(plan: Plan, lazy: bool = False, python: Collection[int] = ())
     One packs when every call in it (condition, arms, body, nested branches
     and loops) is a scalar or row (tree, table) call numba compiles, with no
     nullable or `Columnar[...]` output, and none of them is in `python` (call
-    ids that must run in Python);
+    ids that must run in Python) or reads a `Struct` a step wrote as another item;
     every merged or carried name is a `float`, `int` or `bool` of one dtype
     throughout, and written on every path to where it is merged; and
     nothing made inside it but what it merges or carries is a pipeline
@@ -95,6 +95,11 @@ def _calls(r: Resolved) -> Iterator[Call]:
         raise _Unpackable
 
 
+def _other_item(v: NodeVersion, inp: Input) -> bool:
+    made, read = struct_item(base_annotation(v.annotation)), struct_item(inp.annotation)
+    return made is not None and read is not None and item_schema(made) != item_schema(read)
+
+
 def _trace_factor(program: tuple) -> int:
     # The most STEP events one row can emit: a loop's body and condition run up
     # to its max_iterations times, nested loops multiply, a fork takes one arm.
@@ -119,6 +124,9 @@ def _pack(top: Branch | Loop, outputs: set[int], lazy: bool, python: Collection[
         if c.node.kind not in ("scalar", "row") or any(
                 nullable(o.annotation) or columnar_item(base_annotation(o.annotation)) is not None
                 for o in c.node.outputs):
+            raise _Unpackable
+        # A record made in the pack reaches its readers as it is: one declaring another Item needs it read by name.
+        if any(_other_item(v, i) for i, v in zip(c.node.inputs, c.reads)):
             raise _Unpackable
         key, fn, reason, _ = compile_call(c.node)
         if reason is not None:

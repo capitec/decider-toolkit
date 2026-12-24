@@ -174,9 +174,9 @@ def compile_call(node: CallNode) -> tuple[str, Callable, str | None, bool]:
     if reason is None and node.kind == "scalar" and len(node.outputs) > 1 and not (
             isinstance(ret, types.BaseTuple) and len(ret.types) == len(node.outputs)):
         reason = f"returns {ret} for {len(node.outputs)} outputs; return a tuple of one value per output"
-    # A `Struct[Item]` output compiles when the step returns a tuple of its fields or a record; anything
-    # else, a dict included (numba types one with an int and a float value as a `LiteralStrKeyDict`),
-    # has no record a kernel stores, so the step stays on the Python path.
+    # A `Struct[Item]` output compiles when the step returns a tuple of its fields or a record of that very
+    # layout; anything else, a dict included (numba types one with an int and a float value as a
+    # `LiteralStrKeyDict`), has no record a kernel stores, so the step stays on the Python path.
     parts = ret.types if len(node.outputs) > 1 and isinstance(ret, types.BaseTuple) else (ret,)
     for o, part in zip(node.outputs, parts):
         struct = struct_item(base_annotation(o.annotation))
@@ -184,8 +184,9 @@ def compile_call(node: CallNode) -> tuple[str, Callable, str | None, bool]:
             continue
         if isinstance(part, types.BaseTuple):
             reason = tuple_mismatch(o, struct, part.types)
-        elif not isinstance(part, types.Record):
-            returned = "a dict" if isinstance(part, (types.DictType, types.LiteralStrKeyDict)) else part
+        elif not (isinstance(part, types.Record) and _records(struct, part)):
+            returned = ("a dict" if isinstance(part, (types.DictType, types.LiteralStrKeyDict)) else
+                        "a record of other fields" if isinstance(part, types.Record) else part)
             reason = (f"writes '{o.name}' as Struct[...] by returning {returned}, which no "
                       "kernel stores; return a tuple of the fields to compile it")
     # Scalar only: the wrapper calls the dispatcher with the step's own positional args, which is
@@ -209,6 +210,12 @@ def compile_call(node: CallNode) -> tuple[str, Callable, str | None, bool]:
     if reason is None and ragged_item is not None:
         return (*jit(_ragged_wrapper(dispatcher)), None, declared)
     return key, (dispatcher if reason is None else dispatcher.py_func), reason, declared
+
+
+def _records(item: Any, record: types.Record) -> bool:
+    # Whether a kernel can store `record` as `item`: it copies the bytes, so names, types and offsets must agree.
+    schema = item_schema(item)
+    return bad_field(schema) is None and record.dtype == struct_dtype(schema)
 
 
 def _stored(annotation: Any) -> bool:

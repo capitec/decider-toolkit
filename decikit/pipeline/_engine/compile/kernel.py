@@ -7,6 +7,7 @@ from typing import Any, Callable, NamedTuple
 import numpy as np
 from numba import from_dtype, njit, typeof
 from numba.core import cgutils, types
+from numba.core.errors import LoweringError
 from numba.core.typing import signature
 from numba.extending import intrinsic
 
@@ -353,12 +354,14 @@ def _row_body(program: tuple, outputs: tuple[tuple, ...], variables: tuple[np.dt
                 if d == np.int64:
                     whole(v, t)
             # A struct output's step returns a tuple of its fields (pack them into a record), or an
-            # already-record value (copy it); a non-tuple, non-record return (a dict) cannot be
-            # stored, so the kernel falls back.
+            # already-record value of the same layout (copy it); any other return (a dict, a record
+            # of other fields) cannot be stored, so the kernel falls back.
             def struct_value(v, t, w):
                 if isinstance(t, types.BaseTuple):
                     return build_record([(builder.extract_value(v, j), t.types[j])
                                          for j in range(len(t.types))], w)
+                if isinstance(t, types.Record) and t.dtype != w.dtype:
+                    raise LoweringError(f"a step returns {t.dtype} for a Struct[...] output stored as {w.dtype}")
                 return v, w
 
             results.append([struct_value(v, t, w) if f else (_cast(context, builder, v, t, w), w)
