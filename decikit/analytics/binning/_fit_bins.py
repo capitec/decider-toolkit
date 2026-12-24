@@ -101,8 +101,8 @@ def fit_bins(
                               labels=labels, feature=feature.name)
     else:
         levels = values.cast(pl.String) if not values.dtype == pl.String else values
-        bins = Bins.from_categories(method._groups(levels, fit_target, fit_weight), special_values,
-                                    labels=labels, feature=feature.name)
+        groups = _text_groups(method._groups(levels, fit_target, fit_weight), feature)
+        bins = Bins.from_categories(groups, special_values, labels=labels, feature=feature.name)
     if target is None:
         return bins
     table = bin_table(feature, target, bins, weight)
@@ -124,3 +124,24 @@ def _fit_bins_pandas(
         special_values,
         None if weight is None else series_from_pandas(weight, "weight"),
     )
+
+
+# ----------------------------------------------------------------------------
+# Core Functions
+# ----------------------------------------------------------------------------
+
+
+def _text_groups(groups: list, feature: pl.Series) -> list:
+    """The groups with every level as the text the column is matched as; a level it can never match is refused."""
+    if feature.dtype == pl.Null:
+        return groups
+    split = [(g,) if isinstance(g, (str, int, float)) else tuple(g) for g in groups]
+    if feature.dtype == pl.Boolean:
+        split = [tuple(str(c).lower() if isinstance(c, bool) else c for c in g) for g in split]
+        matches, needed = all(c in ("true", "false") for g in split for c in g), "True and False"
+    else:
+        matches, needed = all(isinstance(c, str) for g in split for c in g), "text levels"
+    if not matches:
+        raise TypeError(f"{feature.name!r} is {feature.dtype.base_type()}; "
+                        f"ManualBinning needs groups of {needed} for it, not {groups!r}")
+    return split

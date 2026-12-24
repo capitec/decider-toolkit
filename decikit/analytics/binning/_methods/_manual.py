@@ -17,7 +17,9 @@ class ManualBinning:
     ----------
     cuts : list[float] | list[list[Category]]
         Interior cut points for a numeric feature, or a list of level groups for a
-        categorical one (a group is one level or a list of levels).
+        categorical one (a group is one level or a list of levels). A level is text, or
+        ``True`` or ``False`` for a Boolean feature; a number, which matches neither,
+        raises a ``TypeError``.
     labels : list[str] | None, default=None
         Label per bin, in order, without the special and missing bins. Defaults to
         interval labels such as ``(25, 40]``, or the levels of a group joined by
