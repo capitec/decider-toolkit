@@ -31,7 +31,8 @@ def apply_bins(
     match on its code), then a group of categories, then the interval it falls in,
     with the edge convention of ``bins.closed``. A number matches only numeric codes
     and categories, and text only text ones; a bool is the text ``"true"`` or
-    ``"false"``, as ``fit_bins`` levels a Boolean feature. A missing value (null or NaN), and
+    ``"false"``, as ``fit_bins`` levels a Boolean feature, and the number 1 or 0 in an
+    interval or where ``bins`` holds no text. A missing value (null or NaN), and
     a value in no bin such as a category not seen when fitting, go to the missing
     bin. No target is needed, so any sample (train, test, out-of-time, production)
     can be transformed with the bins fitted on development data.
@@ -152,6 +153,11 @@ def _in_interval(x: float, b: Bin, closed: str) -> bool:
     return (lo is None or x >= lo) and (hi is None or x < hi)
 
 
+def _holds_text(bins: Bins) -> bool:
+    """Whether any code or category is text, which is when a bool matches them as `"true"` or `"false"`, not 1 or 0."""
+    return any(isinstance(x, str) for b in bins.bins for x in (b.special.code if b.special else None, *(b.categories or ())))
+
+
 def _match(value: Any, bins: Bins, nan_handling: NanHandling = "missing") -> int | None:
     """The position of the bin `value` falls in: special codes first, then categories, then intervals."""
     missing = _missing_index(bins)
@@ -161,14 +167,13 @@ def _match(value: Any, bins: Bins, nan_handling: NanHandling = "missing") -> int
         if nan_handling == "error":
             raise ValueError("the feature is NaN and nan_handling is 'error'")
         return missing
-    if isinstance(value, bool):
-        value = str(value).lower()
+    level = str(value).lower() if isinstance(value, bool) and _holds_text(bins) else value
     for i, b in enumerate(bins.bins):
         code = None if b.special is None else b.special.code
-        if code is not None and code == value and isinstance(value, str) == isinstance(code, str):
+        if code is not None and code == level and isinstance(level, str) == isinstance(code, str):
             return i
     for i, b in enumerate(bins.bins):
-        if b.categories and value in b.categories:
+        if b.categories and level in b.categories:
             return i
     if isinstance(value, (int, float)):
         for i, b in enumerate(bins.bins):
@@ -195,8 +200,8 @@ def _index_expr(feature: pl.Expr, bins: Bins, nan_handling: NanHandling, unmatch
     missing = feature.is_null()
     if dtype.is_float():
         missing = missing | (feature.map_batches(_reject_nan, dtype) if nan_handling == "error" else feature).is_nan()
-    # A number matches the numeric codes and levels; any other column (String, Categorical, Enum, Boolean) matches as text.
-    numeric = dtype.is_numeric()
+    # A number matches the numeric codes and levels; any other column (String, Categorical, Enum) matches as text.
+    numeric = dtype.is_numeric() or (dtype == pl.Boolean and not _holds_text(bins))
     kind = pl.Float64 if numeric else pl.String
     value = feature.cast(kind)
     branches: list[tuple[pl.Expr, int | None]] = [(missing, _missing_index(bins))]
