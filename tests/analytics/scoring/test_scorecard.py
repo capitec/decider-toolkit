@@ -241,3 +241,15 @@ def test_every_entry_point_bins_and_scores_a_value_alike(case, nan_handling):
                 run()
         else:
             assert run() == (index if name in indexes else expected), name
+
+
+@pytest.mark.parametrize("engine", ["interpreted", "stepped", "fused", "polars"])
+@pytest.mark.parametrize("bins, flag, index, expected", [(FLAGS, True, 1, 20.0), (FLAGS, False, 0, 10.0), (MIXED, True, 2, -1.0)],
+                         ids=["true", "false", "in-no-text-level"])
+def test_a_numpy_bool_in_a_record_scores_as_a_bool(bins, flag, index, expected, engine):
+    for value in (flag, np.bool_(flag)):
+        record = {"x": value}
+
+        assert points({"x": bins}, record) == expected
+        assert PointsStep.from_bins(bins).compile(engine).run(record)["x_points"] == expected
+        assert apply_bins.bind(bins=bins, to="index").compile(engine).run(record)["x_index"] == index
