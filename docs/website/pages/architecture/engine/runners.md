@@ -41,6 +41,8 @@ flowchart TD
 - `valid`: a boolean mask per version that has nulls. A version with no entry is valid on every row.
 - `frame`: the frame unread columns pass through from. It is the input frame, or what an unknown-lineage frame
   step returned.
+- `filled`: whether the run started from a frame (a record beside a frame step included). Polars gives every struct
+  in a column the same keys, so a key one item left out reads back as null there.
 - `chains`: every version of each name, copied from the plan so a debug override can append to it.
 - `_sources`: for a version read straight from a frame column, the polars `Series` it came from, so a compiled
   call can read its Arrow buffers in place while the values are still that column's.
@@ -166,7 +168,13 @@ way.
 3. `_argument` reads each input version on the scope's rows and applies that input's null policy: a null in a
    `REQUIRED` input raises `MissingInputError`, `MISSING_AS` fills it (a fresh deep copy per row for a list, dict or
    tuple fill), `OPTIONAL` passes `None`. `.tolist()` turns each column into Python scalars, so `x / 0.0` raises
-   `ZeroDivisionError` as it does in a kernel instead of giving `inf` with a numpy warning.
+   `ZeroDivisionError` as it does in a kernel instead of giving `inf` with a numpy warning. When the state is
+   `filled`, `State.without_absent` first drops each null under a key the input's `TypedDict` declares `NotRequired` and
+   not `| None`, at any depth, so a step reads an absent key wherever the value came from: an input column, an `each`
+   item, a frame step or another step. A null that a Python step returned stays when the key's type allows one without
+   saying `| None` (`Any`): `from_polars` lists the versions that polars filled, an `each`'s items and output only when
+   the list it reads is one. Compiled modes do the same for a step that runs in Python. A type name that does not
+   resolve (imported only under `TYPE_CHECKING`) stops no run.
 4. A Decimal input or param is boxed from its int64 into a `Decimal` for a scalar step.
 5. The function runs once per row. A `scalar` call gets keyword arguments by `Input.arg`, consts and params; a `row`
    call gets `(row, bundle, consts)`, through `reference` with `visit` when the node has one.

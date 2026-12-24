@@ -1,6 +1,7 @@
 """A JSON array of requests answers like the same requests sent one by one."""
 import datetime as dt
 import json
+from collections.abc import Sequence
 
 import pytest
 from typing_extensions import NotRequired, TypedDict
@@ -35,6 +36,10 @@ def shape(accounts: list[Account]) -> str:
 
 
 def shape_plain(plain: list[Plain]) -> str:
+    return json.dumps([sorted(a) for a in plain])
+
+
+def shape_sequence(plain: Sequence[Plain]) -> str:
     return json.dumps([sorted(a) for a in plain])
 
 
@@ -128,8 +133,9 @@ def income(applicant: Struct[Applicant] | None) -> float:
 @pytest.mark.parametrize("step, rows", [
     (priced_total, [{"items": [{"price": 2.0, "qty": 3.0}]}, {"items": [{"price": 5.0, "qty": 1.0}]}]),
     (income, [{"applicant": {"income": 1.0, "bonus": 2.0}}, {"applicant": None}, {"applicant": {"income": 3.0}}]),
+    (shape_sequence, [PLAIN, {"plain": [{"balance": 3.0}]}]),
 ])
-def test_an_array_for_a_columnar_or_optional_struct_input_with_a_not_required_key_matches_records(tmp_path, step, rows):
+def test_an_array_for_a_columnar_sequence_or_optional_struct_input_with_a_not_required_key_matches_records(tmp_path, step, rows):
     handler = _handler(tmp_path, step, sample=rows[0])
     out = step.__name__
     assert [r[out] for r in _send(handler, rows)] == [_send(handler, r)[out] for r in rows]

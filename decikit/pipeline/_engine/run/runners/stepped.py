@@ -196,6 +196,8 @@ class SteppedRunner(InterpretedRunner):
             elif not python and want is not None and x.dtype != want and np.can_cast(x.dtype, want):
                 # An int column read as `float` (another step reads it as `int`): a kernel types what it gets.
                 x = x.astype(want)
+            if python:
+                x = state.without_absent(v, decl.annotation, x)
             if mask is not None and not all_set(mask):
                 if decl.null_policy is NullPolicy.REQUIRED:
                     raise MissingInputError(decl.name, path, int((~mask).sum()), len(mask), absent=_absent(state, v))
