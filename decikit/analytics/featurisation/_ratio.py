@@ -24,7 +24,8 @@ class Ratio:
     Notes
     -----
     The ratio is null where the denominator is zero or null, or where either window is
-    not covered by the account's history.
+    not covered by the account's history. A ratio of ``Decimal`` columns is ``Float64``, not
+    rounded to their scale.
 
     Changed from Credit Crate: no longer carries ``observation_date`` and ``group_by``,
     which are given once to ``window_features``. A zero denominator gives null, not
