@@ -98,6 +98,18 @@ def test_categorical_features_are_scored_with_an_iv_and_no_gini():
     assert scores.filter(feature="channel")["iv"].item() > 0.1
 
 
+def test_a_decimal_feature_scores_as_its_float_values(credit, later_credit):
+    weight = pl.Series("w", np.arange(len(credit)) % 3 + 1.0)
+    money = pl.when(pl.col("noise") > 0.1).then(pl.col("credit_score").cast(pl.Decimal(12, 2)))
+    data, current = (df.select("default", balance=money) for df in (credit, later_credit))
+    floats, float_current = (df.with_columns(pl.col("balance").cast(pl.Float64)) for df in (data, current))
+
+    scores = feature_scores(data, "default", current=current, weight=weight)
+
+    assert scores["gini"].item() > 0.6
+    assert_frame_equal(scores, feature_scores(floats, "default", current=float_current, weight=weight))
+
+
 def test_a_date_feature_has_no_iv_or_gini():
     df = pl.DataFrame({"opened": pl.date_range(pl.date(2024, 1, 1), pl.date(2024, 1, 10), eager=True),
                        "bad": [0, 1] * 5})

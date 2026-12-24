@@ -107,6 +107,14 @@ def test_categorical_features_are_scored_by_iv_and_pass_through_gini():
     assert select_by_iv(df, "bad", min_iv=100.0).columns == ["bad"]
 
 
+def test_a_decimal_feature_is_selected_by_its_score(credit):
+    money = credit.with_columns(pl.col("credit_score", "noise").cast(pl.Decimal(12, 2)))
+
+    expected = select_by_gini(credit, "default", min_gini=0.3).columns
+    assert expected == ["credit_score", "utilisation", "default"]
+    assert_frame_equal(select_by_gini(money, "default", min_gini=0.3), money.select(expected))
+
+
 def test_a_weight_column_is_not_scored_and_stays(credit):
     weighted = credit.with_columns(w=pl.lit(2.0))
 
