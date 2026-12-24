@@ -58,6 +58,44 @@ def test_manual_groups_for_a_categorical_feature():
     assert bins.labels == ("gold", "silver, bronze", "missing")
 
 
+@pytest.mark.parametrize("dtype", [pl.String, pl.Categorical, pl.Enum(["1", "2", "3"])], ids=str)
+@pytest.mark.parametrize("groups", [[[1], [2, 3]], [1.5, 2.5], ["1", ["2", 3]], [["1"], True]])
+def test_manual_groups_that_are_not_text_are_refused_for_a_text_feature(dtype, groups):
+    with pytest.raises(TypeError, match="'grade' is .*; ManualBinning needs groups of text levels for it, not"):
+        fit_bins(pl.Series("grade", ["1", "2", "3", None], dtype=dtype), method=ManualBinning(groups))
+
+
+@pytest.mark.parametrize("groups", [[[True], [False]], [True, False], [True, "false"], ["true", "false"]])
+def test_manual_groups_of_true_and_false_match_a_boolean_feature(groups):
+    flag, bad = pl.Series("flag", [True, True, True, False, False, None]), pl.Series("bad", [1, 1, 0, 0, 1, 0])
+
+    bins = fit_bins(flag, bad, ManualBinning(groups))
+
+    assert bins.labels == ("true", "false", "missing")
+    assert bin_table(flag, bad, bins)["count"].to_list() == [3, 2, 1]
+    expected = ["true", "true", "true", "false", "false", "missing"]
+    assert apply_bins(flag, bins, to="bin").to_list() == expected
+    assert [apply_bins(v, bins, to="bin") for v in flag] == expected
+
+
+@pytest.mark.parametrize("groups", [[[1], [0]], [0.5], ["True", "False"], [True, "no"]])
+def test_manual_groups_that_no_boolean_matches_are_refused(groups):
+    with pytest.raises(TypeError, match="'flag' is Boolean; ManualBinning needs groups of True and False for it, not"):
+        fit_bins(pl.Series("flag", [True, False, None]), method=ManualBinning(groups))
+
+
+def test_manual_groups_may_name_a_level_the_sample_does_not_have():
+    bins = fit_bins(pl.Series("tier", ["gold", "silver"]), method=ManualBinning(["gold", ["silver", "bronze"]]))
+
+    assert apply_bins("bronze", bins, to="bin") == "silver, bronze"
+
+
+def test_manual_binning_of_a_column_with_no_type_puts_every_row_in_the_missing_bin():
+    nothing, bad = pl.Series("x", [None, None]), pl.Series("bad", [0, 1])
+
+    assert bin_table(nothing, bad, fit_bins(nothing, bad, ManualBinning([1, 2])))["count"].to_list() == [0, 0, 2]
+
+
 def test_quantile_binning_gives_a_categorical_feature_one_bin_per_level():
     bins = fit_bins(pl.Series("tier", ["b", "a", None, "b"]), pl.Series("t", [0, 1, 1, 0]))
 
