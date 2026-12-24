@@ -55,6 +55,8 @@ else about how sub-plans are made. In `__init__` it:
      earlier segment wrote is an input column here, and it may look like a name this segment writes.
    - `unneeded` lists the produced outputs no later segment and not the final output takes; the batch
      function drops them, so an untyped intermediate never reaches polars.
+   - A `drop` inside a segment's nodes is taken off for a name a later segment reads or the final output takes
+     (`_keeping`), so dropping a column never hides it from a later step; the final `select` leaves it out.
    - A `WiringError` from a segment (a read-then-rewrite inside one nested flow, which cannot be split) becomes
      an `EngineError` naming the segment.
 

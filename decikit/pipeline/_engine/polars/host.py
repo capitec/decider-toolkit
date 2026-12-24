@@ -1,13 +1,13 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from typing import Any, Callable, Mapping
 
 import polars as pl
 
 from decikit.pipeline._engine.ir.context import to_ir
-from decikit.pipeline._engine.ir.nodes import CallNode, IRNode, SequenceNode, iter_nodes
+from decikit.pipeline._engine.ir.nodes import BranchNode, CallNode, IRNode, LoopNode, SequenceNode, iter_nodes
 from decikit.pipeline._engine.run.engine import Executable
 from decikit.pipeline._engine.run.gathered import fitted, gathered_dtype, named
 from decikit.pipeline._engine.run.state import annotated_dtype
@@ -64,6 +64,7 @@ class PolarsExecutable:
             writes = frozenset().union(*(n.interface()[1] for n in nodes))
             emits = writes if needed is None else writes & needed
             paths = tuple(n.origin.path for n in nodes)
+            nodes = tuple(_keeping(n, needed) for n in nodes)
             try:
                 exe = bind(SequenceNode(ir.origin, nodes, emits=tuple(sorted(emits)), inputs=declared))
             except WiringError as e:
@@ -80,7 +81,8 @@ class PolarsExecutable:
                                      for node in nodes for n in iter_nodes(node)):
                 needed = None
             else:
-                needed |= reads
+                # What this segment writes without reading replaces an earlier segment's value.
+                needed = needed - writes | reads
         self._segments = tuple(reversed(segments))
         self.segments = tuple((s.paths, s.streamable) for s in self._segments)
 
@@ -162,6 +164,19 @@ def _groups(ir: IRNode) -> list[tuple[tuple[IRNode, ...], bool]]:
             groups.append(((kid,), streamable))
             outside, written = set(reads), set(writes)
     return groups
+
+
+def _keeping(node: IRNode, needed: set[str] | None) -> IRNode:
+    # A drop is about the pipeline's output, which the final select settles: a later segment may still read the
+    # name. `needed` of `None` is every plain name; a qualified one is only ever an output.
+    if isinstance(node, SequenceNode):
+        drops = tuple(d for d in node.drops if "@" in d or needed is not None and d not in needed)
+        return replace(node, children_=tuple(_keeping(c, needed) for c in node.children_), drops=drops)
+    if isinstance(node, BranchNode):
+        return replace(node, arms=tuple(_keeping(a, needed) for a in node.arms))
+    if isinstance(node, LoopNode):
+        return replace(node, body=_keeping(node.body, needed))
+    return node
 
 
 def _output_schema(seg: _Segment, schema: pl.Schema, doc: Mapping | None) -> tuple[pl.Schema, dict[str, Any]]:
