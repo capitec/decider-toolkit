@@ -3,7 +3,7 @@ from collections.abc import Sequence
 import polars as pl
 
 from decikit._utils.function_dispatch import decikit_function
-from decikit.analytics._dates import offset_by
+from decikit.analytics._dates import local_date, offset_by
 from decikit.analytics._pandas import series_from_pandas
 from decikit.types.data_frame import PandasDataFrame, PandasSeries, PolarsDataFrame, PolarsSeries
 
@@ -100,7 +100,7 @@ def transition_matrix(
     edges = _edges(bands)
     labels = _labels(edges)
     columns = [arrears.alias("__arrears"), account.alias("__account"),
-               observation_date.cast(pl.Date).alias("__date"), *(group_by or [])]
+               observation_date.alias("__date"), *(group_by or [])]
     return _matrix(pl.LazyFrame(columns), [g.name for g in group_by or []], edges, labels,
                    performance_window).collect()
 
@@ -151,6 +151,7 @@ def _labels(edges: list[int | float]) -> list[str]:
 def _matrix(data: pl.LazyFrame, groups: list[str], edges: list[int | float], labels: list[str],
             window: str) -> pl.LazyFrame:
     band = pl.Enum(labels)
+    data = data.with_columns(local_date(pl.col("__date")))
     paired = (
         data.with_columns(__target_date=offset_by(pl.col("__date"), window))
         .join(
