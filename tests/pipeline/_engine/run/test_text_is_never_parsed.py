@@ -25,6 +25,15 @@ def raw(x: float) -> str:
     return "12.5"
 
 
+@step(outputs=["raw"])
+def raw_or_null(x: float) -> str | None:
+    return "12.5" if x > 10 else None
+
+
+def province(postal) -> str:
+    return postal[:2]
+
+
 def twice(raw: float) -> float:
     return raw * 2
 
@@ -54,21 +63,38 @@ def text_fee(df: pl.DataFrame) -> pl.DataFrame:
     return df.with_columns(fee=pl.lit("0071"))
 
 
-def tree(feature_type: str) -> TreeConfig:
-    return TreeConfig(name="node", feature_types={"raw": feature_type}, tree={
-        "nodes": [{"id": "root", "data": {"type": "unary", "condition": {"op": ">", "feature": "raw", "threshold": 12}}},
-                  {"id": "yes", "data": {"type": "leaf", "result_idx": 1}},
-                  {"id": "no", "data": {"type": "leaf", "result_idx": 0}}],
-        "edges": [{"source": "root", "target": "yes", "data": {"sourceIndex": 0}},
-                  {"source": "root", "target": "no", "data": {"sourceIndex": 1}}],
+def edge(source: str, target: str, index: int) -> dict:
+    return {"source": source, "target": target, "data": {"sourceIndex": index}}
+
+
+def tree(feature_type: str, **match) -> TreeConfig:
+    """`raw > 12`, then with `match` a string match on `seg`; any but a plain exact one is walked in Python."""
+    nodes = [{"id": "root", "data": {"type": "unary", "condition": {"op": ">", "feature": "raw", "threshold": 12}}},
+             {"id": "yes", "data": {"type": "leaf", "result_idx": 1}},
+             {"id": "no", "data": {"type": "leaf", "result_idx": 0}}]
+    edges = [edge("root", "yes", 0), edge("root", "no", 1)]
+    features = {"raw": feature_type}
+    if match:
+        nodes.append({"id": "seg", "data": {"type": "unary", "condition": {
+            "op": "string_match", "feature": "seg", "patterns": ["A"], **match}}})
+        edges = [edge("root", "seg", 0), edge("root", "no", 1), edge("seg", "yes", 0), edge("seg", "no", 1)]
+        features["seg"] = "str"
+    return TreeConfig(name="node", feature_types=features, tree={
+        "nodes": nodes, "edges": edges,
         "output": {"data": [{"hit": 0}, {"hit": 1}], "default": {"hit": -1}, "dtypes": [["hit", "Int64"]]}})
 
 
+MATCHES = {"exact": {"match_type": "exact"}, "regex": {"match_type": "regex"},
+           "caseless": {"match_type": "exact", "case_sensitive": False},
+           "trimmed": {"match_type": "exact", "trim_whitespace": True}}
+NODES = {"float-tree": tree("float"), "int-tree": tree("int")} | {
+    f"{kind}-{name}-tree": tree(kind, **match) for kind in ("float", "int") for name, match in MATCHES.items()}
 TABLE = DecisionTableConfig(name="node", columns={"at": "Float64", "pts": "Int64"}, rows=[{"at": 12.5, "pts": 5}],
                             expression={"type": "eq", "variable": "raw", "value_column": "at"}, outputs=["pts"], default=[-1])
 SCORECARD = ScorecardConfig(name="node", output_name="score", variables=[ScoredVariable(
     variable_name="raw", bins=[BoundBin(value=10.0, upper_bound=40.0), BoundBin(value=20.0, lower_bound=40.0)],
     default=DefaultBin(value=0.0))])
+NODES |= {"table": TABLE, "scorecard": SCORECARD}
 
 
 def both(exe, record):
@@ -93,11 +119,27 @@ def test_an_argument_declared_a_number_refuses_the_text_another_step_wrote(engin
 
 
 @pytest.mark.parametrize("engine", ALL)
-@pytest.mark.parametrize("node", [tree("float"), tree("int"), TABLE, SCORECARD], ids=["float-tree", "int-tree", "table", "scorecard"])
+@pytest.mark.parametrize("node", NODES.values(), ids=NODES)
 def test_a_tree_table_or_scorecard_refuses_text_for_a_number(engine, node):
-    for run in both(flow(raw, node, name="p").compile(engine), {"x": 1.0}):
+    for run in both(flow(raw, node, name="p").compile(engine), {"x": 1.0, "seg": "A"}):
         with pytest.raises(ArrowKindError, match="input 'raw' of step 'p/node.* but got str '12.5'"):
             run()
+
+
+@pytest.mark.parametrize("engine", ALL)
+@pytest.mark.parametrize("match", MATCHES.values(), ids=MATCHES)
+def test_a_tree_refuses_text_beside_a_null_and_still_takes_the_null(engine, match):
+    exe = flow(raw_or_null, tree("float", **match), name="p").compile(engine)
+    with pytest.raises(ArrowKindError, match="input 'raw' of step 'p/node' is declared float64 but got str '12.5'"):
+        exe.run(pl.DataFrame({"x": [1.0, 20.0], "seg": ["A", "A"]}))
+    assert exe.run(pl.DataFrame({"x": [1.0, 2.0], "seg": ["A", "A"]}))["hit"].to_list() == [0, 0]
+    assert exe.run({"x": 1.0, "seg": "A"})["hit"] == 0
+
+
+def test_a_function_step_run_in_python_receives_the_text(bind):
+    exe = bind(flow(province, name="p"))
+    assert exe.run(pl.DataFrame({"postal": ["0071", "0820"]}))["province"].to_list() == ["00", "08"]
+    assert exe.run({"postal": "0071"})["province"] == "00"
 
 
 @pytest.mark.parametrize("engine", ALL)

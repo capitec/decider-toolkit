@@ -195,6 +195,9 @@ class SteppedRunner(InterpretedRunner):
                 elif not _null_struct(kind, mask):
                     full = state.representation(v, kind, build)
                     x = full if rows is None else full[rows]
+            elif python and x.dtype == object and want is not None and unit.calls[0].node.kind == "row":
+                # A tree's or table's Python twin would parse text. A function step takes the value as it is.
+                refuse_text_input(x if mask is None else x[mask], want, decl.name, path)
             elif not python and want is not None and x.dtype != want and np.can_cast(x.dtype, want):
                 # An int column read as `float` (another step reads it as `int`): a kernel types what it gets.
                 x = x.astype(want)

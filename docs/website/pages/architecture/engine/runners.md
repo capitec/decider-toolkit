@@ -309,7 +309,8 @@ of it:
 interpreted `_call`. `_run` validates the params of every call in the unit (they all run on every row the unit runs
 on), reads each external input on the scope's rows, builds or fetches its compiled representation, applies the null
 policy, runs the unit, and writes its outputs. Text for an input the kernel reads as a number, one that declares no
-type included, raises `ArrowKindError` naming the input and the step (`refuse_text_input`).
+type included, raises `ArrowKindError` naming the input and the step (`refuse_text_input`). So does text for a number
+in a tree that runs in Python (a regex match, say); a function step running in Python receives the text.
 
 While it builds the snapshot, `_build` passes every `Fallback` unit to `_report`: `fallbacks` records each step with
 its reason, `strict=True` raises unless the step is `@allow_fallback`, and a `FallbackWarning` is given only when the
