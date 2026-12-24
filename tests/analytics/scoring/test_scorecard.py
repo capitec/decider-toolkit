@@ -77,6 +77,20 @@ def test_apply_scorecard_keeps_every_input_column(sample, card):
     assert apply_scorecard(sample, card, only_total=True).columns == ["age", "income", "bad", "score"]
 
 
+@pytest.mark.parametrize("to_frame", [pl.DataFrame, pl.LazyFrame, lambda data: pl.DataFrame(data).to_pandas()],
+                         ids=["polars", "lazy", "pandas"])
+def test_only_total_leaves_an_input_points_column_alone(card, to_frame):
+    data = {"age": [25, 60], "income": [4000.0, 6000.0], "age_points": [1.5, 2.5]}
+
+    out = apply_scorecard(to_frame(data), card, only_total=True)
+
+    out = pl.from_pandas(out) if isinstance(out, pd.DataFrame) else out.lazy().collect()
+    totals = [points(card, {"age": 25, "income": 4000.0}), points(card, {"age": 60, "income": 6000.0})]
+    assert out.columns == ["age", "income", "age_points", "score"]
+    assert out["age_points"].to_list() == [1.5, 2.5]
+    assert out["score"].to_list() == pytest.approx(totals)
+
+
 def test_apply_scorecard_frame_types(sample, card):
     lazy = apply_scorecard(sample.lazy(), card)
     frame = sample.head(5).to_pandas()
