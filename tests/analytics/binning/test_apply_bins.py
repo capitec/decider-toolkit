@@ -101,6 +101,16 @@ def test_categorical_and_boolean_columns_match_string_levels():
     assert apply_bins(pl.Series("flag", [True, False, None]), flags).to_list() == [1.0, -1.0, 0.0]
 
 
+@pytest.mark.parametrize("closed, cut", [("right", 0), ("left", 1), ("right", 0.5)])
+def test_a_bool_falls_in_the_interval_of_1_or_0(closed, cut):
+    bins = Bins.from_cuts([cut], closed=closed, feature="flag").with_woe([1.0, -1.0, 0.25])
+    flags = [True, False, None]
+
+    assert [apply_bins(v, bins) for v in flags] == [apply_bins(v, bins) for v in (1, 0, None)] == [-1.0, 1.0, 0.25]
+    assert apply_bins(pl.Series("flag", flags), bins).to_list() == [-1.0, 1.0, 0.25]
+    assert apply_bins(pd.Series(flags, name="flag"), bins).tolist() == [-1.0, 1.0, 0.25]
+
+
 def test_pandas_keeps_name_and_index():
     out = apply_bins(pd.Series([550, 700], name="score", index=[10, 20]), BINS)
 

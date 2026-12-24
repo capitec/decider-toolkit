@@ -179,6 +179,10 @@ LEVELS = _card(_bin(10.0, categories=["gold"]), _bin(20.0, categories=["silver",
                _bin(30.0, special=SpecialValue(code="N/A", name="unknown")))
 CODES = _card(_bin(30.0, special=SpecialValue(code=-999, name="unknown")))
 MIXED = _card(_bin(10.0, categories=[1, "NaN"]), _bin(20.0, categories=[2]))
+NUMERIC_FLAGS = _card(_bin(10.0, categories=[False]), _bin(20.0, categories=[True]))
+FLAG_CUT = _card(_bin(10.0, upper_bound=0.5), _bin(20.0, lower_bound=0.5))
+FLAG_CUT_CODE = _card(*FLAG_CUT.bins[:2], _bin(30.0, special=SpecialValue(code=1, name="one")))
+FLAG_CUT_TEXT = _card(*FLAG_CUT.bins[:2], _bin(30.0, special=SpecialValue(code="true", name="yes")))
 FLAGS = _card(_bin(10.0, categories=["false"]), _bin(20.0, categories=["true"]))
 # (bins, value, column dtype, apply_bins index, points); a value in no bin is the missing bin's to apply_bins
 # and default_points (-1) to a scorecard.
@@ -203,11 +207,20 @@ CASES = {
     "mixed-int": (MIXED, 1, pl.Int64, 0, 10.0),
     "mixed-float": (MIXED, 2.0, pl.Float64, 1, 20.0),
     "mixed-bool": (MIXED, True, pl.Boolean, 2, -1.0),
+    "numeric-flags-true": (NUMERIC_FLAGS, True, pl.Boolean, 1, 20.0),
+    "numeric-flags-false": (NUMERIC_FLAGS, False, pl.Boolean, 0, 10.0),
+    "intervals-true": (FLAG_CUT, True, pl.Boolean, 1, 20.0),
+    "intervals-false": (FLAG_CUT, False, pl.Boolean, 0, 10.0),
+    "intervals-bool-null": (FLAG_CUT, None, pl.Boolean, 2, 40.0),
+    "intervals-code-true": (FLAG_CUT_CODE, True, pl.Boolean, 2, 30.0),
+    "intervals-code-false": (FLAG_CUT_CODE, False, pl.Boolean, 0, 10.0),
+    "intervals-text-true": (FLAG_CUT_TEXT, True, pl.Boolean, 2, 30.0),
+    "intervals-text-false": (FLAG_CUT_TEXT, False, pl.Boolean, 0, 10.0),
     "flags-true": (FLAGS, True, pl.Boolean, 1, 20.0),
     "flags-false": (FLAGS, False, pl.Boolean, 0, 10.0),
     "flags-null": (FLAGS, None, pl.Boolean, 2, 40.0),
 }
-ENGINES = ("interpreted", "stepped", "fused")
+ENGINES = ("interpreted", "stepped", "fused", "polars")
 
 
 def _first(value):
