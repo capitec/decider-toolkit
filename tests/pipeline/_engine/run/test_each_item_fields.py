@@ -9,6 +9,7 @@ from decikit.lab.testing import assert_equivalent
 from decikit.pipeline import branch, each, flow, frame_step, loop, missing_as, step
 from decikit.pipeline._engine.wiring import resolve
 
+pytestmark = pytest.mark.filterwarnings("ignore::decikit.exceptions.FallbackWarning")
 ENGINES = ("interpreted", "stepped", "fused", "polars")
 ITEMS = [{"price": 5.0, "is_promo": True, "months": 2, "status": 1},
          {"price": 7.0, "is_promo": False, "months": 0, "status": 4}]
@@ -156,8 +157,121 @@ def test_a_name_hidden_in_an_items_branch_is_still_refused_after_it(arm, after):
         resolve(on_items(flow(hides, *after, reads_scratch, name="body")))
 
 
+@pytest.mark.parametrize("engine", ENGINES)
+def test_a_name_a_nested_each_reads_inside_an_arm_is_not_hidden_from_the_outer_item(engine):
+    split = flow(each("parts", flow(plus_one, name="part"), name="parts"), scratch, name="split")
+    noted = branch(owes, split, scratch, modifies=["scratch"], name="noted")
+    body = branch(promo, free, noted, modifies=["price"], name="promo")
+    items = [{**item, "parts": [{"price": 2.0}]} for item in ITEMS]
+    out = on_items(body).run(pl.DataFrame({"items": [items]}), engine=engine)["items"].to_list()[0]
+    assert field(out, "price") == [0.0, 7.0]
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_a_field_read_before_an_arm_rewrites_it_for_itself_is_still_the_items_own_after_it(engine):
+    discounted = branch(promo, flow(half, plus_one, name="cut"), flow(half, half.named("quarter"), plus_one, name="keen"),
+                        modifies=["plus_one"], name="promo")
+    pipeline = on_items(flow(discounted, order_total, name="body").emit("price"))
+    items = pipeline.run(pl.DataFrame({"items": [ITEMS]}), engine=engine)["items"].to_list()[0]
+    assert field(items, "plus_one") == [3.5, 2.75]
+    assert field(items, "price") == [5.0, 7.0] and field(items, "order_total") == [10.0, 14.0]
+
+
 def test_an_emit_inside_an_item_checks_for_a_typo_and_adds_no_input():
     with pytest.raises(WiringError, match="Did you mean 'plus_one'"):
         resolve(on_items(flow(plus_one, name="inner").emit("plus_on")))
     unread = resolve(on_items(flow(plus_one, name="inner").emit("sku")))
     assert [i.name for i in unread.inputs] == ["items"]
+
+
+@step(output="months")
+def pay(months: int) -> int:
+    return months - 1
+
+
+@step(output="months")
+def pay_undeclared(months: int):
+    return months - 1
+
+
+@step(output="paid")
+def count(paid: int) -> int:
+    return paid + 1
+
+
+@step(output="price")
+def free_undeclared():
+    return 0.0
+
+
+def repaid(*body):
+    return loop(owes, flow(*body, name="body"), carries=["months", "paid"], max_iterations=9, name="repaid")
+
+
+def writes(name, kind, value, called="other"):
+    """A step writing `value` of type `kind` as `name`."""
+    def other():
+        return value
+    other.__annotations__["return"] = kind
+    return step(other, output=name, name=called)
+
+
+@step(output="price")
+def as_text(price: float) -> str:
+    return f"R{price}"
+
+
+LOANS = [{**item, "months": months, "paid": 0} for item, months in zip(ITEMS, (3, 0))]
+TYPED_BODIES = {
+    "a loop": (repaid(count, pay), "months", [0, 0]),
+    "a loop whose step declares no type": (repaid(count, pay_undeclared), "months", [0, 0]),
+    "a branch": (keep, "price", [0.0, 7.0]),
+    "a branch whose arm declares no type": (
+        branch(promo, free_undeclared, modifies=["price"], name="promo"), "price", [0.0, 7.0]),
+}
+OTHERS = {"text": (str, "n/a"), "a flag": (bool, True), "a fraction": (float, 1.5), "a count": (int, 4)}
+PLACES = {
+    "a later step": lambda body, other: (on_items(body), other),
+    "another each": lambda body, other: (on_items(body), each("others", flow(other, name="one"), name="others")),
+    "a nested each": lambda body, other: (
+        on_items(flow(body, each("parts", flow(other, name="part"), name="parts"), name="body")),),
+}
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+@pytest.mark.parametrize("place", PLACES.values(), ids=PLACES)
+@pytest.mark.parametrize("other", OTHERS.values(), ids=OTHERS)
+@pytest.mark.parametrize("body, name, expected", TYPED_BODIES.values(), ids=TYPED_BODIES)
+def test_a_step_outside_the_item_does_not_decide_the_type_of_its_field(body, name, expected, other, place, engine):
+    record = {"items": [{**loan, "parts": [{"k": 1}]} for loan in LOANS], "others": [{"k": 1}]}
+    pipeline = flow(*place(body, writes(name, *other)), name="p")
+    outs = [pipeline.run(record, engine=engine)]
+    if engine != "polars" or name == "months" or body is keep:   # polars asks for a declared type in a frame
+        outs += pipeline.run(pl.DataFrame([record]), engine=engine).to_dicts()
+    for out in outs:
+        got = field(out["items"], name)
+        assert got == expected and not any(isinstance(v, bool) for v in got)
+        if name == "months":
+            assert field(out["items"], "paid") == [3, 0]
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+@pytest.mark.parametrize("body, name, expected", [
+    (flow(repaid(count, pay), writes("months", str, "n/a"), name="b"), "paid", [3, 0]),
+    (repaid(count, pay, branch(owes, flow(writes("months", str, "n/a"), writes("note", str, "x", "note"), name="hides"),
+                               writes("note", str, "y", "note"), modifies=["note"], name="noted")), "months", [0, 0]),
+    (flow(keep, as_text, name="b"), "price", ["R0.0", "R7.0"]),
+], ids=["after the loop", "hidden in the loop", "after the branch"])
+def test_a_later_step_of_the_item_does_not_decide_the_type_of_its_field(engine, body, name, expected):
+    pipeline = on_items(body)
+    for out in (pipeline.run({"items": LOANS}, engine=engine),
+                pipeline.run(pl.DataFrame({"items": [LOANS]}), engine=engine).to_dicts()[0]):
+        assert field(out["items"], name) == expected
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_what_an_item_writes_does_not_decide_the_type_of_an_order_column(engine):
+    pipeline = flow(keep, each("items", flow(writes("price", str, "free"), name="item"), name="items"), name="p")
+    record = {"is_promo": False, "price": 7.5, "items": [{"k": 1}]}
+    for out in (pipeline.run(record, engine=engine), pipeline.run(pl.DataFrame([record]), engine=engine).to_dicts()[0]):
+        assert out == {"is_promo": False, "price": 7.5, "items": [{"k": 1, "price": "free"}]}

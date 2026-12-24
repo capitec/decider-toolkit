@@ -168,8 +168,9 @@ flowchart TD
     classDef warn fill:#fee2e2,stroke:#dc2626,color:#7f1d1d,stroke-width:1.5px;
 ```
 
-Inside an `each` the outcome "an input column" is a field of the item instead, with no typo check, and a name written
-only inside a nested `each` counts as unwritten: this item still has its own field of that name.
+Inside an `each` the outcome "an input column" is a field of the item instead, with no typo check. A name written
+only inside a nested `each` counts as unwritten, and so does one the body reads before any of its steps writes it: a
+branch or loop that then writes it for itself hides nothing, and this item still has its own field of that name.
 
 ### Typos
 
@@ -235,6 +236,10 @@ neither hides a later step's `date` annotation nor reads the column at another t
 its scale: a reader and writer of one produced value must agree on Decimal-or-not and on the scale, or the reader
 would see the wrong digits. A step argument with no type takes the Decimal type of what it reads (`as_read` in
 `plan.py`), so it gets the amount, not the stored int64.
+
+A column no step has read when a branch keeps it, or a loop starts from it, has the type the arms or the body declare
+for it, not a later step's (`start_type` in `plan.py`). An item's field is typed the same way, and no step outside the
+item has a say. Where a loop's body declares no type, the field has the type the loop first reads it as.
 
 ## Scopes: branches and loops
 
