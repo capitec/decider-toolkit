@@ -57,7 +57,8 @@ class BoundBin(DefaultBin):
 class ValuesBin(DefaultBin):
     """Points for an input equal to one of `items`; checked before any `BoundBin`.
 
-    A bool input is the text item `"true"` or `"false"`, as `fit_bins` levels a Boolean feature.
+    A bool input is the text item `"true"` or `"false"`, as `fit_bins` levels a Boolean feature, and the
+    number 1 or 0 in a `BoundBin` or where none of the variable's items is text.
 
     Examples
     --------
