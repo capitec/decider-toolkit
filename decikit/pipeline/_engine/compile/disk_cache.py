@@ -34,14 +34,16 @@ def _digest(sources: tuple[str, ...]) -> str:
 
 
 class _SaltedCache(FunctionCache):
-    def __init__(self, py_func, sources: tuple[str, ...] = ()):
+    def __init__(self, py_func, sources: tuple[str, ...] = (), key: str | None = None):
         super().__init__(py_func)
         f = self._cache_file
         self._cache_file = _TolerantIndexFile(f._cache_path, self._impl.filename_base, f._source_stamp)
         self._sources = sources
+        self._key = key
 
     def _index_key(self, sig, codegen):
-        return (*super()._index_key(sig, codegen), SALT, fingerprint(self._py_func), _digest(self._sources))
+        return (*super()._index_key(sig, codegen), SALT, self._key or fingerprint(self._py_func),
+                _digest(self._sources))
 
 
 def cached_njit(*sources: str, **options: Any) -> Callable[[Callable], Dispatcher]:
@@ -61,9 +63,11 @@ def cached_njit(*sources: str, **options: Any) -> Callable[[Callable], Dispatche
     return lambda fn: attach_cache(njit(**options)(fn), fn, sources)
 
 
-def attach_cache(dispatcher: Dispatcher, fn: Callable, sources: tuple[str, ...] = ()) -> Dispatcher:
+def attach_cache(dispatcher: Dispatcher, fn: Callable, sources: tuple[str, ...] = (),
+                 key: str | None = None) -> Dispatcher:
     # numba's disk cache needs a real source file and never hits for a closure. Attached before the
-    # dispatcher is shared, so no thread compiles through it half set up.
+    # dispatcher is shared, so no thread compiles through it half set up. `key` is the content key of what
+    # it compiles, when that is not `fn` as it is now.
     if isinstance(dispatcher._cache, NullCache) and fn.__closure__ is None and os.path.isfile(fn.__code__.co_filename):
-        dispatcher._cache = _SaltedCache(fn, sources)
+        dispatcher._cache = _SaltedCache(fn, sources, key)
     return dispatcher

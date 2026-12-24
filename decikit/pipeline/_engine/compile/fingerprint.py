@@ -11,6 +11,7 @@ import re
 import sys
 import sysconfig
 import types
+from copy import copy
 from decimal import Decimal
 from typing import Any, Callable
 
@@ -107,6 +108,61 @@ def hidden_state(fn: Callable) -> list[tuple[str, str, str, str]]:
     w = _Walk(found=[])
     _function(w, fn, root=True)
     return w.found
+
+
+def snapshot(fn: Callable) -> Callable:
+    """A copy of `fn` that keeps the values `fingerprint` reads now, whatever is edited later.
+
+    numba reads globals, closure variables and module attributes again for each signature it compiles, and a
+    large array each time the code runs. The copy holds its own: its arrays, closure cells and the modules it
+    reaches are copied, down to the names it reads.
+
+    Examples
+    --------
+    ```python
+    kept = snapshot(capped)
+    CAP = 20.0
+    fingerprint(kept) == fingerprint(capped)  # False
+    ```
+    """
+    if not isinstance(fn, types.FunctionType):  # a bound method, which njit refuses
+        return fn
+    names = _names(fn.__code__)
+    done: dict[int, Any] = {}
+
+    def cell(old: types.CellType) -> types.CellType:
+        try:
+            contents = old.cell_contents
+        except ValueError:  # an empty cell
+            return types.CellType()
+        return types.CellType(_snapshot(contents, names, done))
+
+    read = {n: _snapshot(fn.__globals__[n], names, done) for n in names if n in fn.__globals__}
+    cells = fn.__closure__ and tuple(map(cell, fn.__closure__))
+    kept = types.FunctionType(fn.__code__, read, fn.__name__, fn.__defaults__, cells)
+    kept.__kwdefaults__, kept.__module__, kept.__qualname__ = fn.__kwdefaults__, fn.__module__, fn.__qualname__
+    return kept
+
+
+def _snapshot(value: Any, names: set[str], done: dict[int, Any]) -> Any:
+    # Only what a kernel can hold and an edit can reach: numba refuses a list, dict or set global.
+    if id(value) in done:
+        return done[id(value)]
+    kept = value
+    if isinstance(value, (np.ndarray, np.void)):
+        kept = copy(value)
+        if isinstance(value, np.ndarray):
+            kept.flags.writeable = value.flags.writeable  # part of its numba type
+    elif type(value) is tuple or (isinstance(value, tuple) and hasattr(value, "_make")):
+        items = [_snapshot(x, names, done) for x in value]
+        if any(a is not b for a, b in zip(items, value)):
+            kept = tuple(items) if type(value) is tuple else value._make(items)
+    elif type(value) is types.ModuleType:  # a subclass may compute its attributes
+        kept = done[id(value)] = types.ModuleType(value.__name__)
+        vars(kept).update((n, _snapshot(x, names, done)) for n, x in list(vars(value).items())
+                          if n in names or n.startswith("__"))
+    done[id(value)] = kept
+    return kept
 
 
 def cpu_target() -> tuple[str, str, str]:

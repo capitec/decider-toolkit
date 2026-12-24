@@ -1,0 +1,156 @@
+"""Compiled code keeps the values its content key was computed from, whichever signature is compiled later."""
+import importlib
+import sys
+import types
+from collections import namedtuple
+from typing import TypedDict
+
+import numpy as np
+import polars as pl
+import pytest
+
+from decikit.pipeline.steps import flow
+from decikit.pipeline._engine.compile import fingerprint, jit
+from decikit.pipeline._engine.compile.fingerprint import snapshot
+from decikit.types import Columnar
+
+ENGINES = ("interpreted", "stepped", "fused", "polars")
+THIS = sys.modules[__name__]
+
+
+class Txn(TypedDict):
+    amount: float
+
+
+Caps = namedtuple("Caps", "limits scale")
+
+CAP = 10.0
+LIMITS = np.array([10.0, 1.0])
+LARGE = np.full(200_000, 10.0)  # above 1 MB numba reads an array where it lies, instead of copying it
+CAPS = Caps(np.array([10.0]), 1.0)
+RECORD = np.array([(10.0, 1)], dtype=[("cap", "f8"), ("n", "i8")])[0]
+config = types.ModuleType("config")
+config.CAP = 10.0
+config.regional = types.ModuleType("config.regional")
+config.regional.CAP = 10.0
+config.regional.config = config
+
+
+def _capture():
+    cap = 10.0
+
+    def read(x):
+        return x * cap
+
+    def edit(value):
+        nonlocal cap
+        cap = value
+
+    return read, edit
+
+
+_captured, _edit_captured = _capture()
+
+READERS = {
+    "global": (lambda x: x * CAP, lambda v: setattr(THIS, "CAP", v)),
+    "array": (lambda x: x * LIMITS[0], lambda v: LIMITS.__setitem__(0, v)),
+    "large array": (lambda x: x * LARGE[0], lambda v: LARGE.__setitem__(0, v)),
+    "array in a namedtuple": (lambda x: x * CAPS.limits[0], lambda v: CAPS.limits.__setitem__(0, v)),
+    "array record": (lambda x: x * RECORD["cap"], lambda v: RECORD.__setitem__("cap", v)),
+    "module attribute": (lambda x: x * config.CAP, lambda v: setattr(config, "CAP", v)),
+    "submodule attribute": (lambda x: x * config.regional.CAP, lambda v: setattr(config.regional, "CAP", v)),
+    "closure variable": (_captured, _edit_captured),
+}
+
+
+@pytest.mark.parametrize("read, edit", READERS.values(), ids=READERS)
+def test_a_signature_compiled_after_an_edit_keeps_the_values_of_its_key(read, edit):
+    key, compiled = jit(read)
+    assert compiled(1.0) == 10.0
+    edit(20.0)
+    try:
+        edited_key, edited = jit(read)
+        assert (compiled(1.0), compiled(np.float32(1.0))) == (10.0, 10.0)
+        assert edited_key != key and edited(1.0) == 20.0
+    finally:
+        edit(10.0)
+    assert jit(read) == (key, compiled)
+
+
+@pytest.mark.parametrize("read, edit", READERS.values(), ids=READERS)
+def test_a_snapshot_has_the_key_of_its_function(read, edit):
+    copy = snapshot(read)
+    assert fingerprint(copy) == fingerprint(read)
+    before = fingerprint(copy)
+    edit(20.0)
+    try:
+        assert fingerprint(copy) == before != fingerprint(read)
+    finally:
+        edit(10.0)
+
+
+class Scaled:
+    def score(self, x: float = 1.0) -> float:
+        return x * 2.0
+
+
+def test_a_bound_method_is_still_refused():
+    # Copied as a plain function it would take its first input as `self`.
+    with pytest.raises(TypeError, match="not a function"):
+        jit(Scaled().score)
+
+
+def capped(txns: Columnar[Txn]) -> float:
+    total = 0.0
+    for j in range(len(txns.amount)):
+        total += min(txns.amount[j], CAP)
+    return total
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_a_record_and_a_frame_agree_after_a_global_was_edited_and_put_back(engine, monkeypatch):
+    record = {"txns": [{"amount": 100.0}]}
+    frame = pl.DataFrame({"txns": [record["txns"]] * 300})  # enough rows to be read straight out of Arrow
+    old = flow(capped, name="p").compile(engine)
+    old.run(record)
+    with monkeypatch.context() as edit:
+        edit.setattr(THIS, "CAP", 20.0)
+        old_frame = old.run(frame)["capped"].unique().to_list()
+        assert flow(capped, name="p").compile(engine).run(frame)["capped"].unique().to_list() == [20.0]
+    if engine in ("stepped", "fused"):  # the other two read, or first compile, the step on that run
+        assert old_frame == [10.0]
+    new = flow(capped, name="p").compile(engine)
+    assert new.run(record)["capped"] == 10.0
+    assert new.run(frame)["capped"].unique().to_list() == [10.0]
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+@pytest.mark.filterwarnings("ignore::decikit.exceptions.FallbackWarning")
+def test_a_step_run_in_python_reads_its_own_globals(engine):
+    def module():
+        namespace = {"CAP": 10.0}
+        exec("def size(x: float) -> str:\n    return 'over' if x > CAP else 'under'\n", namespace)
+        return namespace
+
+    first, second = module(), module()
+    flow(first["size"], name="p").compile(engine).run({"x": 15.0})
+    exe = flow(second["size"], name="p").compile(engine)
+    first["CAP"] = 20.0
+    assert exe.run({"x": 15.0})["size"] == "over"
+
+
+def test_the_disk_cache_files_code_under_the_values_it_was_compiled_with(tmp_path, monkeypatch):
+    source = "CAP = 10.0\n\ndef capped_rate(x: float) -> float:\n    return x * CAP + 0.5\n"
+    namespace: dict = {}
+    exec(compile(source, "<cell>", "exec", dont_inherit=True), namespace)
+    _, from_cell = jit(namespace["capped_rate"])
+    (tmp_path / "capped_rate_module.py").write_text(source)
+    monkeypatch.syspath_prepend(str(tmp_path))
+    module = importlib.import_module("capped_rate_module")
+    try:
+        assert jit(module.capped_rate)[1] is from_cell  # now cached on disk beside the module
+        module.CAP = 20.0
+        assert from_cell(1.0) == 10.5
+        assert jit(module.capped_rate)[1](1.0) == 20.5
+    finally:
+        sys.modules.pop("capped_rate_module")
