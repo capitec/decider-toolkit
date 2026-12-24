@@ -44,8 +44,9 @@ def roc_auc(
 
     Notes
     -----
-    Rows with a missing target, prediction or weight are dropped first. Every
-    distinct prediction is a threshold; tied predictions get half credit, through the
+    Rows with a missing target, prediction or weight are dropped first, and so are
+    rows whose target is not 0 or 1, such as an indeterminate coded 2. Every distinct
+    prediction is a threshold; tied predictions get half credit, through the
     trapezoidal rule over the ROC curve closed with a ``(0, 0)`` point.
 
     Changed from Credit Crate: ``actual`` / ``predicted`` are renamed ``target`` /
@@ -85,13 +86,14 @@ def _roc_auc_pandas(
 
 
 def _frame(target: PolarsSeries, prediction: PolarsSeries, weight: PolarsSeries | None) -> pl.LazyFrame:
-    """The rows a rank metric uses: target, prediction and weight, none of them missing."""
+    """The rows a rank metric uses: target (0 or 1), prediction and weight, none of them missing."""
     if len(target) != len(prediction) or (weight is not None and len(weight) != len(target)):
         raise ValueError(f"target, prediction and weight must be the same length; got {len(target)}, "
                          f"{len(prediction)}" + ("" if weight is None else f" and {len(weight)}"))
     columns = {"target": target, "prediction": prediction.cast(pl.Float64),
                "weight": pl.Series([1.0] * len(target)) if weight is None else weight.cast(pl.Float64)}
-    return pl.LazyFrame(columns).fill_nan(None).drop_nulls()
+    known = (pl.col("target") == 0) | (pl.col("target") == 1)
+    return pl.LazyFrame(columns).fill_nan(None).drop_nulls().filter(known)
 
 
 def _roc_auc(data: pl.LazyFrame) -> float:

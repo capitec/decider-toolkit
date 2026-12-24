@@ -28,6 +28,13 @@ def test_gini_matches_credit_crate(credit):
     assert got["noise"] == pytest.approx(0.033015443918800846)
 
 
+def test_gini_leaves_out_rows_whose_target_is_not_0_or_1(credit):
+    indeterminate = credit.with_columns(default=pl.when(pl.col("noise") < 0.2).then(2).otherwise("default"))
+
+    expected = feature_scores(indeterminate.filter(pl.col("default") != 2), "default")["gini"]
+    assert feature_scores(indeterminate, "default")["gini"].to_list() == pytest.approx(expected.to_list())
+
+
 def test_iv_equals_iv_on_quantile_bins(credit):
     scores = feature_scores(credit, "default", n_bins=5)
 
