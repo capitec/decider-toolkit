@@ -50,6 +50,22 @@ def test_a_feature_with_no_psi_is_dropped():
     assert select_by_psi(baseline, baseline, max_psi=100.0).columns == ["x"]
 
 
+@pytest.mark.parametrize("missing", [pl.Series([float("nan")] * 4), pl.Series([None] * 4)], ids=["nan", "untyped"])
+def test_a_feature_all_missing_in_the_baseline_is_dropped(missing):
+    baseline = pl.DataFrame({"x": [1.0, 2, 3, 4], "empty": missing})
+    filled = baseline.with_columns(empty=pl.col("x"))
+
+    assert select_by_psi(baseline, baseline, max_psi=100.0).columns == ["x"]
+    assert select_by_psi(baseline, filled, max_psi=100.0).columns == ["x"]
+
+
+def test_a_feature_with_baseline_values_only_in_rows_of_weight_zero_is_dropped():
+    baseline = pl.DataFrame({"x": [1.0, 2, 3, 4], "empty": [None, None, 3.0, 4.0], "w": [1, 1, 0, 0]})
+
+    assert select_by_psi(baseline, baseline, max_psi=100.0, baseline_weight="w",
+                         current_weight="w").columns == ["x", "w"]
+
+
 def test_missing_values_are_a_bin_of_their_own():
     baseline = pl.DataFrame({"x": [float(i) for i in range(1, 11)] * 10})
     current = baseline.with_columns(x=pl.when(pl.int_range(pl.len()) % 2 == 0).then(None).otherwise(pl.col("x")))
