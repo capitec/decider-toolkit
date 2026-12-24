@@ -198,7 +198,11 @@ HTTP/1.1 415 Unsupported Media Type
 
 curl without `-H 'content-type: ...'` sends `application/x-www-form-urlencoded`, which is a 415 (`curl --json` sets the header).
 
-A CSV body carries no types, so `input_fn` reads the columns the active version takes as text (`str`, `Text`, `bytes` or a `Literal` of strings) as text (`Live.text`): a code sent as `0071` keeps its zeros, as it does in JSON. polars infers every other column. A scorecard's text levels do not count, because they also match a bool and a numeric special code: a `0071` only a scorecard reads arrives as 71. Nor does a column first read after a frame step of unknown inputs; give that frame step `reads={"postal": str}`. In an Excel body a number cell is a number, so store codes in text cells.
+A CSV body carries no types, so `input_fn` reads the columns the active version takes as text (`str`, `Text`, `bytes`, an enum of strings or a `Literal` of strings) as text (`Live.text`): a code sent as `0071` keeps its zeros, as it does in JSON. polars infers every other column, so a column first read after a frame step of unknown inputs needs `reads={"postal": str}` on that frame step.
+
+A column a scorecard's text levels read is always inferred, because those levels also match a bool, a NaN and a numeric special code. Digits such as `0071` arrive there as 71, which matches no text level and scores the default. A step that also reads the column as text does not change how it is parsed, so it never changes the score: the step refuses a column of numbers or bools with `ArrowKindError`. Send such codes as JSON.
+
+In an Excel body a number cell is a number, so store codes in text cells.
 
 ### Dates from JSON
 

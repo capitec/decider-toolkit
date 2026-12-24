@@ -22,25 +22,32 @@ _PLAIN = {kind: frozenset((*types, type(None))) for kind, types in _VALUES.items
 
 def _kind(annotation: Any) -> type | None:
     t = base_annotation(annotation)
-    if typing.get_origin(t) is typing.Literal and all(isinstance(a, str) for a in typing.get_args(t)):
+    if typing.get_origin(t) is typing.Literal:
+        given = [a for a in typing.get_args(t) if a is not None]
+        return str if given and all(isinstance(a, str) for a in given) else None
+    if isinstance(t, type) and issubclass(t, str):   # also an enum of strings
         return str
     return next((kind for kind in _COLUMNS if kind is t), None)
+
+
+def level_inputs(plan: Plan) -> set[int]:
+    """The versions a scorecard's text levels read: those also match a bool (as "true"), a NaN and a numeric special code."""
+    return {v.id for c in plan.calls if c.node.kind == "row"
+            for i, v in zip(c.node.inputs or (), c.reads or ()) if _kind(i.annotation) is str}
 
 
 # Keyed by the plan's identity.
 @lru_cache(maxsize=64)
 def input_types(plan: Plan) -> dict[int, type]:
     """The `str`, `bytes`, `date`, `datetime`, `time` or `timedelta` each version is read as, by `NodeVersion.id`."""
-    types = {v.id: kind for v in plan.versions if (kind := _kind(v.annotation)) is not None}
+    levels = level_inputs(plan)
+    types = {v.id: kind for v in plan.versions if v.id not in levels and (kind := _kind(v.annotation)) is not None}
     steps: dict[int, set[type]] = {}
     for c in plan.calls:
         for i, v in zip(c.node.inputs or (), c.reads or ()):
             kind = _kind(i.annotation)
             if c.node.kind == "scalar" and kind is not None:
                 steps.setdefault(v.id, set()).add(kind)
-            elif c.node.kind == "row" and kind is str:
-                # A scorecard's text levels also match a bool (as "true") and a numeric special code.
-                types.pop(v.id, None)
     for vid, kinds in steps.items():
         if len(kinds) == 1 or kinds == {str, bytes}:
             types[vid] = str if str in kinds else kinds.pop()

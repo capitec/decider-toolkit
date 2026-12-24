@@ -23,7 +23,7 @@ from decikit._settings import get_settings
 from decikit._utils.project import src_paths
 from decikit.pipeline.config import ConfigStore, Version
 from decikit.pipeline import Engine, Executable, FusedEngine, NumbaEngine
-from decikit.pipeline._engine.run.input_types import input_types
+from decikit.pipeline._engine.run.input_types import input_types, level_inputs
 from decikit.pipeline._engine.run.zones import row_steps_only
 from decikit.pipeline.ir import base_annotation, has_optional_key
 from decikit.pipeline.steps import ConfigurableStep, Step
@@ -341,8 +341,11 @@ def _nested(dates: t.Mapping[str, t.Any]) -> frozenset[str]:
 
 
 def _text(exe: Executable) -> dict[str, t.Any]:
-    types = input_types(exe.plan)
-    return {v.name: pl.String for v in exe.plan.versions if v.producer is None and types.get(v.id) in (str, bytes)}
+    # A column a scorecard's text levels also read stays inferred: as text, its special code -999 would silently score
+    # the default. The step refuses a number there.
+    types, levels = input_types(exe.plan), level_inputs(exe.plan)
+    return {v.name: pl.String for v in exe.plan.versions
+            if v.producer is None and v.id not in levels and types.get(v.id) in (str, bytes)}
 
 
 def _as_sent(annotation: t.Any) -> t.Any:

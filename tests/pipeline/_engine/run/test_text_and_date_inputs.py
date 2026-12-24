@@ -1,5 +1,6 @@
 """A step declaring text, a date or a time gets that or a refusal, never a number or a date that compares unequal."""
 import datetime as dt
+import enum
 from typing import Literal
 
 import polars as pl
@@ -32,6 +33,18 @@ def choice(x: Literal["71", "72"]) -> bool:
     return x == "71"
 
 
+def choice_or_none(x: Literal["71", None]) -> bool:
+    return x == "71"
+
+
+class Code(str, enum.Enum):
+    a = "71"
+
+
+def member(x: Code) -> bool:
+    return x == Code.a
+
+
 def day(x: dt.date) -> bool:
     return x == DAY
 
@@ -50,6 +63,7 @@ def term(x: dt.timedelta) -> bool:
 
 REFUSED = [(text, 71, "string"), (text, 71.0, "string"), (text, True, "string"), (text, DAY, "string"),
            (text, b"71", "string"), (maybe_text, 71, "string"), (choice, 71, "string"),
+           (choice_or_none, 71, "string"), (member, 71, "string"),
            (day, 19723, "date"), (day, "2024-01-01", "date"), (day, TEN, "date"),
            (moment, 1704067200, "datetime"), (moment, "2024-01-01", "datetime"),
            (clock, "10:00", "time"), (term, 1, "timedelta")]

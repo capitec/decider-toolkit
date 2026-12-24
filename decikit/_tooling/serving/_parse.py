@@ -1,4 +1,5 @@
 import datetime as dt
+import enum
 import functools
 import typing as t
 
@@ -209,5 +210,7 @@ def dummy(annotation: t.Any, _within: tuple = ()) -> t.Any:
     if origin is dict:
         return {}
     if origin is t.Literal:
-        return t.get_args(a)[0]
+        return next((x for x in t.get_args(a) if x is not None), 1.0)
+    if isinstance(origin, type) and issubclass(origin, str):
+        return next(iter(origin)).value if issubclass(origin, enum.Enum) else ""
     return _DUMMY.get(origin, 1.0)
