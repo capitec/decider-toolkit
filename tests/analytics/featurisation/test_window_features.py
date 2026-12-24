@@ -1,5 +1,5 @@
 import calendar
-from datetime import date
+from datetime import date, timedelta
 
 import pandas as pd
 import polars as pl
@@ -108,6 +108,36 @@ def test_null_denominator_gives_null():
     d = pl.DataFrame({"date": MONTHS, "x": [1.0] * 5, "z": [None, 1.0, None, 2.0, 4.0]})
     ratio = Ratio(WindowFeature("x", "last", "1mo"), WindowFeature("z", "last", "1mo"))
     assert window_features(d, [ratio], "date")[ratio.name].to_list() == [None, 1.0, None, 0.5, 0.25]
+
+
+@pytest.mark.parametrize("operation", ["sum", "mean", "max", "min", "first", "last"])
+@pytest.mark.parametrize(("x_type", "y_type"), [
+    (pl.Decimal(18, 2), pl.Decimal(18, 2)),
+    (pl.Decimal(18, 2), pl.Int64),
+    (pl.Int64, pl.Decimal(38, 0)),
+])
+def test_a_ratio_over_decimals_is_not_rounded_to_their_scale(operation, x_type, y_type):
+    d = pl.DataFrame({"date": MONTHS, "x": [1, 2, 2, 5, 1], "y": [3, 3, 300, 2000, 3]})
+    ratio = Ratio(WindowFeature("x", operation, "1mo"), WindowFeature("y", operation, "1mo"))
+    out = window_features(d.cast({"x": x_type, "y": y_type}), [ratio], "date")[ratio.name]
+    assert out.dtype == pl.Float64
+    assert out.to_list() == [None, *(pytest.approx(v) for v in (2 / 3, 2 / 300, 5 / 2000, 1 / 3))]
+
+
+@pytest.mark.parametrize("x_type", [pl.Decimal(18, 2), pl.Int64])
+def test_a_zero_decimal_denominator_gives_null(x_type):
+    # Polars raises for a Decimal zero divisor in 60 rows, but not in 10.
+    dates = [date(2024, 1, 1) + timedelta(days=i) for i in range(60)]
+    d = pl.DataFrame({"date": dates, "x": [1] * 60, "z": [0, 4, 4] * 20}).cast({"x": x_type, "z": pl.Decimal(18, 2)})
+    ratio = Ratio(WindowFeature("x", "sum", "1d"), WindowFeature("z", "sum", "1d"))
+    assert window_features(d, [ratio], "date")[ratio.name].to_list() == [None, 0.25, 0.25] * 20
+
+
+def test_a_plain_feature_over_decimals_stays_decimal():
+    d = pl.DataFrame({"date": MONTHS, "x": [1, 2, 3, 4, 5]}, schema_overrides={"x": pl.Decimal(18, 2)})
+    out = window_features(d, [WindowFeature("x", "sum", "2mo")], "date")["x_sum_2mo"]
+    assert out.dtype.is_decimal()
+    assert out.to_list() == [None, None, 5, 7, 9]
 
 
 def test_input_row_order_is_kept(data):
