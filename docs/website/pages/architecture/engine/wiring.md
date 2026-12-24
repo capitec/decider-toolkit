@@ -361,8 +361,13 @@ close match for a known name.
 A drop is about the flow it is declared on, so it removes one version, the one the name has when that flow ends
 (`wiring/drops.py`). A version written after that stays in the output, and an `emit` of the name on an outer flow
 brings the dropped version back; on one flow, its drop beats its emit. An input column is one version however many
-steps read it. A version emitted inside the flow goes too, but one an earlier flow emitted stays when the drop is of
-a later version, as that of a flow in a loop body using the name for itself.
+steps read it. A version emitted inside the flow goes too.
+
+An `emit` on an earlier flow keeps its own version where the later one is hidden from the output: written in a branch
+arm or loop body that does not pass the name on. In a plain sequence the later write has replaced the emitted version,
+as a bare `emit` gives the name's final value, so dropping it leaves nothing of that name in the output.
+`emit("name@path")` keeps the earlier version either way, but the polars engine, which outputs plain names only,
+refuses it.
 
 ```python
 bureau = flow(bureau_score, grade, name="bureau").drop("score")   # its own score is internal

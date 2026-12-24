@@ -27,7 +27,8 @@ class Drops:
         for name in node.drops:
             v, kept = names.get(name), emitted.get(name)
             if v is not None and kept is not None and kept.id < v.id and not _under(path, kept):
-                kept = None   # Another flow's emit of an older value than the one dropped here: it stays.
+                # An earlier flow's emit: it stays if an arm or loop body hides `v`. In a plain sequence `v` replaced it.
+                kept = None
             self.asked.append((path, name, v or kept))
             self.dropped |= {self._key(name, x) for x in (v, kept) if x is not None} or {(name, None)}
 

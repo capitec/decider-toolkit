@@ -1,4 +1,4 @@
-"""A `drop` removes what its own flow outputs, never a value another step writes to the same name."""
+"""A `drop` removes the value its name has when its own flow ends, not one a later step writes to the name."""
 from __future__ import annotations
 
 import polars as pl
@@ -206,6 +206,16 @@ trial = flow(trial_score, name="trial").drop("score")
 def test_a_drop_in_a_loop_body_leaves_the_value_an_earlier_flow_emitted(before, body, engine):
     pipeline = flow(before, loop(small_limit, body, carries=["limit"], max_iterations=9, name="grow"), name="app")
     assert _run(pipeline, engine) == ROW | {"limit": 2200.0, "score": 600.0}
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_a_drop_later_in_the_same_sequence_removes_a_name_an_earlier_flow_emitted(engine):
+    # A bare emit gives the name's final value, which here is the one `trial` writes and drops.
+    pipeline = flow(emitting, trial, name="app")
+    assert _run(pipeline, engine) == ROW
+    if engine != "polars":
+        by_path = "score@unit/bureau_score"
+        assert _run(pipeline.emit(by_path), engine) == ROW | {by_path: 600.0}
 
 
 @pytest.mark.parametrize("engine", ENGINES)
