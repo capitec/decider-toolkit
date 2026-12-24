@@ -16,7 +16,7 @@ from decikit.pipeline._engine.compile.structs import check_fields
 from decikit.pipeline._engine.ir.decls import Input, NullPolicy, base_annotation, stored_fill
 from decikit.pipeline._engine.params.validate import _local_view
 from decikit.pipeline._engine.run.params import RunParams
-from decikit.pipeline._engine.run.representations import span_objects
+from decikit.pipeline._engine.run.representations import span_objects, stored_as
 from decikit.pipeline._engine.run.runners.base import Checkpoint
 from decikit.pipeline._engine.run.state import State, all_set, dtype_of, fill_missing, from_series, record_value
 from decikit.pipeline._engine.trace.envelope import Kind
@@ -218,14 +218,14 @@ class InterpretedRunner:
         for merge in branch.merges:
             for k, rows in taken:
                 source = merge.arms[k] or merge.prior
-                values, valid = state.read(source, rows)
+                values, valid = stored_as(merge.version, source, *state.read(source, rows))
                 state.write(merge.version, values, rows, valid)
             scope.names[merge.version.name] = merge.version
 
     def _loop(self, loop: Loop, state: State, params: RunParams, scope: _Scope) -> Iterator[Checkpoint]:
         active = scope.child()
         for carry in loop.carries:
-            values, valid = state.read(carry.initial, scope.rows)
+            values, valid = stored_as(carry.version, carry.initial, *state.read(carry.initial, scope.rows))
             # Copies: later iterations write into the carried array and mask in place.
             state.write(carry.version, values.copy(), scope.rows, None if valid is None else valid.copy())
             active.names[carry.version.name] = carry.version
@@ -242,7 +242,7 @@ class InterpretedRunner:
             active = active.child(going)
             yield from self._node(loop.body, state, params, active)
             for carry in loop.carries:
-                values, valid = state.read(carry.last, active.rows)
+                values, valid = stored_as(carry.version, carry.last, *state.read(carry.last, active.rows))
                 state.write(carry.version, values, active.rows, valid)
         for carry in loop.carries:
             scope.names[carry.version.name] = carry.version

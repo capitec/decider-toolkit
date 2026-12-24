@@ -4,17 +4,17 @@ import difflib
 import re
 import warnings
 from dataclasses import dataclass, field
-from typing import Any, get_args, get_origin
+from typing import Any, get_origin
 
 from typing_extensions import is_typeddict
 
 from decikit.pipeline._engine.ir.decls import Input, base_annotation
 from decikit.types.nested import struct_item
-from decikit.pipeline._engine.types import columnar_item, decimal_info, decimal_scale, item_schema
+from decikit.pipeline._engine.types import columnar_item, decimal_scale, is_decimal, item_schema
 from decikit.pipeline._engine.ir.nodes import (BranchNode, CallNode, IRNode, LoopNode, ScatterGatherNode, SequenceNode,
                                      iter_nodes)
 from decikit.pipeline._engine.wiring.plan import (Branch, Call, Carry, Loop, Merge, Plan, Resolved, ScatterGather, Sequence,
-                                        NodeVersion, as_read, typed_inputs)
+                                        NodeVersion, as_read, carried_type, common_type, kind_of, type_name, typed_inputs)
 from decikit.exceptions import WiringError
 from decikit._utils.suggest import TYPO_CUTOFF, hint, suggest
 
@@ -39,7 +39,7 @@ def resolve(ir: Any) -> Plan:
     `name@path` whose path produces no such name, a `modifies` name no arm
     writes, a `carries` name the loop body never writes, and branch arms (or
     a loop's starting value and body) writing or emitting one name at
-    different types or Decimal scales.
+    different types or Decimal scales, and some loops that start undeclared but leave a Decimal (annotate the start).
 
     Examples
     --------
@@ -162,8 +162,8 @@ class _Resolver:
         if base_annotation(decl.annotation) in (None, Any) or decimal_scale(v.annotation) == decimal_scale(decl.annotation):
             return
         raise WiringError(
-            f"{reader} reads {name!r} as {_type_name(_kind(decl.annotation))}, but {v.producer} writes it as "
-            f"{_type_name(_kind(v.annotation))}. Annotate both the same, and convert in the step that needs the other."
+            f"{reader} reads {name!r} as {type_name(kind_of(decl.annotation))}, but {v.producer} writes it as "
+            f"{type_name(kind_of(v.annotation))}. Annotate both the same, and convert in the step that needs the other."
         )
 
     def same_type(self, name: str, decl: Input, reader: str) -> None:
@@ -171,13 +171,13 @@ class _Resolver:
         if base_annotation(decl.annotation) in (None, Any):
             return
         # `str`, `Text` and `bytes` are each their own read of one string column.
-        t = _kind(decl.annotation)
+        t = kind_of(decl.annotation)
         t = str if t is bytes else t
         first, ft = self.input_types.setdefault(name, (reader, t))
         if ft != t:
             raise WiringError(
-                f"{first} reads input column {name!r} as {_type_name(ft)}, but {reader} reads it as "
-                f"{_type_name(t)}; an input column has one type. Annotate both the same, and convert "
+                f"{first} reads input column {name!r} as {type_name(ft)}, but {reader} reads it as "
+                f"{type_name(t)}; an input column has one type. Annotate both the same, and convert "
                 f"in the step that needs the other type."
             )
 
@@ -214,6 +214,9 @@ class _Resolver:
             decl = self.typed.get(name, decl) if base_annotation(annotation) in (None, Any) else decl
             self.leaves[name] = self.new(name, None, annotation if decl is None else decl.annotation)
             self.inputs[name] = decl or Input(name, annotation)
+            if decl is None and is_decimal(annotation):
+                # Loaded at the scale of the step writing the name, which a branch or loop keeps it beside.
+                self.input_types.setdefault(name, (reader, kind_of(annotation)))
             self.passthrough.add(self.leaves[name].id)
         return self.leaves[name]
 
@@ -273,8 +276,8 @@ class _Resolver:
             # A relabelled kept value is the modified name under another name, so an input column has its type.
             self.annotations.setdefault(kept, self.annotations.get(name))
             prior = self.lookup(kept, cond, path) if None in finals else None
-            _same_kind(f"branch {path}: the arms", name, (*written, *([prior] if prior else ())))
-            merges.append(Merge(self.new(name, path, written[0].annotation), prior, finals))
+            kind = common_type(f"branch {path}: the arms", name, (*written, *([prior] if prior else ())))
+            merges.append(Merge(self.new(name, path, kind), prior, finals))
         for s in (cond, *arm_scopes):
             scope.absorb(s)
         self.closed[path] = f"branch {path}, which passes on only modifies={list(node.modifies)}"
@@ -284,8 +287,8 @@ class _Resolver:
             sources = tuple(e.get(key) for e in emits)
             versions = list(dict.fromkeys(v for v in sources if v is not None))
             if len(versions) > 1 and key not in node.modifies:
-                name, kind = key.partition("@")[0], versions[0].annotation
-                _same_kind(f"branch {path}: the arms", name, versions)
+                name = key.partition("@")[0]
+                kind = common_type(f"branch {path}: the arms", name, versions)
                 # Each row outputs its own arm's version, or, where its arm emits none, one nothing writes: null.
                 null = self.new(name, path, kind, chain=False) if None in sources else None
                 versions.append(self.new(name, path, kind, chain=False))
@@ -299,7 +302,8 @@ class _Resolver:
             # A relabelled start is the carry under another name, so an input column of that name has its type.
             self.annotations.setdefault(start, self.annotations.get(c))
         initials = [self.lookup(c, scope, path) for c in node.initial or node.carries]
-        carried = [self.new(c, path, v.annotation or self.annotations.get(c)) for c, v in zip(node.carries, initials)]
+        carried = [self.new(c, path, carried_type(v.annotation, node.body, c) or self.annotations.get(c))
+                   for c, v in zip(node.carries, initials)]
         inner = scope.child()
         inner.names.update(zip(node.carries, carried))
         cond = inner.child()
@@ -311,7 +315,9 @@ class _Resolver:
             last = self.final(c, inner, path)
             if last is None:
                 raise WiringError(f"loop {path}: carries {c!r}, but the body never writes it")
-            _same_kind(f"loop {path}: the starting value and the body", c, (initial, last))
+            common_type(f"loop {path}: the starting value and the body", c, (initial, last))
+            if is_decimal(last.annotation) and decimal_scale(last.annotation) != decimal_scale(v.annotation):
+                raise WiringError(f"loop {path}: {last.producer} writes {c!r} as a Decimal; annotate its starting value too")
             carries.append(Carry(v, initial, last))
             # What the loop hands on comes after its body's versions, as a branch's merge follows its arms'.
             self.chains[c].remove(v)
@@ -478,23 +484,3 @@ def _same_words(name: str, near: str) -> bool:
     # A column with a word more or fewer, or a different unrelated word (`gross`/`net`), is another column, not a misspelling.
     a, b = name.split("_"), near.split("_")
     return len(a) == len(b) and all(difflib.SequenceMatcher(None, x, y).ratio() >= 0.35 for x, y in zip(a, b) if x != y)
-
-
-def _same_kind(where: str, name: str, versions: tuple[NodeVersion, ...]) -> None:
-    # One column holds rows (or iterations) from each of these versions, so they must agree on its type and a
-    # Decimal's scale (it is stored as an int64 at the writer's scale).
-    kinds = {v.producer: _kind(v.annotation) for v in versions if v.annotation not in (None, Any)}
-    if len(set(kinds.values())) > 1:
-        raise WiringError(f"{where} disagree on the type of {name!r}: "
-                          + ", ".join(f"{p or 'the input column'} writes {_type_name(t)}" for p, t in kinds.items()))
-
-
-def _kind(annotation: Any) -> Any:
-    info = decimal_info(annotation)
-    return (base_annotation(annotation), info.scale) if info else base_annotation(annotation)
-
-
-def _type_name(t: Any) -> str:
-    if isinstance(t, tuple):
-        return f"{t[0].__name__} at scale {t[1]}"
-    return getattr(t, "__name__", repr(t)) + (f"[{', '.join(map(_type_name, get_args(t)))}]" if get_args(t) else "")

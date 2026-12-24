@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from typing import Any, Collection, Iterator, Union
+from typing import Any, Collection, Iterator, Union, get_args
 
 from decikit.pipeline._engine.ir.decls import Input, base_annotation
 from decikit.pipeline._engine.codec import Codec, codec_for
-from decikit.pipeline._engine.types import is_decimal
+from decikit.pipeline._engine.types import decimal_info, is_decimal
 from decikit.pipeline._engine.ir.nodes import BranchNode, CallNode, IRNode, LoopNode, SequenceNode, ScatterGatherNode
+from decikit.exceptions import WiringError
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -72,20 +73,80 @@ def as_read(node: CallNode, reads: tuple[NodeVersion, ...] | None) -> CallNode:
 
 def typed_inputs(ir: IRNode, written: Collection[str]) -> dict[str, Input]:
     # Each input column's first typed reader, in written order: the column has its type, so an untyped reader
-    # before it reads that type too. A name some step writes is left out (a typed reader may read that value),
-    # and so is an `each` body, which reads its item's fields.
+    # before it reads that type too. Of a name some step also writes, only a Decimal reader that gets the column
+    # counts: the column is then loaded as int64s, which an untyped version would pass for amounts. An `each`
+    # body reads its item's fields.
     found: dict[str, Input] = {}
-    pending = [ir]
-    while pending:
-        n = pending.pop(0)
+
+    def visit(n: IRNode, made: frozenset[str]) -> frozenset[str]:
+        # `made`: the names a reader in `n` gets from an earlier step, not from the column. Returns those after `n`.
         if isinstance(n, CallNode):
             for i in n.inputs or ():
-                if i.name not in written and base_annotation(i.annotation) not in (None, Any):
+                if base_annotation(i.annotation) not in (None, Any) and (
+                        i.name not in written or (is_decimal(i.annotation) and i.name not in made)):
                     found.setdefault(i.name, i)
-        else:
-            kids = n.children()
-            pending[:0] = kids[1:] if isinstance(n, ScatterGatherNode) else kids
+            return made.union(written if n.outputs is None else (o.name for o in n.outputs))
+        if isinstance(n, SequenceNode):
+            for child in n.children_:
+                made = visit(child, made)
+            return made
+        if isinstance(n, ScatterGatherNode):
+            made = made | {n.output}
+            return made if n.accumulate is None else visit(n.accumulate, made)
+        if isinstance(n, LoopNode):
+            made = made.union(n.carries)
+            visit(n.condition, made)
+            visit(n.body, made)
+            return made
+        inner = visit(n.condition, made)
+        for arm in n.arms:
+            visit(arm, inner)
+        return made.union(n.modifies)
+
+    visit(ir, frozenset())
     return found
+
+
+def carried_type(start: Any, body: IRNode, name: str) -> Any:
+    # A carry has its starting value's type. When that declares none, a Decimal the body leaves in `name` types it:
+    # the body's int64s would otherwise be taken for amounts.
+    left = _left(body, name, []) if base_annotation(start) in (None, Any) else []
+    return next(filter(is_decimal, left), start)
+
+
+def _left(node: IRNode, name: str, before: list[Any]) -> list[Any]:
+    # The types `name` may have after `node`, given those it may have before it.
+    if isinstance(node, SequenceNode):
+        for child in node.children_:
+            before = _left(child, name, before)
+    elif isinstance(node, BranchNode) and name in node.modifies:
+        return [t for arm in node.arms for t in _left(arm, name, before)]
+    elif isinstance(node, LoopNode) and name in node.carries:
+        return before + _left(node.body, name, before)
+    elif isinstance(node, CallNode):
+        return [o.annotation for o in node.outputs or () if o.name == name] or before
+    return before
+
+
+def common_type(where: str, name: str, versions: tuple[NodeVersion, ...]) -> Any:
+    # One column holds rows (or iterations) from each of these versions, so they must agree on its type and a
+    # Decimal's scale (it is stored as an int64 at the writer's scale). A Decimal types the values nothing declares.
+    kinds = {v.producer: kind_of(v.annotation) for v in versions if v.annotation not in (None, Any)}
+    if len(set(kinds.values())) > 1:
+        raise WiringError(f"{where} disagree on the type of {name!r}: "
+                          + ", ".join(f"{p or 'the input column'} writes {type_name(t)}" for p, t in kinds.items()))
+    return next((v.annotation for v in versions if is_decimal(v.annotation)), versions[0].annotation)
+
+
+def kind_of(annotation: Any) -> Any:
+    info = decimal_info(annotation)
+    return (base_annotation(annotation), info.scale) if info else base_annotation(annotation)
+
+
+def type_name(t: Any) -> str:
+    if isinstance(t, tuple):
+        return f"{t[0].__name__} at scale {t[1]}"
+    return getattr(t, "__name__", repr(t)) + (f"[{', '.join(map(type_name, get_args(t)))}]" if get_args(t) else "")
 
 
 @dataclass(frozen=True, slots=True, eq=False)
