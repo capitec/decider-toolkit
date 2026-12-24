@@ -11,6 +11,7 @@ from decikit.pipeline._engine.ir.nodes import CallNode, IRNode, SequenceNode, it
 from decikit.pipeline._engine.run.engine import Executable
 from decikit.pipeline._engine.run.gathered import fitted, gathered_dtype, named
 from decikit.pipeline._engine.run.state import annotated_dtype
+from decikit.pipeline._engine.run.untyped import read_dtype
 from decikit.exceptions import EngineError, WiringError
 
 _FRAME_NOTE = "in frame step "
@@ -181,18 +182,25 @@ def _output_schema(seg: _Segment, schema: pl.Schema, doc: Mapping | None) -> tup
 
 
 def _declared(seg: _Segment, name: str, schema: pl.Schema) -> Any:
-    v = seg.executable.plan.outputs.get(name)
+    plan = seg.executable.plan
+    v = plan.outputs.get(name)
     gathers = seg.executable._gathers
     if v is not None and v.id in gathers:
         return gathered_dtype(gathers[v.id], gathers, {}, schema)
     annotation = None if v is None else v.annotation
-    if v is not None and v.producer is not None and (dtype := annotated_dtype(annotation)) is not None:
+    dtype = None
+    if v is not None and v.producer is not None:
+        dtype = annotated_dtype(annotation)
+    elif any(call.node.outputs is None for call in plan.calls):
+        # A frame step of unknown columns may have built this input again from Python values.
+        dtype = read_dtype(annotation)
+    if dtype is not None:
         return dtype
     if schema.get(name) == pl.Null:
         # An input of only nulls passes through as it came: `run` has given it the type the pipeline declares, if any.
         return pl.Null()
-    # A column no version names came out of a frame step of unknown outputs.
-    writer = v.producer if v is not None else ", ".join(seg.paths)
+    # An input, or a column no version names, came out of a frame step of unknown columns.
+    writer = v.producer if v is not None and v.producer is not None else ", ".join(seg.paths)
     raise EngineError(
         f"the polars engine needs every column's dtype before any row arrives, and '{name}', written by {writer} "
         f"as {named(annotation)}, has none until it holds values. Annotate the step "
@@ -225,6 +233,11 @@ def _run_batch(exe: Executable, doc: Mapping | None, unneeded: tuple[str, ...], 
         if out.schema[c] == t:
             continue
         if (fit := fitted(out[c], t, exact=True)) is None:
+            if t == pl.Null:
+                raise EngineError(
+                    f"'{c}' held only nulls and came back as {out.schema[c]}, and nothing declares its type. The polars "
+                    f"engine fixes every column's dtype before any row arrives: a frame step declares it, as in "
+                    f"`writes={{{c!r}: pl.Float64}}`. Or run the pipeline on the numba engine.")
             raise EngineError(
                 f"'{c}' came back as {out.schema[c]}, which its declared {t} cannot hold without changing a value "
                 f"or a field, and the polars engine fixes every column's dtype before any row arrives. Return "

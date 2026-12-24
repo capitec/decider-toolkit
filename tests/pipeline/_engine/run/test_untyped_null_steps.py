@@ -1,5 +1,6 @@
 """Steps over a column of only nulls: a declared type reaches every frame step that reads it, and a null picks no arm."""
 from datetime import date
+from decimal import Decimal
 from typing import TypedDict
 
 import polars as pl
@@ -7,7 +8,7 @@ import pytest
 
 from decikit.exceptions import EngineError
 from decikit.pipeline import branch, flow, frame_step, loop, step
-from decikit.types import Struct
+from decikit.types import Currency, Struct
 
 ENGINES = ("interpreted", "stepped", "fused", "polars")
 CODES = {"record": {"code": None}, "frame": pl.DataFrame({"code": [None, None]})}
@@ -21,6 +22,10 @@ def engine(request):
 @pytest.fixture(params=list(CODES))
 def codes(request):
     return CODES[request.param]
+
+
+class Account(TypedDict):
+    opened: date
 
 
 def _first(out, name):
@@ -116,10 +121,58 @@ def test_after_a_step_of_unknown_columns_every_engine_shows_the_same_type(engine
     assert out.schema["code"] == pl.Null
 
 
-def test_a_record_with_a_date_field_may_be_null_on_every_row(engine):
-    class Account(TypedDict):
-        opened: date
+def _rebuilt(reads, fn):
+    # Python values give the column no type on zero rows, whatever type it came with.
+    @frame_step(reads=reads)
+    def rebuilt(df):
+        return df.with_columns(code=pl.Series([fn(x) for x in df["code"]]))
+    return rebuilt
 
+
+@pytest.mark.parametrize("before", [(), (anything,)], ids=["input", "after unknown columns"])
+@pytest.mark.parametrize("kind, fn, codes, want", [
+    (int, lambda x: x + 1, [1, 2], [2, 3]),
+    (str, lambda x: x or "missing", ["a", None], ["a", "missing"]),
+    (list[float], lambda x: [y * 2 for y in x], [[1.0], [2.5]], [[2.0], [5.0]]),
+    (Account, lambda x: x, [{"opened": date(2020, 1, 1)}, None], [{"opened": date(2020, 1, 1)}, None]),
+    (Currency, lambda x: x * 2, [Decimal("1.50"), Decimal("2")], [Decimal("3"), Decimal("4")]),
+], ids=["int", "str", "list", "TypedDict", "Currency"])
+def test_a_column_rebuilt_from_python_values_takes_the_type_reads_declares(engine, before, kind, fn, codes, want):
+    out = flow(*before, _rebuilt({"code": kind}, fn), name="p").run(pl.DataFrame({"code": codes}), engine=engine)
+    assert out["code"].to_list() == want
+
+
+@pytest.mark.parametrize("before", [(), (anything,)], ids=["input", "after unknown columns"])
+@pytest.mark.parametrize("after", [(), (_is_str,)], ids=["last", "read later"])
+def test_nulls_rebuilt_as_values_take_the_type_reads_declares(engine, codes, before, after):
+    out = flow(*before, _rebuilt({"code": str}, lambda x: x or "missing"), *after, name="p").run(codes, engine=engine)
+    assert _first(out, "code") == "missing"
+
+
+def test_nulls_rebuilt_as_values_of_no_declared_type_name_the_remedy_on_polars():
+    pipeline = flow(_rebuilt(["code"], lambda x: x or "missing"), name="p")
+    with pytest.raises(EngineError, match=r"'code' held only nulls and came back as String.*writes=\{'code': "):
+        pipeline.run(CODES["frame"], engine="polars")
+
+
+@pytest.mark.parametrize("kind", [Account, list[Account], Struct[Account]], ids=["TypedDict", "list", "Struct"])
+def test_an_input_of_nulls_keeps_the_same_type_on_every_engine(kind):
+    @frame_step(reads={"code": kind}, writes={"z": pl.Int64})
+    def declared(df):
+        return df.with_columns(z=pl.lit(1))
+
+    @frame_step(reads={"code": kind})
+    def unknown(df):
+        return df.with_columns(z=pl.lit(1))
+
+    for fn in (declared, unknown):
+        for before in ((), (anything,)):
+            outs = [flow(*before, fn, name="p").run(CODES["frame"], engine=e) for e in ENGINES]
+            assert [out["code"].to_list() for out in outs] == [[None, None]] * 4
+            assert len({out.schema["code"] for out in outs}) == 1
+
+
+def test_a_record_with_a_date_field_may_be_null_on_every_row(engine):
     def unopened(account: Struct[Account] | None) -> bool:
         return account is None
 

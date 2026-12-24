@@ -35,11 +35,16 @@ def is_untyped(dtype: pl.DataType) -> bool:
     return dtype == pl.Null
 
 
+def read_dtype(annotation: Any) -> Any:
+    # The type a frame step's `reads` gives an untyped column, if polars has one.
+    return annotated_dtype(annotation, _declared)
+
+
 def typed_reads(frame: pl.DataFrame, reads: Iterable[Input]) -> pl.DataFrame:
     """`frame` with each untyped column in `reads` cast to the type declared there, where there is one."""
     for d in reads:
         s = frame.get_column(d.name, default=None)
-        if (s is not None and is_untyped(s.dtype) and (dtype := annotated_dtype(d.annotation, _declared)) is not None
+        if (s is not None and is_untyped(s.dtype) and (dtype := read_dtype(d.annotation)) is not None
                 and (cast := fitted(s, dtype)) is not None):
             frame = frame.with_columns(cast)
     return frame
