@@ -62,7 +62,8 @@ def target_default(
     (``"point_in_time"``).
 
     With a window in months, each calendar month collapses to one record: the last
-    observed row of the month. All rows of a month get the same label, the window runs
+    observed row of the month, which is the last in input order when several rows share
+    the month's latest date. All rows of a month get the same label, the window runs
     over whole months, so ``"2mo"`` from any day of January covers February and March, and
     ``"point_in_time"`` reads the month-end status of March. The account is in default
     at ``t`` when its month-end status of the month of ``t`` is 1. The censoring check
@@ -114,8 +115,9 @@ def target_default(
     if monthly:
         index = observation_date.cast(pl.Date).dt.month_start()
         # Only the last record of a month speaks for the month.
-        value = pl.when(observation_date == observation_date.max().over(account, index)).then(default_flag)
-        current = value.max().over(account, index)
+        value = current = (
+            default_flag.filter(observation_date == observation_date.max()).last().over(account, index)
+        )
     else:
         index = observation_date
         value = default_flag
