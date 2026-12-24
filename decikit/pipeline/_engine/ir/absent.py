@@ -130,6 +130,8 @@ def without_absent(value: Any, annotation: Any, returned: bool = False) -> Any:
     Polars gives every struct the union of the keys its rows had, so a key one item left out reads back as null.
     With `returned`, for a value a step returned, a null the key's type allows (`Any`) is the step's own and stays.
     """
+    if type(value) is tuple:
+        return tuple(without_absent([*value], annotation, returned))
     if not isinstance(value, (list, dict)) or (parts := _parts(annotation, returned=returned)) is None:
         return value
     item, hints, absent = parts

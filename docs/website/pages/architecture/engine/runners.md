@@ -172,8 +172,9 @@ way.
    `filled`, `State.without_absent` first drops each null under a key the input's `TypedDict` declares `NotRequired` and
    not `| None`, at any depth, so a step reads an absent key wherever the value came from: an input column, an `each`
    item, a frame step or another step. A null that a Python step returned stays when the key's type allows one without
-   saying `| None` (`Any`): `from_polars` lists the versions that polars filled. Compiled modes do the same for a step
-   that runs in Python. A type name that does not resolve (imported only under `TYPE_CHECKING`) stops no run.
+   saying `| None` (`Any`): `from_polars` lists the versions that polars filled, an `each`'s items and output only when
+   the list it reads is one. Compiled modes do the same for a step that runs in Python. A type name that does not
+   resolve (imported only under `TYPE_CHECKING`) stops no run.
 4. A Decimal input or param is boxed from its int64 into a `Decimal` for a scalar step.
 5. The function runs once per row. A `scalar` call gets keyword arguments by `Input.arg`, consts and params; a `row`
    call gets `(row, bundle, consts)`, through `reference` with `visit` when the node has one.

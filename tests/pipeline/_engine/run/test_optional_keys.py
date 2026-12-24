@@ -157,6 +157,17 @@ def test_a_value_an_untyped_step_passes_on_leaves_the_key_out(engine):
 
 
 @ENGINES
+def test_a_tuple_a_step_makes_of_the_items_leaves_the_key_out(engine):
+    def loans(raw: list[dict]) -> tuple:
+        return tuple(raw)
+
+    def optional(loans: tuple[Loan, ...]) -> list[bool]:
+        return ["term" in x for x in loans]
+
+    assert frame_and_record(flow(loans, optional, name="p"), engine, {"raw": LOANS[:2]}, "optional") == ([False, True],) * 2
+
+
+@ENGINES
 def test_a_nullable_key_and_a_missing_as_fill_keep_their_null(engine):
     def notes(loans: list[Loan] = missing_as([{"amount": 0, "term": None}])) -> list[str]:
         return [f"{x.get('term', '-')}/{x.get('note', '-')}" for x in loans]
@@ -274,6 +285,24 @@ def test_a_null_a_step_returns_stays_when_the_type_of_the_key_allows_one(engine)
     for first in (loan, step(untyped).relabel(writes={"untyped": "loan"}), either):
         pipeline = flow(first, keys, name="p")
         assert frame_and_record(pipeline, engine, {"amount": 1}, "keys") == ("amount any alias",) * 2
+
+
+@ENGINES
+def test_a_null_in_a_list_a_step_returned_stays_in_an_each_and_after_it(engine):
+    class Made(TypedDict):
+        loan: Loose
+
+    def items(amount: int) -> list[Made]:
+        return [{"loan": {"amount": amount, "any": None, "alias": None}}]
+
+    def keys(loan: Loose) -> str:
+        return " ".join(loan)
+
+    def after(items: list[Made]) -> list[str]:
+        return [items[0]["keys"], " ".join(items[0]["loan"])]
+
+    pipeline = flow(items, each("items", flow(keys, name="item"), name="each_item"), after, name="p")
+    assert frame_and_record(pipeline, engine, {"amount": 1}, "after") == (["amount any alias"] * 2,) * 2
 
 
 @ENGINES

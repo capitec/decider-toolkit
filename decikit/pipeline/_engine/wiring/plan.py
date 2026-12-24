@@ -237,8 +237,8 @@ class Plan:
 def from_polars(plan: Plan) -> frozenset[int]:
     """The ids of the versions read out of a polars frame, which gives every struct in a column the same keys.
 
-    Input columns, what a frame step writes, an `each`'s item fields and output, and what a branch or loop passes on
-    when every value it can take is one of these. The rest hold what Python steps returned.
+    Input columns, what a frame step writes, the item fields and output of an `each` over one of these, and what a
+    branch or loop passes on when every value it can take is one. The rest hold what Python steps returned.
     """
     found = {v.id for v in plan.versions if v.producer is None}
     passed: dict[int, tuple[NodeVersion | None, ...]] = {}
@@ -246,7 +246,7 @@ def from_polars(plan: Plan) -> frozenset[int]:
         if isinstance(r, Call) and r.node.kind == "frame":
             found.update(v.id for v in r.writes)
         elif isinstance(r, ScatterGather):
-            found.update(v.id for v in (r.out, *(v for _, v in r.fields)))
+            passed.update((v.id, (r.column,)) for v in (r.out, *(v for _, v in r.fields)))
         elif isinstance(r, Branch):
             passed.update((m.version.id, (m.prior, *m.arms)) for m in r.merges)
         elif isinstance(r, Loop):
