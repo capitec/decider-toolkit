@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import difflib
-import re
 import warnings
 from dataclasses import dataclass, field
 from typing import Any, get_args, get_origin
@@ -12,11 +10,11 @@ from decikit.pipeline._engine.ir.decls import Input, base_annotation
 from decikit.types.nested import struct_item
 from decikit.pipeline._engine.types import columnar_item, decimal_info, decimal_scale, item_schema
 from decikit.pipeline._engine.ir.nodes import (BranchNode, CallNode, IRNode, LoopNode, ScatterGatherNode, SequenceNode,
-                                     iter_nodes)
+                                     is_column_condition, iter_nodes)
 from decikit.pipeline._engine.wiring.plan import (Branch, Call, Carry, Loop, Merge, Plan, Resolved, ScatterGather, Sequence,
                                         NodeVersion, as_read, typed_inputs)
 from decikit.exceptions import WiringError
-from decikit._utils.suggest import TYPO_CUTOFF, hint, suggest
+from decikit._utils.suggest import TYPO_CUTOFF, hint, is_typo, same_words, suggest
 
 
 def resolve(ir: Any) -> Plan:
@@ -52,7 +50,8 @@ def resolve(ir: Any) -> Plan:
         from decikit.pipeline._engine.ir.context import to_ir
         ir = to_ir(ir)
     declared = frozenset(n for node in iter_nodes(ir) if isinstance(node, SequenceNode) for n in node.inputs)
-    written = {o.name: o.annotation for n in iter_nodes(ir) if isinstance(n, CallNode) for o in n.outputs or ()}
+    written = {o.name: o.annotation for n in iter_nodes(ir) if isinstance(n, CallNode) and not is_column_condition(n)
+               for o in n.outputs or ()}
     resolver = _Resolver(written, declared, typed_inputs(ir, written))
     scope = _Scope()
     return resolver.finish(resolver.walk(ir, scope), scope)
@@ -82,6 +81,8 @@ class _Resolver:
         self.leaves: dict[str, NodeVersion] = {}
         self.inputs: dict[str, Input] = {}
         self.chains: dict[str, list[NodeVersion]] = {}
+        # Id of a version a bare column condition wrote -> the version it hands on.
+        self.copied: dict[int, NodeVersion] = {}
         self.read: set[int] = set()
         self.passthrough: set[int] = set()
         self.emitted: dict[str, NodeVersion] = {}
@@ -138,6 +139,13 @@ class _Resolver:
             # later read that isn't produced after it comes from it.
             scope.names.clear()
             scope.barrier = call
+        elif is_column_condition(node):
+            (out,), (column,) = node.outputs, reads
+            # Named as the column it hands on, which a relabel can make another name than the output an emit uses.
+            v = scope.names[column.name] = self.new(column.name, path, out.annotation, chain=False)
+            self.chains.setdefault(out.name, []).append(v)
+            self.copied[v.id] = self.copied.get(column.id, column)
+            call.writes = (v,)
         else:
             call.writes = tuple(self.write(o.name, o.annotation, path, scope) for o in node.outputs)
         return call
@@ -197,13 +205,13 @@ class _Resolver:
         produced = {n: v for n, v in scope.names.items() if v.producer is not None and n not in own}
         near = None if name in self.declared else suggest(name, produced, TYPO_CUTOFF)
         if near is not None:
-            if _is_typo(name, near):
+            if is_typo(name, near):
                 raise WiringError(
                     f"{reader}: input {name!r} is not produced by any earlier step. Did you mean {near!r} "
                     f"(produced by {produced[near].producer!r})? Rename it, or "
                     f"relabel(reads={{{name!r}: {near!r}}})."
                 )
-            elif _same_words(name, near):
+            elif same_words(name, near):
                 warnings.warn(
                     f"{reader}: reading {name!r} as an input column. It looks like {near!r} (produced by "
                     f"{produced[near].producer!r}); if it's a typo, rename it or relabel(reads={{{name!r}: {near!r}}}).",
@@ -228,6 +236,7 @@ class _Resolver:
 
     def write(self, name: str, annotation: Any, writer: str, scope: _Scope) -> NodeVersion:
         old = scope.names.get(name)
+        old = old and self.copied.get(old.id, old)
         reader = scope.leaf_readers.get(name)
         if (old is None or old.producer is None) and reader not in (None, writer):
             raise WiringError(
@@ -241,7 +250,7 @@ class _Resolver:
     def hidden(self, name: str) -> tuple[NodeVersion, str] | None:
         """The last version of `name`, if it was written inside a finished branch or loop, and that branch or loop."""
         # Only the last: an earlier one may have been passed on, into a sibling arm's scope say.
-        for v in self.chains.get(name, ())[-1:]:
+        for v in [v for v in self.chains.get(name, ()) if v.id not in self.copied][-1:]:
             owners = [p for p in self.closed if v.producer.startswith(p + "/")]
             if owners:
                 return v, self.closed[max(owners, key=len)]
@@ -253,7 +262,7 @@ class _Resolver:
         v = inner.names.get(name)
         if v is None and inner.barrier is not None and inner.barrier.node.origin.path.startswith(prefix):
             v = self.from_barrier(name, inner.barrier, self.annotations.get(name))
-        return v if v is not None and v.producer is not None and v.producer.startswith(prefix) else None
+        return v if v is not None and v.id not in self.copied and (v.producer or "").startswith(prefix) else None
 
     def branch(self, node: BranchNode, scope: _Scope) -> Branch:
         path = node.origin.path
@@ -261,6 +270,10 @@ class _Resolver:
         cond = scope.child()
         condition = self.call(node.condition, cond)
         arm_scopes = [cond.child() for _ in node.arms]
+        if is_column_condition(node.condition):
+            # An arm may write the column its own condition tests, unless a step outside the branch read it before.
+            for s in arm_scopes:
+                s.leaf_readers = dict(scope.leaf_readers)
         outer, emits, arms, merges = self.emitted, [{} for _ in node.arms], [], []
         for arm, s, self.emitted in zip(node.arms, arm_scopes, emits):
             arms.append(self.walk(arm, s))
@@ -465,19 +478,6 @@ def _nested(t: Any) -> bool:
     base = base_annotation(t)
     return ((get_origin(base) or base) in (list, dict, set, tuple, frozenset) or columnar_item(base) is not None
             or struct_item(base) is not None or is_typeddict(base))
-
-
-def _is_typo(name: str, near: str) -> bool:
-    # Within two edits, unless only digits differ (`applicant2_income` next to `applicant1_income`).
-    ops = difflib.SequenceMatcher(None, name, near).get_opcodes()
-    edits = sum(max(i2 - i1, j2 - j1) for tag, i1, i2, j1, j2 in ops if tag != "equal")
-    return edits <= 2 and re.sub(r"\d", "", name) != re.sub(r"\d", "", near)
-
-
-def _same_words(name: str, near: str) -> bool:
-    # A column with a word more or fewer, or a different unrelated word (`gross`/`net`), is another column, not a misspelling.
-    a, b = name.split("_"), near.split("_")
-    return len(a) == len(b) and all(difflib.SequenceMatcher(None, x, y).ratio() >= 0.35 for x, y in zip(a, b) if x != y)
 
 
 def _same_kind(where: str, name: str, versions: tuple[NodeVersion, ...]) -> None:

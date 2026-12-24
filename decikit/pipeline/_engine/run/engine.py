@@ -20,6 +20,7 @@ from decikit.pipeline._engine.run.runners.base import Runner
 from decikit.pipeline._engine.run.runners.interpreted import InterpretedRunner
 from decikit.pipeline._engine.run.runners.stepped import SteppedRunner
 from decikit.pipeline._engine.ir.decls import ParamDecl, base_annotation
+from decikit.pipeline._engine.ir.nodes import is_column_condition
 from decikit.pipeline._engine.run.zones import row_steps_only
 from decikit.pipeline._engine.run.state import State, declared_dtype, dtype_of, load_record, record_value
 from decikit.pipeline._engine.types import decimal_boxer, decimal_info, to_raw_input
@@ -70,7 +71,7 @@ class Executable:
         self.cache = ParamsCache()
         self._checked = Cache()
         self._latest = threading.local()
-        written = {o.name for c in plan.calls for o in c.node.outputs or ()}
+        written = {o.name for c in plan.calls if not is_column_condition(c.node) for o in c.node.outputs or ()}
         self._produced = written - {i.name for i in plan.inputs}
         self._params_at = {d.shared_key or d.name: _where(n.path, d) for n in self.nodes.values() for d in n.decls}
         for i in plan.inputs:

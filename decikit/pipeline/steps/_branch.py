@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Sequence
 
 from decikit.pipeline._engine.ir.decls import base_annotation
-from decikit.pipeline._engine.ir.nodes import BranchNode, CallNode
+from decikit.pipeline._engine.ir.nodes import BranchNode, CallNode, column_value, nullable_column_value
 from decikit.exceptions import IRError, WiringError
 from decikit.pipeline.steps._base import DataclassStep, Step, as_step
 from decikit.pipeline.steps._function import step
@@ -27,14 +27,7 @@ def _column_condition(name: str, nullable: bool = False) -> Step:
 
     `nullable` passes a null on for the caller to route; without it a null is a missing input.
     """
-
-    def identity(value: bool) -> bool:
-        return value
-
-    def nullable_identity(value: bool | None) -> bool | None:
-        return value
-
-    return step(nullable_identity if nullable else identity, name=name, output=name).relabel(reads={"value": name})
+    return step(nullable_column_value if nullable else column_value, name=name, output=name).relabel(reads={"value": name})
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -80,8 +73,7 @@ def branch(condition: Any, *arms: Any, modifies: Sequence[str], name: str, id: s
     when there is none, so a later step reading it needs `missing_as`.
 
     A bare column name is a condition too: `branch("on_card", ...)` reads the
-    existing bool column `on_card`, the same as an identity step
-    `def on_card(on_card: bool) -> bool: return on_card`.
+    existing bool column `on_card`, which other steps and branches can read as well.
 
     Parameters
     ----------

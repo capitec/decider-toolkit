@@ -7,7 +7,8 @@ from typing import TYPE_CHECKING, Any, Callable, Mapping, Sequence
 from pydantic import BaseModel
 
 from decikit.pipeline._engine.ir.decls import ParamDecl
-from decikit.pipeline._engine.ir.nodes import BranchNode, CallNode, IRNode, LoopNode, SequenceNode, iter_nodes
+from decikit.pipeline._engine.ir.nodes import (BranchNode, CallNode, IRNode, LoopNode, SequenceNode, is_column_condition,
+                                               iter_nodes)
 from decikit.pipeline._engine.ir.origin import Origin, check_id, check_name
 from decikit.pipeline._engine.params.models import record_shared_type
 from decikit.pipeline.registry import import_path
@@ -289,7 +290,8 @@ def _relabel(node: IRNode, reads: dict, writes: dict, produced: set) -> IRNode:
     if isinstance(node, CallNode):
         inputs = None if node.inputs is None else tuple(replace(i, name=read(i.name)) for i in node.inputs)
         outputs = None if node.outputs is None else tuple(replace(o, name=writes.get(o.name, o.name)) for o in node.outputs)
-        produced.update(o.name for o in node.outputs or ())
+        if not is_column_condition(node):   # its column still comes from outside
+            produced.update(o.name for o in node.outputs or ())
         fn = node.fn
         if node.kind == "frame":
             into = {i.name: j.name for i, j in zip(node.inputs or (), inputs or ()) if i.name != j.name}
