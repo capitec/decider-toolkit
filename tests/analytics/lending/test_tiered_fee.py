@@ -69,6 +69,22 @@ def test_matches_the_loan_takeup_initiation_fee():
         assert tiered_fee(loan, 1000.0, 16.5 / 100, 10.0 / 100, 1050.0) == reference(loan, 1000.0, 16.5, 10.0, 1050.0)
 
 
+def test_an_expression_of_several_columns_gives_one_fee_per_column():
+    frame = pl.DataFrame({
+        "offer_a": [600.0, 700.0, None, 700.0], "offer_b": [500.0, 800.0, 800.0, 800.0],
+        "cap_a": [1e9, 1e9, 1e9, 60.0], "cap_b": [1e9, math.nan, 1e9, None],
+    })
+    terms = {"bracket": 100.0, "first_rate": 0.1, "excess_rate": 0.2}
+    offers, caps = pl.col("offer_a", "offer_b"), pl.col("cap_a", "cap_b")
+
+    fees = frame.with_columns(tiered_fee(offers, **terms, cap=caps))
+
+    assert fees["offer_a"].to_list() == pytest.approx([110.0, 130.0, math.nan, 60.0], nan_ok=True)
+    assert fees["offer_b"].to_list() == pytest.approx([90.0, 150.0, 150.0, 150.0])
+    assert frame.with_columns(tiered_fee(offers, **terms).name.suffix("_fee")).columns[-2:] == [
+        "offer_a_fee", "offer_b_fee"]
+
+
 @pytest.mark.parametrize("engine", ["interpreted", "fused", "polars"])
 def test_bound_step_matches_the_direct_call(engine):
     step = tiered_fee.bind()

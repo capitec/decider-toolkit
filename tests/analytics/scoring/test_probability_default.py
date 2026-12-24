@@ -100,6 +100,13 @@ def test_bound_step_matches_the_direct_call(engine):
     assert pds == [probability_default(740, base_score=700), probability_default(590, base_score=700), None]
 
 
+def test_an_expression_of_several_columns_gives_one_probability_per_column():
+    frame = pl.DataFrame({"a": [660, 740, None], "b": [590, None, 440]})
+
+    assert frame.select(probability_default(pl.col("a", "b"))).equals(
+        frame.select(probability_default(pl.col("a")), probability_default(pl.col("b"))))
+
+
 def test_nan_is_missing_in_every_form():
     import math
 

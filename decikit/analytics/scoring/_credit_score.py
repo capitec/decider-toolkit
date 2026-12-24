@@ -121,29 +121,10 @@ def _credit_score_expr(
     probability_default = probability_default.cast(pl.Float64).fill_nan(None)
     factor: pl.Expr = pl.lit(factor_value := pdo / math.log(2))
     offset: pl.Expr = pl.lit(base_score - (math.log(base_odds) * factor_value))
+    pd = probability_default.clip(1e-10, 1 - 1e-10)
     return (
         pl.when(probability_default.is_not_null())
-        .then(
-            (
-                (
-                    (
-                        -pl.max_horizontal(
-                            pl.min_horizontal(probability_default, pl.lit(1 - 1e-10)),
-                            pl.lit(1e-10),
-                        )
-                        + pl.lit(1)
-                    )
-                    / pl.max_horizontal(
-                        pl.min_horizontal(probability_default, pl.lit(1 - 1e-10)),
-                        pl.lit(1e-10),
-                    )
-                ).log()
-                * factor
-                + offset
-            )
-            .round()
-            .cast(pl.Int32)
-        )
+        .then((((-pd + pl.lit(1)) / pd).log() * factor + offset).round().cast(pl.Int32))
         .otherwise(None)
     )
 
