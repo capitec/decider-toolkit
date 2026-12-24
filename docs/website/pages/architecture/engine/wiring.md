@@ -133,7 +133,10 @@ For each node the walk does this:
 - A `SequenceNode` walks its children in the same scope, then records its `emits` and `drops`.
 - A `BranchNode` runs the condition in a child scope, each arm in a child of that, then makes one merged version per
   `modifies` name and puts only those back in the parent scope, then one per name its arms emit in different
-  versions. The condition's output is for routing and is not visible after the branch.
+  versions. The condition's output is for routing and is not visible after the branch. A bare column name as the
+  condition (`is_column_condition` in `ir/nodes.py`) hands its column on unchanged, so its version hides nothing:
+  other steps and branches, before and after, read the column itself. If `modifies` lists that column, an arm that
+  leaves it alone hands on the condition's version.
 - A `LoopNode` looks up each carry's initial version, makes the carried version, walks the condition and body in a
   child scope where the carry names point at the carried versions, and takes each carry's `last` version from what
   the body left. The carried version is moved to the end of its chain, after the body's versions.
@@ -244,9 +247,9 @@ WiringError: credit/explain reads 'reason', but the only step writing it,
   credit/explain means an input column.
 ```
 
-`hidden` looks only at the last version of the name. An earlier version may have been passed on legitimately, into
-a sibling arm's scope for instance. A scope still hides a name that also exists outside it: the reader after the
-branch gets the outside version.
+`hidden` looks only at the last version of the name, leaving out those a bare column condition wrote. An earlier
+version may have been passed on legitimately, into a sibling arm's scope for instance. A scope still hides a name
+that also exists outside it: the reader after the branch gets the outside version.
 
 The branch and loop shapes have their own checks:
 

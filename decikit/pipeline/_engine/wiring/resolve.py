@@ -4,17 +4,14 @@ import difflib
 import re
 import warnings
 from dataclasses import dataclass, field
-from typing import Any, get_args, get_origin
-
-from typing_extensions import is_typeddict
+from typing import Any, get_args
 
 from decikit.pipeline._engine.ir.decls import Input, base_annotation
-from decikit.types.nested import struct_item
-from decikit.pipeline._engine.types import columnar_item, decimal_info, decimal_scale, item_schema
+from decikit.pipeline._engine.types import decimal_info, decimal_scale
 from decikit.pipeline._engine.ir.nodes import (BranchNode, CallNode, IRNode, LoopNode, ScatterGatherNode, SequenceNode,
-                                     iter_nodes)
+                                     is_column_condition, iter_nodes)
 from decikit.pipeline._engine.wiring.plan import (Branch, Call, Carry, Loop, Merge, Plan, Resolved, ScatterGather, Sequence,
-                                        NodeVersion, as_read, typed_inputs)
+                                        NodeVersion, as_read, check_item_fields, tested_types, typed_inputs)
 from decikit.exceptions import WiringError
 from decikit._utils.suggest import TYPO_CUTOFF, hint, suggest
 
@@ -37,9 +34,9 @@ def resolve(ir: Any) -> Plan:
     body that doesn't pass it on, an emit or drop of a name close to an
     existing one but not it, a drop of a value only used internally, a
     `name@path` whose path produces no such name, a `modifies` name no arm
-    writes, a `carries` name the loop body never writes, and branch arms (or
-    a loop's starting value and body) writing or emitting one name at
-    different types or Decimal scales.
+    writes (unless a bare condition tests that column), a `carries` name the
+    loop body never writes, and branch arms (or a loop's starting value and
+    body) writing or emitting one name at different types or Decimal scales.
 
     Examples
     --------
@@ -52,8 +49,9 @@ def resolve(ir: Any) -> Plan:
         from decikit.pipeline._engine.ir.context import to_ir
         ir = to_ir(ir)
     declared = frozenset(n for node in iter_nodes(ir) if isinstance(node, SequenceNode) for n in node.inputs)
-    written = {o.name: o.annotation for n in iter_nodes(ir) if isinstance(n, CallNode) for o in n.outputs or ()}
-    resolver = _Resolver(written, declared, typed_inputs(ir, written))
+    written = {o.name: o.annotation for n in iter_nodes(ir) if isinstance(n, CallNode) and not is_column_condition(n)
+               for o in n.outputs or ()}
+    resolver = _Resolver(tested_types(ir) | written, declared, typed_inputs(ir, written))
     scope = _Scope()
     return resolver.finish(resolver.walk(ir, scope), scope)
 
@@ -82,6 +80,8 @@ class _Resolver:
         self.leaves: dict[str, NodeVersion] = {}
         self.inputs: dict[str, Input] = {}
         self.chains: dict[str, list[NodeVersion]] = {}
+        # Id of a version a bare column condition wrote -> the one its name had before.
+        self.copied: dict[int, NodeVersion | None] = {}
         self.read: set[int] = set()
         self.passthrough: set[int] = set()
         self.emitted: dict[str, NodeVersion] = {}
@@ -117,7 +117,7 @@ class _Resolver:
 
     def call(self, node: CallNode, scope: _Scope) -> Call:
         path = node.origin.path
-        _check_item_fields(node, path)
+        check_item_fields(node, path)
         own = {o.name for o in node.outputs or ()}
         reads = None
         if node.inputs is not None:
@@ -138,6 +138,13 @@ class _Resolver:
             # later read that isn't produced after it comes from it.
             scope.names.clear()
             scope.barrier = call
+        elif is_column_condition(node):
+            (out,), old = node.outputs, scope.names.get(node.outputs[0].name)
+            v = scope.names[out.name] = self.new(out.name, path, out.annotation, chain=False)
+            # An emit names it without what a relabel put after the `@`.
+            self.chains.setdefault(out.name.partition("@")[0], []).append(v)
+            self.copied[v.id] = old and self.copied.get(old.id, old)
+            call.writes = (v,)
         else:
             call.writes = tuple(self.write(o.name, o.annotation, path, scope) for o in node.outputs)
         return call
@@ -227,7 +234,13 @@ class _Resolver:
         return v
 
     def write(self, name: str, annotation: Any, writer: str, scope: _Scope) -> NodeVersion:
+        self.check_unread(name, writer, scope)
+        v = scope.names[name] = self.new(name, writer, annotation)
+        return v
+
+    def check_unread(self, name: str, writer: str, scope: _Scope) -> None:
         old = scope.names.get(name)
+        old = old and self.copied.get(old.id, old)
         reader = scope.leaf_readers.get(name)
         if (old is None or old.producer is None) and reader not in (None, writer):
             raise WiringError(
@@ -235,13 +248,11 @@ class _Resolver:
                 f"{name!r}. Order is execution order: {reader} saw the input column, while anything after "
                 f"{writer} sees {writer}'s value. Move {writer} before {reader}, or rename one of the two."
             )
-        v = scope.names[name] = self.new(name, writer, annotation)
-        return v
 
     def hidden(self, name: str) -> tuple[NodeVersion, str] | None:
         """The last version of `name`, if it was written inside a finished branch or loop, and that branch or loop."""
         # Only the last: an earlier one may have been passed on, into a sibling arm's scope say.
-        for v in self.chains.get(name, ())[-1:]:
+        for v in [v for v in self.chains.get(name, ()) if v.id not in self.copied][-1:]:
             owners = [p for p in self.closed if v.producer.startswith(p + "/")]
             if owners:
                 return v, self.closed[max(owners, key=len)]
@@ -253,7 +264,7 @@ class _Resolver:
         v = inner.names.get(name)
         if v is None and inner.barrier is not None and inner.barrier.node.origin.path.startswith(prefix):
             v = self.from_barrier(name, inner.barrier, self.annotations.get(name))
-        return v if v is not None and v.producer is not None and v.producer.startswith(prefix) else None
+        return v if v is not None and v.id not in self.copied and (v.producer or "").startswith(prefix) else None
 
     def branch(self, node: BranchNode, scope: _Scope) -> Branch:
         path = node.origin.path
@@ -261,12 +272,22 @@ class _Resolver:
         cond = scope.child()
         condition = self.call(node.condition, cond)
         arm_scopes = [cond.child() for _ in node.arms]
+        tested: dict[str, NodeVersion] = {}
+        if is_column_condition(node.condition):
+            # An arm may write the column its own condition tests, unless a step outside the branch read it before.
+            for s in arm_scopes:
+                s.leaf_readers = dict(scope.leaf_readers)
+            for name, kept in zip(node.modifies, node.prior or node.modifies):
+                if kept == node.condition.inputs[0].name:
+                    # Each arm that leaves the tested column alone hands it on.
+                    (tested[name],) = condition.writes
+                    self.annotations.setdefault(name, tested[name].annotation)
         outer, emits, arms, merges = self.emitted, [{} for _ in node.arms], [], []
         for arm, s, self.emitted in zip(node.arms, arm_scopes, emits):
             arms.append(self.walk(arm, s))
         self.emitted = outer
         for name, kept in zip(node.modifies, node.prior or node.modifies):
-            finals = tuple(self.final(name, s, path) for s in arm_scopes)
+            finals = tuple(self.final(name, s, path) or tested.get(name) for s in arm_scopes)
             written = [v for v in finals if v is not None]
             if not written:
                 raise WiringError(f"branch {path}: modifies {name!r}, but no arm writes it")
@@ -278,6 +299,10 @@ class _Resolver:
         for s in (cond, *arm_scopes):
             scope.absorb(s)
         self.closed[path] = f"branch {path}, which passes on only modifies={list(node.modifies)}"
+        for name, kept, m in zip(node.modifies, node.prior, merges):
+            if name != kept and name in tested and tested[name] in m.arms:
+                # A relabel made the tested column another one, so this writes its value under a new name.
+                self.check_unread(name, path, scope)
         for m in merges:
             scope.names[m.version.name] = m.version
         for key in dict.fromkeys(k for e in emits for k in e):
@@ -435,36 +460,6 @@ class _Resolver:
             {name: tuple(chain) for name, chain in self.chains.items()},
             tuple(n for n, v in self.emitted.items() if v.producer is None and v.id not in self.read and n in outputs),
         )
-
-
-def _check_item_fields(node: CallNode, path: str) -> None:
-    # A field that is itself a list or struct is nested data, which neither `Columnar[Item]` nor
-    # `Struct[Item]` can hold. Refuse it at declaration time and point at the Python spelling, which
-    # falls back safely, rather than failing later when the column is built.
-    for inp in node.inputs or ():
-        item = columnar_item(inp.annotation)
-        if item is not None:
-            _reject_nested(path, inp.name, "Columnar", item, "list[dict]")
-            continue
-        item = struct_item(inp.annotation)
-        if item is not None:
-            _reject_nested(path, inp.name, "Struct", item, "dict")
-
-
-def _reject_nested(path: str, name: str, kind: str, item: Any, plain: str) -> None:
-    for field, t in item_schema(item):
-        if _nested(t):
-            raise TypeError(
-                f"{path}: input {name!r} is {kind}[Item], but Item field {field!r} is {t}; a field that is "
-                f"itself a list or struct is nested data, which {kind}[Item] cannot hold. Annotate "
-                f"{name!r} as {plain} instead (it runs in Python; accept with @allow_fallback)."
-            )
-
-
-def _nested(t: Any) -> bool:
-    base = base_annotation(t)
-    return ((get_origin(base) or base) in (list, dict, set, tuple, frozenset) or columnar_item(base) is not None
-            or struct_item(base) is not None or is_typeddict(base))
 
 
 def _is_typo(name: str, near: str) -> bool:

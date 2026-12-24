@@ -307,7 +307,7 @@ name an arm already has becomes `arm1_2` (then `_3` and so on), so a step the us
 
 ```text
 BranchNode 'cap_if_affordable' modifies=('limit',)  source=decikit.steps:BranchStep
-  CallNode[scalar] 'cap_if_affordable/affordable'  (affordable<-value) -> (affordable)  source=decikit.steps._branch:_column_condition.<locals>.identity
+  CallNode[scalar] 'cap_if_affordable/affordable'  (affordable<-value) -> (affordable)  source=decikit.pipeline._engine.ir.nodes:nullable_column_value
   CallNode[scalar] 'cap_if_affordable/cap_limit'  (limit) -> (limit)  params=[cap]  source=__main__:cap_limit
   SequenceNode 'cap_if_affordable/arm1'  source=decikit.steps:SequentialStep
 ```

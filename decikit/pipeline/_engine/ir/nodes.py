@@ -182,6 +182,19 @@ class ScatterGatherNode(IRNode):
         return {self.column}, {self.output}
 
 
+def column_value(value: bool) -> bool:
+    return value
+
+
+def nullable_column_value(value: bool | None) -> bool | None:
+    return value
+
+
+def is_column_condition(node: IRNode) -> bool:
+    """Whether `node` is what a bare column name used as a condition becomes: a call handing that column on unchanged."""
+    return isinstance(node, CallNode) and (node.fn is column_value or node.fn is nullable_column_value)
+
+
 def iter_nodes(node: IRNode) -> Iterator[IRNode]:
     """Every node of an IR tree, parents before children.
 

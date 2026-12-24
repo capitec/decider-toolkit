@@ -355,7 +355,8 @@ those of the steps a step builds for itself, such as the loop inside `optimise`.
 
 `step.relabel(reads={...}, writes={...})` is applied to the built IR by `_relabel`. Outputs are renamed through
 `writes`. An input is renamed through `writes` if a node inside the relabelled step produced it earlier, and through
-`reads` otherwise, so a step can read its own earlier output under its new name. For a frame step with declared
+`reads` otherwise, so a step can read its own earlier output under its new name. A bare column condition's output is
+in sight of the arms only: a node after the branch reads the column, unless the branch lists it in `modifies`. For a frame step with declared
 columns, the function is wrapped so it sees the old names and returns the new ones (copies, since the frame may
 already hold a column with the target name). A frame step of unknown lineage cannot be relabelled. `_relabel`
 handles calls, sequences, branches and loops, and raises `TypeError` for any other node type, such as the
