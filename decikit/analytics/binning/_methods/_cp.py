@@ -8,32 +8,13 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from decikit._utils.optional_imports import wrap_import_errors
+from decikit.analytics.binning._bin_table import LAPLACE_ADJUSTMENT
 
 if TYPE_CHECKING:
     from decikit.analytics.binning._methods._optimal import OptimalBinning
 
 # Scale for the integer model data (CP-SAT needs integer coefficients).
 _M = int(1e6)
-
-
-def _merge_pure(
-    split_points: np.ndarray, n_event: np.ndarray, n_nonevent: np.ndarray
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Merge pre-bins holding a single class into a neighbour, so no records are lost."""
-    splits = list(split_points)
-    e = list(n_event)
-    ne = list(n_nonevent)
-    while len(e) > 1:
-        k = next((i for i in range(len(e)) if e[i] == 0 or ne[i] == 0), None)
-        if k is None:
-            break
-        # Drop the split between the pure bin and its neighbour (the next one, else the previous).
-        other = k + 1 if k < len(e) - 1 else k - 1
-        lo = min(k, other)
-        e[lo] += e[lo + 1]
-        ne[lo] += ne[lo + 1]
-        del e[lo + 1], ne[lo + 1], splits[lo]
-    return np.asarray(splits, dtype=float), np.asarray(e, dtype=float), np.asarray(ne, dtype=float)
 
 
 def _p_value(e1: float, ne1: float, e2: float, ne2: float) -> float:
@@ -47,8 +28,11 @@ def _p_value(e1: float, ne1: float, e2: float, ne2: float) -> float:
     return math.erfc(abs(z) / math.sqrt(2))
 
 
-def _jeffrey(p: np.ndarray, q: np.ndarray) -> np.ndarray:
-    return (p - q) * np.log(np.clip(p / q, 1e-16, None))
+def _iv(e: np.ndarray, ne: np.ndarray, t_event: float, t_nonevent: float) -> np.ndarray:
+    """IV of each bin. A bin of one class takes the smoothed WOE of `bin_table`, as its raw WOE is infinite."""
+    a = np.where((e == 0) | (ne == 0), LAPLACE_ADJUSTMENT, 0.0)
+    ratio = (e + a) / (t_event + a) / ((ne + a) / (t_nonevent + a))
+    return (e / t_event - ne / t_nonevent) * np.log(ratio)
 
 
 def _violations(n, E, NE, D_rate, cfg):
@@ -95,8 +79,11 @@ class _CPBinning:
         n_event = np.bincount(idx, weights=weights * is_event, minlength=n)
         n_nonevent = np.bincount(idx, weights=weights * ~is_event, minlength=n)
 
-        split_points, n_event, n_nonevent = _merge_pure(split_points, n_event, n_nonevent)
-        if len(n_event) < 2:
+        # A pre-bin with no weight joins the next one (the previous, at the end).
+        filled = n_event + n_nonevent > 0
+        split_points = np.append(split_points, np.inf)[filled][:-1]
+        n_event, n_nonevent = n_event[filled], n_nonevent[filled]
+        if len(n_event) < 2 or not n_event.any() or not n_nonevent.any():
             return []
 
         with wrap_import_errors():
@@ -117,7 +104,7 @@ class _CPBinning:
         NE = [cum_ne[i + 1] - cum_ne[: i + 1] for i in range(n)]
         rate = [E[i] / (E[i] + NE[i]) for i in range(n)]
         D = [(rate[i] * _M).astype(np.int64).tolist() for i in range(n)]
-        V = [(_jeffrey(E[i] / t_event, NE[i] / t_nonevent) * _M).astype(np.int64).tolist() for i in range(n)]
+        V = [(_iv(E[i], NE[i], t_event, t_nonevent) * _M).astype(np.int64).tolist() for i in range(n)]
         n_records = np.rint(n_event + n_nonevent).astype(np.int64).tolist()
         ev = np.rint(n_event).astype(np.int64).tolist()
         nev = np.rint(n_nonevent).astype(np.int64).tolist()

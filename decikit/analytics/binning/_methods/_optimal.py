@@ -39,11 +39,13 @@ class OptimalBinning:
     max_bin_size : int | None, default=None
         Largest number of records in a bin.
     min_bin_n_event : int | None, default=None
-        Smallest number of bads (target = 1) in a bin.
+        Smallest number of bads (target = 1) in a bin. ``1`` rules out bins with only
+        goods, which are allowed by default.
     max_bin_n_event : int | None, default=None
         Largest number of bads in a bin.
     min_bin_n_nonevent : int | None, default=None
-        Smallest number of goods (target = 0) in a bin.
+        Smallest number of goods (target = 0) in a bin. ``1`` rules out bins with only
+        bads, which are allowed by default.
     max_bin_n_nonevent : int | None, default=None
         Largest number of goods in a bin.
     min_event_rate_diff : float, default=0

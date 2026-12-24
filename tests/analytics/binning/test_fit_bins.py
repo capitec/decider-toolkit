@@ -161,3 +161,13 @@ def test_optimal_binning_respects_its_constraints():
 
     assert len(rates) <= 4
     assert rates == sorted(rates, reverse=True)
+
+
+def test_optimal_binning_keeps_an_all_good_and_an_all_bad_level_apart():
+    pytest.importorskip("ortools")
+    status = pl.Series("status", ["closed"] * 300 + ["active"] * 600 + ["written_off"] * 100)
+    bad = pl.Series("bad", [0] * 800 + [1] * 200)
+
+    bins = fit_bins(status, bad, OptimalBinning())
+
+    assert bins == fit_bins(status, bad, ManualBinning(["closed", "active", "written_off"]))
