@@ -15,6 +15,7 @@ from numba.core import types
 from numba.core.errors import TypingError
 from numba.extending import intrinsic, overload, overload_attribute, register_jitable
 
+from decikit.types import _optional  # noqa: F401  (registers `==` and `bool` on an optional before those below)
 from decikit.types.decimal._numba import DecimalType
 from decikit.types import decimal as ops
 from decikit.types.decimal import Currency, Decimal, Rounding, round_float
