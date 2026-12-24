@@ -70,7 +70,7 @@ def run(self, data, params=None, trace=None):
     # trace -> EngineError; a Mapping -> full.run(record); a DataFrame -> run(lazy).collect(); else TypeError
     schema = data.collect_schema()
     final = _zero_rows(self.full, schema, params).columns
-    lf = data
+    lf, schema = data.cast(self.full.null_types(schema)), schema with those types
     for seg in self._segments:
         stale = (seg.writes - seg.reads) & set(schema.names())
         lf, schema = lf.drop(stale), schema minus stale
@@ -84,6 +84,9 @@ def run(self, data, params=None, trace=None):
 - **The whole-pipeline zero-row run** happens first: an input column the pipeline produces, an invalid params
   document or one naming a step that does not exist fails here with the fused engine's own message, before
   the plan exists. Its columns are the final `select`.
+- **The declared types of `Null` columns.** An input that holds only nulls is cast here, once, to the type any
+  step of the pipeline declares, as the numba engines do. A segment knows only what its own steps declare, so
+  it casts none (`_declared` is empty).
 - **The stale drop.** A name a segment writes without reading it may already be a column, written by an earlier
   segment; the segment's shadowing check would refuse that frame, so the column is dropped first. A name it
   reads and rewrites stays: a self-read is an input, which the check allows.
@@ -109,9 +112,9 @@ A column built from Python values (a `str` or `date` output, a plain `dict`) has
 value, so the zero-row run returns it as `Null`. For each such column the host looks up the version's
 annotation in the segment's plan: a polars dtype (a frame step's declared `writes={name: dtype}`) is used as
 is, and otherwise `declared_dtype` maps it (`str` to `String`, `date` to `Date`, a TypedDict to a `Struct`).
-The column goes into `nulls`, so a batch where it is all null is cast to that dtype. An annotation with no
-dtype (`dict`, bare `list`, `Any`) is refused with an `EngineError` naming the column, its writer and what to
-annotate. An input column that is `Null` itself, with no declared type, passes through as `Null`.
+The column goes into `nulls`, so a batch where it is all null is cast to that dtype. An input column that is
+`Null` itself passes through as `Null`. Any other annotation with no dtype (`dict`, bare `list`, `Any`) is refused
+with an `EngineError` naming the column, its writer and what to annotate.
 
 An `each`'s gathered list (`gathered_dtype` in `decikit/pipeline/_engine/run/gathered.py`, shared with the numba engines) is
 typed as the gather builds it: `List(Struct)` of every field of the item, in its order, then each value the body

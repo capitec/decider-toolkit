@@ -21,8 +21,9 @@ from decikit.pipeline._engine.run.runners.interpreted import InterpretedRunner
 from decikit.pipeline._engine.run.runners.stepped import SteppedRunner
 from decikit.pipeline._engine.ir.decls import ParamDecl, base_annotation
 from decikit.pipeline._engine.run.zones import row_steps_only
-from decikit.pipeline._engine.run.state import State, declared_dtype, dtype_of, load_record, record_value
-from decikit.pipeline._engine.types import decimal_boxer, decimal_info, to_raw_input
+from decikit.pipeline._engine.run.state import State, dtype_of, load_record, record_value
+from decikit.pipeline._engine.run.untyped import _declared, is_untyped
+from decikit.pipeline._engine.types import decimal_boxer, to_raw_input
 from decikit.pipeline._engine.wiring import Plan
 from decikit.pipeline._engine.wiring.plan import NodeVersion, ScatterGather, walk
 from decikit.exceptions import EngineError, MissingInputError
@@ -111,14 +112,15 @@ class Executable:
         ```
         """
         self._check_columns(df.columns)
-        # Only nulls, or only empty lists, infer a `Null` dtype: an input takes its declared type instead. A column
-        # with no declared type keeps `Null`, as any type given here would be a guess a frame step computes with.
-        schema = df.schema
-        fix = {c: t for c, t in self._declared.items() if t is not None and c in schema and _untyped(schema[c])}
-        if fix:
-            df = df.with_columns(pl.col(c).cast(t) for c, t in fix.items())
+        if fix := self.null_types(df.schema):
+            df = df.cast(fix)
         state = State.from_frame(self.plan, df, n)
         return state, self._params(params, state.n)
+
+    def null_types(self, schema: pl.Schema) -> dict[str, pl.DataType]:
+        # Only nulls, or only empty lists, infer a `Null` dtype: an input takes its declared type instead. A column
+        # with no declared type keeps `Null`, as any type given here would be a guess a frame step computes with.
+        return {c: t for c, t in self._declared.items() if t is not None and c in schema and is_untyped(schema[c])}
 
     def _check_columns(self, columns) -> None:
         if self._emitted and (missing := sorted(self._emitted.difference(columns))):
@@ -318,11 +320,6 @@ class Executable:
         return s if cast is None else cast
 
 
-def _declared(annotation: Any) -> pl.DataType | None:
-    info = decimal_info(annotation)
-    return pl.Decimal(38, info.scale) if info is not None else declared_dtype(annotation)
-
-
 def _where(path: str, decl: ParamDecl) -> str:
     # The params-document entry that sets `decl`, as JSON.
     if decl.shared_key is not None:
@@ -331,11 +328,3 @@ def _where(path: str, decl: ParamDecl) -> str:
     for part in reversed(path.split("/")):
         doc = {part: doc}
     return json.dumps(doc)
-
-
-def _untyped(dtype: pl.DataType) -> bool:
-    # Whether `dtype` is `Null`, or lists of it. A `Struct` is left alone; a null field is still a field, not
-    # an empty column, and a reader falls back to Python rather than silently re-type it.
-    while isinstance(dtype, (pl.List, pl.Array)):
-        dtype = dtype.inner
-    return dtype == pl.Null

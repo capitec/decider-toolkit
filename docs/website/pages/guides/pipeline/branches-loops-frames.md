@@ -176,6 +176,9 @@ The child's params move up to the `each` step's own path (`order/items`), so two
 !!! warning "A frame step sees one row when `run` takes a record"
     A record run goes through a one-row frame, so a group-by over the batch sums one record. Keep cross-record aggregates precomputed upstream or in a lookup the step joins.
 
+!!! warning "A missing value has no type in a frame step unless you declare one"
+    A record's `None`, like a column that is null on every row, reaches a frame step as polars' `Null` type, on which `.str` and `.dt` functions raise, as does a join on the column. Declare the type, as in `reads={"code": str}`, and they give null.
+
 ## Next
 
 - [Types, text, money and nested data](types-and-money.md): `Text`, `Currency`, nested columns and `each` inside kernels.

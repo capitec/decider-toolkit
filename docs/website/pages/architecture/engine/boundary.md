@@ -37,8 +37,10 @@ semantics](kernels.md).
 </div>
 
 `Executable.prepare(df)` first casts any input of polars' `Null` dtype (an all-null column, or a
-list of all-empty lists) to its declared type. A column no step declares a type for stays `Null`: a
-frame step reads it as polars does, and it passes through as it came. Then
+list of all-empty lists) to its declared type. A column no step declares a type for stays `Null`: it
+passes through as it came, and a frame step reads it as polars does, so `fill_null(0)` gives 0, while a
+`.str` or `.dt` function or a join on it raises, with a note naming the column. With the type declared, as
+in `frame_step(reads={"code": str})`, those give null. Then
 `State.from_frame` calls `extract_frame` for the plan's typed inputs (`float`, `int`, `bool` and
 `Decimal`), all read as OPTIONAL so that nulls survive as a mask. Each reading step applies its own
 policy later, in the runner. Every other input column (a `str`, a list, a struct, a date) is kept as

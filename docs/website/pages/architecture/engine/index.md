@@ -220,7 +220,8 @@ sequenceDiagram
 
 1. `prepare` first checks the frame's columns against `_watched`. A column the pipeline also produces raises
    `EngineError`; a column named like a param warns. It then casts any input whose dtype is `Null` (all null, or
-   all empty lists) to its declared type; a column with no declared type stays `Null`.
+   all empty lists) to its declared type; a column with no declared type stays `Null`. The runner does the same
+   for the types a frame step's own `reads` declares, as an earlier frame step may have written the column.
 2. `State.from_frame` reads every input column. Typed ones (`float`, `int`, `bool`, Decimal) go through
    `boundary.extract_frame`, which returns a numpy array and a validity mask per column. Other columns become
    object arrays through `from_series`. The [boundary](boundary.md) page covers the extraction.

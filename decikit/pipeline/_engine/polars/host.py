@@ -71,6 +71,8 @@ class PolarsExecutable:
                                   f"its own: {e} Run the pipeline on the numba engine.") from e
             # The whole pipeline checks the document's step paths; a segment holds only some of them.
             exe.namespaces = False
+            # `run` types the columns of only nulls, by what the whole pipeline declares.
+            exe._declared = {}
             reads = frozenset(i.name for i in exe.plan.inputs)
             unneeded = () if needed is None else tuple(sorted(
                 k for k, v in exe.plan.outputs.items() if v.producer is not None and k not in needed))
@@ -112,6 +114,9 @@ class PolarsExecutable:
         # On the whole pipeline: the shadowing check, params validation and the output columns, as fused has them.
         final = _zero_rows(self.full, schema, params).columns
         lf = data
+        if casts := self.full.null_types(schema):
+            lf = lf.cast(casts)
+            schema = lf.collect_schema()
         for seg in self._segments:
             # A name this segment only writes would trip its shadowing check if an earlier segment's value stayed.
             stale = (seg.writes - seg.reads).intersection(schema.names())
@@ -180,12 +185,12 @@ def _declared(seg: _Segment, name: str, schema: pl.Schema) -> Any:
     gathers = seg.executable._gathers
     if v is not None and v.id in gathers:
         return gathered_dtype(gathers[v.id], gathers, {}, schema)
-    if schema.get(name) == pl.Null and (v is None or v.producer is None):
-        # An input of only nulls that no step declares a type for passes through as it came.
-        return pl.Null()
     annotation = None if v is None else v.annotation
-    if (dtype := annotated_dtype(annotation)) is not None:
+    if v is not None and v.producer is not None and (dtype := annotated_dtype(annotation)) is not None:
         return dtype
+    if schema.get(name) == pl.Null:
+        # An input of only nulls passes through as it came: `run` has given it the type the pipeline declares, if any.
+        return pl.Null()
     # A column no version names came out of a frame step of unknown outputs.
     writer = v.producer if v is not None else ", ".join(seg.paths)
     raise EngineError(
@@ -199,12 +204,14 @@ def _zero_rows(exe: Executable, schema: pl.Schema, params: Mapping | None) -> pl
     try:
         return exe.run(pl.DataFrame(schema=schema), params)
     except Exception as e:
-        path = next((n[len(_FRAME_NOTE):] for n in getattr(e, "__notes__", ()) if n.startswith(_FRAME_NOTE)), None)
+        notes = getattr(e, "__notes__", ())
+        path = next((n[len(_FRAME_NOTE):] for n in notes if n.startswith(_FRAME_NOTE)), None)
         if path is None:
             raise
         raise EngineError(
             f"frame step {path} raised on an empty frame ({type(e).__name__}: {e}). The polars engine runs each "
-            f"frame step once on zero rows to learn the columns it returns, so it must accept an empty frame.") from e
+            f"frame step once on zero rows to learn the columns it returns, so it must accept an empty frame."
+            + "".join(f" {n}" for n in notes if not n.startswith(_FRAME_NOTE))) from e
 
 
 def _run_batch(exe: Executable, doc: Mapping | None, unneeded: tuple[str, ...], nulls: dict[str, Any],
