@@ -1,6 +1,8 @@
 """Branches in every mode: bool and int conditions, silent arms, multi-step arms, nesting, lazy params."""
-from typing import Any, Literal
+from numbers import Integral
+from typing import Annotated, Any, Literal
 
+import numpy as np
 import polars as pl
 import pytest
 
@@ -147,8 +149,17 @@ def flag_or_index(band: int) -> bool | int | None:
     return band == 0
 
 
+def integral_flag(band: int) -> Integral:
+    return band == 0
+
+
+def generic_flag[T](flag: T) -> T:
+    return flag
+
+
 @pytest.mark.parametrize("mode", (*MODES, "polars"))
 @pytest.mark.parametrize("condition", [unannotated_flag, any_flag, literal_flag, aliased_flag, flag_or_index,
+                                       integral_flag, generic_flag,
                                        step(lambda band: band == 0, name="is_first")])
 def test_a_condition_that_does_not_say_bool_or_int_is_refused(mode, condition):
     # Read as an arm index, its True would run the second arm.
@@ -159,12 +170,29 @@ def test_a_condition_that_does_not_say_bool_or_int_is_refused(mode, condition):
         flow(branch(condition, band0, modifies=["price"], name="rules")).compile(mode)
 
 
+type Nested = int | list[Nested]
+
+
 def literal_index(band: int) -> Literal[0, 1, 2]:
     return band
 
 
-def test_a_literal_of_ints_picks_the_arm_by_index():
-    rules = branch(literal_index, band0, band1, band2, modifies=["price"], name="rules")
+def index_with_metadata(band: int) -> Annotated[int, True, np.arange(3)]:
+    return band
+
+
+def index_of_a_recursive_alias(band: int) -> Nested:
+    return band
+
+
+def index_of_a_bounded_type[T: int](band: T) -> T:
+    return band
+
+
+@pytest.mark.parametrize("condition", [literal_index, index_with_metadata, index_of_a_recursive_alias,
+                                       index_of_a_bounded_type])
+def test_a_type_that_only_holds_an_int_picks_the_arm_by_index(condition):
+    rules = branch(condition, band0, band1, band2, modifies=["price"], name="rules")
     assert assert_equivalent(flow(rules), BANDS)["price"].to_list() == [1.0, 2.0, 3.0, 2.0]
 
 

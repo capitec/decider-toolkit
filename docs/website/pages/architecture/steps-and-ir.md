@@ -298,8 +298,8 @@ SequenceNode 'afford'  source=decikit.steps:DagStep
 
 `BranchStep.to_ir` lowers the condition with `condition_node`, which requires one `CallNode` with one output, then
 lowers each arm under the branch's name. A `bool` condition needs exactly two arms (arm 0 runs where it is true); an
-`int` condition picks the arm by index. The annotation decides, so a condition that may return a bool without being
-declared `-> bool` is refused; a frame step's condition column is read by its dtype.
+`int` condition picks the arm by index. The annotation decides, so one that leaves it open (none, `Any`, `bool | int`,
+an unbound type variable, an abstract type) is refused; a frame step's condition column is read by its dtype.
 
 `branch()` does some work before the class sees it. A bare column name as the condition becomes an identity step
 reading that column. An anonymous arm is named `arm0`, `arm1` and so on, because it would otherwise share the branch's

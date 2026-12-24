@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+from abc import ABCMeta
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Sequence, get_args
+from typing import TYPE_CHECKING, Any, Literal, Sequence, get_args, get_origin
 
+from decikit._utils.function_dispatch import alternatives, unwrap
 from decikit.pipeline._engine.ir.decls import base_annotation
 from decikit.pipeline._engine.ir.nodes import BranchNode, CallNode
 from decikit.exceptions import IRError, WiringError
@@ -23,11 +25,14 @@ def condition_node(ctx: IRContext, condition: Step, where: str) -> CallNode:
 
 
 def _may_be_bool(annotation: Any) -> bool:
-    if isinstance(annotation, bool) or base_annotation(annotation) in (Any, object, bool):
-        return True
-    # A `type` alias, a NewType, then a union's types or a Literal's values.
-    inner = (getattr(annotation, "__value__", None), getattr(annotation, "__supertype__", None), *get_args(annotation))
-    return any(_may_be_bool(a) for a in inner if a is not None)
+    annotation = unwrap(annotation)
+    if (options := alternatives(annotation)) is not None:
+        return any(map(_may_be_bool, options))
+    if get_origin(annotation) is Literal:
+        return any(isinstance(value, bool) for value in get_args(annotation))
+    base = base_annotation(annotation)
+    # An abstract type (`numbers.Integral`, a Protocol) holds a bool as readily as an int.
+    return base in (Any, object, bool) or isinstance(get_origin(base) or base, ABCMeta)
 
 
 def _column_condition(name: str, nullable: bool = False) -> Step:
