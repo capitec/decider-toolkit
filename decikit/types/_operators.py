@@ -16,7 +16,10 @@ from numba.core import types
 from numba.core.compiler import CompilerBase, DefaultPassBuilder
 from numba.core.compiler_machinery import AnalysisPass, register_pass
 from numba.core.typed_passes import NopythonTypeInference
+from numba.core.untyped_passes import MakeFunctionToJitFunction
 from numba.extending import overload, register_jitable
+
+from decikit.types._str import CompileClosuresAsSteps, RefuseUnwritten
 
 _LIMIT = 9223372036854775808.0
 
@@ -112,5 +115,7 @@ class StepCompiler(CompilerBase):
     def define_pipelines(self):
         pm = DefaultPassBuilder.define_nopython_pipeline(self.state)
         pm.add_pass_after(_RefuseBoolInvert, NopythonTypeInference)
+        pm.add_pass_after(RefuseUnwritten, NopythonTypeInference)
+        pm.add_pass_after(CompileClosuresAsSteps, MakeFunctionToJitFunction)
         pm.finalize()
         return [pm]

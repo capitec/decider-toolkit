@@ -19,22 +19,31 @@ overloads with `target="cpu"`, which outrank numba's generic builtins for the sa
 | Module | Registers |
 |---|---|
 | `types/_operators.py` | `int`, `math.floor`, `math.ceil`, `math.trunc` and one-argument `round` on a float, which raise where CPython does; `n ** k` and `n **= k` on two ints; it also defines `StepCompiler` (below) |
+| `types/_str.py` | `str` and `repr` of an int, which f-strings use too: numba's own drops in a stray leading character from 999999999999999 on. It also holds the text check `StepCompiler` runs (below) |
 | `types/decimal/_operators.py` | every operator, `abs`, `min`, `max`, `float`, `int`, `bool`, the `Decimal(...)` and `Currency(...)` constructors, `.raw`, and `decimal.round` on `DecimalType`; also `round(x, n)` and `x ** n` on a float |
 | `types/text/_operators.py` | `==`, `!=`, `len`, `in`, `startswith`, `endswith` and `[]` on `SpanType` |
 
 `compile/njit.py` imports `decikit.types._numba` before it compiles anything, so the overloads are in place
 for the first step. They are global to the process: once `decikit.pipeline._engine.compile` is imported, a
 plain `@njit` function written outside any pipeline gets them too. Every overload is keyed on its
-own type (`DecimalType`, `SpanType`) or on float operands, so plain int arithmetic, tuples and
-arrays keep numba's own behaviour.
+own type (`DecimalType`, `SpanType`), on float operands or on the text of an int, so plain int
+arithmetic, tuples and arrays keep numba's own behaviour.
 
 `~` on a bool is CPython's int -2 or -1 but numba's negation, and an overload cannot refuse it without
 changing every `@njit` function in the process. So `jit(fn)` compiles a step or a `@helper` with
-`StepCompiler`, numba's nopython pipeline plus one check after typing: `~` on a bool (or `bool | None`)
+`StepCompiler`, numba's nopython pipeline plus two checks after typing. `~` on a bool (or `bool | None`)
 in that function's own body raises TypeError, and the step runs in Python, where every engine gives
 CPython's answer, with "write `not x`" in its FallbackWarning. A user's own `@njit` function is not
 compiled by decikit and keeps numba's `~`, the negation, on every engine (interpreted calls it
 compiled too), including when a step calls it.
+
+The second check is on text. numba's `str` and `repr` accept every type and answer the constant
+`"<object type:float64>"` for one they cannot format, so `len(str(x))` of a float was always 21. A step or
+`@helper` that writes anything but an int, a bool or (for `str`) a string that way, f-strings included,
+raises NumbaTypeError and runs in Python. That covers `T | None`, tuples, lists, `Text` and `Decimal`, a
+lambda numba compiles apart (`map(lambda v: str(v), xs)`), and `str` handed to a function (`map(str, xs)`).
+Text built in the block that raises (`raise ValueError(f"{x} is negative")`) is left alone, so a step that
+checks its inputs still compiles; its message holds the placeholder (`design_decisions/known-limitations.md`).
 
 The same import computes `SALT`, a sha256 over the bytes of every `.py` file under `decikit/types/` (`_FILES`):
 the overloads and intrinsics, and the jitted bodies a type's own module holds, such as the `@register_jitable`
