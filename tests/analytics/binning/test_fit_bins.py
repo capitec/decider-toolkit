@@ -147,6 +147,35 @@ def test_optimal_binning_leaves_rows_with_a_missing_target_out():
         levels.head(120), rated.head(120), OptimalBinning(time_limit=10)).labels
 
 
+@pytest.mark.parametrize("unknown", ["missing target", "weight 0"])
+def test_optimal_binning_leaves_a_level_with_no_known_outcome_in_no_bin(unknown):
+    pytest.importorskip("ortools")
+    grade = pl.Series("grade", ["low"] * 100 + ["mid"] * 100 + ["high"] * 100 + ["declined"] * 100 + [None] * 100)
+    bad = pl.Series("bad", [int(i % 10 < tenths) for tenths in (1, 3, 6, 10, 7) for i in range(100)])
+    weight = None
+    declined = grade.eq_missing("declined")
+    if unknown == "missing target":
+        bad = bad.set(declined, None)
+    else:
+        weight = pl.Series([1.0] * 500).set(declined, 0.0)
+    seen = ~declined
+
+    bins = fit_bins(grade, bad, OptimalBinning(), weight=weight)
+
+    assert bins == fit_bins(grade.filter(seen), bad.filter(seen), OptimalBinning(),
+                            weight=None if weight is None else weight.filter(seen))
+    assert bins.labels == ("low", "mid", "high", "missing")
+    assert apply_bins(grade, bins, to="bin").filter(declined).unique().to_list() == ["missing"]
+    assert apply_bins("declined", bins) == apply_bins("never seen", bins) == bins.bins[-1].woe
+
+
+def test_optimal_binning_puts_every_level_in_one_neutral_bin_when_no_outcome_is_known():
+    pytest.importorskip("ortools")
+    bins = fit_bins(pl.Series("grade", ["b", "a", None]), pl.Series("bad", [None] * 3, dtype=pl.Int64), OptimalBinning())
+
+    assert [(b.label, b.woe) for b in bins.bins] == [("a, b", 0.0), ("missing", 0.0)]
+
+
 def test_optimal_binning_respects_its_constraints():
     pytest.importorskip("ortools")
     import numpy as np

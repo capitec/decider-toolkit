@@ -68,7 +68,9 @@ class OptimalBinning:
     that order, so each bin is a group of levels with similar bad rates. Rows whose
     target is missing are left out, as in ``bin_table``. A weight is a count: the
     size, bad and good limits compare sums of weights, so a row of weight 2 counts as
-    two rows.
+    two rows. A level with no known outcome (every target missing or weight 0) is in
+    no bin, so ``apply_bins`` sends it to the missing bin like a level not seen when
+    fitting.
 
     Changed from Credit Crate: was ``CPBinningConfig``. Field names follow
     optbinning. ``show_logs``, ``user_splits_fixed`` (use ``ManualBinning``) and the
@@ -112,14 +114,17 @@ class OptimalBinning:
             raise ValueError("OptimalBinning fits bins against the target; pass target=")
         w = pl.Series("w", np.ones(len(levels))) if weight is None else weight.alias("w")
         labelled = (pl.col("target") == 0) | (pl.col("target") == 1)
-        rates = (pl.DataFrame({"level": levels, "target": target.cast(pl.Float64), "w": w})
-                 .group_by("level")
-                 .agg(rate=((pl.col("target") * pl.col("w")).filter(labelled).sum()
-                            / pl.col("w").filter(labelled).sum()).fill_nan(0.0))
+        # A level with no known outcome has no bad rate to order it by, so it goes in no group.
+        data = (pl.DataFrame({"level": levels, "target": target.cast(pl.Float64), "w": w})
+                .filter(labelled)
+                .filter(pl.col("w").sum().over("level") > 0))
+        rates = (data.group_by("level")
+                 .agg(rate=(pl.col("target") * pl.col("w")).sum() / pl.col("w").sum())
                  .sort("rate", "level"))
-        order = rates["level"].to_list()
+        # With no known outcome at all, every level shares one group (WOE 0).
+        order = rates["level"].to_list() or levels.unique().sort().to_list()
         rank = {level: i for i, level in enumerate(order)}
-        ranked = pl.Series(levels.name, [rank[v] for v in levels.to_list()], dtype=pl.Int64)
-        cuts = self._cuts(ranked, target, weight)
+        ranked = pl.Series(levels.name, [rank[v] for v in data["level"].to_list()], dtype=pl.Int64)
+        cuts = self._cuts(ranked, data["target"], data["w"])
         edges = [-1, *[int(c) for c in cuts], len(order) - 1]
         return [order[lo + 1: hi + 1] for lo, hi in zip(edges, edges[1:]) if hi > lo]
