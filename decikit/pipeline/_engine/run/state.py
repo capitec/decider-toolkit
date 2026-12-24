@@ -9,13 +9,13 @@ import numpy as np
 import polars as pl
 import typing_extensions
 
-from decikit.pipeline._engine.boundary.errors import ArrowKindError
 from decikit.exceptions import EngineError
 from decikit.pipeline._engine.boundary.whole import int64_array, refuse_text
 from decikit.pipeline._engine.compile.declared import is_untyped_container, schema_of
 from decikit.pipeline._engine.compile.outputs import Coded, coded_values
 from decikit.pipeline._engine.ir.absent import has_optional_key, without_absent
 from decikit.pipeline._engine.ir.decls import Input, NullPolicy, base_annotation, is_typed
+from decikit.pipeline._engine.run.input_types import as_declared, column_as_declared, input_types
 from decikit.pipeline._engine.run.loose import loosen
 from decikit.pipeline._engine.run.representations import despan
 from decikit.pipeline._engine.run.zones import has_datetime_dtype, holds_datetime, row_steps_only, zoned_series
@@ -67,7 +67,7 @@ class State:
 
         state = cls(plan, frame, n)
         names = frame.columns
-        typed = [i for i in _typed(plan) if i.name in names]
+        typed, types = [i for i in _typed(plan) if i.name in names], input_types(plan)
         extracted = extract_frame(frame, typed).columns if typed else {}
         for v in plan.versions:
             if v.producer is not None:
@@ -79,11 +79,7 @@ class State:
                 # ponytail: a string column becomes Python objects even when only kernels read it
                 # (as spans, from `source`); convert on first Python read if big string batches matter.
                 series = frame.get_column(v.name)
-                if base_annotation(v.annotation) is bytes and (series.dtype.is_numeric() or series.dtype == pl.Boolean):
-                    # A kernel would read each number as a null string; a record holding one is refused too.
-                    raise ArrowKindError(f"'{v.name}' is a string input, but its column is {series.dtype}; "
-                                         "cast it to a string, or declare the type the data has")
-                values, valid = from_series(series)
+                values, valid = from_series(column_as_declared(series, types.get(v.id)))
                 if has_optional_key(v.annotation):
                     for i, x in enumerate(values):
                         values[i] = without_absent(x, v.annotation)
@@ -350,12 +346,13 @@ def record_value(value: Any, annotation: Any = None) -> Any:
     return despan(value)
 
 
-def load_record(state: State, record: Mapping[str, Any], versions: list[NodeVersion], dtype: np.dtype) -> None:
-    """Write `record`'s value of every one-row `versions` `dtype` groups into `state`.
+def load_record(state: State, record: Mapping[str, Any], versions: list[NodeVersion], dtype: np.dtype,
+                kind: type | None = None) -> None:
+    """Write `record`'s value of every one-row `versions` `dtype` and `kind` (`input_types`) group into `state`.
 
     One array per dtype, viewed per input, is far cheaper than one array per
-    input. Text for a number is refused (`refuse_text`), as it is in an
-    `each` item's fields.
+    input. Text for a number is refused (`refuse_text`) and a number for text
+    (`as_declared`), as they are in an `each` item's fields.
     """
     given = [v for v in versions if v.name in record]
     if not given:
@@ -366,6 +363,8 @@ def load_record(state: State, record: Mapping[str, Any], versions: list[NodeVers
               for x, v in zip(xs, given)]
     nulls = [x is None for x in xs]
     if dtype == object:
+        if kind is not None:
+            xs = as_declared(xs, kind, lambda k: f"'{given[k].name}'")
         # Element by element, so a list or tuple value stays one element.
         block = np.fromiter(xs, object, len(xs))
     else:

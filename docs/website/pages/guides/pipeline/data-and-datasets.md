@@ -60,7 +60,7 @@ print(df.height)
 2
 ```
 
-CSV types are inferred by polars, so cast in the step's annotation or in polars if that matters.
+CSV types are inferred by polars: a column of digits is read as a number, so the code `0071` becomes 71. A step that declares it `str` refuses the number instead of comparing it with text. Read such a file with polars, `pl.read_csv(path, schema_overrides={"postal": pl.String})`, or store it as JSON or Parquet.
 
 ## Record keys
 

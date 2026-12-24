@@ -198,6 +198,12 @@ HTTP/1.1 415 Unsupported Media Type
 
 curl without `-H 'content-type: ...'` sends `application/x-www-form-urlencoded`, which is a 415 (`curl --json` sets the header).
 
+A CSV body carries no types, so `input_fn` reads the columns the active version takes as text (`str`, `Text`, `bytes`, an enum of strings or a `Literal` of strings) as text (`Live.text`): a code sent as `0071` keeps its zeros, as it does in JSON. polars infers every other column, so a column first read after a frame step of unknown inputs needs `reads={"postal": str}` on that frame step.
+
+A column a scorecard's text levels read is always inferred, because those levels also match a bool, a NaN and a numeric special code. Digits such as `0071` arrive there as 71, which matches no text level and scores the default. A step that also reads the column as text does not change how it is parsed, so it never changes the score: the step refuses a column of numbers or bools with `ArrowKindError`. Send such codes as JSON.
+
+In an Excel body a number cell is a number, so store codes in text cells.
+
 ### Dates from JSON
 
 JSON has no date type, so `coerce_record` converts ISO strings for the inputs whose declared annotation holds a `date` or `datetime`, at any depth: `date`, `date | None`, `list[date]`, a TypedDict with date fields, a `Struct[Item]` (which arrives as `Item`'s dict). `Live.dates` lists those inputs once per version (`_dates(exe)`), so a pipeline without dates pays only a dict copy, measured at about half a microsecond. Validation goes through a cached pydantic `TypeAdapter(list[annotation])` with `extra="allow"`, so a TypedDict that declares only its date fields keeps the other keys. A bare `dict` input says nothing about which strings are dates and is left as sent. In a JSON array, polars fills a `NotRequired` key one item left out with null; `coerce_frame` validates the inputs holding dates or `NotRequired` keys with that null removed (a null for a required key is a 400 naming the row and field), and `State.from_frame` hands the step the item without the key, as a single record would.
@@ -272,7 +278,7 @@ What is checked, and when:
 | Required inputs are present and not null | each request, in the engine | 400 `MissingInputError` naming the input and step |
 | Other input types | not checked by serving | whatever the engine raises (see below) |
 
-Only date inputs are validated per request. The comment in `coerce_record` gives the reason: JSON already delivers numbers, strings and bools as the step expects, and validation costs time on every request. The consequence is that a wrong type surfaces from the engine. Sending `{"income": "abc", ...}` to the template project raised `ValueError: could not convert string to float: 'abc'` in `load_record`, which is not a `DecikitError`, so the client sees a bare 500 (see the next section). Validate in `input_fn` if your callers are not trusted to send the right types.
+Only date inputs are validated per request. The comment in `coerce_record` gives the reason: JSON already delivers numbers, strings and bools as the step expects, and validation costs time on every request. The consequence is that a wrong type surfaces from the engine: text for a number (`{"income": "abc", ...}` to the template project), or a number for a `str` or a `date`, raises `ArrowKindError`, a 500 whose message names the input and the value. Validate in `input_fn` if your callers are not trusted to send the right types.
 
 ## Error mapping
 

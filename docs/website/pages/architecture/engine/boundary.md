@@ -305,7 +305,7 @@ sequenceDiagram
 ```
 
 A pipeline without frame steps never builds a polars frame for one record. `Executable` groups the
-plan's input versions by dtype once, at bind time. Per call, `load_record` writes the record's
+plan's input versions by dtype and declared text or date type once, at bind time. Per call, `load_record` writes the record's
 values for each group into one array, marks it read-only like a frame column (so one kernel
 specialisation serves both paths) and gives each input a one-row view of it; a `None` becomes a
 zero with a false validity bit. A `Decimal` input arrives as a str, int, float, `Decimal` or

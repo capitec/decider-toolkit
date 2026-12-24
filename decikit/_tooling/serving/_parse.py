@@ -1,4 +1,5 @@
 import datetime as dt
+import enum
 import functools
 import typing as t
 
@@ -190,7 +191,7 @@ def _iso_column(column: pl.Series, annotation: t.Any, base: t.Any, zones: bool =
 
 
 _DUMMY = {bool: False, int: 1, str: "", bytes: "", dt.date: dt.date(2000, 1, 1),
-          dt.datetime: dt.datetime(2000, 1, 1)}
+          dt.datetime: dt.datetime(2000, 1, 1), dt.time: dt.time(), dt.timedelta: dt.timedelta()}
 
 
 def dummy(annotation: t.Any, _within: tuple = ()) -> t.Any:
@@ -208,4 +209,8 @@ def dummy(annotation: t.Any, _within: tuple = ()) -> t.Any:
         return {k: dummy(h, (*_within, a)) for k, h in te.get_type_hints(a).items()}
     if origin is dict:
         return {}
+    if origin is t.Literal:
+        return next((x for x in t.get_args(a) if x is not None), 1.0)
+    if isinstance(origin, type) and issubclass(origin, str):
+        return next(iter(origin)).value if issubclass(origin, enum.Enum) else ""
     return _DUMMY.get(origin, 1.0)

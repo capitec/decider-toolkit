@@ -23,6 +23,7 @@ from decikit._settings import get_settings
 from decikit._utils.project import src_paths
 from decikit.pipeline.config import ConfigStore, Version
 from decikit.pipeline import Engine, Executable, FusedEngine, NumbaEngine
+from decikit.pipeline._engine.run.input_types import input_types, level_inputs
 from decikit.pipeline._engine.run.zones import row_steps_only
 from decikit.pipeline.ir import base_annotation, has_optional_key
 from decikit.pipeline.steps import ConfigurableStep, Step
@@ -45,6 +46,8 @@ class Live(t.NamedTuple):
     zones: bool = True
     # The inputs that may hold a `datetime` below the top level, where a record can mix naive and aware ones.
     nested: frozenset[str] = frozenset()
+    # The inputs read as text, which a CSV body is parsed with: inferred, the code "0071" would arrive as the int 71.
+    text: t.Mapping[str, t.Any] = MappingProxyType({})
 
 
 def _json_fallback(value: t.Any) -> str:
@@ -170,7 +173,7 @@ class RequestHandler:
             self.warm_fn(exe, params)
             dates = _dates(exe)
             self._staged = Live(versioned.version, exe, params, dates, _dates(exe, has_optional_key),
-                                row_steps_only(exe.plan), _nested(dates))
+                                row_steps_only(exe.plan), _nested(dates), _text(exe))
             return versioned.version
 
     def activate(self) -> Version:
@@ -246,8 +249,11 @@ class RequestHandler:
             raise UnsupportedContentTypeError(f"Unsupported content type: {content_type!r}")
         if params.get("charset", "utf-8").lower() not in ("utf-8", "utf8"):
             raise UnsupportedContentTypeError(f"Unsupported charset in content type {content_type!r}: send UTF-8")
+        live = self._active
+        # A version activated before the run refuses a column whose type it changed.
+        types = {"schema_overrides": live.text} if kind == "text/csv" and live is not None else {}
         try:
-            return handler(data)
+            return handler(data, **types)
         except Exception as e:
             raise InputParsingError(str(e))
 
@@ -332,6 +338,14 @@ def _dates(exe: Executable, also: t.Callable[[t.Any], bool] = lambda _: False) -
 
 def _nested(dates: t.Mapping[str, t.Any]) -> frozenset[str]:
     return frozenset(n for n, a in dates.items() if has_nested_datetime(a))
+
+
+def _text(exe: Executable) -> dict[str, t.Any]:
+    # A column a scorecard's text levels also read stays inferred: as text, its special code -999 would silently score
+    # the default. The step refuses a number there.
+    types, levels = input_types(exe.plan), level_inputs(exe.plan)
+    return {v.name: pl.String for v in exe.plan.versions
+            if v.producer is None and v.id not in levels and types.get(v.id) in (str, bytes)}
 
 
 def _as_sent(annotation: t.Any) -> t.Any:
