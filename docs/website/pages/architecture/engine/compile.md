@@ -489,8 +489,9 @@ Kernel ['credit/offer_limit']
 Inside the first kernel, `offer` is a record pointer to a stack buffer; `offer_limit` reads the
 stored record array, so the run is split before it. A step returning a dict for a `Struct` output
 still runs, in Python, and so does one handing on a record of another item: a kernel copies a record's
-bytes, so only one of the declared layout may be stored. A reader that declares another item than the
-writer gets its own record array, built by field name (`build_struct`). A struct column a kernel
+bytes, so only one of the declared layout may be stored. The `Struct` inputs of a step running in Python
+are held to the declared types of their fields too (`check_fields`). A reader that declares another item
+than the writer gets its own record array, built by field name (`build_struct`). A struct column a kernel
 writes on some rows and a Python step on others (two branch arms, a loop's seed and its body) is held
 as the dicts a Python step returns, and a kernel reading it builds its records from them
 (`State.write`).

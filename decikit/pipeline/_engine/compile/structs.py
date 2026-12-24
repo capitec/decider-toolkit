@@ -106,7 +106,15 @@ def _from_arrow(schema: Schema, source: pl.Series, out: np.ndarray, name: str, p
 
 
 def check_fields(schema: Schema, values: np.ndarray, name: str) -> None:
-    """Refuse text in a float, int or bool field of `values`' dicts, and a float that is not whole in an `int` field."""
+    """Refuse text in a float, int or bool field of `values`' dicts, and a float that is not whole in an `int` field.
+
+    `values` may also be the records a compiled step wrote, whose fields are all numbers.
+    """
+    if values.dtype.names is not None:
+        for f, t in schema:
+            if t is int and f in values.dtype.names and values.dtype[f].kind == "f":
+                int64_array(values[f].tolist(), lambda i: _subject(name, f, i, len(values)))
+        return
     numbers = [(f, t) for f, t in schema if t in TYPED]
     for i, row in enumerate(values.tolist() if numbers else ()):
         if isinstance(row, Mapping):
@@ -116,10 +124,14 @@ def check_fields(schema: Schema, values: np.ndarray, name: str) -> None:
 
 
 def _number(value: Any, t: type, name: str, field: str, row: int, n: int) -> None:
-    subject = lambda _: f"input '{name}.{field}'" + (f" (row {row})" if n > 1 else "")
+    subject = lambda _: _subject(name, field, row, n)
     refuse_text((value,), KIND_DTYPES[feature_kind(t)], subject)
     if t is int:
         int64_array([value], subject)
+
+
+def _subject(name: str, field: str, row: int, n: int) -> str:
+    return f"input '{name}.{field}'" + (f" (row {row})" if n > 1 else "")
 
 
 def _from_dicts(schema: Schema, values: Sequence, out: np.ndarray, name: str, path: str) -> None:

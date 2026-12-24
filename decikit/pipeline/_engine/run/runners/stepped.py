@@ -12,7 +12,7 @@ from decikit.exceptions import MissingInputError
 from decikit.pipeline._engine.compile import Fallback, Kernel, Packed, Unit, compile_plan, numpy_dtype
 from decikit.pipeline._engine.compile.kernel import NOT_WHOLE
 from decikit.pipeline._engine.compile.rows import build_ragged, build_rows, rows_needs_no_fill
-from decikit.pipeline._engine.compile.structs import build_struct
+from decikit.pipeline._engine.compile.structs import build_struct, check_fields
 from decikit.pipeline._engine.ir.decls import Input, NullPolicy, base_annotation, is_typed, read_key, stored_fill
 from decikit.pipeline._engine.run.params import RunParams
 from decikit.pipeline._engine.run.representations import span_objects, spans
@@ -179,7 +179,14 @@ class SteppedRunner(InterpretedRunner):
             # `Text` and `Columnar[...]` are a contract about the value, not an optimisation, so
             # their representation is built for a step running in Python too, where every other
             # annotation wants the Python value instead.
-            if _records(kind, python) or (x.dtype == object and (raw or not python)):
+            if python and _is_struct(kind):
+                # A Python body takes the values as they are, but no record is built to check their fields. The
+                # whole column is checked, as a kernel's is, and once for all the turns of a loop that reads it.
+                if rows is None:
+                    build(x, None, alive)
+                else:
+                    state.representation(v, ("checked", kind), build)
+            elif _is_struct(kind) or (x.dtype == object and (raw or not python)):
                 if kind is None:
                     # A boxed number (a `missing_as` fill, an input absent from the frame): just cast it.
                     if mask is not None:
@@ -275,6 +282,8 @@ def _boxed(decl: Input, row: bool, path: str, kernel: bool = False,
     item = struct_item(decl.annotation)
     if item is not None:
         fields = item_schema(item)
+        if python:
+            return ("struct", fields), lambda values, source, alive: check_fields(fields, values, decl.name)
         return ("struct", fields), lambda values, source, alive: build_struct(fields, values, source, decl.name, path)
     item = columnar_item(decl.annotation)
     if item is not None:
@@ -317,15 +326,15 @@ def _declared(annotation: Any, row: bool) -> bool:
     return is_raw(annotation) or (not row and base_annotation(annotation) is bytes)
 
 
-def _records(kind: Any, python: bool) -> bool:
-    # A struct column reaches a kernel as a record per row whatever dtype its values arrived in.
-    return not python and type(kind) is tuple and kind[0] == "struct"
+def _is_struct(kind: Any) -> bool:
+    # A struct column is built into records for a kernel, or checked for a Python body, whatever dtype it arrived in.
+    return type(kind) is tuple and kind[0] == "struct"
 
 
 def _null_struct(kind: Any, mask: np.ndarray | None) -> bool:
     # A null struct belongs to the null policy, which knows whether the column is absent entirely;
     # the record builder would only report it as a null field.
-    return type(kind) is tuple and kind[0] == "struct" and mask is not None and not all_set(mask)
+    return _is_struct(kind) and mask is not None and not all_set(mask)
 
 
 def _fills(decl: Input, mask: np.ndarray | None, kind: Any) -> bool:

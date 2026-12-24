@@ -8,7 +8,8 @@ import polars as pl
 import pytest
 
 from decikit.exceptions import NotIntegralError
-from decikit.pipeline import branch, flow, param_table, step
+from decikit.pipeline import branch, flow, missing_as, param_table, step
+from decikit.pipeline._engine.boundary.errors import ArrowKindError
 from decikit.pipeline.steps import optimise
 from decikit.types import Struct
 
@@ -83,6 +84,80 @@ def test_a_struct_returned_as_another_item_keeps_each_field_under_its_name(fn, e
     assert rows == [{"income": 1500.0, "age": 42}] * 2
 
 
+def refused(exe, record, error, match):
+    for data in (record, pl.DataFrame([record]), pl.DataFrame([record, record])):
+        with pytest.raises(error, match=match):
+            exe.run(data)
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+@pytest.mark.parametrize("fn", (reordered, widened, narrowed, by_table))
+@pytest.mark.parametrize("age", (42.9, float("nan")))
+def test_a_struct_handed_on_as_another_item_must_still_hold_a_whole_int(fn, engine, age):
+    def years_left(handed: Struct[FloatAge]) -> float:
+        return 65.0 - handed["age"]
+
+    record = {"income": 1.0, "age": age, "debt": 9.0}
+    for pipeline in (flow(fn, name="p"), flow(step(fn, output="handed"), years_left, name="p")):
+        exe = pipeline.compile(engine)
+        # Twice: a kernel that splits does so at its first launch, and its steps run in Python from then on.
+        refused(exe, {"a": record}, NotIntegralError, "input 'a.age'.* is declared int but got")
+        exe.run({"a": record | {"age": 42}})
+        refused(exe, {"a": record}, NotIntegralError, "input 'a.age'.* is declared int but got")
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_a_struct_field_of_text_is_refused_by_a_python_step_reading_a_number(engine):
+    def shown(a: Struct[Applicant]) -> str:
+        return str(a["age"])
+
+    for fn in (widened, shown):
+        refused(flow(fn, name="p").compile(engine), {"a": {"income": 1.0, "age": "7"}}, ArrowKindError, "'?a.age'?")
+
+
+def positive(x: float) -> bool:
+    return x > 0.0
+
+
+def aged(x: float) -> Struct[FloatAge]:
+    return x, x * 10.0
+
+
+def aged_dict(x: float) -> Struct[FloatAge]:
+    return {"income": x, "age": x * 10.0}
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+@pytest.mark.parametrize("make", (aged, aged_dict))
+def test_a_python_step_refuses_a_fraction_another_step_wrote_in_a_field_it_reads_as_an_int(make, engine):
+    def shown(made: Struct[Applicant]) -> str:
+        return str(made["age"] / 2)
+
+    def filled(made: Struct[Applicant] = missing_as({"income": 0.0, "age": 6})) -> float:
+        return made["age"] / 2
+
+    def unwritten(x: float) -> float:
+        return x
+
+    @step(output="shown")
+    def unread(x: float) -> str:
+        return "unread"
+
+    writer = step(make, output="made")
+    some = branch(positive, writer, unwritten, modifies=["made"], name="b")
+    armed = branch(positive, shown, unread, modifies=["shown"], name="b")
+    for pipeline, name, halves in ((flow(writer, shown, name="p"), "shown", ["21.0", "-10.0"]),
+                                   (flow(writer, armed, name="p"), "shown", ["21.0", "unread"]),
+                                   (flow(some, filled, name="p"), "filled", [21.0, 3.0])):
+        exe = pipeline.compile(engine)
+        assert exe.run(pl.DataFrame({"x": [4.2, -2.0]}))[name].to_list() == halves
+        assert [exe.run({"x": x})[name] for x in (4.2, -2.0)] == halves
+        refused(exe, {"x": 4.25}, NotIntegralError, "input 'made.age'.* is declared int but got 42.5")
+        # The polars engine runs a frame in batches, so it cannot number the row.
+        with pytest.raises(NotIntegralError, match="made.age" if engine == "polars" else r"'made.age' \(row 2\)"):
+            exe.run(pl.DataFrame({"x": [4.2, -2.0, 4.25]}))
+
+
 def spanned(x: float) -> Struct[Span]:
     return x, x + 1.0
 
@@ -132,10 +207,6 @@ def test_steps_reading_one_struct_as_two_items_each_get_their_own(engine):
     assert answers(pipeline, engine, {"x": 2.0**40}, "squared") == (2.0**80, [2.0**80] * 2)
 
 
-def positive(x: float) -> bool:
-    return x > 0.0
-
-
 def in_an_arm(make, reader, other):
     arm = flow(step(make, output="made"), reader, name="arm")
     return flow(branch(positive, arm, other, modifies=["out"], name="b"), name="p")
@@ -157,9 +228,6 @@ def test_a_struct_made_in_an_arm_is_returned_there_by_name_as_another_item(engin
 
 @pytest.mark.parametrize("engine", ENGINES)
 def test_a_fraction_made_in_an_arm_is_refused_by_a_reader_whose_item_has_an_int(engine):
-    def aged(x: float) -> Struct[FloatAge]:
-        return x, x * 10.0
-
     @step(output="out")
     def half_age(made: Struct[Applicant]) -> float:
         return made["age"] / 2
