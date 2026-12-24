@@ -269,7 +269,7 @@ class InterpretedRunner:
                 for name in names:
                     flat[name].append(item.get(name))
             offsets.append(offsets[-1] + len(items))
-        elem_state = State(state.plan, pl.DataFrame(), offsets[-1])
+        elem_state = State(state.plan, pl.DataFrame(), offsets[-1], state.filled)
         for (name, v) in sg.fields:
             values, dtype = tuple(raw_values(v.annotation, flat[name])), dtype_of(base_annotation(v.annotation))
             subject = lambda k: f"item field '{name}' of {node.origin.path}"
@@ -300,7 +300,7 @@ class InterpretedRunner:
         idx = src.to_frame().with_row_index(_PID)
         exploded = (idx.filter(pl.col(col).list.len().fill_null(0) > 0)
                     .explode(col).unnest(col))
-        elem_state = State(state.plan, pl.DataFrame(), exploded.height)
+        elem_state = State(state.plan, pl.DataFrame(), exploded.height, state.filled)
         for (name, v) in sg.fields:
             scale = decimal_scale(v.annotation)
             column = exploded.get_column(name)
@@ -388,6 +388,8 @@ def _argument(state: State, version: NodeVersion, decl: Input, rows: np.ndarray 
     if rows is not None:
         values = values[rows]
         valid = None if valid is None else valid[rows]
+    if item is None:
+        values = state.without_absent(version, decl.annotation, values)
     if valid is None or all_set(valid):
         return values
     missing = ~valid

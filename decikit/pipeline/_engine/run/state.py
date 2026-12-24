@@ -14,7 +14,7 @@ from decikit.exceptions import EngineError
 from decikit.pipeline._engine.boundary.whole import int64_array, refuse_text
 from decikit.pipeline._engine.compile.declared import is_untyped_container, schema_of
 from decikit.pipeline._engine.compile.outputs import Coded, coded_values
-from decikit.pipeline._engine.ir.absent import has_optional_key, without_absent
+from decikit.pipeline._engine.ir.absent import without_absent_keys
 from decikit.pipeline._engine.ir.decls import Input, NullPolicy, base_annotation, is_typed
 from decikit.pipeline._engine.run.loose import loosen
 from decikit.pipeline._engine.run.representations import despan
@@ -47,10 +47,12 @@ class State:
     ```
     """
 
-    def __init__(self, plan: Plan, frame: pl.DataFrame, n: int | None = None):
+    def __init__(self, plan: Plan, frame: pl.DataFrame, n: int | None = None, filled: bool = False):
         self.plan = plan
         self.frame = frame
         self.n = frame.height if n is None else n
+        # Whether its dicts may come from polars, which fills a key one item left out with null.
+        self.filled = filled
         self.values: dict[int, np.ndarray | Coded] = {}
         self.valid: dict[int, np.ndarray] = {}
         self.chains: dict[str, list[NodeVersion]] = {k: list(v) for k, v in plan.chains.items()}
@@ -65,7 +67,7 @@ class State:
         """A state holding the plan's input columns read from `frame`; absent columns are all null."""
         from decikit.pipeline._engine.boundary.extract import extract_frame
 
-        state = cls(plan, frame, n)
+        state = cls(plan, frame, n, filled=True)
         names = frame.columns
         typed = [i for i in _typed(plan) if i.name in names]
         extracted = extract_frame(frame, typed).columns if typed else {}
@@ -84,9 +86,7 @@ class State:
                     raise ArrowKindError(f"'{v.name}' is a string input, but its column is {series.dtype}; "
                                          "cast it to a string, or declare the type the data has")
                 values, valid = from_series(series)
-                if has_optional_key(v.annotation):
-                    for i, x in enumerate(values):
-                        values[i] = without_absent(x, v.annotation)
+                values = without_absent_keys(values, v.annotation)
                 state.write(v, values, valid=valid)
                 state._sources[v.id] = (values, series)
         return state
@@ -146,6 +146,12 @@ class State:
         if rows is None:
             return values, valid
         return values[rows], None if valid is None else valid[rows]
+
+    def without_absent(self, version: NodeVersion, annotation: Any, values: np.ndarray) -> np.ndarray:
+        """`values` of `version` for a Python step declaring `annotation`: the null polars gave a `NotRequired` key left out."""
+        # `from_frame` did it for the type an input column has.
+        done = not self.filled or version.producer is None and annotation == version.annotation
+        return values if done else without_absent_keys(values, annotation)
 
     def source(self, version: NodeVersion) -> pl.Series | None:
         """The input frame column `version` was read from, while its values are still that column's.

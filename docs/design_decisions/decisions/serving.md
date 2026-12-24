@@ -23,10 +23,10 @@ Read this before changing how a request is parsed, scored or transported, or how
 
 ## A `NotRequired` key a JSON array leaves out is absent for the step, as in a record
 
-- For an input declared with `NotRequired` keys, `coerce_frame` validates the frame with the nulls polars filled in removed, and `State.from_frame` hands the step the item without the key; a null for a required key is a 400 naming the row and field.
+- For an input declared with `NotRequired` keys, `coerce_frame` validates the frame with the nulls polars filled in removed, and the engine hands every step the item without the key, by that step's own declaration: from an input column (`State.from_frame`), an `each` item, a frame step or another step (`State.without_absent`); a null for a required key is a 400 naming the row and field.
 - Why: a record that leaves the key out gave the step an absent key, but the same item inside a JSON array reached it as `None`, so one request answered differently as a record and as a batch.
 - Not: treating null as absent for every key (it would hide a null in a required field).
-- See: `tests/serving/test_frame_requests.py`, [serving](../../architecture/serving.md) (Dates from JSON)
+- See: `tests/serving/test_frame_requests.py`, `tests/pipeline/_engine/run/test_optional_keys.py`, [serving](../../architecture/serving.md) (Dates from JSON)
 
 ## The handler hooks are synchronous, and `run` is the in-process entry
 
