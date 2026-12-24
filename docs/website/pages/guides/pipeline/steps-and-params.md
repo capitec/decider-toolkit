@@ -40,7 +40,7 @@ shape: (2, 4)
 
 ## How it works
 
-1. **A function is a step.** Its name is the name it writes (`limit`), its arguments are the names it reads, and its annotations give the types. The functions stay plain Python, so you can unit test them directly.
+1. **A function is a step.** Its name is the name it writes (`limit`), its arguments are the names it reads, and its annotations give the types. An argument with no annotation is compiled as a number, and text there is an error, so annotate a text argument `str` or `Text`. The functions stay plain Python, so you can unit test them directly.
 2. **Wiring is by name.** `limit` reads `disposable` and `dti`, so it runs after the steps that write them. Input columns are anything no step writes (`income`, `expenses`, `debt`).
 3. **Outputs are what nothing reads.** `disposable` and `dti` are intermediates and are left out of the result. `limit` is read by nothing, so it is the output. Keep an intermediate with `credit.emit("dti")`, or remove a column with `credit.drop("expenses")`.
 4. **`param()` marks policy.** `multiple` is a number you tune, not data. It has a default and constraints (`ge`, `le`, and any other pydantic `Field` keyword).

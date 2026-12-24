@@ -38,6 +38,29 @@ def refuse_text(values: Collection, dtype: np.dtype, subject: Callable[[int], st
             raise ArrowKindError(f"{subject(i)} is declared {dtype.name} but got {type(x).__name__} {x!r}")
 
 
+def refuse_text_input(values: Collection, dtype: np.dtype | None, name: str, path: str) -> None:
+    """Refuse text in input `name` of step `path`, which reads numbers: numpy's cast would parse `"0071"` as 71.0.
+
+    `dtype` is None for an input that declares no type, which a kernel reads as
+    a number. Anything else Python can make a float of is left to the cast.
+
+    Examples
+    --------
+    ```python
+    refuse_text_input(["0071"], None, "postal", "p/is_north")   # ArrowKindError
+    ```
+    """
+    if _PLAIN.issuperset(map(type, values)):
+        return
+    text = next((x for x in values if isinstance(x, (str, bytes))), None)
+    if text is None:
+        return
+    kind = "bytes" if isinstance(text, bytes) else "str"
+    declared = "declares no type, so it is compiled as a number," if dtype is None else f"is declared {dtype.name}"
+    raise ArrowKindError(f"input '{name}' of step '{path}' {declared} but got {kind} {text!r:.80}; "
+                         f"declare it `{kind}`, or convert it to a number in an earlier step")
+
+
 def int64_array(values: list, subject: Callable[[int], str]) -> np.ndarray:
     """`values` as int64, refusing a float that is not a whole number; `subject(i)` names value `i` in the message.
 

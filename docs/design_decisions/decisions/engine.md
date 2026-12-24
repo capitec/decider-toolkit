@@ -125,7 +125,8 @@ Why the engine (IR, wiring, runners, kernels, compile cache, fallback, `run`'s r
 
 - A step reading or writing a plain `str`, or reading a `date`, `list` or `dict`, runs in Python without asking numba; a function step writing a `dict`, TypedDict, `list`, `tuple`, `set` or array runs in Python too, refused once numba has compiled it. `Text` and `bytes` are `(address, length)` spans.
 - Why: numba would type a `date` as float64 and fail at the first run; no array holds a variable-length string, and one compiled call per row costs more than the Python body it replaces.
-- See: `compile_call` in `decikit/_engine/compile/njit.py`, [runners](../../architecture/engine/runners.md)
+- Text for an input a kernel reads as a number (declared one, or with no annotation) raises `ArrowKindError` naming the input and the step, as does text for a number in a tree, table or scorecard on every engine. Numpy's cast parsed it: the code `"0071"` became 71.0, and `postal == "0071"` was false for every row. Not: running the step in Python when text arrives, because which engine path a step takes would then depend on the data.
+- See: `compile_call` in `decikit/_engine/compile/njit.py`, `refuse_text_input` in `decikit/pipeline/_engine/boundary/whole.py`, [runners](../../architecture/engine/runners.md), `tests/pipeline/_engine/run/test_text_is_never_parsed.py`
 
 ## All modes are one interpreted driver with compiled calls
 

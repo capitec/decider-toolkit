@@ -308,7 +308,9 @@ of it:
 `_call` looks up the call's unit and runs it with `_run`; a call with no unit (a frame step) falls through to the
 interpreted `_call`. `_run` validates the params of every call in the unit (they all run on every row the unit runs
 on), reads each external input on the scope's rows, builds or fetches its compiled representation, applies the null
-policy, runs the unit, and writes its outputs.
+policy, runs the unit, and writes its outputs. Text for an input the kernel reads as a number, one that declares no
+type included, raises `ArrowKindError` naming the input and the step (`refuse_text_input`). So does text for a number
+in a tree that runs in Python (a regex match, say); a function step running in Python receives the text.
 
 While it builds the snapshot, `_build` passes every `Fallback` unit to `_report`: `fallbacks` records each step with
 its reason, `strict=True` raises unless the step is `@allow_fallback`, and a `FallbackWarning` is given only when the
@@ -338,7 +340,8 @@ shared kernel warns once. It overrides three methods:
 - `_branch` and `_loop` run the packed kernel when there is one and every version it guards is present and non-null
   on the scope's rows; then the branch or loop yields only its own two checkpoints. Otherwise they fall back to the
   interpreted branch or loop. A packed kernel that fails to compile is dropped for the rest of the runner's life,
-  under the lock. An arm index out of range sends the call down the unpacked path, which raises with the branch name.
+  under the lock. An arm index out of range, or text in a value the kernel holds as a number, sends the call down the
+  unpacked path, which raises with the name of the branch, or of the step that reads the text if a row reaches it.
 
 <div class="diagram" markdown>
 ![Two flame-chart lanes: interpreted and stepped show 14 checkpoints with the branch's condition and both arms nested inside it; fused shows 8, with the branch as one packed kernel and nothing nested](../../../assets/diagrams/engine-checkpoint-timeline.svg)

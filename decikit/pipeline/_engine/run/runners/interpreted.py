@@ -8,12 +8,12 @@ import numpy as np
 import polars as pl
 
 from decikit.pipeline._engine.boundary.dtypes import decimal_mantissa
-from decikit.pipeline._engine.boundary.whole import check_series, int64_array, refuse_text
+from decikit.pipeline._engine.boundary.whole import check_series, int64_array, refuse_text, refuse_text_input
 from decikit.exceptions import MissingInputError
 from decikit.pipeline._engine.compile.declared import check_output
 from decikit.pipeline._engine.compile.rows import build_rows, rows_needs_no_fill
 from decikit.pipeline._engine.compile.structs import check_fields
-from decikit.pipeline._engine.ir.decls import Input, NullPolicy, base_annotation, stored_fill
+from decikit.pipeline._engine.ir.decls import Input, NullPolicy, base_annotation, is_typed, stored_fill
 from decikit.pipeline._engine.params.validate import _local_view
 from decikit.pipeline._engine.run.params import RunParams
 from decikit.pipeline._engine.run.representations import span_objects
@@ -388,6 +388,9 @@ def _argument(state: State, version: NodeVersion, decl: Input, rows: np.ndarray 
     if rows is not None:
         values = values[rows]
         valid = None if valid is None else valid[rows]
+    if node_kind == "row" and values.dtype == object and is_typed(base := base_annotation(decl.annotation)):
+        # A tree's or table's Python twin would parse text, or match nothing with it.
+        refuse_text_input(values if valid is None else values[valid], dtype_of(base), decl.name, path)
     if valid is None or all_set(valid):
         return values
     missing = ~valid
