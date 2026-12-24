@@ -25,7 +25,7 @@ from decikit.pipeline._engine.run.zones import row_steps_only
 from decikit.pipeline._engine.run.state import State, declared_dtype, dtype_of, load_record, record_value
 from decikit.pipeline._engine.types import decimal_boxer, decimal_info, to_raw_input
 from decikit.pipeline._engine.wiring import Plan
-from decikit.pipeline._engine.wiring.plan import Branch, NodeVersion, ScatterGather, walk
+from decikit.pipeline._engine.wiring.plan import Branch, Loop, NodeVersion, ScatterGather, walk
 from decikit.exceptions import EngineError, MissingInputError
 from decikit.types.nested import struct_item
 
@@ -79,6 +79,9 @@ class Executable:
             written |= {name for name, kept in zip(branch.modifies, branch.prior) if name != kept == tested.name}
             if out.name != tested.name and any(isinstance(n, CallNode) and n.inputs is None for n in iter_nodes(branch)):
                 written.add(out.name)
+        for loop in (r.node for r in walk(plan.root) if isinstance(r, Loop)):
+            # A relabelled loop writes each carry under its old name, even where its body only tests that column.
+            written |= {name for name, start in zip(loop.carries, loop.initial) if name != start}
         self._produced = written - {i.name for i in plan.inputs}
         self._params_at = {d.shared_key or d.name: _where(n.path, d) for n in self.nodes.values() for d in n.decls}
         for i in plan.inputs:

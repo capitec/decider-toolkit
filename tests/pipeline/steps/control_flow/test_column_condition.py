@@ -4,7 +4,7 @@ import pytest
 
 from decikit.exceptions import EngineError, WiringError
 from decikit.pipeline._engine.wiring import resolve
-from decikit.pipeline.steps import branch, each, flow, frame_step, load_flow, step
+from decikit.pipeline.steps import branch, each, flow, frame_step, load_flow, loop, step
 
 ENGINES = ("interpreted", "stepped", "fused", "polars")
 
@@ -41,6 +41,10 @@ def block_card(fee: float) -> bool:
 @step(output="on_card")
 def is_card(product: int) -> bool:
     return product == 1
+
+
+def small(fee: float) -> bool:
+    return fee < 15.0
 
 
 def is_private(sector: int) -> bool:
@@ -179,6 +183,58 @@ def test_a_relabelled_branch_that_lists_its_column_writes_the_old_name():
         flow(moved).run(data)
     with pytest.raises(WiringError, match="seen reads 'on_card' as an input column, but listed"):
         resolve(flow(seen, moved))
+
+
+CARRIED = loop(small, LISTED, carries=["fee", "on_card"], max_iterations=2, name="twice")
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+@pytest.mark.parametrize("pipeline", [
+    flow(CARRIED),
+    flow(CARRIED, by_rate),
+    flow(branch(small, CARRIED, modifies=["fee", "on_card"], name="outer")),
+    flow(loop(small, CARRIED, carries=["fee", "on_card"], max_iterations=1, name="outer")),
+], ids=["alone", "then read", "in a branch", "in a loop"])
+@pytest.mark.parametrize("renames, name, tested", [
+    ({"reads": {"on_card": "on_loan"}}, "on_card", "on_loan"),
+    ({"writes": {"on_card": "new"}}, "new", "on_card"),
+], ids=["reads", "writes"])
+def test_a_relabelled_loop_that_carries_the_tested_column_does_not_replace_a_column(engine, pipeline, renames, name, tested):
+    moved = pipeline.relabel(**renames)
+    data = DATA.rename({"on_card": tested})
+    out = _run(moved, engine, data)
+    assert out["fee"].to_list() == [21.0, 2.0, 200.0]
+    assert out[tested].to_list() == [True, False, True]
+    clash = data.with_columns(pl.Series(name, [False, True, True]))
+    for given in (clash, clash.row(0, named=True)):
+        with pytest.raises(EngineError, match=f"'{name}' is produced by this pipeline and is also a column"):
+            moved.run(given, engine=engine)
+
+
+def test_dropping_what_a_relabelled_loop_carries_does_not_drop_a_column():
+    dropped = flow(CARRIED.relabel(reads={"on_card": "on_loan"})).drop("on_card")
+    with pytest.raises(EngineError, match="'on_card' is produced by this pipeline and is also a column"):
+        dropped.run(DATA.with_columns(on_loan=pl.Series([False, True, True])))
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_a_relabelled_loop_that_only_tests_the_column_leaves_the_old_one_alone(engine):
+    moved = flow(loop(small, by_fee, carries=["fee"], max_iterations=2, name="twice")).relabel(reads={"on_card": "on_loan"})
+    out = _run(moved, engine, DATA.with_columns(on_loan=pl.Series([False, True, True])))
+    assert (out["fee"].to_list(), out["on_card"].to_list()) == ([1.0, 22.0, 200.0], [True, False, True])
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_a_relabelled_loop_over_a_frame_step_of_unknown_columns_does_not_replace_a_column(engine):
+    @frame_step()
+    def add_ten(df):
+        return df.with_columns(fee=pl.col("fee") + 10.0)
+
+    moved = flow(loop(small, add_ten, carries=["fee"], max_iterations=1, name="once")).relabel(reads={"fee": "cost"})
+    data = DATA.select(cost="fee")
+    assert _run(moved, engine, data)["fee"].to_list() == [11.0, 12.0, 200.0]
+    with pytest.raises(EngineError, match="'fee' is produced by this pipeline and is also a column"):
+        moved.run(data.with_columns(fee=pl.lit(5.0)), engine=engine)
 
 
 @pytest.mark.parametrize("engine", ENGINES)
