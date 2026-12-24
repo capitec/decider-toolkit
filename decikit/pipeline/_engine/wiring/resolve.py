@@ -214,6 +214,9 @@ class _Resolver:
             decl = self.typed.get(name, decl) if base_annotation(annotation) in (None, Any) else decl
             self.leaves[name] = self.new(name, None, annotation if decl is None else decl.annotation)
             self.inputs[name] = decl or Input(name, annotation)
+            if decl is None and is_decimal(annotation):
+                # Loaded at the scale of the step writing the name, which a branch or loop keeps it beside.
+                self.input_types.setdefault(name, (reader, kind_of(annotation)))
             self.passthrough.add(self.leaves[name].id)
         return self.leaves[name]
 

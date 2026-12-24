@@ -404,6 +404,25 @@ def test_an_input_column_is_the_decimal_its_reader_declares_whatever_reads_it_fi
         assert undeclared.node.inputs[0].annotation == Decimal[18, 2]
 
 
+def test_reading_a_column_a_branch_keeps_beside_a_decimal_at_another_type_is_an_error():
+    @step(output="note")
+    def skip() -> int:
+        return 1
+
+    @step(output="note")
+    def as_float(amt: float) -> int:
+        return 2
+
+    @step(output="note")
+    def as_four(amt: Decimal[18, 4]) -> int:
+        return 2
+
+    kept = flow(branch(small, skip, two_dp, modifies=["amt"], name="kept"), skip.named("after"), name="a")
+    for reader, text in ((as_float, "as_float reads it as float"), (as_four, "as_four reads it as Decimal at scale 4")):
+        with pytest.raises(WiringError, match=f"b/a/kept reads input column 'amt' as Decimal at scale 2, but b/{text}"):
+            resolve(flow(branch(small, kept, reader, modifies=["note"], name="b")))
+
+
 def test_a_loop_that_keeps_another_names_decimal_over_an_undeclared_start_is_an_error():
     @step(output="amt")
     def bare(x):
