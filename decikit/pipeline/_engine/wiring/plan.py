@@ -70,6 +70,49 @@ def as_read(node: CallNode, reads: tuple[NodeVersion, ...] | None) -> CallNode:
     return node if inputs == node.inputs else replace(node, inputs=inputs)
 
 
+def own_steps(node: IRNode) -> Iterator[CallNode | ScatterGatherNode]:
+    # The steps of `node` in written order, an `each` as one of them: the names in its body are its items' own.
+    if isinstance(node, (CallNode, ScatterGatherNode)):
+        yield node
+    for child in node.children()[isinstance(node, ScatterGatherNode):]:
+        yield from own_steps(child)
+
+
+def read_first(node: IRNode) -> set[str]:
+    # The names some step of `node` reads before any of its steps writes them, whatever scopes the two are in.
+    reads, written = set(), set()
+    for step in own_steps(node):
+        used, made = step.interface()
+        reads |= used - written
+        written |= made
+    return reads
+
+
+def left_type(node: IRNode, name: str) -> Any:
+    # The type `node` declares for the `name` it leaves behind: `Any` if it declares none, `None` if it never writes it.
+    if isinstance(node, CallNode):
+        return next((o.annotation or Any for o in node.outputs or () if o.name == name), None)
+    if isinstance(node, SequenceNode):
+        return next((t for n in reversed(node.children_) if (t := left_type(n, name)) is not None), None)
+    if isinstance(node, ScatterGatherNode):
+        folded = node.accumulate and left_type(node.accumulate, name)
+        return folded or (list[dict] if name == node.output else None)
+    if name not in (node.modifies if isinstance(node, BranchNode) else node.carries):
+        return None
+    kept = node.arms if isinstance(node, BranchNode) else (node.body,)
+    return next((t for n in reversed(kept) if (t := left_type(n, name)) not in (None, Any)), Any)
+
+
+def start_type(loop: LoopNode, name: str, field: bool) -> Any:
+    # The type `loop` gives the starting value of its carry `name`: the one its body writes. A `field` of an item has
+    # no dtype of its own, as an input column has, so without that it is what the loop's first read of it declares.
+    kind = left_type(loop.body, name)
+    if field and kind in (None, Any) and name in read_first(loop):
+        reads = (i for s in own_steps(loop) if isinstance(s, CallNode) for i in s.inputs or ())
+        kind = next((i.annotation for i in reads if i.name == name), None)
+    return kind
+
+
 def typed_inputs(ir: IRNode, written: Collection[str]) -> dict[str, Input]:
     # Each input column's first typed reader, in written order: the column has its type, so an untyped reader
     # before it reads that type too. A name some step writes is left out (a typed reader may read that value),

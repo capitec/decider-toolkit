@@ -302,6 +302,8 @@ class InterpretedRunner:
                     .explode(col).unnest(col))
         elem_state = State(state.plan, pl.DataFrame(), exploded.height)
         for (name, v) in sg.fields:
+            if name not in exploded.columns:
+                continue   # A field no item has is never written, so it reads as null.
             scale = decimal_scale(v.annotation)
             column = exploded.get_column(name)
             values, valid = from_series(column if scale is None else decimal_mantissa(column, scale))

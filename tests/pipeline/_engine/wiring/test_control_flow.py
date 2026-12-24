@@ -388,3 +388,21 @@ def test_a_loop_body_writing_a_float_into_an_int_carry_is_an_error(engine):
     with pytest.raises(WiringError, match="the starting value and the body disagree on the type of 'n': "
                                           "p/start writes int, p/g/grow writes float"):
         p.compile(engine)
+
+
+def test_a_kept_column_and_a_loops_start_have_the_type_written_there_not_a_later_steps():
+    @step(output="term_cap")
+    def flat() -> float:
+        return 54.0
+
+    @step(output="term_cap")
+    def whole(term_cap: float) -> int:
+        return int(term_cap)
+
+    def low(term_cap: float) -> bool:
+        return term_cap < 10.0
+
+    for node in (branch(is_private, flat, modifies=["term_cap"], name="b"),
+                 loop(low, flat, carries=["term_cap"], max_iterations=3, name="l")):
+        inputs = resolve(flow(node, whole, name="p")).inputs
+        assert {i.name: i.annotation for i in inputs}["term_cap"] is float
