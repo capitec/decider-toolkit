@@ -6,11 +6,13 @@ import fractions
 import functools
 import hashlib
 import importlib.metadata
+import inspect
 import os
 import re
 import sys
 import sysconfig
 import types
+from copy import copy
 from decimal import Decimal
 from typing import Any, Callable
 
@@ -51,12 +53,13 @@ class _Walk:
 def fingerprint(fn: Callable, *, strict: bool = False) -> str:
     """A content hash of a function: what its compiled code depends on, and nothing else.
 
-    Covers the bytecode with its constants, the argument layout, closure cell
+    Covers the bytecode with its constants, the argument layout (for a
+    `functools.wraps` wrapper also the names it declares), closure cell
     values and the globals it reads: functions by their own content (an
     `lru_cache` wrapper by the function it wraps; one of the standard library or
     an installed package by its name, version, code and closure, not what it
     reaches), modules by name plus the
-    functions, submodules and data (`mod.LIMIT`) the function reaches through
+    functions, submodules and data (`mod.LIMIT` or `getattr(mod, "LIMIT")`) the function reaches through
     them, classes by `module:qualname` and their own methods and constants (an
     enum class also by its members), enum members by class, name and value, numbers,
     strings, dates, Decimals, regexes and tuples, lists, dicts and sets of those
@@ -109,6 +112,74 @@ def hidden_state(fn: Callable) -> list[tuple[str, str, str, str]]:
     return w.found
 
 
+def snapshot(fn: Callable) -> Callable:
+    """A copy of `fn` that keeps the values `fingerprint` reads now, whatever is edited later.
+
+    numba reads globals, closure variables and module attributes again for each signature it compiles, and a
+    large array each time the code runs. The copy holds its own: its closure cells, the modules it reaches and
+    the arrays it reads are copied.
+
+    Examples
+    --------
+    ```python
+    kept = snapshot(capped)
+    CAP = 20.0
+    fingerprint(kept) == fingerprint(capped)  # False
+    ```
+    """
+    if not isinstance(fn, types.FunctionType):  # a bound method, which njit refuses
+        return fn
+    names = _names(fn.__code__)
+    done: dict[int, Any] = {}
+
+    def cell(old: types.CellType) -> types.CellType:
+        try:
+            contents = old.cell_contents
+        except ValueError:  # an empty cell
+            return types.CellType()
+        return types.CellType(_snapshot(contents, names, done))
+
+    read = {n: _snapshot(fn.__globals__[n], names, done) for n in names if n in fn.__globals__}
+    cells = fn.__closure__ and tuple(map(cell, fn.__closure__))
+    return rebuilt(fn, read, cells)
+
+
+def rebuilt(fn: Callable, globals_: dict[str, Any], cells: tuple[types.CellType, ...] | None) -> Callable:
+    """`fn` over other globals and closure cells, the same function otherwise.
+
+    Examples
+    --------
+    ```python
+    rebuilt(capped, {"CAP": 20.0}, capped.__closure__)
+    ```
+    """
+    kept = types.FunctionType(fn.__code__, globals_, fn.__name__, fn.__defaults__, cells)
+    kept.__kwdefaults__, kept.__module__, kept.__qualname__ = fn.__kwdefaults__, fn.__module__, fn.__qualname__
+    kept.__dict__.update(fn.__dict__)  # numba binds arguments by `inspect.signature`, which follows `__wrapped__`
+    return kept
+
+
+def _snapshot(value: Any, names: set[str], done: dict[int, Any]) -> Any:
+    # Only what a kernel can hold and an edit can reach: numba refuses a list, dict or set global.
+    if id(value) in done:
+        return done[id(value)]
+    kept = value
+    if isinstance(value, (np.ndarray, np.void)):
+        kept = copy(value)
+        if isinstance(value, np.ndarray):
+            kept.flags.writeable = value.flags.writeable  # part of its numba type
+    elif type(value) is tuple or (isinstance(value, tuple) and hasattr(value, "_make")):
+        items = [_snapshot(x, names, done) for x in value]
+        if any(a is not b for a, b in zip(items, value)):
+            kept = tuple(items) if type(value) is tuple else value._make(items)
+    elif type(value) is types.ModuleType:  # a subclass may compute its attributes
+        kept = done[id(value)] = types.ModuleType(value.__name__)
+        # Every attribute, as a name can be worked out: `getattr(mod, NAME)`. Only those `names` has are copied too.
+        vars(kept).update({n: _snapshot(x, names, done) if n in names else x for n, x in list(vars(value).items())})
+    done[id(value)] = kept
+    return kept
+
+
 def cpu_target() -> tuple[str, str, str]:
     """The (LLVM triple, CPU name, CPU features) this process compiles for.
 
@@ -127,6 +198,7 @@ def cpu_target() -> tuple[str, str, str]:
 
 
 def _function(w: _Walk, fn: Any, root: bool = False) -> None:
+    compiled = root or isinstance(fn, Dispatcher)
     if isinstance(fn, Dispatcher):
         # The signatures count only when it compiles no others: a lazy one's grow with its calls.
         locked = None if fn._can_compile else sorted(map(str, fn.nopython_signatures))
@@ -138,6 +210,9 @@ def _function(w: _Walk, fn: Any, root: bool = False) -> None:
     w.seen.add(id(fn))
     code = fn.__code__
     _code(w.h, code)
+    if compiled and (hasattr(fn, "__wrapped__") or hasattr(fn, "__signature__")):
+        # numba binds the arguments by the names of the signature, here not those of the code.
+        w.h.update(repr(tuple(inspect.signature(fn).parameters)).encode())
     if not root and _is_library(code.co_filename):
         # A callable of the standard library or an installed package is keyed by who and which version it is, not
         # walked: its helpers and constants are not the step's data. Its code and closure still count, as two
@@ -319,9 +394,12 @@ def _frame(w: _Walk, df: pl.DataFrame) -> None:
 
 def _names(code: types.CodeType) -> set[str]:
     names = set(code.co_names)
+    by_string = not names.isdisjoint(("getattr", "hasattr"))  # `getattr(mod, "LIMIT")` reads what `mod.LIMIT` does
     for const in code.co_consts:
         if isinstance(const, types.CodeType):
             names |= _names(const)
+        elif by_string and isinstance(const, str):
+            names.add(const)
     return names
 
 

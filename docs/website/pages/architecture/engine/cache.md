@@ -38,11 +38,13 @@ however many threads ask (see [concurrency](concurrency.md)).
 `fingerprint(fn)` is a sha256 over what the compiled code depends on and nothing else:
 
 - the bytecode and its constants (a set constant is sorted first, so the hash does not move with
-  the process's hash seed), and the argument layout;
+  the process's hash seed), and the argument layout. A `functools.wraps` wrapper also counts the argument
+  names of the function it wraps, as numba binds a step's inputs by those;
 - the value of every closure cell;
 - every global the function reads: a function by its own content (recursively), a module by name
   plus the functions, submodules and data the code reaches through it (so editing `rates.rate`
-  changes a caller of `rates.rate(x)`, and editing `rates.LIMIT` changes a caller of `rates.LIMIT`),
+  changes a caller of `rates.rate(x)`, and editing `rates.LIMIT` changes a caller of `rates.LIMIT` or
+  `getattr(rates, "LIMIT")`),
   a literal by value, a numpy array or polars frame by its data, a class by `module:qualname` plus
   its own methods (by bytecode) and constants (an enum also by its members), an enum member by class,
   name and value, a date, Decimal, regex or `lru_cache` wrapper (by the function it wraps) by value, a tuple,
@@ -92,6 +94,19 @@ edit in place), so `Engine.bind` can warn about them and the key cannot disagree
 every call (a `ponytail:` comment in the source puts it at about 0.5 ms for a small frame and 13 ms
 per million rows).
 
+### Edits after the key was taken
+
+numba reads a function's globals, closure cells and module attributes again for every signature it compiles
+(a record and a large frame can need two), and reads an array above 1 MB in place each time the code runs. A dispatcher
+lives as long as the process, so `jit` compiles `snapshot(fn)`: a copy of the function over the values
+`fingerprint` read, its arrays and modules copied too. Setting `CAP = 20.0` and then putting it back never leaves code
+compiled with 20 under the key of 10, and an executable keeps the values its step was first compiled with.
+
+A step that runs in Python reads its globals live, as the interpreted runner does, unless it calls a `@helper`. It then
+runs on a copy of its globals taken when the pipeline was compiled, where the name of the helper holds the compiled
+one. A function you decorated with `@njit` yourself is not copied: it follows numba's rule, one value per
+signature from when that signature was first compiled.
+
 ### Why origins stay out of keys
 
 A path or a name never goes into a compiled-code key. Renaming a
@@ -106,9 +121,9 @@ editing one step recompiles only its kernel.
 ## The disk cache
 
 `jit(fn)` returns `(key, dispatcher)`. The first time a content key is seen it wraps
-`njit(fn, pipeline_class=StepCompiler)` and
+`njit(snapshot(fn), pipeline_class=StepCompiler)` and
 attaches a `_SaltedCache`, a subclass of numba's `FunctionCache` whose index key appends `SALT` and
-`fingerprint(fn)` to numba's own `(signature, CPU target, sha256 of co_code and closure)`.
+the content key to numba's own `(signature, CPU target, sha256 of co_code and closure)`.
 The package's own shared kernels (`walk` for trees, `match` for tables, `string_spans`) use the same cache
 through `cached_njit(*directories)`, which also keys on the bytes of every file under the directories the
 kernel compiles from: a fingerprint cannot see an `@overload`, so content alone would miss an edit to one.
