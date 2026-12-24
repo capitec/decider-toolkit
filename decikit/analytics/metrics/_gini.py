@@ -43,9 +43,9 @@ def gini(
 
     Notes
     -----
-    Rows with a missing target, prediction or weight are dropped first, as in
-    ``roc_auc``. For the Gini per group, such as per month, loop over the groups or
-    use ``partition_by``; there is no expression form.
+    Rows with a missing target, prediction or weight, or a target that is not 0 or 1,
+    are dropped first, as in ``roc_auc``. For the Gini per group, such as per month,
+    loop over the groups or use ``partition_by``; there is no expression form.
 
     Changed from Credit Crate: ``actual`` / ``predicted`` are renamed ``target`` /
     ``prediction``. It runs as a Polars LazyFrame query instead of the Rust plugin

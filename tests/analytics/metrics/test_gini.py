@@ -47,9 +47,24 @@ def test_a_nan_target_or_weight_is_dropped_like_a_null():
     assert gini(target.fill_nan(1.0), prediction, weight) == pytest.approx(gini(TARGET, PREDICTION))
 
 
+@pytest.mark.parametrize("other", [2, 9, -1, 0.5, math.inf])
+def test_a_target_other_than_0_or_1_is_left_out(other):
+    # An indeterminate coded 2 is neither a bad nor a good, so it is in no pair, as in bin_table.
+    target = pl.Series([0, 0, other, 1, 1, 1, other], dtype=pl.Float64, strict=False)
+    prediction = pl.Series([0.1, 0.4, 0.2, 0.35, 0.8, 0.7, 0.9])
+    weight = pl.Series([2.0, 1.0, 3.0, 1.0, 1.0, 1.0, 5.0])
+    weighted = gini(TARGET, PREDICTION, pl.Series([2.0, 1.0, 1.0, 1.0, 1.0]))
+
+    assert roc_auc(target, prediction) == pytest.approx(roc_auc(TARGET, PREDICTION))
+    assert gini(target, prediction) == pytest.approx(gini(TARGET, PREDICTION))
+    assert gini(target, prediction, weight) == pytest.approx(weighted)
+    assert gini(target.to_pandas(), prediction.to_pandas()) == pytest.approx(gini(TARGET, PREDICTION))
+
+
 def test_one_class_only_is_nan():
     assert math.isnan(gini(pl.Series([1, 1]), pl.Series([0.1, 0.2])))
     assert math.isnan(roc_auc(pl.Series([0, 0]), pl.Series([0.1, 0.2])))
+    assert math.isnan(roc_auc(pl.Series([-1, 1, 1]), pl.Series([0.1, 0.2, 0.3])))
 
 
 def test_a_weight_of_two_counts_a_row_twice():
