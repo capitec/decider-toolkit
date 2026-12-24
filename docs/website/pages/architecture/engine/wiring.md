@@ -88,9 +88,9 @@ version is the output column; it is not in `chains` and not in sight after the b
 as `initial`, is what the condition and the body read on every iteration, is set from `last` at the end of each
 iteration, and is what nodes after the loop read.
 
-`ScatterGather(node, column, body, fields, new_fields, out, accumulate)` pairs each item field the body reads with
-a synthetic version produced by the node, lists the versions the body writes (gathered back into each item), and
-`out`, the version of the list it hands on.
+`ScatterGather(node, column, body, fields, new_fields, out, accumulate)` pairs each item field the body reads or
+keeps with a synthetic version produced by the node, lists the versions the body writes (gathered back into each
+item), and `out`, the version of the list it hands on.
 
 `Plan` collects it all:
 
@@ -137,9 +137,12 @@ For each node the walk does this:
 - A `LoopNode` looks up each carry's initial version, makes the carried version, walks the condition and body in a
   child scope where the carry names point at the carried versions, and takes each carry's `last` version from what
   the body left. The carried version is moved to the end of its chain, after the body's versions.
-- A `ScatterGatherNode` reads its list column (as `list[dict]`), makes a synthetic version for each name the body
-  reads but never writes (the item's fields), walks the body in a child scope, and writes its output. An emit
-  inside the body adds no output column: what the body writes is gathered into each item anyway.
+- A `ScatterGatherNode` reads its list column (as `list[dict]`), walks the body in a scope of its own that starts
+  empty, and writes its output. A name nothing in the body's scope has written is a field of the item: it gets a
+  synthetic version, shared by the whole body. That covers a value a branch keeps, one only a later arm reads and a
+  loop's starting value, as it does for an input column outside an `each`. The outer pipeline's names are not in
+  sight, so a column or an outer step's value may share a name with a field. An emit inside the body adds no output
+  column: what the body writes is gathered into each item anyway.
 
 After the walk, `finish` builds the outputs and checks the drops.
 
@@ -164,6 +167,9 @@ flowchart TD
     classDef err fill:#fee2e2,stroke:#dc2626,color:#7f1d1d,stroke-width:1.5px;
     classDef warn fill:#fee2e2,stroke:#dc2626,color:#7f1d1d,stroke-width:1.5px;
 ```
+
+Inside an `each` the outcome "an input column" is a field of the item instead, with no typo check, and a name written
+only inside a nested `each` counts as unwritten: this item still has its own field of that name.
 
 ### Typos
 
