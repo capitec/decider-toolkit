@@ -20,12 +20,12 @@ from decikit.pipeline._engine.run.runners.base import Runner
 from decikit.pipeline._engine.run.runners.interpreted import InterpretedRunner
 from decikit.pipeline._engine.run.runners.stepped import SteppedRunner
 from decikit.pipeline._engine.ir.decls import ParamDecl, base_annotation
-from decikit.pipeline._engine.ir.nodes import is_column_condition
+from decikit.pipeline._engine.ir.nodes import CallNode, is_column_condition, iter_nodes
 from decikit.pipeline._engine.run.zones import row_steps_only
 from decikit.pipeline._engine.run.state import State, declared_dtype, dtype_of, load_record, record_value
 from decikit.pipeline._engine.types import decimal_boxer, decimal_info, to_raw_input
 from decikit.pipeline._engine.wiring import Plan
-from decikit.pipeline._engine.wiring.plan import NodeVersion, ScatterGather, walk
+from decikit.pipeline._engine.wiring.plan import Branch, NodeVersion, ScatterGather, walk
 from decikit.exceptions import EngineError, MissingInputError
 from decikit.types.nested import struct_item
 
@@ -72,6 +72,13 @@ class Executable:
         self._checked = Cache()
         self._latest = threading.local()
         written = {o.name for c in plan.calls if not is_column_condition(c.node) for o in c.node.outputs or ()}
+        for branch in (r.node for r in walk(plan.root) if isinstance(r, Branch) and is_column_condition(r.node.condition)):
+            (tested,), (out,) = branch.condition.inputs, branch.condition.outputs
+            # A relabelled branch writes the tested column under its old name where it lists that, and shows it under
+            # that name to an arm's frame step of unknown columns.
+            written |= {name for name, kept in zip(branch.modifies, branch.prior) if name != kept == tested.name}
+            if out.name != tested.name and any(isinstance(n, CallNode) and n.inputs is None for n in iter_nodes(branch)):
+                written.add(out.name)
         self._produced = written - {i.name for i in plan.inputs}
         self._params_at = {d.shared_key or d.name: _where(n.path, d) for n in self.nodes.values() for d in n.decls}
         for i in plan.inputs:

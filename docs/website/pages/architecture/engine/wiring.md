@@ -135,7 +135,8 @@ For each node the walk does this:
   `modifies` name and puts only those back in the parent scope, then one per name its arms emit in different
   versions. The condition's output is for routing and is not visible after the branch. A bare column name as the
   condition (`is_column_condition` in `ir/nodes.py`) hands its column on unchanged, so its version hides nothing:
-  other steps and branches, before and after, read the column itself.
+  other steps and branches, before and after, read the column itself. If `modifies` lists that column, an arm that
+  leaves it alone hands on the condition's version.
 - A `LoopNode` looks up each carry's initial version, makes the carried version, walks the condition and body in a
   child scope where the carry names point at the carried versions, and takes each carry's `last` version from what
   the body left. The carried version is moved to the end of its chain, after the body's versions.
@@ -170,8 +171,8 @@ flowchart TD
 ### Typos
 
 Candidates are names produced earlier in the walk, minus the reading node's own outputs (so `term_cap_a` may read
-`term_cap`). `suggest` finds the closest at a difflib ratio of 0.8 (`TYPO_CUTOFF` in `decikit/_utils/suggest.py`).
-`is_typo` then counts the edits: within two, unless the two names differ only in digits, it is an error.
+`term_cap`). `suggest` finds the closest at a difflib ratio of 0.8 (`TYPO_CUTOFF` in `decikit/_suggest.py`).
+`_is_typo` then counts the edits: within two, unless the two names differ only in digits, it is an error.
 
 ```text
 >>> resolve(flow(disposable_income, ratio, name="credit"))

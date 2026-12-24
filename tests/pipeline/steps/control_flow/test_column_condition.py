@@ -2,7 +2,7 @@
 import polars as pl
 import pytest
 
-from decikit.exceptions import WiringError
+from decikit.exceptions import EngineError, WiringError
 from decikit.pipeline._engine.wiring import resolve
 from decikit.pipeline.steps import branch, each, flow, frame_step, load_flow, step
 
@@ -45,6 +45,11 @@ def is_card(product: int) -> bool:
 
 def is_private(sector: int) -> bool:
     return sector == 1
+
+
+@frame_step()
+def flip_card(df):
+    return df.with_columns(on_card=~pl.col("on_card"))
 
 
 by_fee = branch("on_card", card_fee, modifies=["fee"], name="by_fee")
@@ -139,6 +144,66 @@ def test_an_arm_may_write_the_column_its_own_condition_tests(engine):
     assert out["rate"].to_list() == [0.25, 0.5, 1.25]
 
 
+LISTED = branch("on_card", card_fee, modifies=["fee", "on_card"], name="listed")
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+@pytest.mark.parametrize("pipeline, expected", [
+    (flow(LISTED), {"fee": [11.0, 2.0, 210.0]}),
+    (flow(LISTED, surcharge), {"fee": [12.0, 2.0, 211.0]}),
+    (flow(seen, LISTED, by_rate), {"seen": [False, True, False], "fee": [11.0, 2.0, 210.0], "rate": [0.75, 0.5, 1.25]}),
+    (flow(branch("on_card", card_fee, cash_fee, modifies=["on_card", "fee"], name="listed"), surcharge),
+     {"fee": [12.0, 7.0, 211.0]}),
+    (load_flow({"flow": "f", "components": __name__, "steps": [
+        {"branch": "listed", "when": "on_card", "modifies": ["fee", "on_card"], "then": [{"step": "card_fee"}]},
+        {"step": "seen"}]}), {"seen": [False, True, False], "fee": [11.0, 2.0, 210.0]}),
+], ids=["alone", "then read", "read all round", "two arms", "flow file"])
+def test_a_branch_that_lists_the_column_it_tests_passes_it_on(engine, pipeline, expected):
+    expected = {**expected, "on_card": DATA["on_card"].to_list()}
+    assert _run(pipeline, engine).select(*expected).to_dict(as_series=False) == expected
+    renamed = _run(pipeline.relabel(reads={"on_card": "on_loan"}), engine, DATA.rename({"on_card": "on_loan"}))
+    del expected["on_card"]
+    assert renamed.select(*expected, "on_loan").to_dict(as_series=False) == {**expected, "on_loan": [True, False, True]}
+
+
+def test_a_name_no_arm_writes_is_still_refused_beside_the_tested_column():
+    with pytest.raises(WiringError, match="branch bad: modifies 'rate', but no arm writes it"):
+        resolve(branch("on_card", card_fee, modifies=["fee", "on_card", "rate"], name="bad"))
+
+
+def test_a_relabelled_branch_that_lists_its_column_writes_the_old_name():
+    moved = LISTED.relabel(reads={"on_card": "on_loan"})
+    data = DATA.with_columns(on_loan=pl.Series([False, True, True]))
+    assert _run(flow(moved), "fused", data.drop("on_card"))["on_card"].to_list() == [False, True, True]
+    with pytest.raises(EngineError, match="'on_card' is produced by this pipeline and is also a column"):
+        flow(moved).run(data)
+    with pytest.raises(WiringError, match="seen reads 'on_card' as an input column, but listed"):
+        resolve(flow(seen, moved))
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_a_frame_step_of_unknown_columns_may_rewrite_the_tested_column(engine):
+    flipped = flow(branch("on_card", flip_card, modifies=["on_card"], name="by_flip"), seen)
+    for pipeline, data in ((flipped, DATA),
+                           (flipped.relabel(reads={"on_card": "on_loan"}), DATA.rename({"on_card": "on_loan"}))):
+        assert _run(pipeline, engine, data)["seen"].to_list() == [True, True, True]
+    out = flow(branch("on_card", flip_card, modifies=["on_card"], name="by_flip")).run(DATA, engine=engine)
+    assert out["on_card"].to_list() == [False, False, False]
+    empty = flow(branch("on_card", flip_card, modifies=["on_card"], name="by_flip")).run(DATA.head(0), engine=engine)
+    assert empty.schema["on_card"] == pl.Boolean
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_an_arm_reads_what_its_frame_step_made_of_the_tested_column(engine):
+    pipeline = flow(branch("on_card", flow(flip_card, surcharge), modifies=["fee"], name="by_flip"))
+    assert _run(pipeline, engine)["fee"].to_list() == [1.0, 2.0, 200.0]
+    renamed = pipeline.relabel(reads={"on_card": "on_loan"})
+    assert _run(renamed, engine, DATA.rename({"on_card": "on_loan"}))["fee"].to_list() == [1.0, 2.0, 200.0]
+    # The frame step can't be told which of the two columns it means.
+    with pytest.raises(EngineError, match="'on_card' is produced by this pipeline and is also a column"):
+        renamed.run(DATA.with_columns(on_loan=pl.lit(True)), engine=engine)
+
+
 @pytest.mark.parametrize("engine", ENGINES)
 def test_a_flow_files_loop_condition_leaves_its_column_readable(engine):
     doc = {"flow": "spend", "components": __name__, "steps": [
@@ -198,12 +263,42 @@ def test_a_relabel_that_swaps_two_columns_swaps_them_in_the_arms_too(engine):
     assert flow(kept).run(data, engine=engine)["other"].to_list() == [False, True, True, False]
     assert flow(kept.relabel(reads=swap)).run(data, engine=engine)["other"].to_list() == [False, True, True, False]
 
+    @step(output="told")
+    def tell(on_card: bool) -> bool:
+        return on_card
+
+    # The arm writes `other`, then reads the column it tests, which is called `other` after the swap.
+    told = branch("on_card", flow(flip, tell), modifies=["told"], name="by_flip")
+    assert flow(told).run(data, engine=engine)["told"].to_list() == [True, True, None, None]
+    assert flow(told.relabel(reads=swap)).run(data, engine=engine)["told"].to_list() == [True, None, True, None]
+
+
+def test_a_swap_that_would_read_a_column_the_branch_overwrites_is_refused():
+    @step(output="fee")
+    def other_fee(other: bool) -> float:
+        return 1.0 if other else 0.0
+
+    listed = branch("on_card", other_fee, modifies=["fee", "on_card"], name="listed")
+    with pytest.raises(WiringError, match="listed/other_fee reads 'on_card' as an input column, but listed, which runs"):
+        resolve(flow(listed.relabel(reads={"on_card": "other", "other": "on_card"})))
+
 
 def test_the_condition_is_still_a_version_an_emit_can_name():
     pipeline = flow(by_fee, by_rate).emit("on_card@by_rate/on_card")
     assert pipeline.run(DATA)["on_card@by_rate/on_card"].to_list() == [True, False, True]
     renamed = pipeline.relabel(reads={"on_card": "on_loan"}).run(DATA.rename({"on_card": "on_loan"}))
     assert renamed["on_card@by_rate/on_card"].to_list() == [True, False, True]
+
+
+def test_an_emit_names_the_condition_after_a_swap():
+    @step(output="total")
+    def total(other: bool) -> float:
+        return 1.0 if other else 0.0
+
+    pipeline = flow(branch("on_card", total, modifies=["total"], name="by_total")).emit("on_card@by_total/on_card")
+    data = pl.DataFrame({"on_card": [True, False], "other": [False, True]})
+    out = pipeline.relabel(reads={"on_card": "other", "other": "on_card"}).run(data)
+    assert (out["total"].to_list(), out["on_card@by_total/on_card"].to_list()) == ([None, 0.0], [False, True])
 
 
 def test_a_first_reader_with_no_type_takes_the_conditions():
@@ -213,6 +308,12 @@ def test_a_first_reader_with_no_type_takes_the_conditions():
 
     (on_card,) = [i for i in resolve(flow(text, by_fee)).inputs if i.name == "on_card"]
     assert on_card.annotation == bool | None
+
+
+def test_a_column_named_like_a_relabelled_condition_keeps_its_own_type():
+    data = DATA.with_columns(on_loan="on_card", on_card=pl.Series(["visa", None, "amex"]))
+    out = flow(by_fee.relabel(reads={"on_card": "on_loan"})).emit("on_card").run(data)
+    assert (out["on_card"].to_list(), out["fee"].to_list()) == (["visa", None, "amex"], [11.0, 2.0, 210.0])
 
 
 @pytest.mark.parametrize("pipeline, message", [

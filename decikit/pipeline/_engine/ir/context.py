@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import weakref
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, Callable, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Iterator, Mapping, Sequence
 
 from pydantic import BaseModel
 
@@ -308,14 +308,23 @@ def _relabel(node: IRNode, reads: dict, writes: dict, produced: set) -> IRNode:
         drops = tuple(writes.get(d, reads.get(d, d)) for d in node.drops)
         return replace(node, children_=children, emits=emits, drops=drops)
     if isinstance(node, BranchNode):
-        condition = _relabel(node.condition, reads, writes, produced)
+        condition, inside = _relabel(node.condition, reads, writes, produced), reads
+        if is_column_condition(node.condition):
+            (old,), (out,), (column,) = node.condition.outputs, condition.outputs, condition.inputs
+            if out.name != column.name and any(read(n) == out.name for n in _names_read(node) if n != old.name):
+                # The arms also read another column of that name now, so the condition's output needs one of its own.
+                out = replace(out, name=f"{out.name}@{column.name}")
+                condition = replace(condition, outputs=(out,))
+            inside = {**reads, old.name: out.name}
         # A row whose arm leaves a modified name alone keeps the value from before the branch.
         prior = tuple(read(m) for m in node.prior or node.modifies)
         before, arms = set(produced), []
         for arm in node.arms:
             seen = set(before)
-            arms.append(_relabel(arm, reads, writes, seen))
+            arms.append(_relabel(arm, inside, writes, seen))
             produced |= seen
+        # A tested column that the branch lists is its own write from here on.
+        produced |= {o.name for n in iter_nodes(node) if is_column_condition(n) for o in n.outputs} & set(node.modifies)
         return replace(node, condition=condition, arms=tuple(arms), modifies=tuple(writes.get(m, m) for m in node.modifies),
                        prior=prior)
     if isinstance(node, LoopNode):
@@ -327,6 +336,16 @@ def _relabel(node: IRNode, reads: dict, writes: dict, produced: set) -> IRNode:
         return replace(node, condition=condition, body=body, carries=tuple(writes.get(c, c) for c in node.carries),
                        initial=initial)
     raise TypeError(f"can't relabel {type(node).__name__}")
+
+
+def _names_read(node: IRNode) -> Iterator[str]:
+    for n in iter_nodes(node):
+        if isinstance(n, CallNode):
+            yield from (i.name for i in n.inputs or ())
+        elif isinstance(n, BranchNode):
+            yield from n.prior or n.modifies
+        elif isinstance(n, LoopNode):
+            yield from n.initial or n.carries
 
 
 def _renamed_frame(fn: Callable, into: dict[str, str], out: dict[str, str]) -> Callable:

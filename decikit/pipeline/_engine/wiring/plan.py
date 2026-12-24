@@ -1,12 +1,16 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from typing import Any, Collection, Iterator, Union
+from typing import Any, Collection, Iterator, Union, get_origin
+
+from typing_extensions import is_typeddict
 
 from decikit.pipeline._engine.ir.decls import Input, base_annotation
 from decikit.pipeline._engine.codec import Codec, codec_for
-from decikit.pipeline._engine.types import is_decimal
-from decikit.pipeline._engine.ir.nodes import BranchNode, CallNode, IRNode, LoopNode, SequenceNode, ScatterGatherNode
+from decikit.pipeline._engine.types import columnar_item, is_decimal, item_schema
+from decikit.pipeline._engine.ir.nodes import (BranchNode, CallNode, IRNode, LoopNode, SequenceNode, ScatterGatherNode,
+                                               is_column_condition, iter_nodes)
+from decikit.types.nested import struct_item
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -229,3 +233,41 @@ class Plan:
     drops: tuple[str, ...]
     chains: dict[str, tuple[NodeVersion, ...]]
     emitted_inputs: tuple[str, ...] = ()
+
+
+def check_item_fields(node: CallNode, path: str) -> None:
+    # A field that is itself a list or struct is nested data, which neither `Columnar[Item]` nor
+    # `Struct[Item]` can hold. Refuse it at declaration time and point at the Python spelling, which
+    # falls back safely, rather than failing later when the column is built.
+    for inp in node.inputs or ():
+        item = columnar_item(inp.annotation)
+        if item is not None:
+            _reject_nested(path, inp.name, "Columnar", item, "list[dict]")
+            continue
+        item = struct_item(inp.annotation)
+        if item is not None:
+            _reject_nested(path, inp.name, "Struct", item, "dict")
+
+
+def _reject_nested(path: str, name: str, kind: str, item: Any, plain: str) -> None:
+    for field, t in item_schema(item):
+        if _nested(t):
+            raise TypeError(
+                f"{path}: input {name!r} is {kind}[Item], but Item field {field!r} is {t}; a field that is "
+                f"itself a list or struct is nested data, which {kind}[Item] cannot hold. Annotate "
+                f"{name!r} as {plain} instead (it runs in Python; accept with @allow_fallback)."
+            )
+
+
+def _nested(t: Any) -> bool:
+    base = base_annotation(t)
+    return ((get_origin(base) or base) in (list, dict, set, tuple, frozenset) or columnar_item(base) is not None
+            or struct_item(base) is not None or is_typeddict(base))
+
+
+def tested_types(ir: IRNode) -> dict[str, Any]:
+    # The type of each column a bare condition tests, also under the condition's own name where a branch lists that.
+    listed = {name for n in iter_nodes(ir) if isinstance(n, BranchNode) for name in n.modifies}
+    conditions = [n for n in iter_nodes(ir) if is_column_condition(n)]
+    return ({o.name: o.annotation for n in conditions for o in n.outputs if o.name in listed}
+            | {i.name: i.annotation for n in conditions for i in n.inputs})
