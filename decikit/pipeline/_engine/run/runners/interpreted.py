@@ -15,6 +15,7 @@ from decikit.pipeline._engine.compile.rows import build_rows, rows_needs_no_fill
 from decikit.pipeline._engine.compile.structs import check_fields
 from decikit.pipeline._engine.ir.decls import Input, NullPolicy, base_annotation, stored_fill
 from decikit.pipeline._engine.params.validate import _local_view
+from decikit.pipeline._engine.run.input_types import as_declared, column_as_declared, input_types
 from decikit.pipeline._engine.run.params import RunParams
 from decikit.pipeline._engine.run.representations import span_objects
 from decikit.pipeline._engine.run.runners.base import Checkpoint
@@ -269,12 +270,14 @@ class InterpretedRunner:
                 for name in names:
                     flat[name].append(item.get(name))
             offsets.append(offsets[-1] + len(items))
-        elem_state = State(state.plan, pl.DataFrame(), offsets[-1])
+        elem_state, types = State(state.plan, pl.DataFrame(), offsets[-1]), input_types(state.plan)
         for (name, v) in sg.fields:
             values, dtype = tuple(raw_values(v.annotation, flat[name])), dtype_of(base_annotation(v.annotation))
             subject = lambda k: f"item field '{name}' of {node.origin.path}"
             if dtype != object:
                 refuse_text(values, dtype, subject)
+            elif (kind := types.get(v.id)) is not None:
+                values = tuple(as_declared(values, kind, subject))
             values, valid = _array(values, dtype, subject)
             elem_state.write(v, values, valid=valid)
         parents = np.arange(state.n) if scope.rows is None else scope.rows
@@ -300,10 +303,11 @@ class InterpretedRunner:
         idx = src.to_frame().with_row_index(_PID)
         exploded = (idx.filter(pl.col(col).list.len().fill_null(0) > 0)
                     .explode(col).unnest(col))
-        elem_state = State(state.plan, pl.DataFrame(), exploded.height)
+        elem_state, types = State(state.plan, pl.DataFrame(), exploded.height), input_types(state.plan)
         for (name, v) in sg.fields:
             scale = decimal_scale(v.annotation)
-            column = exploded.get_column(name)
+            column = column_as_declared(exploded.get_column(name), types.get(v.id),
+                                        f"item field '{name}' of {node.origin.path}")
             values, valid = from_series(column if scale is None else decimal_mantissa(column, scale))
             dtype = dtype_of(base_annotation(v.annotation))
             if values.dtype != dtype:
@@ -469,9 +473,11 @@ def _frame(call: Call, state: State, scope: _Scope, bundle: tuple) -> None:
         raise ValueError(f"frame step {path} returned no column {missing[0]!r}, which "
                          f"{'it declares' if node.outputs is not None else 'later steps read'}; "
                          f"it returned {out.columns}")
+    types = input_types(state.plan)
     for v in call.writes:
         scale = decimal_scale(v.annotation)
-        values, valid = from_series(out[v.name] if scale is None else decimal_mantissa(out[v.name], scale))
+        values, valid = from_series(column_as_declared(out[v.name], types.get(v.id)) if scale is None
+                                    else decimal_mantissa(out[v.name], scale))
         state.write(v, values, scope.rows, valid)
         # A nested column a frame step writes keeps its Series, so a later `Columnar[Item]` read can
         # use its Arrow buffers instead of rebuilding the flat arrays from Python objects.

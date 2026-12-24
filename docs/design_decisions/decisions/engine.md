@@ -121,6 +121,14 @@ Why the engine (IR, wiring, runners, kernels, compile cache, fallback, `run`'s r
 - Not: truncating (the earlier behaviour, now a bug), or rounding for the caller (which would pick a rounding mode nobody asked for).
 - See: `tests/run/test_int_is_never_truncated.py`, [known limitations](../known-limitations.md)
 
+## A text or date input is never handed another type
+
+- An input a function step declares `str`, `Text`, `bytes`, a `Literal` of strings, `date`, `datetime`, `time` or `timedelta` holds that type, or `run` raises `ArrowKindError` naming it, on every engine: from a frame, a record, an `each` item's field or a frame step's column. A midnight `datetime` is read as its `date` and a `date` as its midnight `datetime`, as a request's ISO strings already are; a time of day is never dropped.
+- Why: these values stay Python objects, so nothing failed: `postal == "0071"` was false for every row of an Int64 column, and `d == date(2024, 1, 1)` for every midnight of a Datetime one. A number for a `Text` input was already refused.
+- Not: casting the number to text, because 71 no longer says whether it was `0071`. Not: checking a scorecard's text levels, which also match a bool (as `"true"`) and a numeric special code. Not checked: what a list, dict or TypedDict input holds, a value one step writes and the next reads as another type, and a value two steps read as different types.
+- Cost: 4 to 10% of a single-record run with text or date inputs (2 to 9 us measured); nothing for a frame whose columns have the declared types.
+- See: `input_types` in `decikit/pipeline/_engine/run/input_types.py`, `tests/pipeline/_engine/run/test_text_and_date_inputs.py`
+
 ## Only numbers and `Text` spans enter a kernel
 
 - A step reading or writing a plain `str`, or reading a `date`, `list` or `dict`, runs in Python without asking numba; a function step writing a `dict`, TypedDict, `list`, `tuple`, `set` or array runs in Python too, refused once numba has compiled it. `Text` and `bytes` are `(address, length)` spans.

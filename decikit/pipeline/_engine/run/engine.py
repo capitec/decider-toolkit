@@ -14,6 +14,7 @@ from decikit.pipeline._engine.concurrency import Cache, once
 from decikit.pipeline._engine.params import NodeParams, ParamsCache, check_namespaces
 from decikit.pipeline._engine.params.validate import warn_shadowed_tables
 from decikit.pipeline._engine.run.gathered import fitted, gathered_dtype
+from decikit.pipeline._engine.run.input_types import input_types
 from decikit.pipeline._engine.run.params import RunParams, RunReport
 from decikit.pipeline._engine.run.representations import despan
 from decikit.pipeline._engine.run.runners.base import Runner
@@ -80,11 +81,12 @@ class Executable:
         self._warned = Cache()
         self._emitted = frozenset(plan.emitted_inputs)
         self._declared = {i.name: _declared(i.annotation) for i in plan.inputs}
-        inputs: dict[np.dtype, list[NodeVersion]] = {}
+        inputs: dict[tuple[np.dtype, type | None], list[NodeVersion]] = {}
+        types = input_types(plan)
         for v in plan.versions:
             if v.producer is None:
-                inputs.setdefault(dtype_of(base_annotation(v.annotation)), []).append(v)
-        self._inputs = list(inputs.items())
+                inputs.setdefault((dtype_of(base_annotation(v.annotation)), types.get(v.id)), []).append(v)
+        self._inputs = [(versions, *group) for group, versions in inputs.items()]
         self._results = [(k, v) for k, v in plan.outputs.items() if v.producer is not None]
         # A Decimal output is stored as its int64 and handed back as a Decimal.
         self._boxers = {k: box for k, v in self._results if (box := decimal_boxer(v.annotation)) is not None}
@@ -216,8 +218,8 @@ class Executable:
         # straight into one-row arrays and the result straight into a dict.
         self._check_columns(record.keys())
         state = State(self.plan, _NO_FRAME, 1)
-        for dtype, versions in self._inputs:
-            load_record(state, record, versions, dtype)
+        for versions, dtype, kind in self._inputs:
+            load_record(state, record, versions, dtype, kind)
         run = self._params(params, 1)
         self._iterate(state, run, trace)
         out = {k: x for k, x in record.items() if k not in self._hidden}

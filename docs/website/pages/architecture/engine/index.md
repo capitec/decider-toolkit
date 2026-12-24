@@ -223,7 +223,8 @@ sequenceDiagram
    all empty lists) to the declared type or to `String`, because the Arrow import rejects `Null`.
 2. `State.from_frame` reads every input column. Typed ones (`float`, `int`, `bool`, Decimal) go through
    `boundary.extract_frame`, which returns a numpy array and a validity mask per column. Other columns become
-   object arrays through `from_series`. The [boundary](boundary.md) page covers the extraction.
+   object arrays through `from_series`, after `column_as_declared` (`run/input_types.py`) has held one a step
+   declares as text, a date or a time to that type. The [boundary](boundary.md) page covers the extraction.
 3. `_params` builds a `RunParams` over the document. The document's key comes from the `ParamsCache`, hashed once
    per document object. The first time a key is seen, `check_namespaces` checks that every entry names a node with
    params, and in eager mode every node is validated there and then. Later calls with the same key skip both.
