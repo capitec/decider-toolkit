@@ -19,7 +19,7 @@ from decikit.pipeline._engine.ir.decls import Input, NullPolicy, base_annotation
 from decikit.pipeline._engine.run.loose import loosen
 from decikit.pipeline._engine.run.representations import despan
 from decikit.pipeline._engine.run.zones import has_datetime_dtype, holds_datetime, row_steps_only, zoned_series
-from decikit.pipeline._engine.wiring.plan import Plan, NodeVersion
+from decikit.pipeline._engine.wiring.plan import NodeVersion, Plan, from_polars
 from decikit.types.nested import struct_item
 from decikit.pipeline._engine.types import annotation_cache, columnar_item, decimal_info, is_decimal, item_schema, to_raw_input
 
@@ -150,8 +150,9 @@ class State:
     def without_absent(self, version: NodeVersion, annotation: Any, values: np.ndarray) -> np.ndarray:
         """`values` of `version` for a Python step declaring `annotation`: the null polars gave a `NotRequired` key left out."""
         # `from_frame` did it for the type an input column has.
-        done = not self.filled or version.producer is None and annotation == version.annotation
-        return values if done else without_absent_keys(values, annotation)
+        if not self.filled or version.producer is None and annotation == version.annotation:
+            return values
+        return without_absent_keys(values, annotation, returned=version.id not in from_polars(self.plan))
 
     def source(self, version: NodeVersion) -> pl.Series | None:
         """The input frame column `version` was read from, while its values are still that column's.

@@ -1,11 +1,19 @@
 """A `NotRequired` key an item leaves out is absent for every step that reads it, in a frame as in a record."""
-from typing import Any, NotRequired, Required, TypedDict
+from collections.abc import Mapping, Sequence
+from typing import TYPE_CHECKING, Any, NotRequired, Required, TypedDict
 
 import polars as pl
 import pytest
+from typing_extensions import ReadOnly
 
-from decikit.pipeline import branch, each, flow, frame_step, missing_as
+from decikit.pipeline import branch, each, flow, frame_step, missing_as, step
 from decikit.types import Struct
+
+if TYPE_CHECKING:
+    import datetime as dt
+
+    from annotated_types import Ge
+    from somewhere import Box
 
 pytestmark = pytest.mark.filterwarnings("ignore::decikit.exceptions.FallbackWarning")
 ENGINES = pytest.mark.parametrize("engine", ["interpreted", "stepped", "fused", "polars"])
@@ -30,6 +38,34 @@ class Quoted(TypedDict, total=False):
 class Postponed(TypedDict):
     amount: int
     term: "NotRequired[int]"
+
+
+class Frozen(TypedDict):
+    amount: int
+    term: "ReadOnly[NotRequired[int]]"
+
+
+class Unresolved(TypedDict):
+    amount: int
+    opened: "dt.date"
+    wrong: "int[str]"
+    term: "NotRequired[int]"
+    closed: "NotRequired[dt.date]"
+    limit: "NotRequired[Annotated[int, Ge(0)]]"
+    box: "NotRequired[Box[int]]"
+    due: "NotRequired[When]"
+    paid: "NotRequired[dt.date | None]"
+
+
+type When = dt.date
+type MaybeInt = int | None
+type Loans = list[Loan]
+
+
+class Loose(TypedDict):
+    amount: int
+    any: NotRequired[Any]
+    alias: NotRequired[MaybeInt]
 
 
 class Item(TypedDict):
@@ -131,7 +167,7 @@ def test_a_nullable_key_and_a_missing_as_fill_keep_their_null(engine):
 
 
 @ENGINES
-@pytest.mark.parametrize("item", [Quoted, Postponed])
+@pytest.mark.parametrize("item", [Quoted, Postponed, Frozen])
 def test_a_key_whose_annotation_is_a_string_is_still_optional(engine, item):
     # What `from __future__ import annotations` makes of every annotation in a module.
     def direct(raw: list[item]) -> list[bool]:
@@ -160,3 +196,111 @@ def test_a_key_inside_a_dict_or_an_optional_struct_is_left_out(engine):
     out = exe.run(pl.DataFrame(rows))
     assert out["by_name"].to_list() == [exe.run(r)["by_name"] for r in rows] == [[False, True], [True, True]]
     assert out["in_struct"].to_list() == [exe.run(r)["in_struct"] for r in rows] == [False, True]
+
+
+@ENGINES
+@pytest.mark.parametrize("loans", [Sequence[Loan], tuple[Loan, ...], tuple[Loan, Loan], Loans, Loans | None])
+def test_an_item_of_any_list_type_leaves_the_key_out(engine, loans):
+    def direct(raw: loans) -> list[bool]:
+        return ["term" in x for x in raw]
+
+    def loaded(loans: loans) -> list[bool]:
+        return ["term" in x for x in loans]
+
+    pipeline = flow(load, direct, loaded, name="p")
+    for out in ("direct", "loaded"):
+        assert frame_and_record(pipeline, engine, {"raw": LOANS[:2]}, out) == ([False, True],) * 2
+
+
+@ENGINES
+def test_a_value_of_a_mapping_leaves_the_key_out(engine):
+    def named(raw: list[Mapping[str, Loan]]) -> list[bool]:
+        return ["term" in x["a"] for x in raw]
+
+    raw = [{"a": x} for x in LOANS[:2]]
+    assert frame_and_record(flow(named, name="p"), engine, {"raw": raw}, "named") == ([False, True],) * 2
+
+
+@ENGINES
+def test_a_type_name_that_does_not_resolve_stops_no_run(engine):
+    # What a type imported only under `TYPE_CHECKING` is when the pipeline runs.
+    def keys(loan: Unresolved) -> str:
+        return " ".join(loan)
+
+    def direct(raw: list[Unresolved]) -> list[str]:
+        return [" ".join(x) for x in raw]
+
+    def loaded(loans: list[Unresolved]) -> list[str]:
+        return [" ".join(x) for x in loans]
+
+    @frame_step(reads=["raw"], writes=["loans"])
+    def as_is(df):
+        return df.with_columns(loans=pl.col("raw"))
+
+    given = {"amount": 1, "opened": 2, "wrong": 3, "paid": None}
+    raw = [given, given | {"term": 1, "closed": 2, "limit": 3, "box": 4, "due": 5}]
+    want = ["amount opened wrong paid", "amount opened wrong paid term closed limit box due"]
+    pipeline = flow(as_is, direct, loaded, name="p")
+    assert frame_and_record(pipeline, engine, {"raw": raw}, "direct") == (want, want)
+    assert frame_and_record(pipeline, engine, {"raw": raw}, "loaded") == (want, want)
+    items = flow(each("items", flow(keys, name="item"), name="items"), name="p")
+    for got in frame_and_record(items, engine, {"items": [{"loan": x} for x in raw]}, "items"):
+        assert [x["keys"] for x in got] == want
+
+    def loan(amount: int) -> dict:
+        return {"amount": amount}
+
+    assert frame_and_record(flow(loan, keys, name="p"), engine, {"amount": 1}, "keys") == ("amount", "amount")
+
+
+@ENGINES
+def test_a_null_a_step_returns_stays_when_the_type_of_the_key_allows_one(engine):
+    def rich(amount: int) -> bool:
+        return amount > 1
+
+    def loan(amount: int) -> Loose:
+        return {"amount": amount, "any": None, "alias": None}
+
+    def untyped(amount: int) -> dict:
+        return {"amount": amount, "any": None, "alias": None}
+
+    def richer(amount: int) -> Loose:
+        return {"amount": amount, "any": None, "alias": None}
+
+    def keys(loan: Loose) -> str:
+        return " ".join(loan)
+
+    either = branch(rich, step(richer).relabel(writes={"richer": "loan"}), loan, modifies=["loan"], name="either")
+    for first in (loan, step(untyped).relabel(writes={"untyped": "loan"}), either):
+        pipeline = flow(first, keys, name="p")
+        assert frame_and_record(pipeline, engine, {"amount": 1}, "keys") == ("amount any alias",) * 2
+
+
+@ENGINES
+def test_a_key_that_may_hold_anything_is_left_out_of_what_polars_filled(engine):
+    def rich(income: float) -> bool:
+        return income > 5.0
+
+    @frame_step(reads=["raw"], writes=["loans"])
+    def as_is(df):
+        return df.with_columns(loans=pl.col("raw"))
+
+    @frame_step(reads=["raw"], writes=["loans"])
+    def turned(df):
+        return df.with_columns(loans=pl.col("raw").list.reverse())
+
+    def keys(loan: Loose) -> str:
+        return " ".join(loan)
+
+    def loaded(loans: list[Loose]) -> list[str]:
+        return [" ".join(x) for x in loans]
+
+    raw = [{"amount": 1}, {"amount": 2, "any": 1, "alias": 2}]
+    want = ["amount", "amount any alias"]
+    items = flow(each("items", flow(keys, name="item"), name="items"), name="p")
+    for got in frame_and_record(items, engine, {"items": [{"loan": x} for x in raw]}, "items"):
+        assert [x["keys"] for x in got] == want
+    assert frame_and_record(flow(as_is, loaded, name="p"), engine, {"raw": raw}, "loaded") == (want, want)
+    if engine != "polars":   # it needs the dtype of `loans`, which neither arm declares
+        pick = flow(branch(rich, as_is, turned, modifies=["loans"], name="pick"), loaded, name="p")
+        assert frame_and_record(pick, engine, {"raw": raw, "income": 9.0}, "loaded") == (want, want)

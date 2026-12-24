@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+from functools import lru_cache
 from typing import Any, Collection, Iterator, Union
 
 from decikit.pipeline._engine.ir.decls import Input, base_annotation
@@ -229,3 +230,27 @@ class Plan:
     drops: tuple[str, ...]
     chains: dict[str, tuple[NodeVersion, ...]]
     emitted_inputs: tuple[str, ...] = ()
+
+
+# Keyed by the plan's identity.
+@lru_cache(maxsize=64)
+def from_polars(plan: Plan) -> frozenset[int]:
+    """The ids of the versions read out of a polars frame, which gives every struct in a column the same keys.
+
+    Input columns, what a frame step writes, an `each`'s item fields and output, and what a branch or loop passes on
+    when every value it can take is one of these. The rest hold what Python steps returned.
+    """
+    found = {v.id for v in plan.versions if v.producer is None}
+    passed: dict[int, tuple[NodeVersion | None, ...]] = {}
+    for r in walk(plan.root):
+        if isinstance(r, Call) and r.node.kind == "frame":
+            found.update(v.id for v in r.writes)
+        elif isinstance(r, ScatterGather):
+            found.update(v.id for v in (r.out, *(v for _, v in r.fields)))
+        elif isinstance(r, Branch):
+            passed.update((m.version.id, (m.prior, *m.arms)) for m in r.merges)
+        elif isinstance(r, Loop):
+            passed.update((c.version.id, (c.initial, c.last)) for c in r.carries)
+    while new := {i for i, taken in passed.items() if i not in found and all(v is None or v.id in found for v in taken)}:
+        found |= new
+    return frozenset(found)
