@@ -71,7 +71,7 @@ def test_editing_inline_rows_rebuilds_the_node_but_never_recompiles(mode):
     ([{**THREE[0], "band": "other"}], "don't fit the declared columns"),
     ([{**THREE[0], "lo": "abc"}], "don't fit the declared columns"),
     ([{**THREE[0], "surplus": 1}], "does not declare"),
-    ([{k: v for k, v in THREE[0].items() if k != "pts"}], "lack the declared column"),
+    ([{k: v for k, v in THREE[0].items() if k != "pts"}], r"row 0 lacks the declared column\(s\) \['pts'\]"),
     ([THREE[0], THREE[2]], "ranges are not contiguous"),
     ([{**THREE[0], "pts": 2.7}], "row 0, column 'pts' holds 2.7, which is not a Int64"),
 ])
@@ -95,6 +95,22 @@ def test_bad_param_rows_name_the_table_row_and_column_and_show_the_expected_shap
     with pytest.raises(ParamsError, match=message) as err:
         InterpretedEngine().bind(table()).run(FRAME, params=rows(data))
     assert SHAPE in str(err.value)
+
+
+@pytest.mark.parametrize("mode", ["interpreted", "stepped", "fused", "polars"])
+@pytest.mark.parametrize("change, message", [
+    ("lo", r"row 1 lacks the declared column\(s\) \['lo'\]"),
+    ("pts", r"row 1 lacks the declared column\(s\) \['pts'\]"),
+    ("keys", r"row 1 lacks the declared column\(s\) \['keys'\]"),
+    ({"pts": True}, "row 1, column 'pts' holds True, which is not a Int64"),
+    ({"keys": [7]}, "row 1, column 'keys' holds 7, which is not a String"),
+])
+def test_one_row_that_does_not_fit_the_columns_is_invalid_params_in_every_mode(mode, change, message):
+    row = {**THREE[1], **change} if isinstance(change, dict) else {k: v for k, v in THREE[1].items() if k != change}
+    exe = Engine.resolve(mode)().bind(table())
+    for data in (FRAME, {"score": 50.0, "channel": "app"}):
+        with pytest.raises(ParamsError, match=f"bands: param 'rows': .*{message}"):
+            exe.run(data, params=rows([THREE[0], row, THREE[2]]))
 
 
 def test_missing_rows_are_invalid_params():

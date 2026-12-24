@@ -35,7 +35,7 @@ class BetweenExpression(BaseModel):
 
     Rows that share their `eq` values (say every row of one grade)
     form one ladder of bands, checked on its own. In a ladder, a row's
-    missing lower bound is the previous row's upper and a missing upper the
+    `None` lower bound is the previous row's upper and a `None` upper the
     next row's lower; the first row may leave its lower edge open (`None`)
     and the last its upper. Unless `allow_gaps`, each row's upper must equal
     the next row's lower in its ladder.

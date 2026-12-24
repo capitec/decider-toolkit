@@ -1,4 +1,8 @@
 """Decision tables: matching, defaults, bounds, strings, lists, nulls, validation and composition."""
+import re
+from datetime import date
+from decimal import Decimal
+
 import polars as pl
 import pytest
 
@@ -7,6 +11,7 @@ from decikit.pipeline._engine import Engine, InterpretedEngine
 from decikit.analytics.tables import DecisionTableConfig
 from decikit.analytics.tables.schema import BoundMode
 from decikit.analytics.trees.schema import RangeEndLogic
+from decikit.types import Currency
 
 BANDS = [{"lo": None, "hi": 30.0, "pts": 1}, {"lo": 30.0, "hi": 70.0, "pts": 2}, {"lo": 70.0, "hi": None, "pts": 3}]
 
@@ -201,6 +206,58 @@ def test_a_row_value_its_int_or_bool_column_would_change_is_refused_when_it_load
     bad = value[-1] if isinstance(value, list) else value
     with pytest.raises(ValueError, match=f"row 0, column '{column}' holds {bad!r}, which is not a"):
         DecisionTableConfig.load(doc)
+
+
+def _cell(dtype, value, default=None) -> DecisionTableConfig:
+    listed = isinstance(dtype, dict) and dtype["type"] == "List"
+    return DecisionTableConfig.load({
+        "type": "decision_table", "name": "dt", "columns": {"k": "String", "v": dtype},
+        "rows": [{"k": "a", "v": None}, {"k": "b", "v": value}],
+        "outputs": ["k" if listed else "v"], "default": [default],
+        "expression": {"type": "eq", "variable": "x", "value_column": "k"}})
+
+
+SEVEN = {"type": "Enum", "categories": ["7"]}
+
+
+@pytest.mark.parametrize("dtype, value", [
+    ("Float64", True), ("Float32", False), ("Float64", date(2026, 1, 1)), ("Int64", True),
+    ("String", 7), ("String", 1.0), ("String", False), ("Categorical", 7), (SEVEN, 7),
+    ({"type": "List", "inner": "Float64"}, [0.5, True]), ({"type": "List", "inner": "Int64"}, [True]),
+    ({"type": "List", "inner": "String"}, [7]),
+])
+def test_a_row_value_that_is_not_of_its_columns_type_is_refused_when_it_loads(dtype, value):
+    bad = value[-1] if isinstance(value, list) else value
+    with pytest.raises(ValueError, match=re.escape(f"row 1, column 'v' holds {bad!r}, which is not a")):
+        _cell(dtype, value)
+
+
+def test_a_list_item_its_column_cannot_hold_is_refused_not_dropped():
+    with pytest.raises(ValueError, match="row 1, column 'v': 'a' is not a Float64"):
+        _cell({"type": "List", "inner": "Float64"}, ["a"])
+
+
+@pytest.mark.parametrize("dtype, default", [("Float64", True), ("Int64", True), ("String", 7), (SEVEN, 7)])
+def test_a_default_that_is_not_of_its_columns_type_is_refused_when_it_loads(dtype, default):
+    with pytest.raises(ValueError, match=f"default for output 'v' is {default!r}, which is not a"):
+        _cell(dtype, None, default)
+
+
+@pytest.mark.parametrize("dtype, value, held", [
+    ("Float64", 7, 7.0), ("Float64", "0.5", 0.5), ("Float64", Decimal("0.5"), 0.5), ("Int64", 7.0, 7),
+    ("Boolean", 1, True), (SEVEN, "7", "7"),
+])
+def test_a_number_in_another_spelling_and_a_null_still_fit_their_column(run, dtype, value, held):
+    assert run(_cell(dtype, value), pl.DataFrame({"x": ["a", "b"]}))["v"].to_list() == [None, held]
+
+
+def test_a_currency_fits_a_float_column():
+    assert _cell("Float64", Currency("0.5")).run(pl.DataFrame({"x": ["b"]}))["v"].to_list() == [0.5]
+
+
+def test_a_band_edge_left_out_of_a_row_is_refused_not_taken_from_its_neighbour():
+    with pytest.raises(ValueError, match=r"row 1 lacks the declared column\(s\) \['lo'\]"):
+        bands([{"lo": 0.0, "hi": 10.0, "pts": 1}, {"hi": 20.0, "pts": 2}])
 
 
 def test_a_table_round_trips_through_json(run):

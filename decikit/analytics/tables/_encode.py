@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import collections
+import datetime
 import typing as t
 from dataclasses import dataclass
 
@@ -194,33 +195,50 @@ def expected(types: t.Mapping[str, t.Any]) -> str:
     return rows_like(types)
 
 
+# What polars casts to a number without being one.
+NOT_NUMBERS = (bool, np.bool_, datetime.date, datetime.time, datetime.timedelta)
+
+
+def fits(value: t.Any, kind: str, dtype: t.Any, what: str) -> None:
+    """Raise `ValueError` if `value` isn't of `kind` (`True` in a Float64 column, 7 in a String one) or would change."""
+    if kind == "str":
+        same = isinstance(value, str)
+    else:  # a number may be written as text: a Float64 column takes "0.5"
+        same = kind == "bool" or not isinstance(value, NOT_NUMBERS)
+    if not same:
+        raise ValueError(f"{what} {value!r}, which is not a {dtype}; a value is never converted, so write it as one")
+    if kind in ("int", "bool"):
+        exact(value, kind, dtype, what)
+
+
 def typed(data: list[dict], types: dict[str, t.Any]) -> list[dict]:
     """`data` cast to the declared column dtypes; `ValueError` naming the row and column that doesn't fit."""
     for r, row in enumerate(data):
         if unknown := sorted(set(row) - set(types)):
             raise ValueError(f"row {r} has column(s) {unknown} the table does not declare; {expected(types)}")
-    given = set().union(*map(set, data)) if data else set(types)
-    if missing := sorted(set(types) - given):
-        raise ValueError(f"rows lack the declared column(s) {missing}; {expected(types)}")
+        if missing := sorted(set(types) - set(row)):
+            raise ValueError(f"row {r} lacks the declared column(s) {missing} (a null is written None); "
+                             f"{expected(types)}")
     try:
         cast = pl.DataFrame(data, schema=types, strict=True).to_dicts()
     except Exception as e:  # polars raises several unrelated types for a value that doesn't fit
         raise ValueError(f"rows don't fit the declared columns: {_misfit(data, types) or e}; "
                          f"{expected(types)}") from None
-    # An Enum column turns a value outside its categories into a null rather than failing; an int or Boolean one
-    # turns 2.7 into 2 and 2 into True.
+    # polars still turns an Enum value outside its categories, or a list item that doesn't fit, into a null, True
+    # into 1.0, 7 into "7", 2.7 into 2 and 2 into True.
     kinds = {c: kind(d, c) for c, d in types.items()}
     for r, (raw, row) in enumerate(zip(data, cast)):
         for column, value in row.items():
-            if value is None and raw.get(column) is not None:
-                raise ValueError(f"rows don't fit the declared columns: row {r}, column {column!r}: "
-                                 f"{raw[column]!r} is not a {types[column]}; {expected(types)}")
-            if value is not None and kinds[column] in ("int", "bool"):
-                exact(raw[column], kinds[column], types[column], f"row {r}, column {column!r} holds")
-            elif value is not None and kinds[column] == "list[int]":
-                for v in raw[column]:
-                    if v is not None:
-                        exact(v, "int", types[column].inner, f"row {r}, column {column!r} holds")
+            dtype, k, cells = types[column], kinds[column], [(raw[column], value)]
+            if value is not None and k.startswith("list"):
+                dtype, k, cells = dtype.inner, k[5:-1], zip(raw[column], value)
+            for given, held in cells:
+                if given is None or type(given) is type(held):  # nothing was converted
+                    continue
+                fits(given, k, dtype, f"row {r}, column {column!r} holds")
+                if held is None:
+                    raise ValueError(f"rows don't fit the declared columns: row {r}, column {column!r}: "
+                                     f"{given!r} is not a {dtype}; {expected(types)}")
     return cast
 
 

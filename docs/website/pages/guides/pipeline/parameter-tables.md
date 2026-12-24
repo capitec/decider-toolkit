@@ -85,7 +85,7 @@ Steps that share a key must declare the same columns, so declare them once.
 ## Common mistakes
 
 !!! warning "Bad rows fail before anything runs"
-    Rows are checked when the params document arrives. A missing table, a wrong type or an extra column is a `ParamsError` naming the step, param, row and column. `pricing.parameters().validate(document)` returns the errors without running.
+    Rows are checked when the params document arrives. A missing table, a missing or extra column, or a wrong type is a `ParamsError` naming the step, param, row and column. `pricing.parameters().validate(document)` returns the errors without running.
 
 !!! warning "Pass a new document, don't edit one in place"
     The executable remembers the last document object it was given, so a mutated dict can return answers from the old rows.
