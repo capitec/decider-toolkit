@@ -127,3 +127,13 @@ def test_a_decimal_or_int_column_gives_the_fee_of_its_numbers(dtype):
     assert tiered_fee(column, **terms).to_list() == pytest.approx(expected)
     lazy = pl.LazyFrame({"amount": column}).select(tiered_fee(pl.col("amount"), **terms))
     assert lazy.collect().to_series().to_list() == pytest.approx(expected)
+
+
+@pytest.mark.parametrize(("dtype", "values", "fee"), [
+    (pl.UInt32, [120, 100, 1, 1, 60], 60.0),
+    (pl.Int8, [120, 100, 1, 2], 140.0),
+    (pl.Int32, [2_000_000, 1000, 0, 2000], 3_998_000_000.0),
+])
+def test_the_excess_and_cap_of_whole_number_columns_do_not_wrap(dtype, values, fee):
+    assert tiered_fee(*(pl.Series([v], dtype=dtype) for v in values)).to_list() == [fee]
+    assert tiered_fee(*map(float, values)) == fee

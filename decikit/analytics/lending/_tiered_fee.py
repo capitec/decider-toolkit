@@ -89,7 +89,8 @@ def _tiered_fee_expr(
 ) -> Expr:
     bracket, first_rate, excess_rate, cap = map(as_expr, (bracket, first_rate, excess_rate, cap))
     # Elementwise only: min_ and max_horizontal would fold an `amount` of several columns into one.
-    excess = (amount - bracket).clip(lower_bound=0)
+    # `* 1.0` makes the fee a float: as a whole-number type, the sum and `cap - fee` below could wrap.
+    excess = (amount - bracket).clip(lower_bound=0) * 1.0
     fee = excess * excess_rate + pl.when(amount < bracket).then(amount).otherwise(bracket) * first_rate
     # Any missing input so far leaves the fee null or NaN; a missing cap is no cap. The two are compared by their
     # difference, because `fee <= cap` puts NaN above every number and would cap a missing fee.
