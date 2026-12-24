@@ -3,6 +3,7 @@ from typing import Literal
 import polars as pl
 
 from decikit._utils.function_dispatch import decikit_function
+from decikit.analytics._dates import local_date
 from decikit.analytics._pandas import series_from_pandas
 from decikit.types.data_frame import Expr, PandasSeries, PolarsSeries
 
@@ -77,7 +78,7 @@ def cohort(
     └─────────┴────────────┴────────────┘
     """
     start = open_date if open_date is not None else observation_date.min().over(account)
-    return start.cast(pl.Date).dt.truncate(_TRUNCATE[period]).alias("cohort")
+    return local_date(start).dt.truncate(_TRUNCATE[period]).alias("cohort")
 
 
 @cohort.register

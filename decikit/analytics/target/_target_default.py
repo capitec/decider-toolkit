@@ -4,6 +4,7 @@ from typing import Literal
 import polars as pl
 
 from decikit._utils.function_dispatch import decikit_function
+from decikit.analytics._dates import local_date
 from decikit.analytics._pandas import series_from_pandas
 from decikit.types.data_frame import Expr, PandasSeries, PolarsSeries
 
@@ -112,7 +113,7 @@ def target_default(
     monthly = unit == "mo"
 
     if monthly:
-        index = observation_date.cast(pl.Date).dt.month_start()
+        index = local_date(observation_date).dt.month_start()
         # Only the last record of a month speaks for the month.
         value = pl.when(observation_date == observation_date.max().over(account, index)).then(default_flag)
         current = value.max().over(account, index)
