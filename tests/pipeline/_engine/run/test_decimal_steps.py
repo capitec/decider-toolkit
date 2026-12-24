@@ -75,6 +75,66 @@ def test_a_record_run_accepts_every_way_to_write_an_amount(mode, value, before):
     assert out["principal"] is value
 
 
+def tagged(t: int) -> bool:
+    return t == 1
+
+
+def over_cap(limit: Currency) -> bool:
+    return limit > Currency(5000)
+
+
+@step(output="limit")
+def halved(limit: Currency) -> Currency:
+    return limit / 2
+
+
+def rate_of(limit: Currency) -> Currency:
+    return limit * 0.01
+
+
+def halve_column(df):
+    return df.with_columns(pl.col("limit") / 2)
+
+
+TAG = frame_step(tag, reads=[], writes={"t": pl.Int32})
+
+
+@pytest.mark.parametrize("mode", (*MODES, "polars"))
+@pytest.mark.parametrize("pipeline", [
+    flow(TAG, halved, rate_of),
+    flow(TAG, branch(tagged, halved, modifies=["limit"], name="capped"), rate_of),
+    flow(TAG, loop(over_cap, halved, carries=["limit"], max_iterations=5, name="lp"), rate_of),
+    flow(frame_step(halve_column, reads={"limit": Currency}, writes={"limit": Currency}), rate_of),
+    flow(rate_of, frame_step(halve_column)),
+], ids=["step", "branch", "loop", "frame step", "frame step declaring nothing"])
+def test_a_record_run_returns_the_amount_a_step_wrote_over_an_input(mode, pipeline):
+    exe = pipeline.compile(mode)
+    record = exe.run({"limit": "9000.00"})
+    frame = exe.run(pl.DataFrame({"limit": [D("9000.00")]})).row(0, named=True)
+    assert D(str(record["limit"])) == frame["limit"] == D("4500")
+    assert D(str(record["rate_of"])) == frame["rate_of"]
+
+
+@pytest.mark.parametrize("mode", (*MODES, "polars"))
+@pytest.mark.parametrize("sent, change, want", [
+    ("9000.00", lambda c: c, "9000.00"),
+    (None, lambda c: c, None),
+    ("9000.00", lambda c: pl.lit(None, pl.Decimal(38, 4)), None),
+    (None, lambda c: c.fill_null(D("7")), D("7")),
+    ("9000.00", lambda c: c.cast(pl.Float64), 9000.0),
+], ids=["unchanged", "unchanged null", "emptied", "filled", "retyped"])
+def test_a_record_amount_keeps_its_spelling_only_if_a_frame_step_left_it_alone(mode, sent, change, want):
+    def seen(limit: Currency | None) -> bool:
+        return limit is not None
+
+    @frame_step
+    def rewrite(df):
+        return df.with_columns(limit=change(pl.col("limit")))
+
+    got = flow(seen, rewrite).compile(mode).run({"limit": sent})["limit"]
+    assert got == want and type(got) is type(want)
+
+
 def test_a_record_run_rounds_an_input_to_the_declared_scale_half_even():
     exe = FusedEngine().bind(flow(passthrough))
     assert exe.run({"x": "2.675"})["passthrough"] == Decimal("2.68")
