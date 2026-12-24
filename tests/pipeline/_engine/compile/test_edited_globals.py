@@ -1,4 +1,5 @@
 """Compiled code keeps the values its content key was computed from, whichever signature is compiled later."""
+import functools
 import importlib
 import sys
 import types
@@ -8,8 +9,9 @@ from typing import TypedDict
 import numpy as np
 import polars as pl
 import pytest
+from numba import njit
 
-from decikit.pipeline.steps import flow
+from decikit.pipeline.steps import flow, helper
 from decikit.pipeline._engine.compile import fingerprint, jit
 from decikit.pipeline._engine.compile.fingerprint import snapshot
 from decikit.types import Columnar
@@ -58,6 +60,7 @@ READERS = {
     "array in a namedtuple": (lambda x: x * CAPS.limits[0], lambda v: CAPS.limits.__setitem__(0, v)),
     "array record": (lambda x: x * RECORD["cap"], lambda v: RECORD.__setitem__("cap", v)),
     "module attribute": (lambda x: x * config.CAP, lambda v: setattr(config, "CAP", v)),
+    "module attribute by string": (lambda x: x * getattr(config, "CAP"), lambda v: setattr(config, "CAP", v)),
     "submodule attribute": (lambda x: x * config.regional.CAP, lambda v: setattr(config.regional, "CAP", v)),
     "closure variable": (_captured, _edit_captured),
 }
@@ -137,6 +140,70 @@ def test_a_step_run_in_python_reads_its_own_globals(engine):
     exe = flow(second["size"], name="p").compile(engine)
     first["CAP"] = 20.0
     assert exe.run({"x": 15.0})["size"] == "over"
+
+
+def cap_by_string(x: float) -> float:
+    return x * getattr(config, "CAP")
+
+
+def cap_or_default(x: float) -> float:
+    return x * getattr(config, "CAP", 1.0)
+
+
+def cap_if_any(x: float) -> float:
+    return x * config.CAP if hasattr(config, "CAP") else x
+
+
+def circumference(x: float) -> float:
+    return x * getattr(np, "pi")
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_a_module_attribute_may_be_read_by_a_string(engine, monkeypatch):
+    def run():
+        steps = flow(cap_by_string, cap_or_default, cap_if_any, circumference, name="p")
+        return list(steps.compile(engine).run({"x": 2.0}).values())[1:]
+
+    assert run() == [20.0, 20.0, 20.0, 2.0 * np.pi]
+    monkeypatch.setattr(config, "CAP", 30.0)
+    assert run() == [60.0, 60.0, 60.0, 2.0 * np.pi]
+
+
+@helper(signatures=[((float,), float)])
+def same(x: float) -> float:
+    return x
+
+
+def swapped(f):
+    compiled = njit(f)
+
+    @functools.wraps(f)
+    def inner(b, a):
+        return compiled(a, b)
+
+    return inner
+
+
+def swapped_beside_a_helper(f):
+    compiled = njit(f)
+
+    @functools.wraps(f)
+    def inner(b, a):
+        return compiled(same(a), b)
+
+    return inner
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+@pytest.mark.parametrize("wrap", [swapped, swapped_beside_a_helper])
+def test_a_wrapper_gets_its_inputs_by_name(engine, wrap):
+    @wrap
+    def less(a: float, b: float) -> float:
+        return a - b
+
+    exe = flow(less, name="p").compile(engine)
+    assert exe.run({"a": 5.0, "b": 1.0})["less"] == 4.0
+    assert exe.run(pl.DataFrame({"a": [5.0], "b": [1.0]}))["less"].to_list() == [4.0]
 
 
 def test_the_disk_cache_files_code_under_the_values_it_was_compiled_with(tmp_path, monkeypatch):

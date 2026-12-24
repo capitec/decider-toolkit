@@ -42,7 +42,8 @@ however many threads ask (see [concurrency](concurrency.md)).
 - the value of every closure cell;
 - every global the function reads: a function by its own content (recursively), a module by name
   plus the functions, submodules and data the code reaches through it (so editing `rates.rate`
-  changes a caller of `rates.rate(x)`, and editing `rates.LIMIT` changes a caller of `rates.LIMIT`),
+  changes a caller of `rates.rate(x)`, and editing `rates.LIMIT` changes a caller of `rates.LIMIT` or
+  `getattr(rates, "LIMIT")`),
   a literal by value, a numpy array or polars frame by its data, a class by `module:qualname` plus
   its own methods (by bytecode) and constants (an enum also by its members), an enum member by class,
   name and value, a date, Decimal, regex or `lru_cache` wrapper (by the function it wraps) by value, a tuple,
@@ -100,9 +101,10 @@ lives as long as the process, so `jit` compiles `snapshot(fn)`: a copy of the fu
 `fingerprint` read, its arrays and modules copied too. Setting `CAP = 20.0` and then putting it back never leaves code
 compiled with 20 under the key of 10, and an executable keeps the values its step was first compiled with.
 
-A step that runs in Python runs its own function, which reads its globals live, as the interpreted runner does. A function
-you decorated with `@njit` yourself is not copied: it follows numba's rule, one value per signature from
-when that signature was first compiled.
+A step that runs in Python reads its globals live, as the interpreted runner does, unless it calls a `@helper`. It then
+runs on a copy of its globals taken when the pipeline was compiled, where the name of the helper holds the compiled
+one. A function you decorated with `@njit` yourself is not copied: it follows numba's rule, one value per
+signature from when that signature was first compiled.
 
 ### Why origins stay out of keys
 

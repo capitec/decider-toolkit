@@ -57,7 +57,7 @@ def fingerprint(fn: Callable, *, strict: bool = False) -> str:
     `lru_cache` wrapper by the function it wraps; one of the standard library or
     an installed package by its name, version, code and closure, not what it
     reaches), modules by name plus the
-    functions, submodules and data (`mod.LIMIT`) the function reaches through
+    functions, submodules and data (`mod.LIMIT` or `getattr(mod, "LIMIT")`) the function reaches through
     them, classes by `module:qualname` and their own methods and constants (an
     enum class also by its members), enum members by class, name and value, numbers,
     strings, dates, Decimals, regexes and tuples, lists, dicts and sets of those
@@ -114,8 +114,8 @@ def snapshot(fn: Callable) -> Callable:
     """A copy of `fn` that keeps the values `fingerprint` reads now, whatever is edited later.
 
     numba reads globals, closure variables and module attributes again for each signature it compiles, and a
-    large array each time the code runs. The copy holds its own: its arrays, closure cells and the modules it
-    reaches are copied, down to the names it reads.
+    large array each time the code runs. The copy holds its own: its closure cells, the modules it reaches and
+    the arrays it reads are copied.
 
     Examples
     --------
@@ -139,8 +139,21 @@ def snapshot(fn: Callable) -> Callable:
 
     read = {n: _snapshot(fn.__globals__[n], names, done) for n in names if n in fn.__globals__}
     cells = fn.__closure__ and tuple(map(cell, fn.__closure__))
-    kept = types.FunctionType(fn.__code__, read, fn.__name__, fn.__defaults__, cells)
+    return rebuilt(fn, read, cells)
+
+
+def rebuilt(fn: Callable, globals_: dict[str, Any], cells: tuple[types.CellType, ...] | None) -> Callable:
+    """`fn` over other globals and closure cells, the same function otherwise.
+
+    Examples
+    --------
+    ```python
+    rebuilt(capped, {"CAP": 20.0}, capped.__closure__)
+    ```
+    """
+    kept = types.FunctionType(fn.__code__, globals_, fn.__name__, fn.__defaults__, cells)
     kept.__kwdefaults__, kept.__module__, kept.__qualname__ = fn.__kwdefaults__, fn.__module__, fn.__qualname__
+    kept.__dict__.update(fn.__dict__)  # numba binds arguments by `inspect.signature`, which follows `__wrapped__`
     return kept
 
 
@@ -159,8 +172,8 @@ def _snapshot(value: Any, names: set[str], done: dict[int, Any]) -> Any:
             kept = tuple(items) if type(value) is tuple else value._make(items)
     elif type(value) is types.ModuleType:  # a subclass may compute its attributes
         kept = done[id(value)] = types.ModuleType(value.__name__)
-        vars(kept).update((n, _snapshot(x, names, done)) for n, x in list(vars(value).items())
-                          if n in names or n.startswith("__"))
+        # Every attribute, as a name can be worked out: `getattr(mod, NAME)`. Only those `names` has are copied too.
+        vars(kept).update({n: _snapshot(x, names, done) if n in names else x for n, x in list(vars(value).items())})
     done[id(value)] = kept
     return kept
 
@@ -375,9 +388,12 @@ def _frame(w: _Walk, df: pl.DataFrame) -> None:
 
 def _names(code: types.CodeType) -> set[str]:
     names = set(code.co_names)
+    by_string = not names.isdisjoint(("getattr", "hasattr"))  # `getattr(mod, "LIMIT")` reads what `mod.LIMIT` does
     for const in code.co_consts:
         if isinstance(const, types.CodeType):
             names |= _names(const)
+        elif by_string and isinstance(const, str):
+            names.add(const)
     return names
 
 

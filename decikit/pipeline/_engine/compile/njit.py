@@ -20,7 +20,7 @@ from decikit.types._numba import StepCompiler
 from decikit.pipeline._engine.concurrency import Cache, once
 from decikit.pipeline._engine.compile.declared import tuple_mismatch
 from decikit.pipeline._engine.compile.disk_cache import attach_cache
-from decikit.pipeline._engine.compile.fingerprint import fingerprint, snapshot
+from decikit.pipeline._engine.compile.fingerprint import fingerprint, rebuilt, snapshot
 from decikit.pipeline._engine.compile.rows import rows_probe
 from decikit.types.text._numba import SPAN
 from decikit.pipeline._engine.compile.structs import bad_field, struct_dtype
@@ -351,7 +351,7 @@ def _prepare_function(fn: Callable, stack: tuple[int, ...] = ()) -> tuple[Callab
     names = tuple(sorted(undeclared))
     if not changed:
         return fn, None, names
-    return py_types.FunctionType(fn.__code__, globals_, fn.__name__, fn.__defaults__, fn.__closure__), None, names
+    return rebuilt(fn, globals_, fn.__closure__), None, names
 
 
 def _global_refs(code: py_types.CodeType) -> set[tuple[str, str | None]]:
