@@ -176,6 +176,20 @@ def test_optimal_binning_puts_every_level_in_one_neutral_bin_when_no_outcome_is_
     assert [(b.label, b.woe) for b in bins.bins] == [("a, b", 0.0), ("missing", 0.0)]
 
 
+@pytest.mark.parametrize("dtype", [pl.Int32, pl.UInt32, pl.Int64, pl.Float32])
+def test_optimal_binning_groups_levels_alike_when_a_weight_total_passes_the_weight_dtype(dtype):
+    pytest.importorskip("ortools")
+    # "best" weighs 5e9 in total, over the UInt32 limit, and "worst" 3e9, over the Int32 one.
+    grade = pl.Series("grade", ["best"] * 100 + ["mid"] * 20 + ["worst"] * 60)
+    bad = pl.Series("bad", [int(i % 10 < tenths) for tenths, n in ((2, 100), (4, 20), (6, 60)) for i in range(n)])
+    weight = pl.Series([50_000_000] * 180)
+
+    bins = fit_bins(grade, bad, OptimalBinning(gamma=0), weight=weight.cast(dtype))
+
+    assert bins.labels == ("best", "mid", "worst", "missing")
+    assert bins == fit_bins(grade, bad, OptimalBinning(gamma=0), weight=weight.cast(pl.Float64))
+
+
 def test_optimal_binning_respects_its_constraints():
     pytest.importorskip("ortools")
     import numpy as np

@@ -112,7 +112,8 @@ class OptimalBinning:
     def _groups(self, levels: pl.Series, target: pl.Series | None, weight: pl.Series | None) -> list[list]:
         if target is None:
             raise ValueError("OptimalBinning fits bins against the target; pass target=")
-        w = pl.Series("w", np.ones(len(levels))) if weight is None else weight.alias("w")
+        # Float64, because a sum in an integer weight's own dtype can wrap.
+        w = pl.Series("w", np.ones(len(levels))) if weight is None else weight.cast(pl.Float64).alias("w")
         labelled = (pl.col("target") == 0) | (pl.col("target") == 1)
         # A level with no known outcome has no bad rate to order it by, so it goes in no group.
         data = (pl.DataFrame({"level": levels, "target": target.cast(pl.Float64), "w": w})
