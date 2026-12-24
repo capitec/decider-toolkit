@@ -10,7 +10,8 @@ The code lives in `decikit/pipeline/_engine/wiring/`:
 
 | File | Holds |
 |---|---|
-| `resolve.py` | `resolve`, the `_Resolver` walk and its `_Scope`, every wiring error |
+| `resolve.py` | `resolve`, the `_Resolver` walk and its `_Scope`, every wiring error but those of a `drop` |
+| `drops.py` | `Drops`: which output columns each `drop` removes, and its errors |
 | `plan.py` | `NodeVersion`, `Call`, `Sequence`, `Branch` and `Merge`, `Loop` and `Carry`, `ScatterGather`, `Plan` |
 
 ## The rule
@@ -356,6 +357,27 @@ WiringError: credit: drop('disposable_income'): 'disposable_income' is an
 
 A drop of a name the plan has never seen is kept, because it may be a frame column no step reads, unless it is a
 close match for a known name.
+
+A drop is about the flow it is declared on, so it removes one version, the one the name has when that flow ends
+(`wiring/drops.py`). A version written after that stays in the output, and an `emit` of the name on an outer flow
+brings the dropped version back; on one flow, its drop beats its emit. An input column is one version however many
+steps read it. A version emitted inside the flow goes too.
+
+An `emit` on an earlier flow keeps its own version where the later one is hidden from the output: written in a branch
+arm or loop body that does not pass the name on. In a plain sequence the later write has replaced the emitted version,
+as a bare `emit` gives the name's final value, so dropping it leaves nothing of that name in the output.
+`emit("name@path")` keeps the earlier version either way, but the polars engine, which outputs plain names only,
+refuses it.
+
+```python
+bureau = flow(bureau_score, grade, name="bureau").drop("score")   # its own score is internal
+flow(bureau, final_score, name="app")                            # outputs final_score's score
+```
+
+A branch or loop passes a drop on with the value: the column it hands on is dropped if a flow inside dropped the
+version an arm, or the last iteration, ends with. Only gathered fields leave an `each` item, so a flow in it may
+drop just a version the item writes and does not gather (one local to an arm, or rewritten later). A drop there of a
+field, of an item key no step reads or of a name from outside the item is the "internal value" error.
 
 ## interface
 

@@ -1,13 +1,13 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from typing import Any, Callable, Mapping
 
 import polars as pl
 
 from decikit.pipeline._engine.ir.context import to_ir
-from decikit.pipeline._engine.ir.nodes import CallNode, IRNode, SequenceNode, iter_nodes
+from decikit.pipeline._engine.ir.nodes import BranchNode, CallNode, IRNode, LoopNode, SequenceNode, iter_nodes
 from decikit.pipeline._engine.run.engine import Executable
 from decikit.pipeline._engine.run.gathered import fitted, gathered_dtype, named
 from decikit.pipeline._engine.run.state import annotated_dtype
@@ -64,6 +64,7 @@ class PolarsExecutable:
             writes = frozenset().union(*(n.interface()[1] for n in nodes))
             emits = writes if needed is None else writes & needed
             paths = tuple(n.origin.path for n in nodes)
+            nodes = tuple(_undropped(n) for n in nodes)
             try:
                 exe = bind(SequenceNode(ir.origin, nodes, emits=tuple(sorted(emits)), inputs=declared))
             except WiringError as e:
@@ -80,7 +81,8 @@ class PolarsExecutable:
                                      for node in nodes for n in iter_nodes(node)):
                 needed = None
             else:
-                needed |= reads
+                # What this segment writes without reading replaces an earlier segment's value.
+                needed = needed - writes | reads
         self._segments = tuple(reversed(segments))
         self.segments = tuple((s.paths, s.streamable) for s in self._segments)
 
@@ -162,6 +164,19 @@ def _groups(ir: IRNode) -> list[tuple[tuple[IRNode, ...], bool]]:
             groups.append(((kid,), streamable))
             outside, written = set(reads), set(writes)
     return groups
+
+
+def _undropped(node: IRNode) -> IRNode:
+    # A drop is about the pipeline's output, which the final select settles: a later segment may still read the
+    # name. A qualified one stays, as it is only ever an output.
+    if isinstance(node, SequenceNode):
+        return replace(node, children_=tuple(map(_undropped, node.children_)),
+                       drops=tuple(d for d in node.drops if "@" in d))
+    if isinstance(node, BranchNode):
+        return replace(node, arms=tuple(map(_undropped, node.arms)))
+    if isinstance(node, LoopNode):
+        return replace(node, body=_undropped(node.body))
+    return node
 
 
 def _output_schema(seg: _Segment, schema: pl.Schema, doc: Mapping | None) -> tuple[pl.Schema, dict[str, Any]]:

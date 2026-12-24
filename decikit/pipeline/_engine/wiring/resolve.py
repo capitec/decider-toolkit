@@ -13,6 +13,7 @@ from decikit.types.nested import struct_item
 from decikit.pipeline._engine.types import columnar_item, decimal_info, decimal_scale, item_schema
 from decikit.pipeline._engine.ir.nodes import (BranchNode, CallNode, IRNode, LoopNode, ScatterGatherNode, SequenceNode,
                                      iter_nodes)
+from decikit.pipeline._engine.wiring.drops import Drops
 from decikit.pipeline._engine.wiring.plan import (Branch, Call, Carry, Loop, Merge, Plan, Resolved, ScatterGather, Sequence,
                                         NodeVersion, as_read, typed_inputs)
 from decikit.exceptions import WiringError
@@ -85,7 +86,7 @@ class _Resolver:
         self.read: set[int] = set()
         self.passthrough: set[int] = set()
         self.emitted: dict[str, NodeVersion] = {}
-        self.drops: list[tuple[str, str]] = []
+        self.drops = Drops(self.passthrough)
         # Finished branch/loop path -> the names it passes on, for errors about the ones it hides.
         self.closed: dict[str, str] = {}
         # Input column -> (first typed reader, its type), so every reader agrees on the column's type.
@@ -105,7 +106,7 @@ class _Resolver:
             children = tuple(self.walk(c, scope) for c in node.children_)
             for spec in node.emits:
                 self.emit(node.origin.path, spec, scope)
-            self.drops += [(node.origin.path, d) for d in node.drops]
+            self.drops.flow_ended(node, scope.names, self.emitted)
             return Sequence(node, children)
         if isinstance(node, BranchNode):
             return self.branch(node, scope)
@@ -279,6 +280,7 @@ class _Resolver:
             scope.absorb(s)
         self.closed[path] = f"branch {path}, which passes on only modifies={list(node.modifies)}"
         for m in merges:
+            self.drops.pass_on(m.version.name, m.version, m.arms)
             scope.names[m.version.name] = m.version
         for key in dict.fromkeys(k for e in emits for k in e):
             sources = tuple(e.get(key) for e in emits)
@@ -290,6 +292,7 @@ class _Resolver:
                 null = self.new(name, path, kind, chain=False) if None in sources else None
                 versions.append(self.new(name, path, kind, chain=False))
                 merges.append(Merge(versions[-1], null, sources))
+                self.drops.pass_on(key, versions[-1], sources)
             outer[key] = versions[-1]
         return Branch(node, condition, tuple(arms), tuple(merges))
 
@@ -316,6 +319,7 @@ class _Resolver:
             # What the loop hands on comes after its body's versions, as a branch's merge follows its arms'.
             self.chains[c].remove(v)
             self.chains[c].append(v)
+            self.drops.pass_on(c, v, (last,))
         scope.absorb(inner)
         self.closed[path] = f"loop {path}, which passes on only carries={list(node.carries)}"
         # Reads inside the loop don't consume the value the loop hands on.
@@ -356,6 +360,7 @@ class _Resolver:
         body, self.emitted = self.walk(node.each, inner), outer
         new_fields = tuple(v for v in inner.names.values()
                            if v.producer is not None and v.producer.startswith(path + "/"))
+        self.drops.item_ended(path, new_fields)
         out = self.write(node.output, list[dict], path, scope)
         self.closed[path] = f"each {path}, which passes on only its gathered output"
         accumulate = self.call(node.accumulate, scope) if node.accumulate is not None else None
@@ -416,20 +421,7 @@ class _Resolver:
             # A bare emit gives way to a later write of the name, not to an earlier one a branch or loop hid it from.
             final = None if "@" in n else scope.names.get(n)
             outputs[n] = final if final is not None and final.id > v.id else v
-        for where, name in self.drops:
-            if name in outputs:
-                continue
-            if name in self.chains:
-                raise WiringError(
-                    f"{where or '<root>'}: drop({name!r}): {name!r} is an internal value, not an input "
-                    "column, a final value or an emitted one, so there is nothing in the output to drop."
-                )
-            near = suggest(name, [*outputs, *self.chains], TYPO_CUTOFF) if scope.barrier is None else None
-            if near is not None:
-                raise WiringError(f"{where or '<root>'}: drop({name!r}): no such value. Did you mean {near!r}?")
-        drops = tuple(dict.fromkeys(name for _, name in self.drops))
-        for name in drops:
-            outputs.pop(name, None)
+        drops = self.drops.apply(outputs, self.chains, self.read, scope.barrier is not None)
         return Plan(
             root, tuple(self.calls), tuple(self.versions), tuple(self.inputs.values()), outputs, drops,
             {name: tuple(chain) for name, chain in self.chains.items()},

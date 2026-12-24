@@ -52,6 +52,12 @@ class SequentialStep(DataclassStep):
     def drop(self, *names: str) -> SequentialStep:
         """A copy that leaves these columns out of its output.
 
+        What goes is the value the name has when this flow ends. If the flow
+        is named and part of another, a later step there that writes the name
+        again still outputs its value, and an `emit` on the outer flow brings
+        the dropped one back. Inside an `each` item, dropping one of its fields
+        or a column from outside it is an error.
+
         Examples
         --------
         ```python
