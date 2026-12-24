@@ -64,7 +64,7 @@ class PolarsExecutable:
             writes = frozenset().union(*(n.interface()[1] for n in nodes))
             emits = writes if needed is None else writes & needed
             paths = tuple(n.origin.path for n in nodes)
-            nodes = tuple(_keeping(n, needed) for n in nodes)
+            nodes = tuple(_undropped(n) for n in nodes)
             try:
                 exe = bind(SequenceNode(ir.origin, nodes, emits=tuple(sorted(emits)), inputs=declared))
             except WiringError as e:
@@ -166,16 +166,16 @@ def _groups(ir: IRNode) -> list[tuple[tuple[IRNode, ...], bool]]:
     return groups
 
 
-def _keeping(node: IRNode, needed: set[str] | None) -> IRNode:
+def _undropped(node: IRNode) -> IRNode:
     # A drop is about the pipeline's output, which the final select settles: a later segment may still read the
-    # name. `needed` of `None` is every plain name; a qualified one is only ever an output.
+    # name. A qualified one stays, as it is only ever an output.
     if isinstance(node, SequenceNode):
-        drops = tuple(d for d in node.drops if "@" in d or needed is not None and d not in needed)
-        return replace(node, children_=tuple(_keeping(c, needed) for c in node.children_), drops=drops)
+        return replace(node, children_=tuple(map(_undropped, node.children_)),
+                       drops=tuple(d for d in node.drops if "@" in d))
     if isinstance(node, BranchNode):
-        return replace(node, arms=tuple(_keeping(a, needed) for a in node.arms))
+        return replace(node, arms=tuple(map(_undropped, node.arms)))
     if isinstance(node, LoopNode):
-        return replace(node, body=_keeping(node.body, needed))
+        return replace(node, body=_undropped(node.body))
     return node
 
 

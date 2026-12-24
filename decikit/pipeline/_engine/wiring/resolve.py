@@ -360,7 +360,7 @@ class _Resolver:
         body, self.emitted = self.walk(node.each, inner), outer
         new_fields = tuple(v for v in inner.names.values()
                            if v.producer is not None and v.producer.startswith(path + "/"))
-        self.drops.item_ended(path, {v.name for v in (*dict(fields).values(), *new_fields)})
+        self.drops.item_ended(path, new_fields)
         out = self.write(node.output, list[dict], path, scope)
         self.closed[path] = f"each {path}, which passes on only its gathered output"
         accumulate = self.call(node.accumulate, scope) if node.accumulate is not None else None

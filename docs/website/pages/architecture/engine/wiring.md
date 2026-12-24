@@ -361,7 +361,8 @@ close match for a known name.
 A drop is about the flow it is declared on, so it removes one version, the one the name has when that flow ends
 (`wiring/drops.py`). A version written after that stays in the output, and an `emit` of the name on an outer flow
 brings the dropped version back; on one flow, its drop beats its emit. An input column is one version however many
-steps read it.
+steps read it. A version emitted inside the flow goes too, but one an earlier flow emitted stays when the drop is of
+a later version, as that of a flow in a loop body using the name for itself.
 
 ```python
 bureau = flow(bureau_score, grade, name="bureau").drop("score")   # its own score is internal
@@ -369,8 +370,9 @@ flow(bureau, final_score, name="app")                            # outputs final
 ```
 
 A branch or loop passes a drop on with the value: the column it hands on is dropped if a flow inside dropped the
-version an arm, or the last iteration, ends with. Inside an `each` item a drop of one of the item's names is the
-"internal value" error, since every one is gathered as a field.
+version an arm, or the last iteration, ends with. Only gathered fields leave an `each` item, so a flow in it may
+drop just a version the item writes and does not gather (one local to an arm, or rewritten later). A drop there of a
+field, of an item key no step reads or of a name from outside the item is the "internal value" error.
 
 ## interface
 
