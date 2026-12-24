@@ -88,16 +88,14 @@ def _tiered_fee_expr(
     cap: Expr | float = math.inf,
 ) -> Expr:
     bracket, first_rate, excess_rate, cap = map(as_expr, (bracket, first_rate, excess_rate, cap))
-    fee = pl.min_horizontal(
-        pl.max_horizontal(amount - bracket, pl.lit(0.0)) * excess_rate
-        + pl.min_horizontal(amount, bracket) * first_rate,
-        cap,
-    )
-    # min_ and max_horizontal skip null and NaN, so a missing input is checked for explicitly; a missing cap is no cap.
-    # Only a float can be NaN, and polars has no is_nan for a Decimal.
-    present = pl.all_horizontal(e.is_not_null() & e.cast(pl.Float64).is_not_nan()
-                                for e in (amount, bracket, first_rate, excess_rate))
-    return pl.when(present).then(fee).otherwise(math.nan).name.keep()
+    # Elementwise only: min_ and max_horizontal would fold an `amount` of several columns into one.
+    # `* 1.0` makes the fee a float: as a whole-number type, the sum and `cap - fee` below could wrap.
+    excess = (amount - bracket).clip(lower_bound=0) * 1.0
+    fee = excess * excess_rate + pl.when(amount < bracket).then(amount).otherwise(bracket) * first_rate
+    # Any missing input so far leaves the fee null or NaN; a missing cap is no cap. The two are compared by their
+    # difference, because `fee <= cap` puts NaN above every number and would cap a missing fee.
+    capped = pl.when((cap - fee >= 0).fill_null(True)).then(fee).otherwise(cap)
+    return capped.fill_null(math.nan).name.keep()
 
 
 @tiered_fee.register

@@ -75,6 +75,16 @@ test.add_test(
 )
 
 
+def test_an_expression_of_several_columns_gives_one_score_per_column():
+    import polars as pl
+
+    frame = pl.DataFrame({"a": [0.01, 0.05, None], "b": [0.5, None, 1.0]})
+
+    scores = frame.select(credit_score(pl.col("a", "b")))
+
+    assert scores.to_dict(as_series=False) == {"a": [714, 667, None], "b": [582, None, credit_score(1.0)]}
+
+
 def test_nan_is_missing_in_every_form():
     import math
 
