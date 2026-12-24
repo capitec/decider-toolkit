@@ -140,6 +140,11 @@ def test_an_all_null_null_dtype_column_masks_like_any_other():
     assert ex.columns["z"].validity.tolist() == [False, False]
 
 
+def test_a_column_that_is_not_an_input_may_hold_what_arrow_import_refuses():
+    frame = pl.DataFrame({"z": [None], "items": [[{"price": 1.0, "promo": None}]], "k": [7]})
+    assert extract_frame(frame, [Input("k", int)]).columns["k"].values.tolist() == [7]
+
+
 # --- frame shapes: fresh, sliced, multi-chunk, null at the ends --------------
 
 def _shape_inputs():
@@ -193,14 +198,13 @@ def test_fresh_sliced_and_multi_chunk_frames_extract_identically():
     assert multi.n_chunks() == 3
     got = _canonical(extract_frame(multi, _shape_inputs()), 12)
     assert got == reference
-    # `c: float` over Int32 needs a frame-tier cast, so the export ran on a clone and the
-    # caller's frame kept its chunks; without a cast polars rechunks the
-    # caller's frame in place. Both halves pinned, so a polars change is noticed.
+    # polars rechunks the frame it exports in place. That is a frame of the inputs alone, so the
+    # caller's keeps its chunks, with a frame-tier cast (`c: float` over Int32) or without one.
     assert multi.n_chunks("all") == [3] * multi.width
     no_cast = [decl for decl in _shape_inputs() if decl.name != "c"]
     got = _canonical(extract_frame(multi, no_cast), 12)
     assert got == {k: v for k, v in reference.items() if k not in ("c", "__valid__c")}
-    assert multi.n_chunks("all") == [1] * multi.width
+    assert multi.n_chunks("all") == [3] * multi.width
 
 
 @pytest.mark.parametrize("a,b", [(0, 1), (0, 12), (11, 12), (1, 11), (6, 8)])

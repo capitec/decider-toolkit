@@ -60,7 +60,10 @@ def frame_step(
         their types, as a plain step's annotations do: a served JSON
         request's ISO strings become `date`s where a type says so
         (`{"accounts": list[Account]}`, `Account` a TypedDict with a
-        `date` field).
+        `date` field), and a column that is null on every row, as a
+        record's missing value is, has that type. With no type declared it
+        is polars' `Null`, on which `.str` and `.dt` functions and joins
+        raise.
     writes : list[str] | dict[str, Any] | None
         the columns it adds or replaces; `None` means unknown. A dict
         declares each column's polars dtype, which keeps a nested column's

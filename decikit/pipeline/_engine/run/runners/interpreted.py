@@ -19,6 +19,7 @@ from decikit.pipeline._engine.run.params import RunParams
 from decikit.pipeline._engine.run.representations import span_objects
 from decikit.pipeline._engine.run.runners.base import Checkpoint
 from decikit.pipeline._engine.run.state import State, all_set, dtype_of, fill_missing, from_series, record_value
+from decikit.pipeline._engine.run.untyped import as_numbers, note_untyped, typed_reads
 from decikit.pipeline._engine.trace.envelope import Kind
 from decikit.pipeline._engine.trace.sink import ByRecord
 from decikit.pipeline._engine.types import (Representation, columnar_item, decimal_boxer, decimal_scale, item_schema,
@@ -193,7 +194,7 @@ class InterpretedRunner:
         cond = scope.child()
         yield from self._node(branch.condition, state, params, cond)
         picked, valid = state.read(branch.condition.writes[0], scope.rows)
-        arm = np.where(picked, 0, 1) if picked.dtype == bool else picked.astype(np.int64)
+        arm = np.where(picked, 0, 1) if picked.dtype == bool else as_numbers(picked, valid, np.int64)
         if valid is not None and not valid.all():
             if branch.node.null_arm is None:
                 raise ValueError(f"branch {branch.node.origin.path}: the condition was null on "
@@ -311,7 +312,7 @@ class InterpretedRunner:
                     refuse_text(values, dtype, lambda k: f"item field '{name}' of {node.origin.path}")
                 if dtype == np.int64 and (column.dtype.is_float() or column.dtype == pl.Decimal):
                     check_series(column)
-                values = values.astype(dtype)
+                values = as_numbers(values, valid, dtype)
             elem_state.write(v, values, valid=valid)
         elem_scope = _item_scope(scope, elem_state, sg.fields, exploded.get_column(_PID).to_numpy())
         child_params = _forward_params(params, node.origin.path, node.hoist) if node.params else params
@@ -453,11 +454,12 @@ def _emit_rows(kind: Kind, origin, scope: _Scope, m: int, *, step: int = 0) -> N
 def _frame(call: Call, state: State, scope: _Scope, bundle: tuple) -> None:
     node = call.node
     path = node.origin.path
-    df = state.frame_of(scope.base, scope.names, scope.rows)
+    df = typed_reads(state.frame_of(scope.base, scope.names, scope.rows), node.inputs or ())
     try:
         out = node.fn(df, **{d.arg: b for d, b in zip(node.params, bundle)})
     except Exception as e:
         e.add_note(f"in frame step {path}")
+        note_untyped(e, call, df)
         raise
     if not isinstance(out, pl.DataFrame):
         raise TypeError(f"frame step {path} returned {type(out).__name__}, not a polars DataFrame")

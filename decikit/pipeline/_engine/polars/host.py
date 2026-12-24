@@ -11,6 +11,7 @@ from decikit.pipeline._engine.ir.nodes import CallNode, IRNode, SequenceNode, it
 from decikit.pipeline._engine.run.engine import Executable
 from decikit.pipeline._engine.run.gathered import fitted, gathered_dtype, named
 from decikit.pipeline._engine.run.state import annotated_dtype
+from decikit.pipeline._engine.run.untyped import read_dtype
 from decikit.exceptions import EngineError, WiringError
 
 _FRAME_NOTE = "in frame step "
@@ -71,6 +72,8 @@ class PolarsExecutable:
                                   f"its own: {e} Run the pipeline on the numba engine.") from e
             # The whole pipeline checks the document's step paths; a segment holds only some of them.
             exe.namespaces = False
+            # `run` types the columns of only nulls, by what the whole pipeline declares.
+            exe._declared = {}
             reads = frozenset(i.name for i in exe.plan.inputs)
             unneeded = () if needed is None else tuple(sorted(
                 k for k, v in exe.plan.outputs.items() if v.producer is not None and k not in needed))
@@ -112,6 +115,9 @@ class PolarsExecutable:
         # On the whole pipeline: the shadowing check, params validation and the output columns, as fused has them.
         final = _zero_rows(self.full, schema, params).columns
         lf = data
+        if casts := self.full.null_types(schema):
+            lf = lf.cast(casts)
+            schema = lf.collect_schema()
         for seg in self._segments:
             # A name this segment only writes would trip its shadowing check if an earlier segment's value stayed.
             stale = (seg.writes - seg.reads).intersection(schema.names())
@@ -176,15 +182,25 @@ def _output_schema(seg: _Segment, schema: pl.Schema, doc: Mapping | None) -> tup
 
 
 def _declared(seg: _Segment, name: str, schema: pl.Schema) -> Any:
-    v = seg.executable.plan.outputs.get(name)
+    plan = seg.executable.plan
+    v = plan.outputs.get(name)
     gathers = seg.executable._gathers
     if v is not None and v.id in gathers:
         return gathered_dtype(gathers[v.id], gathers, {}, schema)
     annotation = None if v is None else v.annotation
-    if (dtype := annotated_dtype(annotation)) is not None:
+    dtype = None
+    if v is not None and v.producer is not None:
+        dtype = annotated_dtype(annotation)
+    elif any(call.node.outputs is None for call in plan.calls):
+        # A frame step of unknown columns may have built this input again from Python values.
+        dtype = read_dtype(annotation)
+    if dtype is not None:
         return dtype
-    # A column no version names came out of a frame step of unknown outputs.
-    writer = v.producer if v is not None else ", ".join(seg.paths)
+    if schema.get(name) == pl.Null:
+        # An input of only nulls passes through as it came: `run` has given it the type the pipeline declares, if any.
+        return pl.Null()
+    # An input, or a column no version names, came out of a frame step of unknown columns.
+    writer = v.producer if v is not None and v.producer is not None else ", ".join(seg.paths)
     raise EngineError(
         f"the polars engine needs every column's dtype before any row arrives, and '{name}', written by {writer} "
         f"as {named(annotation)}, has none until it holds values. Annotate the step "
@@ -196,12 +212,14 @@ def _zero_rows(exe: Executable, schema: pl.Schema, params: Mapping | None) -> pl
     try:
         return exe.run(pl.DataFrame(schema=schema), params)
     except Exception as e:
-        path = next((n[len(_FRAME_NOTE):] for n in getattr(e, "__notes__", ()) if n.startswith(_FRAME_NOTE)), None)
+        notes = getattr(e, "__notes__", ())
+        path = next((n[len(_FRAME_NOTE):] for n in notes if n.startswith(_FRAME_NOTE)), None)
         if path is None:
             raise
         raise EngineError(
             f"frame step {path} raised on an empty frame ({type(e).__name__}: {e}). The polars engine runs each "
-            f"frame step once on zero rows to learn the columns it returns, so it must accept an empty frame.") from e
+            f"frame step once on zero rows to learn the columns it returns, so it must accept an empty frame."
+            + "".join(f" {n}" for n in notes if not n.startswith(_FRAME_NOTE))) from e
 
 
 def _run_batch(exe: Executable, doc: Mapping | None, unneeded: tuple[str, ...], nulls: dict[str, Any],
@@ -215,6 +233,11 @@ def _run_batch(exe: Executable, doc: Mapping | None, unneeded: tuple[str, ...], 
         if out.schema[c] == t:
             continue
         if (fit := fitted(out[c], t, exact=True)) is None:
+            if t == pl.Null:
+                raise EngineError(
+                    f"'{c}' held only nulls and came back as {out.schema[c]}, and nothing declares its type. The polars "
+                    f"engine fixes every column's dtype before any row arrives: a frame step declares it, as in "
+                    f"`writes={{{c!r}: pl.Float64}}`. Or run the pipeline on the numba engine.")
             raise EngineError(
                 f"'{c}' came back as {out.schema[c]}, which its declared {t} cannot hold without changing a value "
                 f"or a field, and the polars engine fixes every column's dtype before any row arrives. Return "
