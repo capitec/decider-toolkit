@@ -9,6 +9,7 @@ import numpy as np
 from numba.core.dispatcher import Dispatcher
 
 from decikit.exceptions import MissingInputError
+from decikit.pipeline._engine.boundary.whole import refuse_text_input
 from decikit.pipeline._engine.compile import Fallback, Kernel, Packed, Unit, compile_plan, numpy_dtype
 from decikit.pipeline._engine.compile.kernel import NOT_WHOLE
 from decikit.pipeline._engine.compile.rows import build_ragged, build_rows, rows_needs_no_fill
@@ -184,6 +185,7 @@ class SteppedRunner(InterpretedRunner):
                     # A boxed number (a `missing_as` fill, an input absent from the frame): just cast it.
                     if mask is not None:
                         x = np.where(mask, x, 0)
+                    refuse_text_input(x, build, decl.name, path)
                     x = x.astype(build) if build is not None else _own_number(x, mask)
                 elif _fills(decl, mask, kind):
                     # The fill belongs in the strings: a span or a code cannot be filled afterwards,
