@@ -1,4 +1,8 @@
 """Branches in every mode: bool and int conditions, silent arms, multi-step arms, nesting, lazy params."""
+from numbers import Integral
+from typing import Annotated, Any, Literal
+
+import numpy as np
 import polars as pl
 import pytest
 
@@ -120,6 +124,83 @@ def test_an_int_condition_out_of_range_is_an_error_naming_the_branch(mode):
     rules = branch(band_of, band0, band1, modifies=["price"], name="rules")
     with pytest.raises(ValueError, match="branch rules: the condition picked arm 2 on 1 row"):
         Engine.resolve(mode)().bind(rules).run(BANDS)
+
+
+type Passed = bool
+
+
+def unannotated_flag(band: int):
+    return band == 0
+
+
+def any_flag(band: int) -> Any:
+    return band == 0
+
+
+def literal_flag(band: int) -> Literal[True, False]:
+    return band == 0
+
+
+def aliased_flag(band: int) -> Passed:
+    return band == 0
+
+
+def flag_or_index(band: int) -> bool | int | None:
+    return band == 0
+
+
+def integral_flag(band: int) -> Integral:
+    return band == 0
+
+
+def generic_flag[T](flag: T) -> T:
+    return flag
+
+
+@pytest.mark.parametrize("mode", (*MODES, "polars"))
+@pytest.mark.parametrize("condition", [unannotated_flag, any_flag, literal_flag, aliased_flag, flag_or_index,
+                                       integral_flag, generic_flag,
+                                       step(lambda band: band == 0, name="is_first")])
+def test_a_condition_that_does_not_say_bool_or_int_is_refused(mode, condition):
+    # Read as an arm index, its True would run the second arm.
+    rules = branch(condition, band0, band1, modifies=["price"], name="rules")
+    with pytest.raises(WiringError, match=r"branch 'rules': condition '\w+' .* declare it `-> bool` .* or `-> int`"):
+        flow(rules).compile(mode).run(BANDS)
+    with pytest.raises(WiringError, match="declare it `-> bool`"):
+        flow(branch(condition, band0, modifies=["price"], name="rules")).compile(mode)
+
+
+type Nested = int | list[Nested]
+
+
+def literal_index(band: int) -> Literal[0, 1, 2]:
+    return band
+
+
+def index_with_metadata(band: int) -> Annotated[int, True, np.arange(3)]:
+    return band
+
+
+def index_of_a_recursive_alias(band: int) -> Nested:
+    return band
+
+
+def index_of_a_bounded_type[T: int](band: T) -> T:
+    return band
+
+
+@pytest.mark.parametrize("condition", [literal_index, index_with_metadata, index_of_a_recursive_alias,
+                                       index_of_a_bounded_type])
+def test_a_type_that_only_holds_an_int_picks_the_arm_by_index(condition):
+    rules = branch(condition, band0, band1, band2, modifies=["price"], name="rules")
+    assert assert_equivalent(flow(rules), BANDS)["price"].to_list() == [1.0, 2.0, 3.0, 2.0]
+
+
+@pytest.mark.parametrize("picks", [pl.col("band") == 0, (pl.col("band") != 0).cast(pl.Int64)], ids=["bool", "int"])
+def test_a_frame_step_condition_is_read_by_its_columns_dtype(picks):
+    condition = frame_step(lambda df: df.with_columns(pick=picks), name="pick", reads=["band"], writes=["pick"])
+    rules = branch(condition, band0, band1, modifies=["price"], name="rules")
+    assert assert_equivalent(flow(rules), BANDS)["price"].to_list() == [1.0, 2.0, 2.0, 2.0]
 
 
 def optional_band(score: float | None) -> int | None:

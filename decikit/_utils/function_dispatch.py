@@ -419,10 +419,10 @@ class _Overload:
 
 def _matches(value: Any, annotation: Any) -> bool:
     """Whether ``value`` is an instance of ``annotation``."""
-    annotation = _unwrap(annotation)
+    annotation = unwrap(annotation)
     if annotation is Any:
         return True
-    if (members := _members(annotation)) is not None:
+    if (members := alternatives(annotation)) is not None:
         return any(_matches(value, member) for member in members)
 
     origin, args = get_origin(annotation), get_args(annotation)
@@ -463,13 +463,13 @@ def _is_subtype(sub: Any, sup: Any) -> bool:
     Only used to rank overloads that both match a call, so answering ``False``
     when unsure is safe: at worst the call is reported as ambiguous.
     """
-    sub, sup = _unwrap(sub), _unwrap(sup)
+    sub, sup = unwrap(sub), unwrap(sup)
     if sup is Any or sup is object or sub == sup:
         return True
 
-    if (members := _members(sub)) is not None:
+    if (members := alternatives(sub)) is not None:
         return all(_is_subtype(member, sup) for member in members)
-    if (members := _members(sup)) is not None:
+    if (members := alternatives(sup)) is not None:
         return any(_is_subtype(sub, member) for member in members)
 
     sub_origin, sup_origin = get_origin(sub), get_origin(sup)
@@ -491,7 +491,7 @@ def _is_subtype(sub: Any, sup: Any) -> bool:
     return len(sub_args) == len(sup_args) and all(map(_is_subtype, sub_args, sup_args))
 
 
-def _unwrap(annotation: Any) -> Any:
+def unwrap(annotation: Any) -> Any:
     """Reduce aliases and wrappers to the annotation they stand for."""
     while True:
         if annotation is None:
@@ -513,7 +513,7 @@ def _unwrap(annotation: Any) -> Any:
             return annotation
 
 
-def _members(annotation: Any) -> tuple[Any, ...] | None:
+def alternatives(annotation: Any) -> tuple[Any, ...] | None:
     """The alternatives of a union or a constrained ``TypeVar``, else ``None``."""
     if isinstance(annotation, TypeVar) and annotation.__constraints__:
         return annotation.__constraints__
