@@ -127,6 +127,59 @@ def test_weights_scale_size_constraints(data):
     assert 2 * n.min() >= 1200
 
 
+def _halved_bads(goods):
+    """Twenty values of x, each with 5 bads of weight 0.5 (2.5 bads) and goods(i) goods of weight 1."""
+    counts = [(i, 5, goods(i)) for i in range(20)]
+    x = np.concatenate([np.full(e + ne, float(i)) for i, e, ne in counts])
+    y = np.concatenate([np.repeat([1.0, 0.0], [e, ne]) for _, e, ne in counts])
+    return x, y, np.where(y == 1, 0.5, 1.0)
+
+
+def _weighted(x, y, w, cuts):
+    idx = np.digitize(x, cuts, right=True)
+    k = len(cuts) + 1
+    return tuple(np.bincount(idx, weights=w * keep, minlength=k) for keep in (np.ones(len(x)), y, 1 - y))
+
+
+def test_fractional_weights_reach_a_feasible_event_minimum():
+    # Four values of 2.5 bads are exactly 10, so five bins meet the limit.
+    x, y, w = _halved_bads(lambda i: 60 - 2 * i)
+    cuts = _cuts((x, y), w=w, min_bin_n_event=10, min_n_bins=5)
+    assert _weighted(x, y, w, cuts)[1].tolist() == [10.0] * 5
+
+
+def test_fractional_weights_respect_an_event_maximum():
+    # Neighbours 2k and 2k + 1 share a bad rate, so fewer bins want to join them, but that makes 5 bads.
+    x, y, w = _halved_bads(lambda i: 60 - 2 * (i // 2))
+    cuts = _cuts((x, y), w=w, max_bin_n_event=4, gamma=0, minimise_bins=True)
+    assert _weighted(x, y, w, cuts)[1].tolist() == [2.5] * 20
+
+
+@pytest.mark.parametrize("field, column", [("bin_size", 0), ("bin_n_event", 1), ("bin_n_nonevent", 2)])
+@pytest.mark.parametrize("weight", [0.013, 0.37, 1.499])
+def test_fractional_weights_keep_every_limit(data, field, column, weight):
+    x, y = data
+    w = np.where(np.arange(len(x)) % 3 == 0, weight, 2 * weight)
+    total = _weighted(x, y, w, [])[column][0]
+    lo, hi = math.ceil(total / 8), math.floor(total / 3)
+    sizes = _weighted(x, y, w, _cuts(data, w=w, **{f"min_{field}": lo, f"max_{field}": hi}))[column]
+    assert len(sizes) >= 3
+    assert lo <= sizes.min() and sizes.max() <= hi
+
+
+def test_weights_that_sum_to_the_limit_meet_it():
+    # Ten weights of 0.1 add up to 0.9999999999999999.
+    x = np.repeat(np.arange(20.0), 10)
+    y = (np.tile(np.arange(10), 20) < np.repeat(np.arange(20) % 9 + 1, 10)).astype(float)
+    assert len(_cuts((x, y), w=np.full(200, 0.1), min_bin_size=1, max_bin_size=1)) == 19
+
+
+@pytest.mark.parametrize("total", [0.5, 1, 700.5])
+def test_balance_penalty_does_not_depend_on_the_scale_of_the_weights(data, total):
+    n = len(data[0])
+    assert _cuts(data, w=np.full(n, total / n), gamma=0.5) == _cuts(data, gamma=0.5)
+
+
 def test_pure_pre_bins_are_merged_without_losing_records():
     splits, e, ne = _merge_pure(np.array([1.0, 2.0, 3.0, 4.0]), np.array([5, 0, 3, 4, 0]), np.array([0, 0, 2, 6, 7]))
     assert e.sum() == 12 and ne.sum() == 15
