@@ -18,7 +18,7 @@ overloads with `target="cpu"`, which outrank numba's generic builtins for the sa
 
 | Module | Registers |
 |---|---|
-| `types/_operators.py` | `int`, `math.floor`, `math.ceil`, `math.trunc` and one-argument `round` on a float, which raise where CPython does; `n ** k` and `n **= k` on two ints; it also defines `StepCompiler` (below) |
+| `types/_operators.py` | `int`, `math.floor`, `math.ceil`, `math.trunc` and one-argument `round` on a float, which raise where CPython does; `n ** k` and `n **= k` on two ints; the builtin `pow` and `math.pow` with an int exponent; it also defines `StepCompiler` (below) |
 | `types/decimal/_operators.py` | every operator, `abs`, `min`, `max`, `float`, `int`, `bool`, the `Decimal(...)` and `Currency(...)` constructors, `.raw`, and `decimal.round` on `DecimalType`; also `round(x, n)` and `x ** n` on a float |
 | `types/text/_operators.py` | `==`, `!=`, `len`, `in`, `startswith`, `endswith` and `[]` on `SpanType` |
 
@@ -115,7 +115,9 @@ standard library `decimal` on the exact double, for ties, random values and valu
 ### `x ** n`
 
 numba computes a float to an int power by repeated squaring, which drifts a few ULP from the libm
-`pow` CPython calls. The overload turns it into `x ** float(n)`, which is `pow`. Over 100,000 random
+`pow` CPython calls. The overload turns it into `x ** float(n)`, which is `pow`. The builtin `pow(x, n)` and
+`math.pow(x, n)` are separate numba functions with the same drift, so each has its own overload. Theirs raises
+`ZeroDivisionError` on zero with a negative `n`, as numba's do, where `**` gives `inf`. Over 100,000 random
 `(1 + rate) ** months` with `rate` in [0, 0.03] and `months` in [2, 360]:
 
 ```text
@@ -144,7 +146,7 @@ would turn a value some formulas rely on (`exp` overflowing in a logistic) into 
 ## Integers
 
 An `int` is an int64 in every mode, and a kernel wraps on overflow without an error, except in
-`n ** k`: an int power past int64 raises `OverflowError`, and a negative `k` raises `ValueError`. Interpreted
+`n ** k` and `pow(n, k)`: an int power past int64 raises `OverflowError`, and a negative `k` raises `ValueError`. Interpreted
 mode computes with a Python int and fails when it stores a result that does not fit:
 
 ```python
