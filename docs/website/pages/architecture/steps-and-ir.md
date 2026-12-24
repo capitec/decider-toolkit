@@ -298,7 +298,8 @@ SequenceNode 'afford'  source=decikit.steps:DagStep
 
 `BranchStep.to_ir` lowers the condition with `condition_node`, which requires one `CallNode` with one output, then
 lowers each arm under the branch's name. A `bool` condition needs exactly two arms (arm 0 runs where it is true); an
-`int` condition picks the arm by index.
+`int` condition picks the arm by index. The annotation decides, so a condition that may return a bool without being
+declared `-> bool` is refused; a frame step's condition column is read by its dtype.
 
 `branch()` does some work before the class sees it. A bare column name as the condition becomes an identity step
 reading that column. An anonymous arm is named `arm0`, `arm1` and so on, because it would otherwise share the branch's
@@ -546,6 +547,7 @@ Every message below is real. Build-time errors are `WiringError` (a `ValueError`
 | two writers of one name in a dag | `WiringError: dag 'd': each name has one writer in a dag.` followed by `ratio and ratio_b both write 'ratio': rename one, e.g. ratio_b.relabel(writes={'ratio': 'ratio_2'})` |
 | a dag cycle | `WiringError: dag 'd': ['b', 'c'] depend on each other in a cycle` |
 | a bool condition with three arms | `WiringError: branch 'b': a bool condition takes 2 arms, got 3` |
+| a condition with no return annotation | ``WiringError: branch 'b': condition 'eligible' does not say whether it returns a bool or an arm index: declare it `-> bool` (True runs the first arm) or `-> int` (0 runs the first arm)`` |
 | a flow as a condition | `IRError: branch 'b': the condition must be one function step producing one value` |
 | one arm on an int condition | `WiringError: branch 'b': a single arm needs a bool condition, not int` |
 | no `modifies` | `WiringError: branch 'b' needs modifies=[...]: the names its arms may change` |

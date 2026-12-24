@@ -171,7 +171,7 @@ The child's params move up to the `each` step's own path (`order/items`), so two
     If the condition reads an input column `balance` and an arm writes `balance`, wiring is refused with a `WiringError`, because the two would see different values. Compute the flag in an earlier step, or write the new value under a new name.
 
 !!! warning "bool and int conditions are not interchangeable"
-    A `bool` sends `True` to arm 0, but the `int` `1` picks arm 1. A condition value with no matching arm raises `ValueError` in every mode, and a null condition (a step returning `None`) matches none unless the branch sets `null_handling`.
+    A `bool` sends `True` to arm 0, but the `int` `1` picks arm 1. The condition's return annotation says which it is, so a condition function with none (or `-> Any`) is a `WiringError`: write `-> bool` or `-> int`. A condition value with no matching arm raises `ValueError` in every mode, and a null condition (a step returning `None`) matches none unless the branch sets `null_handling`.
 
 !!! warning "A frame step sees one row when `run` takes a record"
     A record run goes through a one-row frame, so a group-by over the batch sums one record. Keep cross-record aggregates precomputed upstream or in a lookup the step joins.

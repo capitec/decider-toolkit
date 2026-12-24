@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Sequence
+from typing import TYPE_CHECKING, Any, Sequence, get_args
 
 from decikit.pipeline._engine.ir.decls import base_annotation
 from decikit.pipeline._engine.ir.nodes import BranchNode, CallNode
@@ -20,6 +20,14 @@ def condition_node(ctx: IRContext, condition: Step, where: str) -> CallNode:
     if not isinstance(node, CallNode) or len(node.outputs or ()) != 1:
         raise IRError(f"{where}: the condition must be one function step producing one value")
     return node
+
+
+def _may_be_bool(annotation: Any) -> bool:
+    if isinstance(annotation, bool) or base_annotation(annotation) in (Any, object, bool):
+        return True
+    # A `type` alias, a NewType, then a union's types or a Literal's values.
+    inner = (getattr(annotation, "__value__", None), getattr(annotation, "__supertype__", None), *get_args(annotation))
+    return any(_may_be_bool(a) for a in inner if a is not None)
 
 
 def _column_condition(name: str, nullable: bool = False) -> Step:
@@ -53,9 +61,15 @@ class BranchStep(DataclassStep):
     def to_ir(self, ctx: IRContext) -> BranchNode:
         inner = ctx.child(self.name)
         condition = condition_node(inner, self.condition, f"branch {self.name!r}")
-        if base_annotation(condition.outputs[0].annotation) is bool:
+        annotation = condition.outputs[0].annotation
+        if base_annotation(annotation) is bool:
             if len(self.arms) != 2:
                 raise WiringError(f"branch {self.name!r}: a bool condition takes 2 arms, got {len(self.arms)}")
+        # A frame step's column has a dtype of its own; a call's undeclared True is stored as the number 1.
+        elif condition.kind != "frame" and _may_be_bool(annotation):
+            raise WiringError(f"branch {self.name!r}: condition {self.condition.name!r} does not say whether it "
+                              "returns a bool or an arm index: declare it `-> bool` (True runs the first arm) or "
+                              "`-> int` (0 runs the first arm)")
         elif self.implicit_else:
             raise WiringError(f"branch {self.name!r}: a single arm needs a bool condition, not int")
         null_arm = None if self.null_handling == "error" else self._null_arm()
@@ -72,12 +86,14 @@ def branch(condition: Any, *arms: Any, modifies: Sequence[str], name: str, id: s
     """Run one arm per row: a bool condition picks the first arm (true) or the second; an int picks by index.
 
     A bool condition sends `True` to arm 0, while an int picks arm `i`, so
-    switching a flag from bool to 0/1 swaps the arms. An arm may be one step
-    or a flow of several; the arms of one branch must agree on the type of
-    each name they modify, and a name an arm leaves alone must still match its
-    earlier type. A single arm is allowed for a bool condition: the
-    false rows run nothing and keep their earlier `modifies` values, or null
-    when there is none, so a later step reading it needs `missing_as`.
+    switching a flag from bool to 0/1 swaps the arms. The condition's return
+    annotation says which it is, so a condition function without one is
+    refused. An arm may be one step or a flow of several; the arms of one
+    branch must agree on the type of each name they modify, and a name an arm
+    leaves alone must still match its earlier type. A single arm is allowed
+    for a bool condition: the false rows run nothing and keep their earlier
+    `modifies` values, or null when there is none, so a later step reading it
+    needs `missing_as`.
 
     A bare column name is a condition too: `branch("on_card", ...)` reads the
     existing bool column `on_card`, the same as an identity step
