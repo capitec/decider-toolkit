@@ -309,6 +309,8 @@ class InterpretedRunner:
             if values.dtype != dtype:
                 if values.dtype == object:
                     refuse_text(values, dtype, lambda k: f"item field '{name}' of {node.origin.path}")
+                    if valid is not None:
+                        values = np.where(valid, values, 0)   # numpy casts no `None` to an int
                 if dtype == np.int64 and (column.dtype.is_float() or column.dtype == pl.Decimal):
                     check_series(column)
                 values = values.astype(dtype)

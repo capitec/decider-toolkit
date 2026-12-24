@@ -110,7 +110,7 @@ call only does the rest. For the plan it was given it builds:
 - `cache`: the `ParamsCache` of validation results for this executable.
 - `_produced`, `_params_at` and `_watched`: the names the pipeline writes, and where each param lives in a params
   document. A frame or record holding one of these names is an error or a warning (below).
-- `_declared`: the polars dtype each input column is cast to when the frame holds an all-null column.
+- `_declared`: the declared polars dtype of each input, if any, which an all-null column is cast to.
 - `_inputs`: the input versions grouped by numpy dtype, so `run(record)` fills one array per dtype.
 - `_results`, `_boxers`, `_structs`, `_hidden`: the output versions, which of them are Decimals or structs, and
   which frame columns the output leaves out.
@@ -219,8 +219,8 @@ sequenceDiagram
 ```
 
 1. `prepare` first checks the frame's columns against `_watched`. A column the pipeline also produces raises
-   `EngineError`; a column named like a param warns. It then casts any column whose dtype is `Null` (all null, or
-   all empty lists) to the declared type or to `String`, because the Arrow import rejects `Null`.
+   `EngineError`; a column named like a param warns. It then casts any input whose dtype is `Null` (all null, or
+   all empty lists) to its declared type; a column with no declared type stays `Null`.
 2. `State.from_frame` reads every input column. Typed ones (`float`, `int`, `bool`, Decimal) go through
    `boundary.extract_frame`, which returns a numpy array and a validity mask per column. Other columns become
    object arrays through `from_series`. The [boundary](boundary.md) page covers the extraction.

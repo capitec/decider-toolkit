@@ -180,6 +180,9 @@ def _declared(seg: _Segment, name: str, schema: pl.Schema) -> Any:
     gathers = seg.executable._gathers
     if v is not None and v.id in gathers:
         return gathered_dtype(gathers[v.id], gathers, {}, schema)
+    if schema.get(name) == pl.Null and (v is None or v.producer is None):
+        # An input of only nulls that no step declares a type for passes through as it came.
+        return pl.Null()
     annotation = None if v is None else v.annotation
     if (dtype := annotated_dtype(annotation)) is not None:
         return dtype

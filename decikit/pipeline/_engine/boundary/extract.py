@@ -36,7 +36,7 @@ class ExtractedColumn(NamedTuple):
 class ExtractedFrame:
     """Every declared input of `extract_frame`, plus the frame the kernel reads.
 
-    `kernel_frame` is the frame after casts; it keeps the memory a `bytes`
+    `kernel_frame` holds the inputs after casts; it keeps the memory a `bytes`
     input's spans point into alive.
     """
 
@@ -72,8 +72,9 @@ def extract_frame(frame: pl.DataFrame, inputs: Sequence[Input]) -> ExtractedFram
     its null policy: a null keeps its kind's default value and clears its bit
     in the column's validity mask, which is `None` when the column has no
     nulls. The caller applies the policy. A column its kind can't read raises
-    `ArrowKindError` (`NeedsKernelSplit` for nested columns) by name.
-    Exporting rechunks `frame` in place when no cast was needed.
+    `ArrowKindError` (`NeedsKernelSplit` for nested columns) by name. Only
+    the inputs are exported, so any other column may hold what Arrow import
+    refuses.
 
     Examples
     --------
@@ -83,6 +84,8 @@ def extract_frame(frame: pl.DataFrame, inputs: Sequence[Input]) -> ExtractedFram
     ex.columns["bonus"].validity  # bool mask, or None without nulls
     ```
     """
+    # nanoarrow refuses polars' `Null` dtype even inside a struct, which a column nobody reads may hold.
+    frame = pl.DataFrame([frame.get_column(i.name) for i in inputs])
     casts, fp = _schema_plan(tuple(inputs), tuple(frame.columns), tuple(frame.dtypes))
     kernel_frame = cast_frame(frame, casts) if casts else frame
     columns: dict[str, ExtractedColumn] = {}

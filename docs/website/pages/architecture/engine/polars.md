@@ -111,7 +111,7 @@ annotation in the segment's plan: a polars dtype (a frame step's declared `write
 is, and otherwise `declared_dtype` maps it (`str` to `String`, `date` to `Date`, a TypedDict to a `Struct`).
 The column goes into `nulls`, so a batch where it is all null is cast to that dtype. An annotation with no
 dtype (`dict`, bare `list`, `Any`) is refused with an `EngineError` naming the column, its writer and what to
-annotate.
+annotate. An input column that is `Null` itself, with no declared type, passes through as `Null`.
 
 An `each`'s gathered list (`gathered_dtype` in `decikit/pipeline/_engine/run/gathered.py`, shared with the numba engines) is
 typed as the gather builds it: `List(Struct)` of every field of the item, in its order, then each value the body
