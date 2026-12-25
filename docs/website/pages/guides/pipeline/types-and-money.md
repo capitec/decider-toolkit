@@ -70,7 +70,7 @@ print([a * Decimal("0.05"), a + 1, Currency(100) * 0.0175])
 
 - A float is rounded from its exact binary value (`Decimal(2.675, 2)` is 2.67). A string is rounded from its digits (2.68). Pass strings when the digits matter.
 - `+ - * /` between decimals give the larger scale and round half-even once per operation. An `int` counts as whole units.
-- A float may multiply or divide a decimal, but `d + 1.5` and `1.5 / d` are errors. Use `float(d)` when you need a ratio.
+- A float may multiply or divide a decimal, but `d + 1.5` and `1.5 / d` are errors. Use `float(d)` when you need a ratio. A result that is NaN, infinite or too large to fit raises in every engine.
 
 ## Text
 
@@ -124,7 +124,7 @@ A field that is itself a list or struct cannot be held, and binding raises a `Ty
 ## Common mistakes
 
 !!! warning "int64 wraps silently in a kernel"
-    A decimal or `int` result outside int64 raises `OverflowError` in the interpreted engine but wraps in a compiled kernel, so the two disagree. Treat any product that can reach 9.2e18 as a bug, and accumulate large running totals in `float64`. The `int64_overflow` [check](checks.md) flags the risky ones.
+    A decimal or `int` result outside int64 raises `OverflowError` in the interpreted engine but wraps in a compiled kernel, unless a float is involved, so the two disagree. Treat any product that can reach 9.2e18 as a bug, and accumulate large running totals in `float64`. The `int64_overflow` [check](checks.md) flags the risky ones.
 
 !!! warning "Two scales for one column"
     Two steps that read one input column at different scales (`Currency` and `Decimal[18, 2]`) raise a `WiringError`. An input column has one type.
