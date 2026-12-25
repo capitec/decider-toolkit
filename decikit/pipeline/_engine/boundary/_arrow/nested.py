@@ -18,8 +18,7 @@ from decikit.pipeline._engine.boundary._arrow.kernels import string_spans
 from decikit.pipeline._engine.boundary._arrow.plan import FramePlan
 from decikit.pipeline._engine.boundary._arrow.view import FrameView, _Borrowed
 from decikit.pipeline._engine.boundary.errors import ArrowImportError
-from decikit.pipeline._engine.boundary.whole import refuse
-from decikit.pipeline._engine.compile.rows import NULL_STR, item_at, null_item
+from decikit.pipeline._engine.compile.rows import NULL_STR, null_item
 from decikit.types.text._numba import SPAN_DTYPE, span_array
 
 # nanoarrow storage types (enum values are API): the list kinds, by offset width.
@@ -141,19 +140,12 @@ def _field(child, dtype: np.dtype, optional: bool, name: str, base: int, count: 
     else:
         x = _buffer(child, 1, at, count, _FIELD_DTYPE[storage], view)
         if dtype == np.int64 and x.dtype.kind == "f":
-            bad = ~np.isfinite(x) | (x != np.floor(x))
-            if valid is not None:
-                bad &= valid
-            if bad.any():
-                k = int(bad.argmax())
-                raise refuse(f"field '{name}' in {item_at(k, starts)}", float(x[k]))
-            # Every float this large is whole, and the cast would wrap it.
-            big = (x < -(2.0 ** 63)) | (x >= 2.0 ** 63)
-            if valid is not None:
-                big &= valid
-            if big.any():
-                k = int(big.argmax())
-                raise OverflowError(f"field '{name}' in {item_at(k, starts)}: {float(x[k])!r} does not fit an int64")
+            with np.errstate(invalid="ignore"):
+                whole = x.astype(dtype)
+            # One that is not whole, or past int64, is refused where the values are read one by one.
+            if not ((whole == x) & (x < 2.0 ** 63)).all():
+                return None
+            x = whole
         if x.dtype != dtype:
             x = x.astype(dtype)
     return x if valid is None else np.where(valid, x, np.nan)

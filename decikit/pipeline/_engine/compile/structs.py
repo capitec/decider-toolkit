@@ -14,7 +14,7 @@ from typing import Any
 import numpy as np
 import polars as pl
 
-from decikit.pipeline._engine.boundary.whole import int64_array, refuse_text
+from decikit.pipeline._engine.boundary.convert import array_of, in_rows
 from decikit.pipeline._engine.ir.decls import KIND_DTYPES, TYPED, Input, NullPolicy, feature_kind
 from decikit.exceptions import MissingInputError
 
@@ -103,38 +103,31 @@ def _from_arrow(schema: Schema, source: pl.Series, out: np.ndarray, name: str, p
 
 
 def check_fields(schema: Schema, values: np.ndarray, name: str) -> None:
-    """Refuse text in a float, int or bool field of `values`' dicts, and a float that is not whole in an `int` field."""
-    numbers = [(f, t) for f, t in schema if t in TYPED]
-    for i, row in enumerate(values.tolist() if numbers else ()):
-        if isinstance(row, Mapping):
-            for f, t in numbers:
-                if type(x := row.get(f)) is not t and x is not None:
-                    _number(x, t, name, f, i, len(values))
+    """Refuse what a float, int or bool field of `values`' dicts cannot hold, as a kernel reading them would."""
+    rows = [row if isinstance(row, Mapping) else {} for row in values.tolist()]
+    for f, t in schema:
+        if t in TYPED:
+            _field(f, t, [row.get(f) for row in rows], name)
 
 
-def _number(value: Any, t: type, name: str, field: str, row: int, n: int) -> None:
-    subject = lambda _: f"input '{name}.{field}'" + (f" (row {row})" if n > 1 else "")
-    refuse_text((value,), KIND_DTYPES[feature_kind(t)], subject)
-    if t is int:
-        int64_array([value], subject)
+def _field(field: str, t: type, values: list, name: str) -> np.ndarray:
+    return array_of(values, KIND_DTYPES[feature_kind(t)], in_rows(f"input '{name}.{field}'", len(values)))[0]
 
 
 def _from_dicts(schema: Schema, values: np.ndarray, out: np.ndarray, name: str, path: str) -> None:
-    views = [out[f] for f, _ in schema]
     for i, row in enumerate(values):
-        if row is None:
-            continue
-        if not isinstance(row, Mapping):
+        if row is not None and not isinstance(row, Mapping):
             raise TypeError(f"input {name!r} of step {path!r} is declared Struct[...], but row {i} holds "
                             f"{type(row).__name__}, not a struct; declare the type the data has")
-        for (f, t), view in zip(schema, views):
-            value = row.get(f, _MISSING)
+    for f, t in schema:
+        column = []
+        for i, row in enumerate(values):
+            value = 0 if row is None else row.get(f, _MISSING)
             if value is _MISSING:
                 raise ValueError(f"input {name!r} of step {path!r} has no field {f!r} on row {i}; "
                                  f"the value has {sorted(row)}")
             if value is None:
                 raise MissingInputError(f"{name}.{f}", path, 1, len(values),
                                         fix=f"Fill the field, or declare '{name}' as a plain `dict`.")
-            if type(value) is not t:
-                _number(value, t, name, f, i, len(values))
-            view[i] = value
+            column.append(value)
+        out[f] = _field(f, t, column, name)

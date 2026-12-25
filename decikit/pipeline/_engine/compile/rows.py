@@ -17,7 +17,7 @@ import numpy as np
 import polars as pl
 
 from decikit.types.text._numba import SPAN_DTYPE, span_array, spans_of
-from decikit.pipeline._engine.boundary.whole import int64_array, refuse_text
+from decikit.pipeline._engine.boundary.convert import rule_for, store
 from decikit.pipeline._engine.concurrency import Cache, once
 from decikit.pipeline._engine.compile.structs import Schema
 from decikit.pipeline._engine.ir.decls import NullPolicy, base_annotation
@@ -108,8 +108,7 @@ def build_rows(values: np.ndarray, schema: Schema, source: pl.Series | None = No
     if nested is not None:
         fields, starts, stops = nested.fields, nested.starts, nested.stops
     else:
-        fields = [_flat(values, name, dtype, opt)
-                  for (name, _), dtype, opt in zip(schema, dtypes, optional)]
+        fields = [_flat(values, name, t, opt) for (name, t), opt in zip(schema, optional)]
         if len(values) == 1:
             # A record's run's shape: the one row owns every item, so there is nothing to slice.
             out = np.empty(1, object)
@@ -168,8 +167,7 @@ def build_ragged(values: np.ndarray, schema: Schema, source: pl.Series | None = 
     if nested is not None:
         return Ragged(np.asarray(nested.starts, np.int64), np.asarray(nested.stops, np.int64),
                       tuple(nested.fields), nt)
-    fields = tuple(_flat(values, name, dtype, opt)
-                   for (name, _), dtype, opt in zip(schema, dtypes, optional))
+    fields = tuple(_flat(values, name, t, opt) for (name, t), opt in zip(schema, optional))
     starts = np.asarray(item_starts(values), np.int64)
     return Ragged(starts[:-1], starts[1:], fields, nt)
 
@@ -214,7 +212,7 @@ def null_item(name: str, at: int, starts, optional: str = NULL_FLOAT) -> ValueEr
         f"null. Declare it {optional}, or fill the column in the frame.")
 
 
-def _flat(values: np.ndarray, name: str, dtype: np.dtype, optional: bool) -> np.ndarray:
+def _flat(values: np.ndarray, name: str, annotation: Any, optional: bool) -> np.ndarray:
     try:
         items = [item[name] for row in values if row for item in row]
     except TypeError:
@@ -222,15 +220,10 @@ def _flat(values: np.ndarray, name: str, dtype: np.dtype, optional: bool) -> np.
                          f"'{name}' field") from None
     except KeyError:
         raise ValueError(f"a Columnar[Item] item has no '{name}' field") from None
-    if dtype == SPAN_DTYPE:
-        starts = item_starts(values)
-        return spans_of(items, optional, lambda k: null_item(name, k, starts, NULL_STR))
-    # numpy turns a None into NaN for a float field, which would sum silently. `in` costs a
-    # tenth of a microsecond on one row, where `np.isnan(...).any()` costs four.
-    if not optional and None in items:
-        raise null_item(name, items.index(None), item_starts(values))
-    subject = lambda k: f"field '{name}' in {item_at(k, item_starts(values))}"
-    refuse_text(items, dtype, subject)
-    if dtype == np.int64:
-        return int64_array(items, subject)
-    return np.fromiter(items, dtype, len(items))
+    rule = rule_for(annotation)
+    out, valid = store(items, rule, lambda k: f"field '{name}' in {item_at(k, item_starts(values))}")
+    if valid is not None and not optional:
+        raise null_item(name, items.index(None), item_starts(values), NULL_FLOAT if rule.takes is None else NULL_STR)
+    if rule.takes is not None:
+        return spans_of(items)
+    return out if valid is None else np.where(valid, out, np.nan)
