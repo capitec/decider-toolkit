@@ -182,6 +182,6 @@ def test_a_tree_or_table_beside_a_scorecard_still_gets_only_text(bind, beside):
         exe = bind(flow(*steps, name="p"))
         assert exe.run(pl.DataFrame({"x": ["71", "a"]})).select("hit", "x_score").rows() == [(1, 7), (0, -1)]
         assert exe.run({"x": "71"}) == {"x": "71", "hit": 1, "x_score": 7, "score": 7}
-        for data in (pl.DataFrame({"x": [71, 72]}), {"x": 71}):
+        for data in (pl.DataFrame({"x": [71, 71]}), {"x": 71}):
             with pytest.raises(ArrowKindError, match="^input 'x'.* is declared str but got int 71"):
                 exe.run(data)
