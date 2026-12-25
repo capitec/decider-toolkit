@@ -339,8 +339,10 @@ in step credit/affordable, row 0
 
 `decikit/pipeline/_engine/types.py` answers questions about annotations that every layer asks, so the answers agree:
 
-- `plain_annotation` strips `Annotated[...]`; `hoist_metadata` rewrites `Optional[Annotated[T, M]]` as
-  `Annotated[T | None, M]` so the metadata sits in one place.
+- `plain_annotation` strips `Annotated[...]`; `canonical` rewrites `Optional[Annotated[T, M]]` as
+  `Annotated[T | None, M]` so the metadata sits in one place, and a `NewType` or `type X = ...` alias as the type
+  it names (`unalias`). Every `Input` and `Output` holds the canonical form.
+- `type_name` writes a type as a signature does, for messages and the params schema.
 - `is_raw`, `raw_base` and `columnar_item` recognise `Text` and `Columnar[Item]`, the annotations that say how a
   value is read rather than what it is.
 - `Representation` (`SEMANTIC_STRING`, `SEMANTIC_BYTES`, `RAW_BYTES`) and `representation_for` say how a compiled

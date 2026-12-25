@@ -47,7 +47,7 @@ Read this before changing how a compiled step holds, compares or returns a strin
 
 ## Declarations keep `Annotated` metadata; type logic strips it
 
-- `plain_annotation` runs inside each cached helper, and `hoist_metadata` normalises `Optional[Annotated[T, M]]` once at harvest.
+- `plain_annotation` runs inside each cached helper, and `canonical` normalises `Optional[Annotated[T, M]]` and type aliases once, as the declaration is made.
 - Why: the debugger reads units off the decls, and an unhashable `Annotated` metadata crashed every cache key.
 
 ## A `Literal` output is an index, decoded where it is read

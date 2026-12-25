@@ -4,7 +4,8 @@ import sys
 from enum import Enum
 from functools import lru_cache, wraps
 from types import NoneType, UnionType
-from typing import Annotated, Any, Literal, NamedTuple, Union, get_args, get_origin, get_type_hints
+from typing import (Annotated, Any, Literal, NamedTuple, NewType, TypeAliasType, Union, get_args, get_origin,
+                    get_type_hints)
 
 import numpy as np
 
@@ -35,17 +36,29 @@ def plain_annotation(annotation: Any) -> Any:
     return annotation.__origin__ if get_origin(annotation) is Annotated else annotation
 
 
-def hoist_metadata(annotation: Any) -> Any:
-    """`Optional[Annotated[T, M]]` as the equivalent `Annotated[T | None, M]`, else unchanged.
+def unalias(annotation: Any) -> Any:
+    """The type a `NewType` or a `type X = ...` alias names, else the annotation itself."""
+    while isinstance(annotation, (NewType, TypeAliasType)):
+        annotation = annotation.__supertype__ if isinstance(annotation, NewType) else annotation.__value__
+    return annotation
+
+
+def canonical(annotation: Any) -> Any:
+    """A declared type in the one form the engine reads: aliases as the types they name, and
+    `Optional[Annotated[T, M]]` as the equivalent `Annotated[T | None, M]`.
 
     Declarations are canonicalised once so that `plain_annotation` and
     `metadata_of` each need to look in one place.
     """
-    args = get_args(annotation)
-    if get_origin(annotation) not in (Union, UnionType) or not any(get_origin(a) is Annotated for a in args):
+    annotation = unalias(annotation)
+    if get_origin(annotation) not in (Union, UnionType):
+        return annotation
+    args = tuple(map(unalias, get_args(annotation)))
+    plain = tuple(map(plain_annotation, args))
+    if plain == get_args(annotation):
         return annotation
     metadata = tuple(m for a in args if get_origin(a) is Annotated for m in a.__metadata__)
-    return Annotated[(Union[tuple(plain_annotation(a) for a in args)], *metadata)]
+    return Annotated[(Union[plain], *metadata)] if metadata else Union[plain]
 
 
 def type_name(annotation: Any) -> str:
@@ -197,6 +210,7 @@ def _strip(annotation: Any) -> tuple[Any, DecimalSpec | None]:
     spec = None
     t = annotation
     for _ in range(3):
+        t = unalias(t)
         if get_origin(t) is Annotated:
             spec = spec or next((m for m in t.__metadata__ if isinstance(m, DecimalSpec)), None)
             t = t.__origin__

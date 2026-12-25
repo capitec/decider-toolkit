@@ -9,7 +9,8 @@ from typing import Any, Literal
 
 import numpy as np
 from decikit.exceptions import IRError
-from decikit.pipeline._engine.types import annotation_cache, columnar_item, decimal_scale, is_decimal, is_raw, plain_annotation, raw_base, text_as_str, to_raw_input
+from decikit.pipeline._engine.types import (annotation_cache, canonical, columnar_item, decimal_scale, is_decimal, is_raw,
+                                            plain_annotation, raw_base, text_as_str, to_raw_input, unalias)
 
 OnInvalid = Literal["error", "warn", "default"]
 _FILL_TYPES = {int: numbers.Integral, float: numbers.Real, str: str, bool: bool}
@@ -88,10 +89,12 @@ def base_annotation(annotation: Any) -> Any:
     """
     if is_raw(annotation):
         return raw_base(annotation)
+    if (named := unalias(annotation)) is not annotation:
+        return base_annotation(named)
     if typing.get_origin(annotation) in (typing.Union, types.UnionType):
         args = [a for a in typing.get_args(annotation) if a is not type(None)]
         if len(args) == 1:
-            return _builtin(plain_annotation(args[0]))
+            return base_annotation(args[0])
     return _builtin(annotation)
 
 
@@ -134,6 +137,7 @@ class Input:
     arg: str | None = None
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, "annotation", canonical(self.annotation))
         if self.arg is None:
             object.__setattr__(self, "arg", self.name)
         if self.null_policy is NullPolicy.MISSING_AS:
@@ -173,7 +177,7 @@ class Output:
     annotation: Any
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "annotation", text_as_str(self.annotation))
+        object.__setattr__(self, "annotation", text_as_str(canonical(self.annotation)))
 
 
 @dataclass(frozen=True, slots=True)
@@ -228,4 +232,4 @@ class ParamDecl:
     def __post_init__(self) -> None:
         if self.arg is None:
             object.__setattr__(self, "arg", self.name)
-        object.__setattr__(self, "annotation", text_as_str(self.annotation))
+        object.__setattr__(self, "annotation", text_as_str(unalias(self.annotation)))
