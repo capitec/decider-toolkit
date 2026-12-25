@@ -3,8 +3,9 @@ import numpy as np
 import polars as pl
 import pytest
 
+from decikit.pipeline._engine.ir.context import to_ir
 from decikit.pipeline._engine.run import Engine, FusedEngine
-from decikit.pipeline.steps import ParamRef, flow
+from decikit.pipeline.steps import ParamRef, flow, step
 from decikit.pipeline._engine.params import ParamTable, param, param_table
 from decikit.exceptions import FallbackWarning, ParamsError
 from decikit.pipeline.steps._values import TableRef
@@ -170,3 +171,25 @@ def capped(score: int, rates: ParamTable = param_table({"floor": int, "rate": fl
 def test_a_table_and_a_plain_param_mix_in_a_fused_kernel():
     exe = FusedEngine(strict_compile=True).bind(flow(capped, name="p"))
     assert exe.run(FRAME)["capped"].to_list() == [0.15, 0.1]
+
+
+def test_a_table_param_bound_with_defaults_is_declared_as_in_the_signature():
+    # `default` and `field_info` take no part in a declaration's `==`.
+    new = param_table({"floor": int, "bonus": float}, default=[{"floor": 0, "bonus": 3.0}], shared_key="bonuses",
+                      seeded_from="bonus.yml", allow_override=True)
+
+    def bonus(score: int, rates: ParamTable = new) -> float:
+        return rates.bonus[0]
+
+    bound, written = (_only_param(s) for s in (step(rate).with_defaults(rates=new), step(bonus)))
+    assert bound == written and bound.default == written.default
+    assert (bound.schema, bound.seeded_from, bound.allow_override) == ((("floor", "int"), ("bonus", "float")), "bonus.yml", True)
+
+
+def test_a_table_param_given_other_rows_keeps_its_columns():
+    bound = _only_param(step(rate).with_defaults(rates=param([{"floor": 0, "rate": 0.5}])))
+    assert bound == _only_param(step(rate)) and bound.default == [{"floor": 0, "rate": 0.5}]
+
+
+def _only_param(made):
+    return to_ir(made).params[0]

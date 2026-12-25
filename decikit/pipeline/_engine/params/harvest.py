@@ -51,6 +51,18 @@ def _outputs(fn: Callable, names: tuple[str, ...], ret: Any) -> tuple[Output, ..
     return tuple(map(Output, names, args))
 
 
+def param_decl(name: str, annotation: Any, spec: ParamSpec) -> ParamDecl:
+    """The declaration of the argument `name: annotation = spec`."""
+    if spec.schema is not None:
+        annotation = table_type(spec.schema)
+    elif annotation is Any and not spec.required:
+        annotation = type(spec.default)
+    # The annotation goes to pydantic untouched: its metadata may be a validator, and where
+    # that validator sits relative to `| None` changes what it checks.
+    return ParamDecl(name, annotation, spec.default, spec.field_info, spec.required, spec.shared_key, spec.on_invalid,
+                     schema=spec.schema, seeded_from=spec.seeded_from, allow_override=spec.allow_override)
+
+
 def harvest(
     fn: Callable, outputs: tuple[str, ...] | None = None
 ) -> tuple[tuple[Input, ...], tuple[ParamDecl, ...], tuple[Output, ...]]:
@@ -82,14 +94,7 @@ def harvest(
         ann = Any if p.annotation is _EMPTY else p.annotation
         d = p.default
         if isinstance(d, ParamSpec):
-            if d.schema is not None:
-                ann = table_type(d.schema)
-            elif ann is Any and not d.required:
-                ann = type(d.default)
-            # A param's annotation goes to pydantic untouched: its metadata may be a validator,
-            # and where that validator sits relative to `| None` changes what it checks.
-            params.append(ParamDecl(name, ann, d.default, d.field_info, d.required, d.shared_key, d.on_invalid,
-                                    schema=d.schema, seeded_from=d.seeded_from, allow_override=d.allow_override))
+            params.append(param_decl(name, ann, d))
             continue
         ann = canonical(ann)
         if isinstance(d, MissingAs):
