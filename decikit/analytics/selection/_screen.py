@@ -42,7 +42,8 @@ def resolve_column(data: pl.DataFrame, column: ColumnLike, role: str) -> tuple[p
     series = series_from_pandas(column, role) if isinstance(column, PandasSeries) else column
     if series.len() != data.height:
         raise ValueError(f"{role} has {series.len()} values but the frame has {data.height} rows.")
-    return series, [series.name] if series.name in data.columns else []
+    # An unnamed pandas Series gets `role` as its name above; it occupies no column.
+    return series, [series.name] if column.name is not None and series.name in data.columns else []
 
 
 def resolve_target(data: pl.DataFrame, target: ColumnLike) -> tuple[pl.Series, list[str]]:

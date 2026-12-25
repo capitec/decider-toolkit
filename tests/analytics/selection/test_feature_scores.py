@@ -220,6 +220,27 @@ def test_a_weight_series_named_like_a_column_is_not_scored(credit):
     assert "w" not in feature_scores(weighted, "default", weight=weighted["w"])["feature"].to_list()
 
 
+def test_an_unnamed_pandas_series_hides_no_feature(credit):
+    named = {"credit_score": "target", "utilisation": "weight"}
+    features = credit.drop("default")
+    ones = pl.Series(np.ones(len(credit)))
+    expected = feature_scores(features, credit["default"], weight=ones).with_columns(pl.col("feature").replace(named))
+
+    for frame in (features.rename(named), features.rename(named).to_pandas()):
+        scores = feature_scores(frame, pd.Series(credit["default"].to_numpy()), weight=pd.Series(ones.to_numpy()))
+
+        assert_frame_equal(scores if isinstance(scores, pl.DataFrame) else pl.from_pandas(scores), expected)
+
+
+def test_a_pandas_series_from_a_column_with_a_number_as_name_is_not_scored(credit):
+    numbered = credit.with_columns(w=pl.lit(2.0)).to_pandas()
+    numbered.columns = range(numbered.shape[1])
+
+    scores = feature_scores(numbered, numbered[4], weight=numbered[5])
+
+    assert scores["feature"].tolist() == ["0", "1", "2", "3"]
+
+
 def test_a_weight_needs_one_value_per_row(credit):
     with pytest.raises(ValueError, match="weight has 2 values"):
         feature_scores(credit, "default", weight=pl.Series("w", [1.0, 2.0]))

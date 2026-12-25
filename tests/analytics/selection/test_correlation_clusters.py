@@ -168,6 +168,14 @@ def test_the_weight_column_is_not_a_feature(features):
     assert "w" not in correlation_clusters(weighted, 0.0, weight="w")["feature"].to_list()
 
 
+def test_an_unnamed_pandas_weight_hides_no_feature(features):
+    renamed = features.rename({"a": "weight"}).to_pandas()
+
+    result = correlation_clusters(renamed, weight=pd.Series(np.ones(300)))
+
+    assert result["feature"].tolist() == ["weight", "b", "d", "e", "g"]
+
+
 def test_a_weight_series_needs_one_value_per_row(features):
     with pytest.raises(ValueError, match="weight has 2 values"):
         correlation_clusters(features, weight=pl.Series("w", [1.0, 2.0]))

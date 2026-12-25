@@ -115,6 +115,15 @@ def test_a_weight_column_is_not_scored_and_stays(credit):
     assert "w" in select_by_gini(weighted, "default", min_gini=0.3, weight="w").columns
 
 
+@pytest.mark.parametrize("select, kwargs", [(select_by_iv, {"min_iv": 0.3}), (select_by_gini, {"min_gini": 0.3})])
+def test_an_unnamed_pandas_series_leaves_no_feature_unscored(credit, select, kwargs):
+    features = credit.select("credit_score", target="noise", weight="noise").to_pandas()
+
+    result = select(features, pd.Series(credit["default"].to_numpy()), weight=pd.Series(np.ones(len(credit))), **kwargs)
+
+    assert list(result.columns) == ["credit_score"]
+
+
 def test_weights_change_the_scores_used(credit):
     weight = pl.Series("w", np.where(credit["default"].to_numpy() == 1, 10.0, 1.0))
     exact = feature_scores(credit, "default", weight=weight).filter(feature="noise")["gini"].item()
