@@ -292,15 +292,6 @@ def test_relabel_renames_a_frame_steps_declared_columns():
     assert out["b"].to_list() == [2.0] and out["x"].to_list() == [5.0]
 
 
-def test_relabel_of_a_frame_step_of_unknown_lineage_is_an_error():
-    @frame_step(reads=["client_id"])
-    def join(df):
-        return df
-
-    with pytest.raises(TypeError, match="writes= declared"):
-        engine.to_ir(join.relabel(reads={"client_id": "id"}))
-
-
 def test_frame_step_params_come_from_the_params_document():
     import polars as pl
 

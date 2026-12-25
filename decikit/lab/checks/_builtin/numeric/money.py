@@ -65,7 +65,7 @@ class FloatMoney(Check):
     def run(self, ctx: CheckContext) -> Iterator[Finding]:
         for node, src, scope in scopes(ctx):
             path = node.origin.path
-            decimal_out = any(kind_of(o.annotation) == DEC for o in node.outputs or ())
+            decimal_out = any(kind_of(o.annotation) == DEC for o in node.outputs)
             for e in scope.walk():
                 if isinstance(e, ast.Call) and isinstance(e.func, ast.Name) and e.func.id == "int" and e.args:
                     inner = e.args[0]

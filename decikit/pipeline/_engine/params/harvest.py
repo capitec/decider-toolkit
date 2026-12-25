@@ -93,7 +93,7 @@ def harvest(
             continue
         ann = canonical(ann)
         if isinstance(d, MissingAs):
-            inputs.append(Input(name, type(d.fill) if ann is Any else ann, NullPolicy.MISSING_AS, d.fill, arg=name))
+            inputs.append(Input(name, ann, NullPolicy.MISSING_AS, d.fill, arg=name))
         elif nullable(ann):
             inputs.append(Input(name, ann, NullPolicy.OPTIONAL, arg=name))
         elif d is not _EMPTY:

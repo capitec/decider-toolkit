@@ -40,7 +40,7 @@ def _value(state, v, row):
 
 def _sources(state, how, row):
     if how[0] == "call":
-        return list(how[1].reads or ())
+        return list(how[1].reads)
     if how[0] == "merge":
         branch, merge = how[1], how[2]
         if row is not None:

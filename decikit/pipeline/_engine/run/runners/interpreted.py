@@ -16,7 +16,8 @@ from decikit.pipeline._engine.compile.structs import check_fields
 from decikit.pipeline._engine.ir.decls import Input, NullPolicy, base_annotation, stored_fill
 from decikit.pipeline._engine.params.validate import _local_view
 from decikit.pipeline._engine.run.params import RunParams
-from decikit.pipeline._engine.run.representations import span_objects, stored_as
+from decikit.pipeline._engine.run.representations import span_objects
+from decikit.pipeline._engine.run.returned import returned
 from decikit.pipeline._engine.run.runners.base import Checkpoint
 from decikit.pipeline._engine.run.state import State, all_set, dtype_of, fill_missing, from_series, record_value
 from decikit.pipeline._engine.trace.envelope import Kind
@@ -218,14 +219,14 @@ class InterpretedRunner:
         for merge in branch.merges:
             for k, rows in taken:
                 source = merge.arms[k] or merge.prior
-                values, valid = stored_as(merge.version, source, *state.read(source, rows))
+                values, valid = state.read(source, rows)
                 state.write(merge.version, values, rows, valid)
             scope.names[merge.version.name] = merge.version
 
     def _loop(self, loop: Loop, state: State, params: RunParams, scope: _Scope) -> Iterator[Checkpoint]:
         active = scope.child()
         for carry in loop.carries:
-            values, valid = stored_as(carry.version, carry.initial, *state.read(carry.initial, scope.rows))
+            values, valid = state.read(carry.initial, scope.rows)
             # Copies: later iterations write into the carried array and mask in place.
             state.write(carry.version, values.copy(), scope.rows, None if valid is None else valid.copy())
             active.names[carry.version.name] = carry.version
@@ -242,7 +243,7 @@ class InterpretedRunner:
             active = active.child(going)
             yield from self._node(loop.body, state, params, active)
             for carry in loop.carries:
-                values, valid = stored_as(carry.version, carry.last, *state.read(carry.last, active.rows))
+                values, valid = state.read(carry.last, active.rows)
                 state.write(carry.version, values, active.rows, valid)
         for carry in loop.carries:
             scope.names[carry.version.name] = carry.version
@@ -467,19 +468,13 @@ def _frame(call: Call, state: State, scope: _Scope, bundle: tuple) -> None:
                          "frame steps must keep every row, in order")
     missing = [v.name for v in call.writes if v.name not in out.columns]
     if missing:
-        raise ValueError(f"frame step {path} returned no column {missing[0]!r}, which "
-                         f"{'it declares' if node.outputs is not None else 'later steps read'}; "
+        raise ValueError(f"frame step {path} returned no column {missing[0]!r}, which it declares; "
                          f"it returned {out.columns}")
-    for v in call.writes:
-        scale = decimal_scale(v.annotation)
-        values, valid = from_series(out[v.name] if scale is None else decimal_mantissa(out[v.name], scale))
+    for v, values, valid, series in returned(call, out):
         state.write(v, values, scope.rows, valid)
-        # A nested column a frame step writes keeps its Series, so a later `Columnar[Item]` read can
-        # use its Arrow buffers instead of rebuilding the flat arrays from Python objects.
-        state._sources[v.id] = (values, out[v.name])
-    if node.outputs is None:
-        # Unknown lineage: its frame is all that later nodes see.
-        scope.base, scope.names = out, {}
-    else:
-        scope.names.update((v.name, v) for v in call.writes)
+        if series is not None:
+            # A nested column a frame step writes keeps its Series, so a later `Columnar[Item]` read can
+            # use its Arrow buffers instead of rebuilding the flat arrays from Python objects.
+            state._sources[v.id] = (values, series)
+        scope.names[v.name] = v
     _emit_rows(Kind.FRAME, node.origin, scope, scope.count(state.n), step=call.id + 1)

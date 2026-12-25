@@ -195,7 +195,7 @@ class Session(Edits):
         for v in targets:
             self.state.write(v, values.copy(), valid=None if valid is None else valid.copy())
         path = "" if self.current is None else self.current.origin.path
-        record = self.state.record(name, f"override@{path}", values, valid)
+        record = self.state.record(name, f"override@{path}", values, valid, targets[-1].annotation)
         self.events.append(Overridden(name, record.producer, summarize(self.value(name)), previous))
 
     def rewind(self, path: str) -> Checkpoint:

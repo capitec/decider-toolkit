@@ -10,7 +10,7 @@ from pydantic import BaseModel
 from decikit.pipeline._engine.compile.fingerprint import fingerprint
 from decikit.pipeline._engine.debug.events import Edited, Paused, ReloadFailed
 from decikit.pipeline._engine.debug.hot import ModuleWatcher
-from decikit.pipeline._engine.ir.nodes import CallNode, iter_nodes
+from decikit.pipeline._engine.ir.nodes import CallNode
 from decikit.pipeline._engine.wiring import resolve
 from decikit.pipeline._engine.wiring.plan import (Branch, Call, Loop, NodeVersion, Plan, Resolved, ScatterGather, Sequence,
                                                  children)
@@ -295,7 +295,7 @@ def _check_producers(plan: Plan, old: Plan, path: str) -> None:
     if not orphans:
         return
     name = orphans[0]
-    reader = next((c.node.origin.path for c in plan.calls for v in c.reads or ()
+    reader = next((c.node.origin.path for c in plan.calls for v in c.reads
                    if v.producer is None and v.name == name), "a later step")
     raise WiringError(f"after editing {path} nothing produces {name!r}, which {reader!r} reads; "
                       "keep a step that writes it, or edit the reader too")
@@ -340,7 +340,7 @@ def same(a: Any, b: Any) -> bool:
 
 def _key(r: Any, step: Any) -> Any:
     node = r.node
-    reads = isinstance(r, Call) and r.reads is not None and tuple((v.name, v.producer) for v in r.reads)
+    reads = isinstance(r, Call) and tuple((v.name, v.producer) for v in r.reads)
     if isinstance(step, BaseModel):
         # A config's IR holds addresses rebuilt on every load, so key it by its data and its class's code.
         cls = type(step)
@@ -365,9 +365,7 @@ def _skips(r: Resolved, stop: int, spans: dict, units: dict, skip: dict, done: l
             skip[r] = writes
             done.extend(c.node.origin.path for c in unit.calls)
         return
-    # A frame step of unknown lineage replaces the frame later nodes see, so it runs again.
-    barrier = any(isinstance(n, CallNode) and n.kind == "frame" and n.outputs is None for n in iter_nodes(r.node))
-    if end < stop and not barrier and _kept(passes := _passes(r, units), stored):
+    if end < stop and _kept(passes := _passes(r, units), stored):
         skip[r] = passes
         done.append(r.node.origin.path)
         return
@@ -408,4 +406,4 @@ def _carry_over(old: Any, plan: Plan, state: Any, done: list[str]) -> None:
                 state.write(v, old.values[was.id], valid=old.valid.get(was.id))
     n = len(plan.versions)
     for v in sorted({v for chain in old.chains.values() for v in chain if v.id >= n}, key=lambda v: v.id):
-        state.record(v.name, v.producer, old.values[v.id], old.valid.get(v.id))
+        state.record(v.name, v.producer, old.values[v.id], old.valid.get(v.id), v.annotation)

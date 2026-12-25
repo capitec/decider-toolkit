@@ -71,7 +71,7 @@ class Executable:
         self.cache = ParamsCache()
         self._checked = Cache()
         self._latest = threading.local()
-        written = {o.name for c in plan.calls for o in c.node.outputs or ()}
+        written = {o.name for c in plan.calls for o in c.node.outputs}
         self._produced = written - {i.name for i in plan.inputs}
         self._params_at = {d.shared_key or d.name: _where(n.path, d) for n in self.nodes.values() for d in n.decls}
         for i in plan.inputs:
@@ -112,8 +112,8 @@ class Executable:
         ```
         """
         self._check_columns(df.columns)
-        # A column that is all null, or all empty lists, infers a `Null` dtype, which the Arrow import rejects.
-        fix = {c: self._declared.get(c) or k for c, t in df.schema.items() if (k := _concrete(t)) != t}
+        # A column that is all null, or all empty lists, infers a `Null` dtype; its declared type is the one it has.
+        fix = {c: d for c, t in df.schema.items() if _null(t) and (d := self._declared.get(c)) is not None}
         if fix:
             df = df.with_columns(pl.col(c).cast(t) for c, t in fix.items())
         state = State.from_frame(self.plan, df, n)
@@ -334,14 +334,5 @@ def _where(path: str, decl: ParamDecl) -> str:
     return json.dumps(doc)
 
 
-def _concrete(dtype: pl.DataType) -> pl.DataType:
-    # `dtype` with every `Null` inside it made `String`: any concrete type holds all-null values.
-    # A `Struct` field is left alone; a null field is still a field, not an empty column, and a
-    # reader falls back to Python rather than silently re-type it.
-    if dtype == pl.Null:
-        return pl.String
-    if isinstance(dtype, pl.List):
-        return pl.List(_concrete(dtype.inner))
-    if isinstance(dtype, pl.Array):
-        return pl.Array(_concrete(dtype.inner), dtype.size)
-    return dtype
+def _null(dtype: pl.DataType) -> bool:
+    return dtype == pl.Null or isinstance(dtype, (pl.List, pl.Array)) and _null(dtype.inner)

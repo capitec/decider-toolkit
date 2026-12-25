@@ -62,10 +62,6 @@ def as_score(x: float) -> Score:
     return x * 2
 
 
-def as_either(x: float) -> int | float:
-    return x * 2
-
-
 def as_array(x: float) -> np.ndarray:
     return np.array([x, x])
 
@@ -105,7 +101,7 @@ def test_a_step_returning_an_array_answers_as_interpreted_rather_than_its_first_
         assert FusedEngine().bind(pipeline).run(FRAME).equals(want)
 
 
-@pytest.mark.parametrize("fn", [as_numpy, as_score, as_either])
+@pytest.mark.parametrize("fn", [as_numpy, as_score])
 def test_a_step_writing_a_number_under_another_annotation_stays_in_the_shared_kernel(fn):
     exe = FusedEngine(strict_compile=True).bind(flow(half, fn, name="p"))
     assert exe.run(FRAME)[fn.__name__].to_list() == [2.0, 8.0]

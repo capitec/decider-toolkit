@@ -7,7 +7,7 @@ from typing import Any, Iterator, Literal
 from decikit.pipeline._engine.wiring.plan import Branch, Loop, ScatterGather, walk
 from decikit.lab.checks._base import Check, CheckContext
 from decikit.lab.checks._report import Finding, Severity, SkippedCheck
-from decikit.pipeline.ir import BranchNode, CallNode, LoopNode, base_annotation
+from decikit.pipeline.ir import BranchNode, LoopNode, base_annotation
 from decikit.analytics.tables import DecisionTableConfig
 from decikit.analytics.trees import TreeConfig
 
@@ -95,7 +95,7 @@ class UnusedInput(Check):
     def run(self, ctx: CheckContext) -> Iterator[Finding]:
         for node in ctx.calls():
             fn = _function(src := ctx.source(node))
-            if fn is None or node.inputs is None:
+            if fn is None:
                 continue
             body = [n for stmt in fn.body for n in ast.walk(stmt) if isinstance(n, ast.Name)]
             names = {n.id for n in body}
@@ -123,26 +123,11 @@ class UnboundedLoop(Check):
                 yield ctx.finding(node, f"{path}: max_iterations is {node.max_iterations}, so one row may run this "
                                   "long", f"set it to the most iterations a row can legitimately need",
                                   max_iterations=node.max_iterations)
-            reads = {i.name for i in node.condition.inputs or ()}
-            if node.condition.inputs is not None and not reads & set(node.carries):
+            reads = {i.name for i in node.condition.inputs}
+            if not reads & set(node.carries):
                 yield ctx.finding(node, f"{path}: the condition reads none of the carried names "
                                   f"{list(node.carries)}, so the iterations never change it",
                                   "make the condition depend on a carried value", carries=list(node.carries))
-
-
-class OpaqueFrameStep(Check):
-    """A frame step with unknown lineage: it blocks lineage checks and fusion, and a single record can't run it."""
-
-    type: Literal["opaque_frame_step"] = "opaque_frame_step"
-    code = "DCD206"
-    severity: Severity = Severity.INFO
-
-    def run(self, ctx: CheckContext) -> Iterator[Finding]:
-        for node in ctx.nodes:
-            if isinstance(node, CallNode) and node.kind == "frame" and (node.inputs is None or node.outputs is None):
-                yield ctx.finding(node, f"{node.origin.path} is a frame step that doesn't declare what it reads and "
-                                  "writes, so lineage checks and fusion stop here and a single record can't run it",
-                                  "declare its inputs and outputs, or write it as a row step")
 
 
 class TableOverlap(Check):
@@ -194,7 +179,7 @@ def _returned_constants(fn: ast.AST) -> tuple[set[Any], bool]:
 def _used(ctx: CheckContext) -> set[int]:
     used = {v.id for v in ctx.plan.outputs.values()}
     for call in ctx.plan.calls:
-        used.update(v.id for v in call.reads or ())
+        used.update(v.id for v in call.reads)
     for r in walk(ctx.plan.root):
         if isinstance(r, Branch):
             used.update(v.id for m in r.merges for v in (m.prior, *m.arms) if v is not None)
@@ -206,12 +191,12 @@ def _used(ctx: CheckContext) -> set[int]:
 
 
 def _unused_writes(ctx: CheckContext) -> Iterator[tuple[Any, Any]]:
-    """Each `(call, version)` that something wrote and nothing reads, outside condition calls and unknown-lineage frame steps."""
+    """Each `(call, version)` that something wrote and nothing reads, outside condition calls."""
     plan = ctx.plan
     routing = {id(n.condition) for n in ctx.nodes if isinstance(n, (BranchNode, LoopNode))}
     used = _used(ctx)
     for call in plan.calls:
-        if id(call.node) in routing or call.node.outputs is None:
+        if id(call.node) in routing:
             continue
         for v in call.writes:
             if v.id not in used:

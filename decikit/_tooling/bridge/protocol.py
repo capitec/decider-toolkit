@@ -108,8 +108,8 @@ class CallNodeJson(_Msg):
     step_id: str | None = Field(None, description="The contract's `StepRef.step_id`: the same durable id as `id`.")
     kind: Literal["call"]
     callKind: Literal["scalar", "row", "frame"]
-    inputs: list[str] | None = Field(description="`null`: a frame step of unknown lineage.")
-    outputs: list[str] | None
+    inputs: list[str]
+    outputs: list[str]
     params: dict[str, Any]
     python: PythonLocation | None = Field(description="The Python that runs in interpreted mode: `fn`, or a row node's `reference`. `bodyLine` is its first statement past a docstring, `endLine` its last line.")
     code: str = Field(description="Changes when the code or config behind the node changes.")

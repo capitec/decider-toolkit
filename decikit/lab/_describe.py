@@ -105,8 +105,8 @@ def _node_ref(node: IRNode, flow_id: str | None = None) -> StepRef:
         locator=origin.locator,
         node_type=_NODE_TYPE[type(node)],
         kind=node.kind if isinstance(node, CallNode) else None,
-        inputs=tuple(i.name for i in node.inputs or ()) if isinstance(node, CallNode) else (),
-        outputs=tuple(o.name for o in node.outputs or ()) if isinstance(node, CallNode) else (),
+        inputs=tuple(i.name for i in node.inputs) if isinstance(node, CallNode) else (),
+        outputs=tuple(o.name for o in node.outputs) if isinstance(node, CallNode) else (),
     )
 
 
@@ -118,7 +118,7 @@ def _control_edges(root: IRNode) -> list[EdgeRef]:
 def _data_edges(plan: Plan) -> list[EdgeRef]:
     grouped: dict[tuple[str, str], set[str]] = {}
     for call in plan.calls:
-        for read in call.reads or ():
+        for read in call.reads:
             if read.producer is None or read.producer == call.node.origin.path:
                 continue
             grouped.setdefault((read.producer, call.node.origin.path), set()).add(read.name)

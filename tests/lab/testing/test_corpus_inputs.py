@@ -13,17 +13,17 @@ def double(x: float) -> float:
     return x * 2
 
 
-@frame_step
-def opaque(df: pl.DataFrame) -> pl.DataFrame:
+@frame_step(reads=[], writes={})
+def as_it_came(df: pl.DataFrame) -> pl.DataFrame:
     return df
 
 
-def test_corpus_of_a_flow_with_an_opaque_frame_step():
-    assert list(corpus(flow(double, opaque, name="term"))["single"].columns) == ["x", "case"]
+def test_corpus_of_a_flow_with_a_frame_step():
+    assert list(corpus(flow(double, as_it_came, name="term"))["single"].columns) == ["x", "case"]
 
 
-def test_crash_probe_runs_on_a_flow_with_an_opaque_frame_step():
-    report = checks.run(flow(double, opaque, name="term"), ["crash_probe"])
+def test_crash_probe_runs_on_a_flow_with_a_frame_step():
+    report = checks.run(flow(double, as_it_came, name="term"), ["crash_probe"])
     assert not report.findings and not report.skipped
 
 
@@ -57,13 +57,3 @@ def test_checks_skip_a_flow_with_an_input_the_corpus_cannot_type(alias):
 def test_corpus_refuses_an_input_it_cannot_type():
     with pytest.raises(TypeError, match="no boundary values for input 'items'"):
         corpus(flow(count, name="term"))
-
-
-@frame_step(reads=["x"], writes=["z"])
-def untyped_read(df: pl.DataFrame) -> pl.DataFrame:
-    return df.with_columns(z=pl.col("x") * 2)
-
-
-def test_an_untyped_input_still_gets_floats_and_the_runtime_checks_run():
-    assert corpus(flow(untyped_read, name="term"))["single"].schema["x"] == pl.Float64
-    assert not checks.run(flow(untyped_read, name="term"), ["crash_probe"]).skipped

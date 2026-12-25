@@ -130,14 +130,14 @@ class AccumulatorDtype(Check):
         for n in ctx.nodes:
             for name in getattr(n, "carries", ()):
                 for call in _calls(n.body):
-                    if any(o.name == name for o in call.outputs or ()):
+                    if any(o.name == name for o in call.outputs):
                         carried.setdefault(id(call), set()).add(name)
             acc = getattr(n, "accumulate", None)
             if acc is not None:
-                carried.setdefault(id(acc), set()).update(o.name for o in acc.outputs or ())
+                carried.setdefault(id(acc), set()).update(o.name for o in acc.outputs)
         for node, src, scope in scopes(ctx):
             names = carried.get(id(node), set())
-            for o in node.outputs or ():
+            for o in node.outputs:
                 if o.name not in names:
                     continue
                 dtype = getattr(o.annotation, "__name__", "")

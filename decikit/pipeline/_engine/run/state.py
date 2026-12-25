@@ -10,7 +10,6 @@ import polars as pl
 import typing_extensions
 
 from decikit.pipeline._engine.boundary.errors import ArrowKindError
-from decikit.exceptions import EngineError
 from decikit.pipeline._engine.boundary.whole import int64_array, refuse_text
 from decikit.pipeline._engine.compile.declared import is_untyped_container, schema_of
 from decikit.pipeline._engine.compile.outputs import Coded, coded_values
@@ -35,8 +34,7 @@ class State:
     valid : dict[int, np.ndarray]
         `NodeVersion.id` -> bool mask of `n` rows; absent means every row is valid.
     frame : pl.DataFrame
-        the frame unread columns pass through from: the input frame,
-        replaced by what an unknown-lineage frame step returns.
+        the input frame, which unread columns pass through from.
 
     Examples
     --------
@@ -140,7 +138,9 @@ class State:
         """`version`'s values and validity mask (`None` = all valid) on `rows`; never written means all null."""
         values, valid = self.values.get(version.id), self.valid.get(version.id)
         if values is None:
-            values, valid = np.full(self.n, None, object), np.zeros(self.n, bool)
+            dtype = dtype_of(base_annotation(version.annotation))
+            values = np.full(self.n, None, object) if dtype == object else np.zeros(self.n, dtype)
+            valid = np.zeros(self.n, bool)
         elif isinstance(values, Coded):
             values = values.decode()
         if rows is None:
@@ -175,17 +175,19 @@ class State:
             entry = cached[kind] = (build(values, self.source(version), alive), alive)
         return entry[0]
 
-    def record(self, name: str, producer: str, values: np.ndarray, valid: np.ndarray | None = None) -> NodeVersion:
-        """Store `values` as a new version of `name`, appended to its chain; for overrides.
+    def record(self, name: str, producer: str, values: np.ndarray, valid: np.ndarray | None = None,
+               annotation: Any = None) -> NodeVersion:
+        """Store `values` as a new version of `name`, of type `annotation`, appended to its chain; for overrides.
 
         Examples
         --------
         ```python
-        state.record("disposable_income", "override@term/cap_by_income", np.full(state.n, 1200.0))
+        state.record("disposable_income", "override@term/cap_by_income", np.full(state.n, 1200.0),
+                     annotation=float)
         ```
         """
         self._extra += 1
-        v = NodeVersion(len(self.plan.versions) + self._extra - 1, name, producer)
+        v = NodeVersion(len(self.plan.versions) + self._extra - 1, name, producer, annotation)
         self.chains.setdefault(name, []).append(v)
         self.write(v, values, valid=valid)
         return v
@@ -385,8 +387,9 @@ def load_record(state: State, record: Mapping[str, Any], versions: list[NodeVers
 
 def from_series(s: pl.Series) -> tuple[np.ndarray, np.ndarray | None]:
     """A polars Series as `(values, valid)`; nulls hold a zero (or `None` for objects) and are masked."""
-    if s.dtype.is_nested() or s.dtype.is_temporal():
-        # numpy turns structs into float rows, dates into epoch ints and lists into arrays; keep Python objects.
+    if s.dtype.is_nested() or s.dtype.is_temporal() or s.dtype == pl.Null:
+        # numpy turns structs into float rows, dates into epoch ints, lists into arrays and nulls into NaN; keep
+        # Python objects.
         values = np.fromiter(s.to_list(), object, len(s))
         return values, (s.is_not_null().to_numpy() if s.null_count() else None)
     if not s.null_count():

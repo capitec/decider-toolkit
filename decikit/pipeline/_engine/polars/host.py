@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields, replace
 from functools import partial
 from typing import Any, Callable, Mapping
 
@@ -12,6 +12,7 @@ from decikit.pipeline._engine.run.engine import Executable
 from decikit.pipeline._engine.run.gathered import fitted, gathered_dtype
 from decikit.pipeline._engine.run.state import annotated_dtype
 from decikit.pipeline._engine.types import type_name
+from decikit.pipeline._engine.wiring.plan import NodeVersion
 from decikit.exceptions import EngineError, WiringError
 
 _FRAME_NOTE = "in frame step "
@@ -59,11 +60,12 @@ class PolarsExecutable:
         # Every name of the pipeline is declared, so a segment never mistakes a value an earlier segment
         # wrote for a typo of one it writes itself.
         declared = tuple(sorted({v.name for v in self.full.plan.versions}))
-        needed: set[str] | None = set(self.full.plan.outputs)
+        needed = set(self.full.plan.outputs)
+        ir = _typed(ir, {c.node.origin.path: c.reads for c in self.full.plan.calls})
         segments = []
         for nodes, streamable in reversed(_groups(ir)):
             writes = frozenset().union(*(n.interface()[1] for n in nodes))
-            emits = writes if needed is None else writes & needed
+            emits = writes & needed
             paths = tuple(n.origin.path for n in nodes)
             try:
                 exe = bind(SequenceNode(ir.origin, nodes, emits=tuple(sorted(emits)), inputs=declared))
@@ -73,15 +75,10 @@ class PolarsExecutable:
             # The whole pipeline checks the document's step paths; a segment holds only some of them.
             exe.namespaces = False
             reads = frozenset(i.name for i in exe.plan.inputs)
-            unneeded = () if needed is None else tuple(sorted(
+            unneeded = tuple(sorted(
                 k for k, v in exe.plan.outputs.items() if v.producer is not None and k not in needed))
             segments.append(_Segment(paths, streamable, exe, reads, writes, unneeded))
-            # A frame step of unknown inputs may read any column, so every earlier value travels to it.
-            if needed is None or any(isinstance(n, CallNode) and n.kind == "frame" and n.inputs is None
-                                     for node in nodes for n in iter_nodes(node)):
-                needed = None
-            else:
-                needed |= reads
+            needed |= reads
         self._segments = tuple(reversed(segments))
         self.segments = tuple((s.paths, s.streamable) for s in self._segments)
 
@@ -145,6 +142,16 @@ class PolarsExecutable:
                           "`pipeline.session(df)`, or `pipeline.session(df, engine='fused')`")
 
 
+def _typed(node: IRNode, reads: Mapping[str, tuple[NodeVersion, ...]]) -> IRNode:
+    # A segment does not hold the steps that wrote what its frame steps read, so those reads carry the types.
+    if isinstance(node, CallNode):
+        return node if node.kind != "frame" else replace(node, inputs=tuple(
+            replace(i, annotation=v.annotation) for i, v in zip(node.inputs, reads[node.origin.path])))
+    parts = {f.name: getattr(node, f.name) for f in fields(node)}
+    return replace(node, **{k: tuple(_typed(n, reads) for n in x) if k in ("children_", "arms") else _typed(x, reads)
+                            for k, x in parts.items() if k in ("children_", "arms") or isinstance(x, IRNode)})
+
+
 def _groups(ir: IRNode) -> list[tuple[tuple[IRNode, ...], bool]]:
     # Consecutive top-level children without a frame call stream together; a child holding one sees the whole frame.
     groups: list[tuple[tuple[IRNode, ...], bool]] = []
@@ -172,23 +179,22 @@ def _output_schema(seg: _Segment, schema: pl.Schema, doc: Mapping | None) -> tup
     # A column built from Python values (`str`, `date`) has no dtype until a row arrives; its annotation says it.
     # An each's list is checked on every batch too: one whose items do not fit their declaration keeps their fields.
     gathered = seg.executable._gathered
-    nulls = {n: _declared(seg, n, schema) for n, t in out.schema.items() if t == pl.Null or n in gathered}
+    made = {n for n, v in seg.executable.plan.outputs.items() if v.producer is not None}
+    nulls = {n: _declared(seg, n, schema) for n, t in out.schema.items()
+             if n in made and (t == pl.Null or n in gathered)}
     return pl.Schema({n: nulls.get(n, t) for n, t in out.schema.items()}), nulls
 
 
 def _declared(seg: _Segment, name: str, schema: pl.Schema) -> Any:
-    v = seg.executable.plan.outputs.get(name)
+    v = seg.executable.plan.outputs[name]
     gathers = seg.executable._gathers
-    if v is not None and v.id in gathers:
+    if v.id in gathers:
         return gathered_dtype(gathers[v.id], gathers, {}, schema)
-    annotation = None if v is None else v.annotation
-    if (dtype := annotated_dtype(annotation)) is not None:
+    if (dtype := annotated_dtype(v.annotation)) is not None:
         return dtype
-    # A column no version names came out of a frame step of unknown outputs.
-    writer = v.producer if v is not None else ", ".join(seg.paths)
     raise EngineError(
-        f"the polars engine needs every column's dtype before any row arrives, and '{name}', written by {writer} "
-        f"as {type_name(annotation)}, has none until it holds values. Annotate the step "
+        f"the polars engine needs every column's dtype before any row arrives, and '{name}', written by {v.producer} "
+        f"as {type_name(v.annotation)}, has none until it holds values. Annotate the step "
         f"that writes it with a type polars can name (a TypedDict, list[float], str); a frame step declares it, "
         f"as in `writes={{{name!r}: pl.Float64}}`. Or run the pipeline on the numba engine.")
 

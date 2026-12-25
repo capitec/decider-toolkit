@@ -284,7 +284,7 @@ def amount(n: float) -> float:
     return n
 
 
-def is_one(n) -> float:
+def is_one(n: float) -> float:
     return 1.0 if n == 1 else 0.0
 
 

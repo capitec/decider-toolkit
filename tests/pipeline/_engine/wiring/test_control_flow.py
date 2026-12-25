@@ -160,33 +160,7 @@ def enrich(df):
     return df
 
 
-def test_names_read_after_an_unknown_lineage_frame_come_from_it():
-    barrier = frame_step(enrich)
-
-    def ratio(disposable_income: float, instalment: float) -> float:
-        return disposable_income / instalment
-
-    plan = resolve(flow(barrier, ratio))
-    frame, call = plan.calls
-    assert frame.reads is None
-    assert [v.name for v in frame.writes] == ["disposable_income", "instalment"]
-    assert all(v.producer == "enrich" for v in call.reads)
-    assert plan.inputs == ()
-
-
-def test_a_name_produced_after_the_frame_is_read_from_its_producer():
-    def a(x: float) -> float:
-        return x
-
-    def b(a: float) -> float:
-        return a
-
-    plan = resolve(flow(frame_step(enrich), a, b))
-    _, first, second = plan.calls
-    assert second.reads[0] is first.writes[0]
-
-
-def test_a_frame_with_known_columns_is_no_barrier():
+def test_a_frame_step_reads_and_writes_the_columns_it_declares():
     known = frame_step(enrich, name="join", reads={"client_id": int}, writes={"bureau_score": float})
 
     def risky(bureau_score: float) -> bool:
@@ -196,13 +170,6 @@ def test_a_frame_with_known_columns_is_no_barrier():
     frame, call = plan.calls
     assert [v.producer for v in frame.reads] == [None]
     assert call.reads[0] is frame.writes[0]
-
-
-def test_a_barrier_inside_an_arm_may_write_what_the_branch_modifies():
-    arm = flow(frame_step(enrich), note, name="framed")
-    plan = resolve(flow(term_cap, branch(is_private, arm, cap_public, modifies=["term_cap"], name="by")))
-    (merge,) = plan.root.children[1].merges
-    assert merge.arms[0].producer == "by/framed/enrich"
 
 
 def test_interface_of_a_branch_is_what_it_reads_and_modifies():
@@ -322,7 +289,7 @@ def small(flag: bool) -> bool:
 
 
 def test_branch_arms_writing_one_name_at_different_decimal_scales_are_an_error():
-    with pytest.raises(WiringError, match="arms disagree on the type of 'amt'.*scale 2.*scale 4"):
+    with pytest.raises(WiringError, match="arms disagree on the type of 'amt'.*Decimal\\[18, 2\\].*Decimal\\[18, 4\\]"):
         resolve(branch(small, two_dp, four_dp, modifies=["amt"], name="by_flag"))
 
 
@@ -347,7 +314,7 @@ def test_a_loop_body_writing_its_carry_at_another_decimal_scale_is_an_error():
     def more(amt: Decimal[18, 2]) -> bool:
         return True
 
-    with pytest.raises(WiringError, match="scale"):
+    with pytest.raises(WiringError, match=r"l/widen reads 'amt' as Decimal\[18, 2\], but l writes it as Decimal\[18, 4\]"):
         resolve(loop(more, widen, carries=["amt"], max_iterations=3, name="l"))
 
 
@@ -366,31 +333,34 @@ def test_a_loop_body_writing_its_carry_at_another_decimal_scale_than_its_seed_is
 
     grow = loop(more, double, carries=["amt"], max_iterations=20, name="grow")
     with pytest.raises(WiringError, match="loop grow: the starting value and the body disagree on the type of "
-                                          "'amt': seed_two_dp writes Decimal at scale 2, grow/double writes "
-                                          "Decimal at scale 4"):
+                                          r"'amt': seed_two_dp writes Decimal\[18, 2\], grow/double writes "
+                                          r"Decimal\[18, 4\]"):
         resolve(flow(seed_two_dp, grow))
 
 
-def test_an_undeclared_value_beside_a_decimal_takes_its_type():
-    @step(output="amt")
-    def bare(x):
-        return x
+def test_an_input_column_nothing_reads_takes_the_type_a_branch_or_loop_puts_beside_it():
+    @step(output="note")
+    def skip() -> int:
+        return 1
 
     def more(n: int) -> bool:
         return n < 3
 
-    merged = resolve(flow(branch(small, bare, two_dp, modifies=["amt"], name="by_flag")))
-    assert merged.outputs["amt"].annotation == Decimal[18, 2]
+    def column(plan):
+        return next(v.annotation for v in plan.versions if v.producer is None and v.name == "amt")
+
+    merged = resolve(flow(branch(small, skip, two_dp, modifies=["amt"], name="by_flag")))
+    assert merged.outputs["amt"].annotation == column(merged) == Decimal[18, 2]
+    assert [i.annotation for i in merged.inputs if i.name == "amt"] == [Decimal[18, 2]]
     # The body's own scale, not a later writer's.
-    carried = resolve(flow(bare, loop(more, two_dp, carries=["amt"], max_iterations=3, name="l"), four_dp).emit("amt@l"))
+    carried = resolve(flow(loop(more, two_dp, carries=["amt"], max_iterations=3, name="l"), four_dp).emit("amt@l"))
+    assert column(carried) == Decimal[18, 2]
     assert carried.outputs["amt@l"].annotation == Decimal[18, 2]
     assert carried.outputs["amt"].annotation == Decimal[18, 4]
 
 
 def test_an_input_column_is_the_decimal_its_reader_declares_whatever_reads_it_first():
-    @step(output="seen")
-    def see(amt):
-        return amt
+    see = frame_step(lambda df: df.with_columns(seen=1), name="see", reads=["amt"], writes={"seen": int})
 
     @step(output="amt")
     def add(amt: Decimal[18, 2]) -> Decimal[18, 2]:
@@ -400,8 +370,6 @@ def test_an_input_column_is_the_decimal_its_reader_declares_whatever_reads_it_fi
         plan = resolve(flow(branch(small, *arms, modifies=["amt"], name="by_flag")))
         (column,) = [v for v in plan.versions if v.producer is None and v.name == "amt"]
         assert column.annotation == Decimal[18, 2] == plan.outputs["amt"].annotation
-        (undeclared,) = [c for c in plan.calls if c.node.origin.path == "by_flag/see"]
-        assert undeclared.node.inputs[0].annotation == Decimal[18, 2]
 
 
 def test_reading_a_column_a_branch_keeps_beside_a_decimal_at_another_type_is_an_error():
@@ -418,31 +386,10 @@ def test_reading_a_column_a_branch_keeps_beside_a_decimal_at_another_type_is_an_
         return 2
 
     kept = flow(branch(small, skip, two_dp, modifies=["amt"], name="kept"), skip.named("after"), name="a")
-    for reader, text in ((as_float, "as_float reads it as float"), (as_four, "as_four reads it as Decimal at scale 4")):
-        with pytest.raises(WiringError, match=f"b/a/kept reads input column 'amt' as Decimal at scale 2, but b/{text}"):
+    for reader, read in ((as_float, "float"), (as_four, r"Decimal\[18, 4\]")):
+        with pytest.raises(WiringError, match=r"branch b/a/kept: the arms disagree on the type of 'amt': b/a/kept/two_dp "
+                                              rf"writes Decimal\[18, 2\], the input column writes {read}"):
             resolve(flow(branch(small, kept, reader, modifies=["note"], name="b")))
-
-
-def test_a_loop_that_keeps_another_names_decimal_over_an_undeclared_start_is_an_error():
-    @step(output="amt")
-    def bare(x):
-        return x
-
-    @step(output="amt")
-    def bump(amt):
-        return amt + 1
-
-    @step(output="note")
-    def skip() -> int:
-        return 1
-
-    def more(n: int) -> bool:
-        return n < 3
-
-    pick = branch(small, bump, skip, modifies=["amt"], name="pick").relabel(reads={"amt": "base"})
-    grow = loop(more, pick, carries=["amt"], max_iterations=3, name="grow")
-    with pytest.raises(WiringError, match="loop grow: grow/pick writes 'amt' as a Decimal; annotate its starting value too"):
-        resolve(flow(two_dp.relabel(writes={"amt": "base"}), bare, grow))
 
 
 @pytest.mark.parametrize("engine", ["interpreted", "stepped", "fused", "polars"])

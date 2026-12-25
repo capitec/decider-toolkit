@@ -210,22 +210,7 @@ def test_a_loop_leaves_the_input_column_alone_until_it_ends(bind):
     assert bind(flow(search, doubled)).run(FRAME)["doubled"].to_list() == [24.0, 24.0, 40.0]
 
 
-def enrich(df: pl.DataFrame) -> pl.DataFrame:
-    return df.with_columns(disposable_income=pl.col("net_income") - 100.0)
-
-
-def ratio(disposable_income: float, instalment: float) -> float:
-    return disposable_income / instalment
-
-
 INCOME = pl.DataFrame({"net_income": [1100.0, 2100.0], "instalment": [100.0, 200.0], "client_id": [7, 8]})
-
-
-def test_names_read_after_an_unknown_lineage_frame_come_from_what_it_returns(bind):
-    out = bind(flow(frame_step(enrich), ratio)).run(INCOME)
-    assert out["ratio"].to_list() == [10.0, 10.0]
-    assert out["client_id"].to_list() == [7, 8]
-    assert out["disposable_income"].to_list() == [1000.0, 2000.0]
 
 
 def test_a_frame_step_sees_values_computed_before_it(bind):
@@ -240,11 +225,6 @@ def test_a_frame_step_sees_values_computed_before_it(bind):
 
     bind(flow(doubled, frame_step(look, reads=["doubled"], writes={}))).run(INCOME)
     assert seen["doubled"] == [2200.0, 4200.0]
-
-
-def test_a_barrier_missing_a_column_later_steps_read_is_an_error(bind):
-    with pytest.raises(ValueError, match="frame step drop_it returned no column 'instalment', which later steps read"):
-        bind(flow(frame_step(lambda df: enrich(df).drop("instalment"), name="drop_it"), ratio)).run(INCOME)
 
 
 def test_a_frame_step_missing_a_declared_column_is_an_error(bind):
@@ -307,7 +287,10 @@ def test_a_compiled_representation_is_rebuilt_after_its_values_change():
     from decikit.pipeline._engine.run.state import State
     from decikit.pipeline._engine.wiring import resolve
 
-    plan = resolve(flow(lambda x: x, name="p"))
+    def same(x: str) -> str:
+        return x
+
+    plan = resolve(flow(same, name="p"))
     state = State.from_frame(plan, pl.DataFrame({"x": [1.0, 2.0]}))
     version = plan.calls[0].writes[0]
     state.write(version, np.array(["a", "b"], object))

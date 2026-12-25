@@ -212,7 +212,7 @@ BUREAU = pl.DataFrame({{"client_id": [1, 2], "bureau_score": [{scores}]}})
 WEIGHTS = np.array([1.0, 2.0])
 
 
-@frame_step(reads=["client_id"], writes=["bureau_score"])
+@frame_step(reads={{"client_id": int}}, writes={{"bureau_score": int}})
 def join_bureau(df: pl.DataFrame) -> pl.DataFrame:
     return df.join(BUREAU, on="client_id", how="left")
 

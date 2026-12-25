@@ -52,10 +52,10 @@ def test_all_empty_nested_frame_output_keeps_its_declared_dtype():
     assert exe.run(pl.DataFrame({"items": [[]]}))["seen"][0] == "List(Struct({'price': Float64}))"
 
 
-def test_all_empty_nested_frame_output_keeps_its_dtype_without_a_declaration():
+def test_all_empty_nested_frame_output_keeps_its_dtype_when_its_fields_are_not_declared():
     SCHEMA = pl.List(pl.Struct({"price": pl.Float64}))
 
-    @frame_step(reads=["items"], writes=["clean"])
+    @frame_step(reads={"items": list[dict]}, writes={"clean": list[dict]})
     def clean(df):
         return df.with_columns(clean=pl.col("items").list.eval(pl.struct(price=pl.lit(0.0))).cast(SCHEMA))
 
@@ -70,7 +70,7 @@ def test_all_empty_nested_frame_output_keeps_its_dtype_without_a_declaration():
 def test_all_empty_nested_frame_output_keeps_its_dtype_in_the_final_result():
     SCHEMA = pl.List(pl.Struct({"price": pl.Float64}))
 
-    @frame_step(reads=["items"], writes=["clean"])
+    @frame_step(reads={"items": list[dict]}, writes={"clean": list[dict]})
     def clean(df):
         return df.with_columns(clean=pl.col("items").list.eval(pl.struct(price=pl.lit(0.0))).cast(SCHEMA))
 

@@ -105,8 +105,7 @@ TAG = frame_step(tag, reads=[], writes={"t": pl.Int32})
     flow(TAG, branch(tagged, halved, modifies=["limit"], name="capped"), rate_of),
     flow(TAG, loop(over_cap, halved, carries=["limit"], max_iterations=5, name="lp"), rate_of),
     flow(frame_step(halve_column, reads={"limit": Currency}, writes={"limit": Currency}), rate_of),
-    flow(rate_of, frame_step(halve_column)),
-], ids=["step", "branch", "loop", "frame step", "frame step declaring nothing"])
+], ids=["step", "branch", "loop", "frame step"])
 def test_a_record_run_returns_the_amount_a_step_wrote_over_an_input(mode, pipeline):
     exe = pipeline.compile(mode)
     record = exe.run({"limit": "9000.00"})
@@ -117,21 +116,17 @@ def test_a_record_run_returns_the_amount_a_step_wrote_over_an_input(mode, pipeli
 
 @pytest.mark.parametrize("mode", (*MODES, "polars"))
 @pytest.mark.parametrize("sent, change, want", [
-    ("9000.00", lambda c: c, "9000.00"),
+    ("9000.00", lambda c: c, Currency(9000)),
     (None, lambda c: c, None),
     ("9000.00", lambda c: pl.lit(None, pl.Decimal(38, 4)), None),
-    (None, lambda c: c.fill_null(D("7")), D("7")),
-    ("9000.00", lambda c: c.cast(pl.Float64), 9000.0),
-], ids=["unchanged", "unchanged null", "emptied", "filled", "retyped"])
-def test_a_record_amount_keeps_its_spelling_only_if_a_frame_step_left_it_alone(mode, sent, change, want):
-    def seen(limit: Currency | None) -> bool:
-        return limit is not None
-
-    @frame_step
+    (None, lambda c: c.fill_null(D("7")), Currency(7)),
+], ids=["unchanged", "unchanged null", "emptied", "filled"])
+def test_a_record_amount_a_frame_step_writes_over_is_what_it_wrote(mode, sent, change, want):
+    @frame_step(reads={"limit": Currency | None}, writes={"limit": Currency | None})
     def rewrite(df):
         return df.with_columns(limit=change(pl.col("limit")))
 
-    got = flow(seen, rewrite).compile(mode).run({"limit": sent})["limit"]
+    got = flow(rewrite).compile(mode).run({"limit": sent})["limit"]
     assert got == want and type(got) is type(want)
 
 
@@ -250,9 +245,9 @@ def test_a_step_reading_a_value_at_another_scale_is_refused():
     def coarse(fine: Decimal[10, 2]) -> Decimal[10, 2]:
         return fine
 
-    with pytest.raises(WiringError, match=r"reads 'fine' as Decimal at scale 2, but .* writes it as Decimal at scale 4"):
+    with pytest.raises(WiringError, match=r"reads 'fine' as Decimal\[10, 2\], but .* writes it as Decimal\[10, 4\]"):
         InterpretedEngine().bind(flow(fine, coarse))
-    with pytest.raises(WiringError, match=r"as float.*writes it as Currency at scale 4"):
+    with pytest.raises(WiringError, match=r"as float.*writes it as Currency"):
         def plain(fine: float) -> float:
             return fine
 
@@ -274,49 +269,6 @@ def test_two_steps_reading_one_input_column_at_different_scales_are_refused():
 
     with pytest.raises(WiringError, match="an input column has one type"):
         InterpretedEngine().bind(flow(a, b))
-
-
-def test_an_untyped_argument_reading_a_decimal_gets_the_amount_not_its_stored_int64():
-    def fee(x: int) -> Currency:
-        return x
-
-    def share(fee) -> float:
-        return float(fee) / 2
-
-    def kept(amount: Currency) -> Currency:
-        return amount
-
-    def half(amount) -> float:
-        return float(amount) / 2
-
-    frame = pl.DataFrame({"x": [3, 5], "amount": [D("1.50"), D("7")]},
-                         schema={"x": pl.Int64, "amount": pl.Decimal(19, 4)})
-    out = assert_equivalent(flow(fee, share, kept, half, name="p"), frame)
-    assert out["share"].to_list() == [1.5, 2.5]
-    assert out["half"].to_list() == [0.75, 3.5]
-
-
-def _half(amount) -> float:
-    return float(amount) / 2
-
-
-@allow_fallback
-def _half_in_python(amount) -> float:
-    return float(str(amount)) / 2
-
-
-@pytest.mark.parametrize("untyped", [_half, _half_in_python])
-@pytest.mark.parametrize("untyped_first", [True, False])
-def test_an_untyped_reader_of_a_decimal_input_column_gets_the_amount_before_or_after_a_typed_one(untyped,
-                                                                                               untyped_first):
-    def whole(amount: Currency) -> float:
-        return float(amount)
-
-    half = step(untyped, output="half")
-    frame = pl.DataFrame({"amount": [D("3.25"), D("7")]}, schema={"amount": pl.Decimal(19, 4)})
-    out = assert_equivalent(flow(*((half, whole) if untyped_first else (whole, half)), name="p"), frame)
-    assert out["half"].to_list() == [1.625, 3.5]
-    assert out["whole"].to_list() == [3.25, 7.0]
 
 
 # ---- annotations

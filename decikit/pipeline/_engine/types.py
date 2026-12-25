@@ -8,6 +8,7 @@ from typing import (Annotated, Any, Literal, NamedTuple, NewType, TypeAliasType,
                     get_type_hints)
 
 import numpy as np
+import polars as pl
 
 from decikit.types.measures import DecimalSpec
 from decikit.types.nested import Columnar
@@ -44,13 +45,15 @@ def unalias(annotation: Any) -> Any:
 
 
 def canonical(annotation: Any) -> Any:
-    """A declared type in the one form the engine reads: aliases as the types they name, and
-    `Optional[Annotated[T, M]]` as the equivalent `Annotated[T | None, M]`.
+    """A declared type in the one form the engine reads: an alias as the type it names, a polars number as the Python
+    number it is stored as, and `Optional[Annotated[T, M]]` as the equivalent `Annotated[T | None, M]`.
 
     Declarations are canonicalised once so that `plain_annotation` and
     `metadata_of` each need to look in one place.
     """
     annotation = unalias(annotation)
+    if isinstance(annotation, (pl.DataType, pl.datatypes.DataTypeClass)):
+        return python if (python := annotation.to_python()) in (float, int, bool) else annotation
     if get_origin(annotation) not in (Union, UnionType):
         return annotation
     args = tuple(map(unalias, get_args(annotation)))

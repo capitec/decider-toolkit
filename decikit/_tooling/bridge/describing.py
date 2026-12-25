@@ -131,7 +131,7 @@ def field_metadata(node, out=None):
     """Each value's declared `FieldMetadata` as JSON, by name; the first declaration of a name wins."""
     out = {} if out is None else out
     if isinstance(node, CallNode):
-        for d in (*(node.inputs or ()), *(node.outputs or ()), *node.params):
+        for d in (*node.inputs, *node.outputs, *node.params):
             if (info := decimal_info(d.annotation)) is not None:
                 out.setdefault(d.name, DecimalSpec(info.precision, info.scale, info.units).to_json())
             elif (m := metadata_of(d.annotation)) is not None:
@@ -153,8 +153,8 @@ def node_json(node, steps, located):
         python = node.reference if node.kind == "row" else node.fn
         rf, rl = _code_location(python)
         return {**base, "kind": "call", "callKind": node.kind,
-                "inputs": None if node.inputs is None else [i.name for i in node.inputs],
-                "outputs": None if node.outputs is None else [x.name for x in node.outputs],
+                "inputs": [i.name for i in node.inputs],
+                "outputs": [x.name for x in node.outputs],
                 "params": {d.name: d.default for d in node.params}, "code": _fingerprint(python, step_),
                 "doc": (inspect.getdoc(python) or "").split("\n")[0],
                 "formula": formula(python) if getattr(step_, "kind", None) == "function" else None,

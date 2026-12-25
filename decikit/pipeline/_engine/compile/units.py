@@ -321,11 +321,7 @@ def _split_at_nulls(run: list[Call]) -> Iterator[list[Call]]:
         yield part
 
 
-def _kept(plan: Plan) -> tuple[set[int], dict[int, set[int]]] | None:
-    # A frame call of unknown inputs reads whatever is in the frame.
-    # ponytail: keeps every version for such a plan; narrow to the latest version per name if it matters.
-    if any(c.reads is None for c in plan.calls):
-        return None
+def _kept(plan: Plan) -> tuple[set[int], dict[int, set[int]]]:
     pinned = {v.id for v in plan.outputs.values()}
     for r in walk(plan.root):
         if isinstance(r, Branch):

@@ -57,8 +57,6 @@ def debug_condition(session, path: str, row: int) -> str | None:
     """A debugpy breakpoint condition that holds only when the step is called with `row`'s inputs."""
     call = _call(session, path)
     node = call.node
-    if node.inputs is None:
-        return None
     values = _row_inputs(session, call, row)
     if node.kind == "row":
         return f"row == {tuple(values)!r}"
