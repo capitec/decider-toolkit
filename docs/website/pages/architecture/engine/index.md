@@ -35,9 +35,9 @@ builds, and what happens on each call.
 | `ir/` | `context.py`, `nodes.py`, `decls.py`, `origin.py` | `to_ir`, `IRContext`, the node classes, `Input`/`Output`/`ParamDecl`, `Origin` | [IR](ir.md) |
 | `wiring/` | `resolve.py`, `plan.py` | `resolve(ir) -> Plan`: every read bound to a `NodeVersion` | [Wiring](wiring.md) |
 | `params/` | `declare.py`, `harvest.py`, `models.py`, `bundles.py`, `validate.py`, `schema.py`, `tables.py` | `param()`, `missing_as()`, `param_table()`, per-node pydantic models, bundles, the validation cache | [Params](params.md) |
-| `run/` | `engine.py`, `params.py`, `state.py`, `representations.py`, `runners/` | `Engine`, `Executable`, `RunParams`, `State`, the three runners | [Runners](runners.md) |
+| `run/` | `engine.py`, `params.py`, `state.py`, `records.py`, `representations.py`, `runners/` | `Engine`, `Executable`, `RunParams`, `State`, one record's way in and out, the three runners | [Runners](runners.md) |
 | `compile/` | `kernel.py`, `units.py`, `njit.py`, `fingerprint.py`, ... | numba compilation of calls into `Kernel` and `Fallback` units | [Compile](compile.md), [Kernels](kernels.md), [Cache](cache.md) |
-| `boundary/` | `extract.py`, `dtypes.py`, `_arrow/` | reading polars columns into typed arrays through Arrow | [Boundary](boundary.md) |
+| `boundary/` | `convert.py`, `extract.py`, `_arrow/` | the conversion rules of every declared type, and reading polars columns into typed arrays through Arrow | [Boundary](boundary.md) |
 | `debug/` | `session.py`, `edit.py`, `hot.py`, ... | `Session`, which drives a runner one checkpoint at a time | [Debug](debug.md) |
 | `trace/` | `envelope.py`, `sink.py` | `TraceSink` and the per-record events runners emit | [Trace](trace.md) |
 | `polars/` | `host.py` | `PolarsExecutable`, which `PolarsEngine` (in `run/engines.py`) binds: the fused segments of a pipeline run inside a polars `LazyFrame` plan | [Polars engine](polars.md) |
@@ -111,10 +111,11 @@ call only does the rest. For the plan it was given it builds:
 - `_produced`, `_params_at` and `_watched`: the names the pipeline writes, and where each param lives in a params
   document. A frame or record holding one of these names is an error or a warning (below).
 - `_declared`: the polars dtype each input column is cast to when the frame holds an all-null column.
-- `_inputs`: the input versions grouped by numpy dtype, so `run(record)` fills one array per dtype.
-- `_results`, `_boxers`, `_structs`, `_hidden`: the output versions, which of them are Decimals or structs, and
-  which frame columns the output leaves out.
-- `_record_path`: true when the plan has no frame steps, so `run(record)` can skip polars entirely.
+- `_inputs`: the input versions grouped by numpy dtype, each group with the rules its values are held to, so
+  `run(record)` fills one array per dtype.
+- `_results`, `_hidden`: the output versions, each with how its stored value is read back for a record (a Decimal, a
+  struct's dict), and which frame columns the output leaves out.
+- `_row_steps_only`: true when the plan has no frame steps, so `run(record)` can skip polars entirely.
 - `_trace_table`: the tuple of step origins a [trace](trace.md) sink decodes against.
 
 None of this changes after `__init__`. The convention test `test_runners_and_executable_keep_no_per_call_state`
@@ -222,8 +223,8 @@ sequenceDiagram
    `EngineError`; a column named like a param warns. It then casts any column whose dtype is `Null` (all null, or
    all empty lists) to the type its readers declare; a column no step reads keeps its dtype.
 2. `State.from_frame` reads every input column. Typed ones (`float`, `int`, `bool`, Decimal) go through
-   `boundary.extract_frame`, which returns a numpy array and a validity mask per column. Other columns become
-   object arrays through `from_series`. The [boundary](boundary.md) page covers the extraction.
+   `boundary.extract_frame`, which returns a numpy array and a validity mask per column. Other columns are held to
+   their declared type and become object arrays. The [boundary](boundary.md) page covers the extraction.
 3. `_params` builds a `RunParams` over the document. The document's key comes from the `ParamsCache`, hashed once
    per document object. The first time a key is seen, `check_namespaces` checks that every entry names a node with
    params, and in eager mode every node is validated there and then. Later calls with the same key skip both.
@@ -240,19 +241,18 @@ frame, a `pl.DataFrame` takes the frame path, any other `Mapping` takes the reco
 `TypeError`. The `dict` check comes first because the record path is the serving hot path: it costs about
 0.06 µs, where the frame and `Mapping` checks would cost about 0.5 µs a record.
 
-`run(record, params=None, trace=None)` takes a dict and returns a dict. When the plan has no frame steps
-(`_record_path`), it never builds a polars frame:
+`run(record, params=None, trace=None)` takes a dict and returns a dict. The record is loaded into one-row arrays
+whatever the plan holds; a polars frame is built only for a frame step to read:
 
 ```mermaid
 flowchart TD
-    A["run(record, params)"]:::author --> B{"plan has a<br/>frame step?"}:::engine
-    B -- yes --> C["pl.DataFrame([record])<br/>then prepare(df, n=1)"]:::data
-    C --> D["run the plan"]:::engine
-    D --> E["output(state).row(0, named=True)"]:::data
-    B -- no --> F["check record keys<br/>against _watched"]:::engine
+    A["run(record, params)"]:::author --> F["check record keys<br/>against _watched"]:::engine
     F --> G["State(plan, empty frame, 1)"]:::data
     G --> H["load_record: one read-only<br/>array per dtype, viewed per input"]:::data
-    H --> I["_params(params, 1)"]:::engine
+    H --> B{"plan has a<br/>frame step?"}:::engine
+    B -- yes --> C["record_frame: a one-row<br/>frame for the frame step"]:::data
+    C --> I
+    B -- no --> I["_params(params, 1)"]:::engine
     I --> J["run the plan"]:::engine
     J --> K["dict: record keys not hidden,<br/>then each output, boxed"]:::data
     classDef author fill:#fff1e0,stroke:#f57c00,color:#7c2d00,stroke-width:1.5px;
@@ -352,10 +352,12 @@ in step credit/affordable, row 0
   `decikit.types.decimal` in `sys.modules`, because importing it would load numba.
 - `codec.py` holds `Codec(decode, encode)` and `codec_for(annotation)`: how a Python step reads a stored value
   (a Decimal boxed from its int64) and how what it returns is stored (a Decimal as its int64, a struct as dicts,
-  a `Text` as its `str`). `Plan` builds one per input, param and output of each `Call` (`Call.codecs`), and the
-  interpreter and a compiled unit's Python fallback both convert through it.
-- `cast_values` turns one value, or one per row, into a typed array and mask, refusing a lossy cast
-  (`casting="same_kind"`).
+  a `Text` as its `str`, at any depth). `Plan` builds one per input, param and output of each `Call`
+  (`Call.codecs`), and `PythonBody` in `compile/python.py`, which runs a step in Python for the interpreter and for a
+  compiled unit's fallback alike, converts through it.
+
+What a declared type takes, and how a value is stored, is in `boundary/convert.py`: see
+[the conversion rules](boundary.md#the-conversion-rules).
 
 The annotation questions are asked once per record on the hot path, so most of these sit behind an `lru_cache`
 keyed by the plain type. `Annotated` metadata can be an unhashable dict; when it reaches the cache anyway, the

@@ -308,7 +308,7 @@ One consequence is that a session can disagree with interpreted mode. Breaking o
 
 ## Overriding a value with `set`
 
-`set(name, value)` takes one value for every row or a list with one per row (`None` is a null) and casts it to the name's declared dtype; a failed cast raises `ValueError`. Then it writes the cast values over every version of the name written so far, records a new version with producer `override@<current path>`, and emits `Overridden(name, producer, value, previous)`.
+`set(name, value)` takes one value for every row or a list with one per row (`None` is a null) and holds it to the name's declared type by the same [rules](boundary.md#the-conversion-rules) as a record; a value it does not take raises a `ValueError` that starts `can't set 'x' to ...` and gives the rule's reason. Then it writes the values over every version of the name written so far, records a new version with producer `override@<current path>`, and emits `Overridden(name, producer, value, previous)`.
 
 Overwriting every version follows from how versions work. Wiring binds each read to a specific version id at resolve time (see [Wiring](wiring.md)), so a later node does not read "the latest `ratio`", it reads one particular version id. A branch may still read the value from before it, a loop its carry. Overwriting only the newest version would leave those readers on the old value. The cost is that `name@producer` for an earlier producer now shows the override too; the `Overridden` event keeps the previous summary for the record.
 

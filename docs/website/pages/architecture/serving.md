@@ -192,9 +192,13 @@ sequenceDiagram
 JSONL and CSV bodies take their columns and types from every row, not from polars' default sample of 100, which drops a JSONL key first sent on line 101 without an error. Later rows can add keys and widen numbers, but whether a column is text is decided by its first 100 rows:
 
 - Text further down a number column is a 400, not a text column in which `n == 1` is false for every row. A number polars reads but does not recognise as one (` 2`, `+2`, `nan`) still parses.
-- A CSV column blank for its first 100 rows is text, so a code such as `0071` keeps its zeros. If the input is declared a number the request is refused; send JSONL or JSON instead, where a null does not decide the type.
+- A CSV column blank for its first 100 rows is text. If the input is declared a number the request is refused; send JSONL or JSON instead, where a null does not decide the type.
 
-Excel bodies take each column's type from the first 100 rows, and a cell further down that does not fit it is read as null or converted without an error: `x` under a number column becomes null. Send another format when a column can mix types.
+A CSV body carries no types, so `input_fn` reads the columns the active version takes as text (`str`, `Text`, `bytes`, an enum of strings or a `Literal` of strings) as text (`Live.text`): a code sent as `0071` keeps its zeros, as it does in JSON. Every other column is inferred. A column only a frame step reads is typed by that step's `reads`, for example `reads={"postal": str}`.
+
+A column a scorecard's text levels read is always inferred, because those levels also match a bool, a NaN and a numeric special code. Digits such as `0071` arrive there as 71, which matches no text level and scores the default. A step that also reads the column as text does not change how it is parsed: it refuses the numbers with `ArrowKindError`. Send such codes as JSON.
+
+Excel bodies take each column's type from the first 100 rows, and a cell further down that does not fit it is read as null or converted without an error: `x` under a number column becomes null. A number cell is a number, so store codes in text cells. Send another format when a column can mix types.
 
 The media type is compared case-insensitively and its parameters are ignored, so `application/json; charset=utf-8`, `application/json;charset=UTF-8` and `Application/JSON` all reach the JSON parser. The bodies are decoded as UTF-8, so a `charset` other than `utf-8` is a 415 rather than a silent mis-decode:
 
@@ -214,7 +218,7 @@ A frame gets `coerce_frame`, which validates each date column (top-level `String
 A time zone reaches the step the way a single record's does, and that depends on the pipeline:
 
 - A pipeline of row steps (no frame step) keeps each offset: `"2026-01-15T10:00:00+02:00"` is `ts.hour == 10` with a `+02:00` offset from a record, an array, JSONL or CSV, on the interpreted, stepped and fused engines. A polars column holds one zone and cannot name an arbitrary offset (`-05:30`), so a column holding zone-aware values is a column of Python `datetime` objects (`pl.Object`), one per row, each with the offset it was sent with; different offsets may share a column. Naive timestamps and dates stay typed `Datetime`/`Date` columns.
-- A pipeline with any frame step runs a record through a polars frame, which turns every offset into UTC, so `coerce_frame` (called with `Live.zones` false) gives an array a typed `Datetime(UTC)` column, nested fields included, and a frame step can read it with `.dt`.
+- A pipeline with any frame step reads a record's times as a polars frame holds them, with every offset in UTC, so `coerce_frame` (called with `Live.zones` false) gives an array a typed `Datetime(UTC)` column, nested fields included, and a frame step can read it with `.dt`.
 - Zone-aware and naive timestamps in one column are refused (a 400 naming the input), at any depth, in both kinds of pipeline. A batch can mix them between rows; a single record can mix them inside a list or a struct (`list[datetime]`, a `list[Event]` with a `datetime` field), and is refused with the same message. `Live.nested` lists the inputs that can hold a datetime below the top level, decided once per version, and only those are checked per record; every other input pays nothing.
 
 A `datetime` output is held the same way, whether it is the output itself or sits inside a `list`, a `TypedDict`, a `dict` or an `Any` (except a declared `list[datetime]` in one named zone or beside a frame step, which comes back as naive UTC times; see `design_decisions/known-limitations.md`): zone-aware outputs of a row-step pipeline are a column of Python datetimes, keeping their offsets, unless they all share one zone polars can name (a `ZoneInfo` from a typed `Datetime` input, or UTC), which stays a typed column in that zone; naive ones are typed; a batch returning both at one place raises `EngineError`, since polars would take the type from the first row (and drop an offset below the top level). No polars writer takes an object column, so in a row-step pipeline the reply writes a zone-aware echo or output as ISO text in every format, Arrow and parquet included (`printable` in `_format.py`, about 90 ms per 100k rows): the column is a `String` there, where a naive batch's is a `Datetime`. A column that is already typed (Arrow, parquet, or a frame you build) is left as it is, with its own zone. The alternatives and their measured costs are in `design_decisions/experiments/request-timezones.md`.
@@ -277,9 +281,9 @@ What is checked, and when:
 | The body parses as the declared content type | each request | 400 `InputParsingError` |
 | Date inputs are ISO strings | each request | 400 `InputParsingError` naming the input |
 | Required inputs are present and not null | each request, in the engine | 400 `MissingInputError` naming the input and step |
-| Other input types | not checked by serving | whatever the engine raises (see below) |
+| Every other input holds its declared type | each request, in the engine | 500 `ArrowKindError` naming the input, the type and the value; 400 `NotIntegralError` for a fraction sent for an `int` |
 
-Only date inputs are validated per request. The comment in `coerce_record` gives the reason: JSON already delivers numbers, strings and bools as the step expects, and validation costs time on every request. The consequence is that a wrong type surfaces from the engine. Sending `{"income": "abc", ...}` to the template project raised `ValueError: could not convert string to float: 'abc'` in `load_record`, which is not a `DecikitError`, so the client sees a bare 500 (see the next section). Validate in `input_fn` if your callers are not trusted to send the right types.
+Only date inputs are validated per request. The comment in `coerce_record` gives the reason: JSON already delivers numbers, strings and bools as the step expects, and validation costs time on every request. Every other input is held to its declared type by the engine, as it loads the record or the frame ([the conversion rules](engine/boundary.md#the-conversion-rules)). Sending `{"income": "abc", ...}` to the template project is a 500 whose body is `{"message": "input 'income' is declared float but got str 'abc'; convert it, or declare the type the data has"}`. Validate in `input_fn` if a caller's wrong type should be a 400.
 
 ## Error mapping
 
@@ -307,7 +311,8 @@ Every decider toolkit error carries the status a server should answer with as `_
 | `MissingInputError` | 400 | the engine, a required input absent or null |
 | `UnsupportedAcceptError` | 406 | `output_fn`, no writer for the Accept header |
 | `OutputFormattingError` | 500 | `output_fn`, a writer raised |
-| any other `DecikitError` (`ParamsError`, `EngineError`, `WiringError`, ...) | 500 | JSON body with the message |
+| `NotIntegralError` | 400 | the engine, a fraction for a value declared `int` |
+| any other `DecikitError` (`ArrowKindError`, `ParamsError`, `EngineError`, ...) | 500 | JSON body with the message |
 | anything else (`ValueError`, `ZeroDivisionError` from a step) | 500 | the framework's plain-text page, the traceback in the server log |
 
 A missing input, from the running template project:

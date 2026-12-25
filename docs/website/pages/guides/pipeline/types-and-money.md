@@ -46,7 +46,7 @@ shape: (2, 2)
 ## How it works
 
 1. **Annotate money as `Currency`.** A step reads and returns the toolkit's `Decimal` values in every mode. Inside a compiled kernel they stay int64, so money costs about what an int does and the step does not fall back.
-2. **Inputs are flexible.** A record may carry a `str`, `int`, `float`, `Decimal` or `decimal.Decimal` for a money input. A frame needs a polars `Decimal` or integer column. A float column is refused, so a float never becomes money by accident. Cast it in the frame, as above.
+2. **Inputs are flexible.** A record may carry a `str`, `int`, `float`, `Decimal` or `decimal.Decimal` for a money input, and a frame a polars `Decimal`, integer, float or text column. All of them are converted as `Currency(x)` converts them. A float or text column is converted one value at a time (a few µs a row), so cast a large one in the frame, as above. A step is stricter: one declared `-> Currency` returns a `Currency` or an `int`, never a float or text, so write `Currency(x)` where a ratio becomes money.
 3. **Outputs are exact.** A money output is a `Decimal` object in a record and a `Decimal(38, 4)` column in a frame.
 4. **Params keep their digits.** A `Currency` param shows in the params document as a string (`'5.5000'`), and you can set it as `"20"` or `"20.0000"`.
 5. **Round explicitly.** `decimal.round(d, digits, mode)` takes `Rounding.HALF_UP` (the default), `HALF_EVEN` or `DOWN`. The built-in `round(d, n)` is an error on a `Decimal`.
@@ -71,6 +71,30 @@ print([a * Decimal("0.05"), a + 1, Currency(100) * 0.0175])
 - A float is rounded from its exact binary value (`Decimal(2.675, 2)` is 2.67). A string is rounded from its digits (2.68). Pass strings when the digits matter.
 - `+ - * /` between decimals give the larger scale and round half-even once per operation. An `int` counts as whole units.
 - A float may multiply or divide a decimal, but `d + 1.5` and `1.5 / d` are errors. Use `float(d)` when you need a ratio.
+
+## What an input accepts
+
+Every value that enters a pipeline is held to its declared type, by one set of rules for a record, a frame, an item of an `each`, a nested field and what a step returns. A value the type does not take is an error that names it. It is never read as something else.
+
+| Declared | Accepts | Refuses |
+|---|---|---|
+| `float` | any number or bool | text, dates |
+| `int` | a whole number: `7`, `7.0`, `True` | `7.5`, NaN, a number past 2**63 - 1, text, dates |
+| `bool` | a bool, or a number (0 is `False`) | text, `"False"` included |
+| `Currency`, `Decimal[p, s]` | a decimal, an int, a float or text | a bool, NaN, an amount too large for its int64 |
+| `str`, `Text`, a `Literal` of strings | text | a number or a bool: 71 no longer says whether it was `"0071"` |
+| `date`, `datetime` | itself; a date is its midnight, and a midnight its date | any other time for a `date`, text (serving reads ISO text first) |
+
+```python
+def region(postal: str) -> str:
+    return "north" if postal.startswith("00") else "other"
+
+flow(region).compile().run({"postal": 71})
+```
+
+```text
+ArrowKindError: input 'postal' is declared str but got int 71; convert it, or declare the type the data has
+```
 
 ## Text
 

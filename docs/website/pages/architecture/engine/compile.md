@@ -22,6 +22,7 @@ from [wiring](wiring.md), over the node classes described in [the IR](ir.md).
 | `compile/kernel.py` | `fused_kernel`, the `Spec`/`Fork`/`Repeat` program items, `SrcKind`, and the intrinsic that emits each row's body as LLVM IR |
 | `compile/njit.py` | `compile_call` (compile one node, or say why not), `jit` (the shared dispatcher per content), signature probing, the numba type of a Decimal or `bytes` value, `@helper` wiring |
 | `compile/fingerprint.py` | `fingerprint` (the content hash of a function), `hidden_state` and `cpu_target` |
+| `compile/python.py` | `PythonBody`: a step run row by row in Python, for `Fallback` and the interpreter |
 | `compile/declared.py` | `check_output`: a Python step's dict, TypedDict, list, `Struct` or `Columnar` output held to its declared type |
 | `compile/outputs.py` | `output_dtype`, and the code tables (`CodeTable`, `Coded`) for `Literal` and `lookup(...)` outputs |
 | `compile/rows.py` | `Columnar[Item]` inputs: `build_rows`, `build_ragged`, `Ragged` |
@@ -513,7 +514,7 @@ polars column for `run()` by gathering the codes, and code `-1` marks a null. A 
 |---|---|
 | `Kernel` | gathers `cols`, one shared all-true mask for OPTIONAL inputs with no nulls, the flattened params, the ragged arrays and fresh sinks; allocates `outs` and masks; launches; stores each kept output |
 | `Packed` | the same, for a branch or loop; stores only what it merges or carries, and raises instead of splitting |
-| `Fallback` | calls the step once per row in Python with Python scalars, boxing Decimals; stores objects for non-numeric outputs |
+| `Fallback` | calls the step once per row in Python through `PythonBody`, with Python scalars and boxed Decimals; stores objects for non-numeric outputs |
 
 If a `Kernel` launch raises one of numba's compile errors (a value numba only meets at launch),
 the kernel switches to one `Fallback` per call for the rest of its life, each with the reason
@@ -551,7 +552,7 @@ envelope.
 A new value type for kernels touches several places at once, which the money investigation listed
 for `Decimal`: a numba type with a data model and casts, a source tag or wrap in `kernel.py` so
 every source kind (column, optional column, result, variable, param) carries it, the probe type in
-`njit.py`, `Layout.spec` for scalar sources and params, the Python side in `Fallback.run`, and the
+`njit.py`, `Layout.spec` for scalar sources and params, its rule in `boundary/convert.py`, its `Codec` in `codec.py`, and the
 overloads in the type's `_operators.py` under `decikit/types/`, whose files feed the cache `SALT`. Add a packed test asserting that a
 branch and a loop over the new type land in `exe.runner.packed`: a type error inside a packed
 kernel only drops the packing, and answers stay right, so nothing else shows it.

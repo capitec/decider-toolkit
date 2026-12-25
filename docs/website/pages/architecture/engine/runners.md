@@ -169,9 +169,13 @@ way.
 4. A Decimal input or param is boxed from its int64 into a `Decimal` for a scalar step.
 5. The function runs once per row. A `scalar` call gets keyword arguments by `Input.arg`, consts and params; a `row`
    call gets `(row, bundle, consts)`, through `reference` with `visit` when the node has one.
-6. Each output column is converted for storage: a struct step's tuple becomes a dict, a Decimal becomes its
-   int64, a `Text` returned for a `str` output becomes its text. `_array` builds the array and its mask (a `None`
-   result is a null), and `state.write` scatters it into the scope's rows.
+6. Each output column is converted for storage by the [conversion rules](boundary.md#the-conversion-rules): a
+   struct step's tuple becomes a dict, a Decimal becomes its int64, a `Text` returned for a `str` output becomes its
+   text, and a value the declared type does not take is refused with its row. A `None` result is a null, and
+   `state.write` scatters the array into the scope's rows.
+
+Steps 3 to 6 are one class, `PythonBody` in `compile/python.py`. The compiled runners call the same one for a step
+that runs in Python, so a step gives one answer wherever it runs.
 
 A `MissingInputError` names the input, the step and how many rows are null, or says the column is absent:
 
@@ -202,9 +206,8 @@ another dtype is read as an input column is: an Int64 column declared `bool` bec
 cannot hold is an error with a note naming the step:
 
 ```text
-ArrowKindError: column 'bureau_score' is Arrow string_view but is declared
-  F64, which cannot read it.
-frame step risk/join declares 'bureau_score' as float but returned String
+ArrowKindError: frame step risk/join column 'bureau_score' (row 0) is declared
+  float but got str 'high'; convert it, or declare the type the data has
 ```
 
 A column of text, times, lists or records that is of the declared kind is stored as it came, keeping its `Series` as
@@ -384,8 +387,8 @@ A string input reaches a step in one of three representations (`Representation` 
 
 `representations.py` keeps the runners in agreement. `span_objects` wraps values as `Text` objects (filling a
 `missing_as` fill on null rows), `spans` builds the `(address, length)` pairs a kernel reads, zero-copy from the input
-frame's Arrow buffers when the version still holds that column, and `despan` turns `Text` back into `str` for
-output. For up to 32 values (the record path) `spans` borrows each value's own `bytes` buffer instead of exporting a
+frame's Arrow buffers when the version still holds that column. `plain` in `codec.py` turns `Text` back into `str`
+for output. For up to 32 values (the record path) `spans` borrows each value's own `bytes` buffer instead of exporting a
 frame, and keeps those buffers alive alongside the result so a kernel never reads freed memory.
 
 `State.representation(version, kind, build)` caches each built representation per version and kind, and drops the
@@ -395,8 +398,9 @@ interpreted step reading `Text` and a compiled one share the key `(RAW_BYTES, "o
 
 ## score without polars
 
-On the record path (no frame steps), `run` builds a `State` over an empty frame with `n=1` and fills it with
-`load_record`, one read-only array per dtype viewed per input, then runs the same `iterate`. Nothing in the runner
+For a record, `run` builds a `State` over an empty frame with `n=1` and fills it with `load_record`, one read-only
+array per dtype viewed per input, then runs the same `iterate`. Only a plan with a frame step also gets a one-row
+polars frame. Nothing in the runner
 changes: it reads and writes arrays of length one. The output dict is built from `state.read` of each output version.
 The [engine overview](index.md) has the flow and the numbers.
 

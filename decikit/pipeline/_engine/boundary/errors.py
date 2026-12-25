@@ -18,6 +18,7 @@ class OutOfRangeError(ArrowKindError, OverflowError):
     Examples
     --------
     ```python
-    flow(lambda n: n).run({"n": 2**63})   # OutOfRangeError: input 'n' is declared int but got int 9223372036854775808 ...
+    def double(n: int) -> int: return n * 2
+    flow(double).run({"n": 2**63})   # OutOfRangeError: input 'n' is declared int but got int 9223372036854775808 ...
     ```
     """

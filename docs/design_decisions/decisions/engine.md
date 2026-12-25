@@ -121,6 +121,16 @@ Why the engine (IR, wiring, runners, kernels, compile cache, fallback, `run`'s r
 - Not: truncating (the earlier behaviour, now a bug), or rounding for the caller (which would pick a rounding mode nobody asked for).
 - See: `tests/run/test_int_is_never_truncated.py`, [known limitations](../known-limitations.md)
 
+## One set of rules converts every value, on every way in
+
+- A frame column, a record, an `each` item, a `Struct` or `Columnar` field, what a frame step or a Python step returns, and an override are held to their declared type by the same rules (`boundary/convert.py`), and a refusal is worded in one place. A value is converted when that loses nothing (`7.0` for an `int`, a midnight for a `date`, a float or text for money, as the constructor does) and refused otherwise (`ArrowKindError`, `NotIntegralError`, `OutOfRangeError`), with the input, the row, the type and the value.
+- Why: each way in had its own checks, so 20 of 35 pairs of a type and a value were read one way from a frame and another from a record: text parsed as a number, `"False"` as `True`, a number too large for an int64 as a negative one, a date as its day count, an amount in an item as a float.
+- A number for a `str` is refused, not turned into text, because 71 no longer says whether it was `0071`; so a CSV request reads the columns a pipeline takes as text as text, and a scorecard's text levels, which also match a bool, a NaN and a numeric special code, have no rule.
+- A step's own result is held to more: one declared `-> Currency` returns a `Currency`, a `Decimal` or an int, never a float or text, because its author can write `Currency(x)`.
+- Not: rules at each way in, fixed one by one, which is how they came to differ. Not: one way in through polars, because `run(record)` exists to avoid building a one-row frame. Not: a pydantic model of the inputs, which costs more per record than the whole load.
+- Cost: plain numbers have no rule to ask and are converted by numpy in one call; two text inputs and a date add about 0.7 µs to a record. A record beside a frame step is about 10% faster, since it is loaded once instead of through a one-row frame.
+- See: [the conversion rules](../../website/pages/architecture/engine/boundary.md#the-conversion-rules), `tests/pipeline/_engine/run/test_every_way_in.py`
+
 ## Only numbers and `Text` spans enter a kernel
 
 - A step reading or writing a plain `str`, or reading a `date`, `list` or `dict`, runs in Python without asking numba; a function step writing a `dict`, TypedDict, `list`, `tuple`, `set` or array runs in Python too, refused once numba has compiled it. `Text` and `bytes` are `(address, length)` spans.
