@@ -425,7 +425,7 @@ _KINDS: dict[type, Callable[[_Walk, Any], None]] = {
     pl.DataFrame: lambda w, v: _frame(w, v),
     re.Pattern: lambda w, v: w.h.update(f"regex:{v.flags}:{v.pattern!r}".encode()),
     types.FunctionType: lambda w, v: _function(w, v),
-    functools._lru_cache_wrapper: lambda w, v: _function(w, v.__wrapped__),  # the cache is not part of the code
+    functools._lru_cache_wrapper: lambda w, v: _value(w, v.__wrapped__),  # the cache is not part of the code
     **dict.fromkeys((types.BuiltinFunctionType, np.ufunc, type(np.where)), _library_callable),
     _Intrinsic: lambda w, v: _function(w, v._defn),
 }
