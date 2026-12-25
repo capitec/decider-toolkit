@@ -169,10 +169,16 @@ def _window_features_pandas(
 def _column(feature: WindowFeature | Ratio, schema: pl.Schema, observation_date: str, account: str | None) -> pl.Expr:
     """The expression of one output column, for a frame sorted by account and date."""
     if isinstance(feature, Ratio):
-        numerator = _window(feature.numerator, schema, observation_date, account)
-        denominator = _window(feature.denominator, schema, observation_date, account)
+        numerator = _operand(feature.numerator, schema, observation_date, account)
+        denominator = _operand(feature.denominator, schema, observation_date, account)
         return pl.when(denominator != 0).then(numerator / denominator).alias(feature.name)
     return _window(feature, schema, observation_date, account).alias(feature.name)
+
+
+def _operand(feature: WindowFeature, schema: pl.Schema, observation_date: str, account: str | None) -> pl.Expr:
+    """One side of a ratio, a Decimal as Float64: polars rounds Decimal quotients to scale and raises on a zero."""
+    value = _window(feature, schema, observation_date, account)
+    return value.cast(pl.Float64) if schema.get(feature.feature) == pl.Decimal else value
 
 
 def _window(feature: WindowFeature, schema: pl.Schema, observation_date: str, account: str | None) -> pl.Expr:
