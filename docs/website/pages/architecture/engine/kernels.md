@@ -18,24 +18,18 @@ overloads with `target="cpu"`, which outrank numba's generic builtins for the sa
 
 | Module | Registers |
 |---|---|
-| `types/_operators.py` | `int`, `math.floor`, `math.ceil`, `math.trunc` and one-argument `round` on a float, which raise where CPython does; `n ** k` and `n **= k` on two ints; the builtin `pow` and `math.pow` with an int exponent; it also defines `StepCompiler` (below) |
+| `types/_operators.py` | `int`, `math.floor`, `math.ceil`, `math.trunc` and one-argument `round` on a float, which raise where CPython does; `n ** k` and `n **= k` on two ints; the builtin `pow` and `math.pow` with an int exponent |
 | `types/decimal/_operators.py` | every operator, `abs`, `min`, `max`, `float`, `int`, `bool`, the `Decimal(...)` and `Currency(...)` constructors, `.raw`, and `decimal.round` on `DecimalType`; also `round(x, n)` and `x ** n` on a float |
 | `types/text/_operators.py` | `==`, `!=`, `len`, `in`, `startswith`, `endswith` and `[]` on `SpanType` |
 | `types/_optional.py` | `==`, `!=`, `is`, `is not`, `in`, `not` and `bool` on an `Optional`, and `-` on an optional bool ([below](#nulls-the-same-in-every-mode)); the decimal and text modules import it, because it has to be registered before them |
+
+It also imports `types/_refused.py`, whose overloads give no answer of their own ([below](#what-a-kernel-refuses)).
 
 `compile/njit.py` imports `decikit.types._numba` before it compiles anything, so the overloads are in place
 for the first step. They are global to the process: once `decikit.pipeline._engine.compile` is imported, a
 plain `@njit` function written outside any pipeline gets them too. Every overload is keyed on its
 own type (`DecimalType`, `SpanType`, `Optional`) or on float operands, so plain int arithmetic, tuples and
 arrays keep numba's own behaviour.
-
-`~` on a bool is CPython's int -2 or -1 but numba's negation, and an overload cannot refuse it without
-changing every `@njit` function in the process. So `jit(fn)` compiles a step or a `@helper` with
-`StepCompiler`, numba's nopython pipeline plus one check after typing: `~` on a bool (or `bool | None`)
-in that function's own body raises TypeError, and the step runs in Python, where every engine gives
-CPython's answer, with "write `not x`" in its FallbackWarning. A user's own `@njit` function is not
-compiled by decikit and keeps numba's `~`, the negation, on every engine (interpreted calls it
-compiled too), including when a step calls it.
 
 The same import computes `SALT`, a sha256 over the bytes of every `.py` file under `decikit/types/` (`_FILES`):
 the overloads and intrinsics, and the jitted bodies a type's own module holds, such as the `@register_jitable`
@@ -50,6 +44,7 @@ decikit/types/__init__.py
 decikit/types/_numba.py
 decikit/types/_operators.py
 decikit/types/_optional.py
+decikit/types/_refused.py
 decikit/types/_serde/__init__.py
 decikit/types/_serde/frame.py
 decikit/types/_serde/schema.py
@@ -86,6 +81,41 @@ flowchart TD
     classDef data fill:#dcfce7,stroke:#16a34a,color:#14532d,stroke-width:1.5px;
     classDef error fill:#fee2e2,stroke:#dc2626,color:#7f1d1d,stroke-width:1.5px;
 ```
+
+## What a kernel refuses
+
+numba compiles some constructs to a plainly wrong answer, such as `12.9 in {12, 24}`, which it finds True. No overload
+gives these Python's answer in a few lines, so `decikit/types/_refused.py` holds a table that refuses them: an operator, the
+operand types that go wrong, and what to write instead. The
+[guide](../../guides/pipeline/compile-and-fallback.md#what-a-kernel-gets-wrong) lists the constructs. A refused step
+runs in Python, where the answer is right, and the text goes into its FallbackWarning or `StrictCompileError`:
+
+```text
+p/standard_term runs in Python, row by row: NotCompiled: a number looked up in a set or dict of ints or bools is cut
+to that type first, so 12.9 is found in {12, 24}: write the members as floats, `x in {12.0, 24.0}`
+```
+
+Each row is a numba overload that raises for the wrong types and returns nothing for the others, so numba goes on to
+the implementation it would have used. Two facts about numba make it work:
+
+- After a `NumbaError` from an overload numba tries the next implementation, here the wrong one. Any other exception
+  stops the compile. `NotCompiled` is an `UnsupportedBytecodeError`, which is not a `NumbaError` and which decikit
+  already treats as "run in Python", at a kernel's first launch too.
+- An overload can belong to a target. The rows belong to `Step`, a kind of CPU, and `jit(fn)` compiles a step or a
+  `@helper` with `StepCompiler`, which is numba's own pipeline set to that target. A user's own `@njit` function is
+  compiled for the plain CPU and keeps numba's answers on every engine, including when a step calls it. Only
+  `@njit(inline="always")` is not left alone, as numba pastes its body into the step.
+
+While it lowers a step, numba compiles small functions of its own with a copy of the step's target: `~mask` on an array
+becomes a function of one bool. `StepCompiler` sets each copy back to the plain CPU, so the rows see only the step.
+
+There is no syntax tree or IR analysis: a row sees operand types and nothing else. So it also refuses steps that
+were right, such as a float that is always whole looked up among ints (the guide lists them), and it cannot see into a
+lambda that numba compiles on its own (`design_decisions/known-limitations.md` lists the gaps). numba documents none of
+this, so `tests/pipeline/_engine/compile/test_refused.py` has to pass on every numba upgrade.
+
+To add a construct, add one `_refuse(operator, wrong_types, write_instead)` call and a case in that test. A difference of
+rounding or range does not belong in the table.
 
 ## Floats
 
@@ -213,7 +243,7 @@ Typing rules:
 | `a + 1`, `1 - a` | `a`'s scale | an int is whole units |
 | `a * b` | larger scale | exact 128-bit product divided by `10**min(sa, sb)`, half-even |
 | `a / b` | larger scale | 128-bit long division in chunks of 19 digits, half-even; `ZeroDivisionError` on zero |
-| `a * 0.0175`, `a / 1.5` | `a`'s scale | `rint(float(raw) * f)`, half-even |
+| `a * 0.0175`, `a / 1.5` | `a`'s scale | `rint(float(raw) * f)`, half-even; raises where the result is NaN, infinite or outside int64 |
 | `a < b`, `==` (any scales, ints) | `bool` | exact, compared in 128 bits |
 | `a < 2.6` | `bool` | `float(raw) / 10**s` against the float, the same expression in Python |
 | `-a`, `abs(a)`, `min`, `max` | decimal | `min` and `max` align scales |
@@ -252,13 +282,13 @@ interpreted {'amount': '0.5', 'fee': Currency('0.0088'), 'split': Currency('0.16
 fused       {'amount': '0.5', 'fee': Currency('0.0088'), 'split': Currency('0.1667')}
 ```
 
-The one place they differ is overflow. A Python `Decimal` raises when a result leaves int64; a
+The one place they differ is overflow with no float involved. A Python `Decimal` raises when a result leaves int64; a
 kernel wraps:
 
 ```text
 fused:       {'amount': 4611686018427387904, 'big': Decimal('-9223372036854775808')}
 interpreted: OverflowError: 9223372036854775808 does not fit a Decimal's int64;
-             a compiled step wraps instead
+             a compiled step wraps instead, unless a float is involved
 ```
 
 A mix the table calls an error makes numba refuse the step. It then runs in Python with a

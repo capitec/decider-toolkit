@@ -195,7 +195,8 @@ it, so the steps before and after it stay compiled (see the grouping rules on
 
 `FALLBACK_ERRORS` is `(NumbaError, UnsupportedBytecodeError)`. `NumbaError` covers numba's typing,
 lowering and unsupported-feature errors. `UnsupportedBytecodeError` is what numba 0.67 raises for
-an `import` inside a step, and it does not subclass `NumbaError`. Around `dispatcher.compile(sig)`
+an `import` inside a step, and it does not subclass `NumbaError`. `NotCompiled`, for a construct
+[a kernel gets wrong](kernels.md#what-a-kernel-refuses), is a kind of it. Around `dispatcher.compile(sig)`
 alone, `compile_call` also catches `NotImplementedError` (numba's bytecode reader meeting an opcode
 it lacks, such as `LOAD_COMMON_CONSTANT` on Python 3.14), a bare `AssertionError` (numba's own
 lowering asserts) and a `TypeError` (numba boxing a literal it can't hash, such as a list of dicts with

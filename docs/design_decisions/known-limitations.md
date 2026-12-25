@@ -24,7 +24,7 @@ Workaround: build on the serving host type, or compare `cpu_target()` recorded a
 **Two steps in one fused kernel cannot read one column as `Columnar` of different Item types.** Binding raises `TypeError`.
 Workaround: read the column with one Item type everywhere, or give the second reader its own column.
 
-**A kernel numba refuses only at its launch takes every step in it to Python.** A step writing a `dict`, a `list`, `bytes` or a date or time falls back alone at build, but a kernel can still fail at its first launch on a value numba only meets then (a `dict` param, a float returned for a `Decimal` output, an output declared as an `IntEnum`), and then each of its steps runs in Python. It is reported (`split at launch: ...` in `fallbacks()`, a `FallbackWarning` in fused mode, refused by `strict_compile=True`), but only when that kernel first runs, and under strict every step of the kernel needs `@allow_fallback`, even one that compiles on its own.
+**A kernel numba refuses only at its launch takes every step in it to Python.** A step writing a `dict`, a `list`, `bytes` or a date or time falls back alone at build, but a kernel can still fail at its first launch on a value numba only meets then (a `dict` param, a float returned for a `Decimal` output, an output declared as an `IntEnum`) or on a construct numba gets wrong in a step with a `param_table`, and then each of its steps runs in Python. It is reported (`split at launch: ...` in `fallbacks()`, a `FallbackWarning` in fused mode, refused by `strict_compile=True`), but only when that kernel first runs, and under strict every step of the kernel needs `@allow_fallback`, even one that compiles on its own.
 Impact: a Python call per row for each step of that kernel. Give the param a typed value or a `param_table`, and return what the output declares.
 
 **Compile caches grow without eviction.** Step dispatchers, fused kernels, Arrow schema plans, the params cache and `RequestHandler._history` are unbounded.
@@ -44,7 +44,7 @@ Impact: a served tree with many nullable features pays a compile per new pattern
 
 ## Numbers
 
-**int64 arithmetic wraps silently.** Kernels do not saturate, and interpreted mode raises `OverflowError` where fused wraps. A float turned into an int inside a step (`int(x)`, `round(x)`, `math.floor/ceil/trunc`) raises `ValueError` for NaN and `OverflowError` for inf or a value beyond int64 in a kernel, where interpreted mode returns a big int for the latter.
+**int64 arithmetic wraps silently.** Kernels do not saturate, and interpreted mode raises `OverflowError` where fused wraps. A float turned into an int inside a step (`int(x)`, `round(x)`, `math.floor/ceil/trunc`) raises `ValueError` for NaN and `OverflowError` for inf or a value beyond int64 in a kernel, where interpreted mode returns a big int for the latter. A `Decimal` times or divided by a float raises the same errors in every mode.
 Workaround: `Decimal` / `Currency` for money, and the `int64_overflow` check (DCD101).
 
 **An int past 2^53 meets a float as a float64 in a kernel.** Comparing an int with a float, `int / int` and `round(n, -k)` turn the int into a float64 first, so beyond 2^53 (about 9.0e15) a kernel answers on the rounded value: `2**53 + 1 > 9007199254740992.0` is False, `(2**53 + 1) / 3` is `3002399751580330.5` and `round(2**62, -1)` is `2**62`. Interpreted mode compares exactly and rounds once: True, `3002399751580331.0` and `4611686018427387900`.
@@ -71,6 +71,14 @@ Workaround: guard the domain in the step (`math.log(x) if x > 0 else floor`), an
 - arithmetic into an array of another length (`a += b`, `np.add(a, b, out)`).
 
 Workaround: check an index that comes from the input before using it (`0 <= k < len(arr)`), or index in the step's own body. For your own functions, use `@helper` or `@njit(boundscheck=True)`.
+
+**Some constructs a kernel gets wrong are not refused.** A step that looks a float up in a set of ints, stores one in a list of ints or writes one as text runs in Python instead of a kernel (`types/_refused.py`; the [guide](../website/pages/guides/pipeline/compile-and-fallback.md) lists them). These still compile to a wrong answer:
+
+- the same constructs in a `lambda` or inner function given to `map`, `filter`, `sorted` and the like, and `map(str, xs)`;
+- `d.get(k)` and `d.pop(k)` where `k` is a tuple with a float in an int's place, or a number in a dict with bool keys: `{(12, 1): r}.get((x, 1))` finds 12.9;
+- all of them in a function you compile yourself with `@njit`.
+
+Workaround: write the numbers as floats (`{(12.0, 1): r}`), a loop instead of `map`, and `@helper` instead of `@njit`.
 
 **Decimal does not mix with floats freely.** `float / Decimal` and `Decimal ± float` are errors in Python and kernels; a float may multiply or divide a decimal.
 Workaround: `float(d)` for ratios; see the [types guide](../guides/types-and-money.md).

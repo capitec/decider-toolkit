@@ -203,7 +203,8 @@ assert result["fee"].dtype == pl.Decimal(38, 4) and result["fee"].to_list()[0] =
   fit int64 names its column); an integer column is whole units, a float column is refused.
   Two steps naming one value at different scales is a wiring error.
 - A result outside int64 raises `OverflowError` in Python and wraps in a compiled step; the
-  `int64_overflow` check (DCD101) flags the products that can reach it.
+  `int64_overflow` check (DCD101) flags the products that can reach it. Money times or divided
+  by a float raises in both, and also where the result is NaN or infinite.
 
 ## Branch, loop, frame steps
 
@@ -728,6 +729,12 @@ valid `int` field, not even `7.0` (unlike an `-> int` output). A numpy number co
 is. A `Struct` or
 `Columnar` step returning tuples that can't be the declared record (wrong arity, a float for an `int`
 field) is caught when it compiles and falls back with that reason.
+
+A step numba would compile to a wrong answer also runs in Python, and the warning says what to
+write: `x in {12, 24}` with a float `x` (write `{12.0, 24.0}`), a float stored in `[0] * n`
+(`[0.0] * n`), `str(x)` or `f"{x}"` of a float (in an error, `ValueError("too low", x)`), a
+`Currency` in a `range`, `~flag` on a bool (`not flag`). The types decide, not the values, so a
+float that is always whole is refused in `{12, 24}` too.
 
 `run` on a record returns each value as the step made it. A plain `dict` or `list[dict]` output declares no
 shape, so a frame from `run` takes one type per field: an int beside a float comes back as a

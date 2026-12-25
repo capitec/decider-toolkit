@@ -202,15 +202,20 @@ def float_kernels(sa: int):
     wa = wrapper(sa)
 
     @njit(nogil=True)
-    def k(x, f):
+    def compare(x, f):
         a = wa(x)
-        return (raw(a * f), raw(f * a), a < f, a <= f, a == f, a != f, a > f, a >= f, f < a, f >= a)
+        return a < f, a <= f, a == f, a != f, a > f, a >= f, f < a, f >= a
+
+    @njit(nogil=True)
+    def times(x, f):
+        a = wa(x)
+        return raw(a * f), raw(f * a)
 
     @njit(nogil=True)
     def divide(x, f):
         return raw(wa(x) / f)
 
-    return k, divide
+    return compare, times, divide
 
 
 def exact_round(x: float) -> int:
@@ -219,29 +224,31 @@ def exact_round(x: float) -> int:
 
 @pytest.mark.parametrize("sa", [0, 2, 4])
 def test_float_operands_multiply_divide_and_compare_as_documented(sa):
-    k, divide = float_kernels(sa)
+    compare, times, divide = float_kernels(sa)
     for a in edges(sa):
         d = Decimal.from_raw(a, sa)
         for f in FLOATS:
             as_float = float(a) / float(10 ** sa)
-            got = k(a, f)
-            assert got[2:] == (as_float < f, as_float <= f, as_float == f, as_float != f, as_float > f, as_float >= f, f < as_float, f >= as_float), (a, sa, f)
-            assert (d < f, d <= f, d == f, d != f, d > f, d >= f, f < d, f >= d) == got[2:]
+            got = compare(a, f)
+            assert got == (as_float < f, as_float <= f, as_float == f, as_float != f, as_float > f, as_float >= f, f < as_float, f >= as_float), (a, sa, f)
+            assert (d < f, d <= f, d == f, d != f, d > f, d >= f, f < d, f >= d) == got
             product = float(a) * f
-            if abs(product) < 2.0 ** 62:   # a compiled step's float to int64 conversion is undefined beyond int64
-                assert got[0] == got[1] == exact_round(product), (a, sa, f)
+            if fits(exact_round(product)):
+                assert times(a, f) == (exact_round(product),) * 2, (a, sa, f)
                 assert (d * f).raw == (f * d).raw == exact_round(product) and (d * f).scale == sa
-            elif not fits(exact_round(product)):
-                with pytest.raises(OverflowError):
-                    d * f
+            else:
+                for multiply in (lambda: d * f, lambda: times(a, f)):
+                    with pytest.raises(OverflowError):
+                        multiply()
             if f:
                 quotient = float(a) / f
-                if abs(quotient) < 2.0 ** 62:
+                if fits(exact_round(quotient)):
                     assert divide(a, f) == exact_round(quotient), (a, sa, f)
                     assert (d / f).raw == exact_round(quotient)
-                elif not fits(exact_round(quotient)):
-                    with pytest.raises(OverflowError):
-                        d / f
+                else:
+                    for over in (lambda: d / f, lambda: divide(a, f)):
+                        with pytest.raises(OverflowError):
+                            over()
             else:
                 with pytest.raises(ZeroDivisionError):
                     divide(a, f)
@@ -250,10 +257,10 @@ def test_float_operands_multiply_divide_and_compare_as_documented(sa):
 
 
 def test_float_comparison_is_the_same_expression_in_python_and_kernel_past_two_to_the_53():
-    k, _ = float_kernels(4)
+    compare, *_ = float_kernels(4)
     for a in (2 ** 53 + 1, 2 ** 53 + 3, 2 ** 60 + 1, INT64_MAX):
         f = float(a) / 10 ** 4
-        assert k(a, f)[4] is True and Decimal.from_raw(a, 4) == f
+        assert compare(a, f)[2] is True and Decimal.from_raw(a, 4) == f
 
 
 @lru_cache(maxsize=None)

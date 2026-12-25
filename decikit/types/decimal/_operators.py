@@ -16,6 +16,7 @@ from numba.core.errors import TypingError
 from numba.extending import intrinsic, overload, overload_attribute, register_jitable
 
 from decikit.types import _optional  # noqa: F401  (registers `==` and `bool` on an optional before those below)
+from decikit.types._operators import _checked
 from decikit.types.decimal._numba import DecimalType
 from decikit.types import decimal as ops
 from decikit.types.decimal import Currency, Decimal, Rounding, round_float
@@ -266,9 +267,9 @@ def _multiplicative(symbol, divide: bool):
         w = wrapper(d.scale)
         if isinstance(a, types.Float) or isinstance(b, types.Float):
             if divide:
-                return lambda a, b: w(np.int64(np.rint(float(raw(a)) / b)))
-            return (lambda a, b: w(np.int64(np.rint(float(raw(a)) * b)))) if isinstance(b, types.Float) else (
-                lambda a, b: w(np.int64(np.rint(float(raw(b)) * a))))
+                return lambda a, b: w(np.int64(np.rint(_checked(float(raw(a)) / b))))
+            return (lambda a, b: w(np.int64(np.rint(_checked(float(raw(a)) * b))))) if isinstance(b, types.Float) else (
+                lambda a, b: w(np.int64(np.rint(_checked(float(raw(b)) * a)))))
         if not (_number(a) and _number(b)):
             raise _undefined(symbol, a, b)
         s = _wide(a, b)

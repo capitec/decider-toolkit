@@ -70,7 +70,7 @@ StrictCompileError afford/month_end runs in Python, row by row: reads 'applied_o
 
 ## What falls back
 
-A kernel holds numbers, `Decimal`, `Currency`, `Text`, `Struct` and `Columnar`. A step that reads or writes a `str`, `date`, `dict` or `list[...]` runs in Python, as does one whose body numba refuses (an `import` inside it, an unsupported method). Frame steps always run over polars and are not fallbacks. Errors at run time, such as a `ZeroDivisionError`, are never a fallback; they propagate with a note naming the step. [Types and money](types-and-money.md) covers what compiles.
+A kernel holds numbers, `Decimal`, `Currency`, `Text`, `Struct` and `Columnar`. A step that reads or writes a `str`, `date`, `dict` or `list[...]` runs in Python, as does one whose body numba refuses (an `import` inside it, an unsupported method) or [gets wrong](#what-a-kernel-gets-wrong). Frame steps always run over polars and are not fallbacks. Errors at run time, such as a `ZeroDivisionError`, are never a fallback; they propagate with a note naming the step. [Types and money](types-and-money.md) covers what compiles.
 
 To accept a fallback, put `@allow_fallback` on the step function. Its warning stops, strict mode allows it, and `fallbacks()` still lists it. To silence every fallback warning, filter the category:
 
@@ -81,6 +81,45 @@ warnings.filterwarnings("ignore", category=FallbackWarning)
 ```
 
 Python-row speed is below 1M rows/s, against hundreds of millions for a kernel, so fix a fallback that sits on a hot path.
+
+## What a kernel gets wrong
+
+numba would compile a few constructs to a wrong answer. Such a step is not compiled: it runs in Python, where the answer is right, and the warning says what to write so that it compiles.
+
+```python
+def standard_term(term: float) -> bool:
+    return term in {12, 24, 36}          # numba would cut 12.9 to 12 and find it
+
+with warnings.catch_warnings(record=True) as caught:
+    warnings.simplefilter("always")
+    print(flow(standard_term, name="p").compile("fused").run({"term": 12.9}))
+print(caught[0].message)
+```
+
+```text
+{'term': 12.9, 'standard_term': False}
+p/standard_term runs in Python, row by row: NotCompiled: a number looked up in a set or dict of ints or bools is cut to that type first, so 12.9 is found in {12, 24}: write the members as floats, `x in {12.0, 24.0}`
+```
+
+| Construct | Write instead |
+|---|---|
+| a float looked up in a set or dict of ints: `x in {12, 24}` | `x in {12.0, 24.0}`, or a tuple: `x in (12, 24)` |
+| a float stored in a list or dict of ints: `totals = [0] * n`, then `totals[k] += amount` | `totals = [0.0] * n` |
+| the same with any number and a list, set or dict of bools | start it with `0` or `0.0` |
+| `str(x)`, `repr(x)` or `f"{x}"` of anything but an `int`, a `bool` or (for `str`) a text | compare the value itself |
+| the same in an error: `raise ValueError(f"too low: {x}")` | `raise ValueError("too low", x)` |
+| a `Decimal` or `Currency` in a range: `amount in range(3)` | `0 <= amount < 3` |
+| `~flag` on a bool | `not flag` |
+
+The table looks at types, not values, so it also refuses steps whose answer was right, and `strict_compile=True` stops those too:
+
+- a float that is always whole, looked up among ints or stored with them: `x // 1 in {12, 24}`, or a `term` that is only ever `12.0`;
+- an int that is only ever 0 or 1, used with a list, set or dict of bools: `{True: 5, False: 6}[k]` (write `{1: 5, 0: 6}[k]`);
+- text that is only used to raise an error, and `repr` of a plain text, such as `repr("abc")`;
+- a float stored or looked up on a path that never runs;
+- a list or set that starts with ints and gets its first float from an `append` or `add` written below the store or lookup (start it with a float).
+
+`~` on an array is not refused: `amounts[~flags]` compiles. A function you compile yourself with `@njit` is left alone, wrong answers included; use `@helper`. The same constructs inside a `lambda` given to `map`, `filter` or `sorted` are not seen, so write those as a loop.
 
 ## The first call
 

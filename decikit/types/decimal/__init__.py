@@ -150,7 +150,7 @@ _INT64 = 1 << 63
 
 def _fit(raw: int) -> int:
     if not -_INT64 <= raw < _INT64:
-        raise OverflowError(f"{raw} does not fit a Decimal's int64; a compiled step wraps instead")
+        raise OverflowError(f"{raw} does not fit a Decimal's int64; a compiled step wraps instead, unless a float is involved")
     return raw
 
 
@@ -227,8 +227,8 @@ class Decimal:
     `+ - * /` between Decimals give the larger scale and round half-even once per
     operation. An int counts as whole units, so `Decimal(2.5, 1) + 1` is 3.5, and
     a float multiplier or divisor gives a Decimal at the same scale. A result
-    outside int64 raises `OverflowError` here and wraps in a compiled step (a float
-    product outside int64 has no defined value there).
+    outside int64 raises `OverflowError` here and wraps in a compiled step, except
+    that with a float factor or divisor both raise, also for a NaN or infinite result.
 
     Examples
     --------

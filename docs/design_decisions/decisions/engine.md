@@ -104,6 +104,15 @@ Why the engine (IR, wiring, runners, kernels, compile cache, fallback, `run`'s r
 - Cost: nothing per call. At build the step's body is still compiled once, as before, so numba's own reason survives; the kernel it used to break now compiles where its launch failed, one more kernel signature where steps moved back to compiled (consolidation 19 to 20, campaign-trees 6 to 7), and staging took about as long (medians of 3 alternated runs: consolidation 8.67 s before, 7.95 s after; campaign-trees 4.95 s and 5.23 s).
 - See: [experiment](../experiments/kernel-compilation-choices.md), [cache](../../architecture/engine/cache.md), [runners](../../architecture/engine/runners.md), `tests/compile/test_launch_time_split.py`
 
+## A construct numba gets plainly wrong is refused by numba's own typing
+
+- `decikit/types/_refused.py` is a table of operator, wrong operand types and what to write instead. A match raises while numba types a step, so the step runs in Python with that text in its warning, or is refused under `strict_compile=True`.
+- Why: `12.9 in {12, 24}` was True, `[0] * n` dropped cents and `f"{x}"` was a placeholder, all without a warning. Refusing takes one line per construct; giving Python's answer took a page of code for each.
+- The rows belong to a numba target that only `StepCompiler` compiles for, so a user's own `@njit` function keeps numba's answers. The copies of that target numba lowers with are plain CPU again: with them it compiles code of its own, such as `~` on one element of a mask array, and refusing that stopped steps that were right.
+- Not: an IR pass or a syntax tree walk of our own (the `~` check was a pass, and two more would have followed), or an exact answer in the kernel. `is True` and `== 1` on a `T | None` do get an exact answer (`types/_optional.py`), because the guarded, correct spelling would be refused too.
+- Cost: types decide, so some steps that were right are refused too, such as a float that is always whole looked up among ints; the guide lists them. numba documents neither the target registries nor that a non-numba error stops the search for an overload. Run `test_refused.py` on every numba upgrade.
+- See: [kernel semantics](../../website/pages/architecture/engine/kernels.md)
+
 ## A declared dict, list, `Struct` or `Columnar` output is checked where the step runs
 
 - No kernel stores a dict, so a step returning a dict or `list[dict]` runs in Python (as a `Fallback`). It is validated with strict pydantic on every call, cached per annotation; strict, so an int is a float but a str or bool is not. A `Struct` or `Columnar` step returning tuples does run in a kernel: its tuple type, as numba infers it, is compared with the `Item` once at compile time (`compile/declared.py`); a mismatch is a fallback, which the Python check then refuses.
