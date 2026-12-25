@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+import dis
+import inspect
 from dataclasses import dataclass, field
 from enum import Enum, IntEnum
+from functools import lru_cache
 import numbers
+import re
 import types
 import typing
-from typing import Any, Literal
+from typing import Any, Callable, Literal
 
 import numpy as np
 from decikit.exceptions import IRError
@@ -101,6 +105,50 @@ def _builtin(t: Any) -> Any:
     if isinstance(t, type) and issubclass(t, np.generic) and not issubclass(t, np.timedelta64):
         return next((b for n, b in ((np.bool_, bool), (np.integer, int), (np.floating, float)) if issubclass(t, n)), t)
     return t
+
+
+_ACCESS = re.compile(r"(LOAD|STORE|DELETE)_(?:FAST|DEREF)")
+
+
+def refuse_none_test(fn: Callable, arg: str, where: str) -> None:
+    """Raise if `fn` tests its `Text` argument `arg` with `is None`: a null `Text` is an object too, so it never is."""
+    code = getattr(inspect.unwrap(getattr(fn, "py_func", fn)), "__code__", None)
+    if code is not None and _tests_none(code, arg):
+        raise IRError(f"{where} tests '{arg} is None', which is never true: a null Text is not None, though it equals "
+                      f"nothing and has no prefix. To find a null, write `{arg}[1] < 0`, or read the column as "
+                      "`str | None`, which runs in Python.")
+
+
+@lru_cache(maxsize=1024)   # `to_ir` checks an unchanged pipeline on every `pipeline.run()`
+def _tests_none(code: types.CodeType, arg: str) -> bool:
+    # Whether a function can reach `arg is None` before it gives `arg` another value. It follows the bytecode, since
+    # a function made in a notebook or by `exec` may have no source.
+    # ponytail: a test through another name, a nested function or an undeclared helper is not seen.
+    ins = list(dis.get_instructions(code))
+    at = {i.offset: k for k, i in enumerate(ins)}
+    todo, seen = [0], set()
+    while todo:
+        k = todo.pop()
+        if k in seen or k >= len(ins):
+            continue
+        seen.add(k)
+        i = ins[k]
+        # One instruction may access two names: LOAD_FAST_LOAD_FAST ('x', 'y').
+        names = i.argval if isinstance(i.argval, tuple) else (i.argval,)
+        uses = [use for use, name in zip(_ACCESS.findall(i.opname), names) if name == arg]
+        if "STORE" in uses or "DELETE" in uses:
+            continue
+        if uses and names[-1] == arg:
+            then = [j for j in ins[k + 1:k + 6] if j.opname not in ("COPY", "EXTENDED_ARG")]
+            if then[0].opname.endswith("_NONE"):   # POP_JUMP_IF_NONE, POP_JUMP_IF_NOT_NONE
+                return True
+            if then[0].opname == "LOAD_CONST" and then[0].argval is None and then[1].opname == "IS_OP":
+                return True
+        if i.opcode in dis.hasjrel:
+            todo.append(at[i.argval])
+        if not i.opname.startswith(("JUMP", "RETURN", "RAISE", "RERAISE")):
+            todo.append(k + 1)
+    return False
 
 
 def nullable(annotation: Any) -> bool:

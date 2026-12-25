@@ -37,6 +37,7 @@ Read this before changing how a compiled step holds, compares or returns a strin
 ## A null is not a string
 
 - It equals nothing, not even another null; `startswith`, `endswith` and `in` are False; `len` is 0; `span[1] < 0` tests for null.
+- `is None` on a `Text | None` input is refused when the IR is built: Python cannot make it true for a `Text(None)`, and the null branch would silently never run.
 - Why: the NaN rule. `len` cannot return -1 outside a kernel.
 
 ## One-record spans borrow the values' own bytes

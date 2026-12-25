@@ -90,7 +90,7 @@ print(emp.run(pl.DataFrame({"employer": ["GOV HEALTH", "acme", "TRANSPORT DEPT",
 [True, False, True, False]
 ```
 
-A null is not a string: it equals nothing, has no prefix, and `len` reads it as 0. Declare `Text | None` to accept one. A plain `Text` input treats a null as missing and raises `MissingInputError`.
+A null is not a string: it equals nothing, has no prefix, and `len` reads it as 0. Declare `Text | None` to accept one, and write `employer[1] < 0` to test for it (the byte length of a null is -1). It is not `None` either, so `employer is None` would never be true: building the pipeline raises an `IRError` that names the step. A plain `Text` input treats a null as missing and raises `MissingInputError`.
 
 ## Nested columns
 

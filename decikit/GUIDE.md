@@ -841,7 +841,8 @@ stays in the kernel, reading the string where the frame holds it: `==`, `!=`,
 `len`, `in`, `startswith` and `endswith` compile and answer as they would on a
 `str`, against a literal, a module-level constant or a `str` `param()`. Anything
 else a `str` can do (`.upper()`, slicing, f-strings) needs a `str` input. A null
-`Text` equals nothing; declare it `Text | None` to accept one.
+`Text` equals nothing; declare it `Text | None` to accept one, and test for it with
+`employer[1] < 0`. It is not `None`, so a step testing `employer is None` is refused.
 
 ```python
 import polars as pl
