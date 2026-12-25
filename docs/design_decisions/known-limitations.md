@@ -163,7 +163,7 @@ Workaround: convert in the first step (`ts.astimezone(...)`) to one zone, or rea
 Impact: only a feature with almost no information is affected; it ranks below 0 in `feature_scores` and fails any `min_iv`. Using one set of shares in both factors would change every IV from Credit Crate's numbers.
 
 **A weight is a row count.** A row of weight 2 counts as two rows in `bin_table`, `fit_bins`, `iv`, `feature_scores`, `select_by_iv`, `roc_auc` and `gini`, and in `OptimalBinning`'s size and event limits, so data aggregated to counts (`group_by("x", "y").len("w")`, then `weight="w"`) gives the row-level WOE and IV. The WOE and IV smoothing adds half a row (0.5 of weight) to the goods and the bads of every bin and of the totals, so weights summing to a small total count as little data and are smoothed hard: weights of 1/1000 on 1,000 rows turn a WOE of [-0.71, +1.42] into [-0.41, -0.05].
-Impact: a caller with relative or sampling weights (normalised to sum to 1, or 1/1000) should scale them so a typical row weighs about 1, e.g. `w / w.mean()`. `QuantileBinning`'s cuts depend only on the weights' ratios.
+Impact: a caller with relative or sampling weights (normalised to sum to 1, or 1/1000) should scale them so a typical row weighs about 1, e.g. `w / w.mean()`. `QuantileBinning`'s cuts depend only on the weights' ratios, so counts that are all above 1 can put a cut one value away from where their rows put it (and then change the IV); with a count of 1 among them the cuts are the rows'.
 
 ## Tree editor dataset stores
 
