@@ -128,7 +128,7 @@ Why the engine (IR, wiring, runners, kernels, compile cache, fallback, `run`'s r
 - A number for a `str` is refused, not turned into text, because 71 no longer says whether it was `0071`; so a CSV request reads the columns a pipeline takes as text as text, and a scorecard's text levels, which also match a bool, a NaN and a numeric special code, have no rule.
 - A step's own result is held to more: one declared `-> Currency` returns a `Currency`, a `Decimal` or an int, never a float or text, because its author can write `Currency(x)`.
 - Not: rules at each way in, fixed one by one, which is how they came to differ. Not: one way in through polars, because `run(record)` exists to avoid building a one-row frame. Not: a pydantic model of the inputs, which costs more per record than the whole load.
-- Cost: plain numbers have no rule to ask and are converted by numpy in one call; two text inputs and a date add about half a microsecond to a record. A record beside a frame step is about 10% faster, since it is loaded once instead of through a one-row frame.
+- Cost: plain numbers have no rule to ask and are converted by numpy in one call; a record of text and dates takes as long as before, and one of two amounts up to a microsecond more. A record beside a frame step is about 10% faster, since it is loaded once instead of through a one-row frame.
 - See: [the conversion rules](../../website/pages/architecture/engine/boundary.md#the-conversion-rules), `tests/pipeline/_engine/run/test_every_way_in.py`
 
 ## Only numbers and `Text` spans enter a kernel
