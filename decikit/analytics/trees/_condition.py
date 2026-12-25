@@ -57,11 +57,18 @@ def _compare(node: ast.Compare, negated: bool) -> dict:
     if right_num is not None and left_num is None:
         return {"op": sym, "feature": _feature(left), "threshold": right_num}
     # Neither side is a bare number literal: compare their difference to 0.
-    # ponytail: float subtraction, so exact equality of large ints can be off by rounding;
+    # ponytail: float arithmetic, so exact equality of large ints can be off by rounding;
     # upgrade to a two-feature int comparison in the tree encoder if that ever matters.
-    difference = f"({ast.unparse(left)}) - ({ast.unparse(right)})"
+    a, b = ast.unparse(left), ast.unparse(right)
+    difference = f"({a}) - ({b})"
     expr.parse(difference)
-    return {"op": sym, "feature": {"type": "computed", "expression": difference}, "threshold": 0}
+    # inf - inf is NaN, which a tree reads as unknown, so whether the sides are equal is asked on its own. The
+    # difference still decides where a side is NaN itself: the condition is then unknown, not Python's `nan != b`.
+    op, same = ("or", "==") if sym in ("<=", ">=", "==") else ("and", "!=")
+    return {"type": "composite", "op": op, "conditions": [
+        {"op": sym, "feature": {"type": "computed", "expression": difference}, "threshold": 0},
+        {"op": "is_true", "feature": {"type": "computed", "expression": f"({a}) {same} ({b})"}},
+    ]}
 
 
 def _condition(node: ast.AST, negated: bool = False) -> dict:

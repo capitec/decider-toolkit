@@ -112,7 +112,8 @@ The translation in `_condition`:
 | `not a` | a `composite` `not`, with the negation tracked downwards |
 | `score >= 600`, `600 <= score` | a unary comparison, flipped so the feature is on the left; `-5` is a plain threshold |
 | `income - expenses > 1000` | a comparison on a computed feature |
-| `a < b` (no number on either side) | `(a) - (b) < 0` on a computed feature |
+| `a < b`, `a > b`, `a != b` (no number on either side) | `(a) - (b) < 0` (or `> 0`, `!= 0`) `and` `(a) != (b)`, both on computed features |
+| `a <= b`, `a >= b`, `a == b` (no number on either side) | `(a) - (b) <= 0` (or `>= 0`, `== 0`) `or` `(a) == (b)`, both on computed features |
 | `channel == "app"`, `channel != "app"` | a `string_match` on the name, wrapped in `not` for `!=` |
 | `flag` (a bare name) | `is_true` |
 
@@ -159,7 +160,9 @@ Run in fused mode:
 
 The last row shows the negation rule: a null `channel` is not `'phone'`, yet the expression is false, because a null makes any condition false.
 
-One rough edge is recorded in both the code and `flow-files.md`: `a OP b` with no constant side is compiled as `(a) - (b) OP 0` in float arithmetic, so exact equality of two large integers can be off by rounding.
+With no number on either side, the difference alone is not enough: two columns that are both infinite differ by `inf - inf`, which is NaN and so unknown. The second test, whether the sides are equal, decides that row. Where a side is NaN itself (`a - b >= c` with `a` and `b` both infinite), the condition stays unknown and is false, negated or not.
+
+One rough edge remains: `a OP b` with no constant side is compiled in float arithmetic, so exact equality of two large integers can be off by rounding.
 
 ```mermaid
 flowchart LR

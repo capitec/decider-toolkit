@@ -105,7 +105,7 @@ Measured by the part-size sweep, median over ten rule shapes (`run(record)` agai
 
 - `decikit.steps.flowfile.load_flow` builds the same `Step` objects written by hand, so the engine and tooling change nothing; `flow: name` loads `flows/name.*` by reference and conditions are a column, a component or the closed `{expr: ...}` grammar.
 - A `step:` name matching both a component and a config document is an error, never a precedence rule; a `branch` with no `else` is one-arm.
-- `a OP b` with no constant side compiles as `(a) - (b) OP 0` in float, so exact equality of large ints can be off.
+- `a OP b` with no constant side compiles as `(a) - (b) OP 0` in float, so exact equality of large ints can be off. A second test, `(a) == (b)` or `(a) != (b)`, decides two equal infinities, whose difference is NaN.
 - See: `decikit/steps/flowfile/_load.py`, `docs/architecture/configurable-steps/expr-and-flowfile.md`
 
 ## Pipeline structure lives with the code, not in a config version
