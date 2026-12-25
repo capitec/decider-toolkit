@@ -88,7 +88,9 @@ RegistryError: 'turbo' is not a registered Engine type. Import the module that d
 ValidationError: ... params_validation ...
 ```
 
-The three engines give the same answers. They differ in what runs compiled and where a debug session can pause:
+The three engines give the same answers except where numba computes differently
+([What a kernel answers differently](../../guides/pipeline/compile-and-fallback.md#what-a-kernel-answers-differently)). They also
+differ in what runs compiled and where a debug session can pause:
 
 | Engine | Runner | What runs compiled | Pauses at |
 |---|---|---|---|

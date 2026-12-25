@@ -76,7 +76,7 @@ s.value("disposable_income")    # KeyError: computed inside the fused kernel and
 
 ## Testing a flow
 
-Test through the engine, not by calling the step functions. Only a run proves that the pipeline wires, validates its params and gives the same answer in every mode. `assert_equivalent` runs the flow on every engine, per record, and through a session, and raises naming the engine and row if anything differs.
+Test through the engine, not by calling the step functions. Only a run proves that the pipeline wires, validates its params and gives the answer you expect once compiled. `assert_equivalent` runs the flow on every engine, per record, and through a session, and raises naming the engine and row if anything differs. It compares exactly, so `sum()` of floats can fail on the last digit: see [What a kernel answers differently](compile-and-fallback.md#what-a-kernel-answers-differently).
 
 ```python
 # tests/test_credit.py

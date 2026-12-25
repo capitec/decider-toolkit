@@ -1,10 +1,11 @@
 # Kernel semantics
 
-A step gives the same answer in `interpreted`, `stepped` and `fused` mode, and in `run` on a
-frame or a record. Plain numba does not guarantee that: it rounds halves differently from CPython, computes
-`x ** n` by repeated squaring, has no fixed-point decimal and types a string as its own unicode
+A step gives the same answer in `interpreted`, `stepped` and `fused` mode except where numba computes differently, and
+the same answer in `run` on a frame or a record. Plain numba differs in the most common places: it rounds halves differently
+from CPython, computes `x ** n` by repeated squaring, has no fixed-point decimal and types a string as its own unicode
 object. Kernel semantics is the set of numba types and overloads that close those gaps, plus the
-rules for nulls that every runner applies the same way. It lives in
+rules for nulls that every runner applies the same way. It does not try to copy all of Python. What still differs is listed in
+the guide, under [What a kernel answers differently](../../guides/pipeline/compile-and-fallback.md#what-a-kernel-answers-differently). It lives in
 `decikit/types/`: the `_numba.py` and `_operators.py` files of each value type, and `numba_intrinsics.py`.
 
 How steps become kernels is on [compilation](compile.md). How cached machine code is invalidated
@@ -115,7 +116,7 @@ lambda that numba compiles on its own (`design_decisions/known-limitations.md` l
 this, so `tests/pipeline/_engine/compile/test_refused.py` has to pass on every numba upgrade.
 
 To add a construct, add one `_refuse(operator, wrong_types, write_instead)` call and a case in that test. A difference of
-rounding or range does not belong in the table.
+rounding or range does not belong in the table: it goes in the guide's list of what a kernel answers differently.
 
 ## Floats
 
@@ -171,7 +172,7 @@ Python `float`; a numpy scalar would warn and return `inf`.
 
 Other float math that CPython refuses is not tested: `math.log(0.0)`, `math.sqrt(-1.0)`,
 `math.exp(1000.0)` and `0.0 ** -2` keep libm's `-inf`, `nan` or `inf` in a kernel, where interpreted
-mode raises (`design_decisions/known-limitations.md`). A check on every such call measured no
+mode raises. A check on every such call measured no
 single-record cost but 18 to 23% more time on a two-million-row frame of a float-heavy step, and it
 would turn a value some formulas rely on (`exp` overflowing in a logistic) into an error.
 
@@ -194,10 +195,9 @@ flow(wrapped, name="w").compile("interpreted").run({"cents": 10_000_000_000})
 OverflowError: Python int too large to convert to C long
 ```
 
-The true product is 40,000,000,000,000,000,000; int64 keeps its low 64 bits. The modes disagree
-there, where the answer was already out of range, and where an int past 2**53 meets a float (a kernel
-compares it with a float, divides it with `/` and applies `round(n, -k)` to it as a float64; see
-`design_decisions/known-limitations.md`). The `int64_overflow` check (DCD101, see
+The true product is 40,000,000,000,000,000,000; int64 keeps its low 64 bits. The modes also disagree
+where an int past 2**53 meets a float: a kernel compares it with a float, divides it with `/` and applies
+`round(n, -k)` to it as a float64, so `2**53 + 1 > 9007199254740992.0` is False there. The `int64_overflow` check (DCD101, see
 [checks](../../guides/pipeline/checks.md)) flags the products that can overflow. A sum-of-squares accumulator over loan amounts in cents wrapped at 2,667 rows,
 which is why running totals that can grow accumulate in float64, exact to 2**53.
 

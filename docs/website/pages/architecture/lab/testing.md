@@ -23,10 +23,12 @@ numba's event API. The user-level walkthrough is in the
 
 The engine runs a flow three ways: interpreted (plain Python), stepped (one compiled kernel per step) and fused
 (adjacent steps compiled into one kernel). On top of that, `Executable.run(record)` runs a single dict record on a
-separate path, and a debug `Session` pauses and resumes a run. That is five ways to compute one answer, and the
-design promise is that they agree exactly. Kernels use CPython-equal `round(x, n)` and `x ** n` so they can.
+separate path, and a debug `Session` pauses and resumes a run. That is five ways to compute one answer, and they
+should agree except where numba computes differently
+([What a kernel answers differently](../../guides/pipeline/compile-and-fallback.md#what-a-kernel-answers-differently)).
+Kernels use CPython-equal `round(x, n)` and `x ** n`, so on most steps they agree to the last bit.
 [Runners](../engine/runners.md) and [Compile](../engine/compile.md) describe the modes; this package is how a test
-holds them to the promise.
+finds out whether a flow is affected.
 
 The serving path also promises that retuning a parameter value never recompiles (see
 [Params](../engine/params.md)). `no_recompile` is how a test holds the engine to that.

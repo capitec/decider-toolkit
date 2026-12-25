@@ -44,7 +44,7 @@ shape: (2, 3)
 1. **Steps.** Each function is a step: its name is the value it writes and its arguments are the values it reads.
 2. **Wiring.** Steps connect by name, so `affordable` receives the value that `ratio` wrote. Nobody declares the connection.
 3. **Params.** `limit` is a `param`: a policy value that comes from a versioned params document instead of the data, so you can change it without touching the code.
-4. **Running.** The same pipeline runs over a table or a single record and gives the same answers. Compiling with `"fused"` is the fastest option and is what `decikit serve` uses.
+4. **Running.** The same pipeline runs over a table or a single record and gives the same answers. Compiling with `"fused"` is the fastest option and is what `decikit serve` uses. numba computes a few things differently from Python: see [What a kernel answers differently](../guides/pipeline/compile-and-fallback.md#what-a-kernel-answers-differently).
 
 ## Composing steps
 

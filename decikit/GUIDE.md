@@ -27,7 +27,8 @@ and serves over HTTP with `decikit serve`.
   (`"stepped"`) or `FusedEngine` (`"fused"`, numba; `decikit serve`'s default).
   Settings ride on the instance: `FusedEngine(strict_compile=True)`. `"polars"`
   (`PolarsEngine`) runs the fused kernels inside a polars `LazyFrame` plan, for
-  batches to stream or sink. All engines give the same answers. `p.run` and
+  batches to stream or sink. The engines give the same answers except where numba
+  computes differently (listed under "What compiles, and what falls back"). `p.run` and
   `p.compile()` follow the default engine, fused when unset, except that
   `p.run(lazy_frame)` runs on polars; `with decikit.pipeline.engine("interpreted"):`
   switches both for a block (instant runs while you edit: a fused `run` binds
@@ -735,6 +736,21 @@ write: `x in {12, 24}` with a float `x` (write `{12.0, 24.0}`), a float stored i
 (`[0.0] * n`), `str(x)` or `f"{x}"` of a float (in an error, `ValueError("too low", x)`), a
 `Currency` in a `range`, `~flag` on a bool (`not flag`). The types decide, not the values, so a
 float that is always whole is refused in `{12, 24}` too.
+
+A few things a kernel computes differently from Python, without a warning:
+
+- an int or money result past int64 wraps, where Python raises (DCD101); `n ** k` of ints raises
+  for `k < 0` or past int64 (write `float(n) ** k`);
+- `math.log(0.0)`, `math.sqrt(-1.0)` and `math.exp(1000.0)` give `-inf`, `nan` and `inf`, where Python
+  raises (guard the input), and `np.int64(x)` of NaN gives a wrong int (write `int(x)`);
+- `not not k` is `k`, not `True` (write `bool(k)`);
+- `sum()` of floats and `x ** 2` can differ in the last digit (test with a tolerance).
+
+The whole list is in the "Compiled modes and fallback" page of the docs. The check
+`mode_divergence` (DCD505) looks for a difference in your own steps: it runs each compiled step in Python
+and in a kernel on made-up records and reports the first that differs. It is not in `checks.standard`, so
+ask for it:
+`checks.run(pipeline, [checks.standard, "mode_divergence"])`.
 
 `run` on a record returns each value as the step made it. A plain `dict` or `list[dict]` output declares no
 shape, so a frame from `run` takes one type per field: an int beside a float comes back as a
