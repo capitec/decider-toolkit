@@ -41,16 +41,14 @@ def test_corpus_types_date_inputs_as_dates():
     assert corpus(flow(age, name="term"))["single"].schema["opened"] == pl.Date
 
 
-@pytest.mark.parametrize("alias", ["crash_probe", "mode_divergence"])
-def test_runtime_checks_are_quiet_on_a_flow_with_date_inputs(alias):
-    assert not checks.run(flow(age, name="term"), [alias]).findings
+def test_crash_probe_is_quiet_on_a_flow_with_date_inputs():
+    assert not checks.run(flow(age, name="term"), ["crash_probe"]).findings
 
 
-@pytest.mark.parametrize("alias", ["crash_probe", "mode_divergence"])
-def test_checks_skip_a_flow_with_an_input_the_corpus_cannot_type(alias):
-    report = checks.run(flow(count, name="term"), [alias])
+def test_crash_probe_skips_a_flow_with_an_input_the_corpus_cannot_type():
+    report = checks.run(flow(count, name="term"), ["crash_probe"])
     assert not report.findings
-    assert [s.check for s in report.skipped] == [alias]
+    assert [s.check for s in report.skipped] == ["crash_probe"]
     assert "'items'" in report.skipped[0].reason
 
 
@@ -64,6 +62,6 @@ def untyped_read(df: pl.DataFrame) -> pl.DataFrame:
     return df.with_columns(z=pl.col("x") * 2)
 
 
-def test_an_untyped_input_still_gets_floats_and_the_runtime_checks_run():
+def test_an_untyped_input_still_gets_floats_and_crash_probe_runs():
     assert corpus(flow(untyped_read, name="term"))["single"].schema["x"] == pl.Float64
     assert not checks.run(flow(untyped_read, name="term"), ["crash_probe"]).skipped

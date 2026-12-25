@@ -87,6 +87,39 @@ fail_on: error
 
 On the command line, `decikit check loanchk.pipeline:build` prints the report and exits 1 when the gate fails. `--select DCD1` keeps one family, `--fail-on warning` tightens the gate, `--data` enables data checks, and `--format sarif` writes SARIF for GitHub code scanning.
 
+## Finding a step that compiles to another answer
+
+numba [computes a few things differently](compile-and-fallback.md#what-a-kernel-answers-differently) from Python. The `mode_divergence` check looks for them in your own steps. It runs each compiled step in Python and in a kernel on 200 made-up records, whose values come from the input types and from the numbers and texts in the step itself, and reports the first record whose answers visibly differ:
+
+```python
+def adverse_count(arrears: int, judgments: int) -> int:
+    return (not not arrears) + (not not judgments)      # a kernel gives the number itself, not True
+
+
+print(checks.run(flow(adverse_count, name="loan"), ["mode_divergence"]).to_text())
+```
+
+```text
+pipeline.py:1: error DCD505 mode_divergence: loan/adverse_count: the compiled step gives {'adverse_count': 10} where Python gives {'adverse_count': 2}, for {'arrears': 5, 'judgments': 5}
+    fix: rewrite the expression that differs; the known ones are listed under 'What a kernel answers differently' in the compiled modes guide
+loan: 0 info, 0 warning, 1 error
+```
+
+It is not in the standard set, because it runs your steps and compiles them. Turn it on for a project in `checks.yaml`:
+
+```yaml
+extends: standard
+checks:
+  - {type: mode_divergence}
+```
+
+- Only steps numba compiles are run, so it reads no files and calls no services. A step that runs in Python has Python's answer already.
+- It does not report a difference in the last digits of a float.
+- It tries a sample of values. A report with no finding is good evidence, not a proof.
+- A step it cannot test, such as one with a required param, is listed as `skipped` with the reason.
+
+To compare whole engines on your own data, use [`assert_equivalent`](debugging-and-testing.md#testing-a-flow).
+
 ## Writing your own
 
 A check is a `Check` subclass, or a function decorated with `@checks.check(code="ACME002", severity="info")`, that yields findings built with `ctx.finding(node, message, fix=...)`. Use your own code prefix, never `DCD`. [Extending the toolkit](extending.md) covers the full interface, registries and entry points.

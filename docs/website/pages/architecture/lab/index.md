@@ -49,8 +49,7 @@ experiments`:
   `resolve`).
 - `diff` imports the refs and `describe`.
 - `checks` imports the refs and `describe`, and `testing`: the
-  runtime checks `crash_probe` and `mode_divergence` run over `testing.corpus` and call
-  `testing.assert_equivalent`. The structure checks import `decikit.lab.diff._smt` through `importlib` at the moment
+  runtime check `crash_probe` runs over `testing.corpus`. The structure checks import `decikit.lab.diff._smt` through `importlib` at the moment
   they solve a tree or table, so a missing `z3` is a skipped check and never an import error.
 - `experiments` imports `_load.py`, `_input.py`, `checks`, `diff`, the refs and `describe`.
 

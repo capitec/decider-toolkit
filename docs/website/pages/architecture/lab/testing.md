@@ -3,8 +3,8 @@
 `decikit.lab.testing` is three helpers for a project's own test suite. `assert_equivalent` proves that every
 engine (the three numba engines and the polars engine), single-record scoring and the debugger all give the same
 answer. `corpus` builds the boundary
-inputs worth proving it on. `no_recompile` proves that a block of code compiled nothing. The runtime checks
-`crash_probe` and `mode_divergence` are built from the first two (see [Checks](checks.md)).
+inputs worth proving it on. `no_recompile` proves that a block of code compiled nothing. The runtime check
+`crash_probe` runs over `corpus` (see [Checks](checks.md)).
 
 | File | What it holds |
 |---|---|
@@ -230,7 +230,7 @@ A required input never gets a null row, because a required null is an error by c
 The `case` column names each row as `{edge}:{column}`. Columns are typed from their declarations: `pl.Decimal(38,
 scale)` for a `Decimal` or `Currency`, `Boolean`, `Int64`, `Float64`, `String`, `Date` or `Datetime` otherwise, and
 `Float64` for an untyped input. An input of any other type (a list, a record) makes `corpus` raise `TypeError`;
-`crash_probe` and `mode_divergence` then list themselves in `report.skipped` with that message.
+`crash_probe` then lists itself in `report.skipped` with that message.
 
 The four frames:
 
@@ -336,12 +336,12 @@ the [Kernels](../engine/kernels.md) and [Cache](../engine/cache.md) pages.
 numba's event listeners are process-wide, so the recorder sees every compilation while the block runs. Run tests that use it without other
 threads compiling in the background, or a compile elsewhere fails the block.
 
-## How the runtime checks reuse them
+## How the runtime checks relate
 
 `crash_probe` (`DCD501`) binds the flow once in the default mode and runs every `corpus` frame, reporting each
-exception by case name. `mode_divergence` (`DCD505`) calls `assert_equivalent` for every `corpus` frame and turns
-each `AssertionError` into a finding, ignoring other exceptions so a crash is reported once, by `DCD501`. Both are
-opt-in because they compile and run the flow. Details and real output are on the [Checks](checks.md) page.
+exception by case name. `mode_divergence` (`DCD505`) uses neither helper: it compares one step at a time on values
+made from that step's own constants, so it needs no frame and names the step. `assert_equivalent` compares whole engines,
+record runs and sessions on a frame you give it. Both checks are opt-in because they run your steps. Details and real output are on the [Checks](checks.md) page.
 
 ## What the tests pin
 
@@ -359,7 +359,7 @@ closure compile failing.
 
 ## Where to go next
 
-- [Checks](checks.md) for `crash_probe` and `mode_divergence`.
+- [Checks](checks.md) for `crash_probe` and `mode_divergence`, which finds a step that compiles to another answer.
 - [Runners](../engine/runners.md) and [Debug](../engine/debug.md) for the modes and the session being compared.
 - [Diff](diff.md) for comparing two versions of a flow rather than two engines on one.
 - The [debugging and testing guide](../../guides/pipeline/debugging-and-testing.md) for using these in a test suite.

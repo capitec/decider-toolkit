@@ -20,7 +20,8 @@ covers using them; this page covers how they work.
 | `decikit/lab/checks/_builtin/params.py` | DCD301 to DCD304 |
 | `decikit/lab/checks/_builtin/ids.py` | DCD401 to DCD403 |
 | `decikit/lab/checks/_builtin/data.py` | DCD502, DCD503, DCD504, DCD506: checks that need a frame |
-| `decikit/lab/checks/_builtin/runtime.py` | DCD501, DCD505: checks that run the flow over generated cases |
+| `decikit/lab/checks/_builtin/runtime.py` | DCD501, which runs the flow over generated cases, and DCD505, which runs each compiled step both ways |
+| `decikit/lab/checks/_builtin/_agreement.py` | `first_difference(node)`, the comparison behind DCD505 |
 
 ## A check is a registry module
 
@@ -613,7 +614,7 @@ findings at all. `crash_probe` doesn't cover this case, because it runs over gen
 | Code | Alias | What it does | Severity |
 |---|---|---|---|
 | DCD501 | `crash_probe` | Binds the flow once and runs every frame of `testing.corpus(pipeline)` with `params`. Each exception is a finding at the flow root, naming the case frame | error |
-| DCD505 | `mode_divergence` | Calls `testing.assert_equivalent(pipeline, frame, params, engines)` for every corpus frame. An `AssertionError` is a finding; any other exception is ignored, since `crash_probe` reports crashes. `engines` is an option (tags), default every built-in engine, polars included | error |
+| DCD505 | `mode_divergence` | Runs each compiled step of `ctx.calls()` in Python and in a kernel on up to 200 made-up records, and reports the first record whose answers visibly differ. `detail` holds `record`, `python` and `compiled` as text | error |
 
 Neither needs `data=`; both build their own inputs. Over a flow that divides by an unguarded `income`:
 
@@ -622,8 +623,29 @@ DCD501 case 'boundary': ZeroDivisionError: division by zero
 DCD501 case 'chunked': ZeroDivisionError: division by zero
 ```
 
-The `single` and `empty` frames don't reach the zero-income row. How the corpus and the mode comparison work is on
-the [Testing helpers](testing.md) page.
+The `single` and `empty` frames don't reach the zero-income row. The [Testing helpers](testing.md) page describes the
+corpus.
+
+`mode_divergence` looks at one step at a time, so its finding names the step and holds a record that shows the
+difference:
+
+- **Which steps.** Scalar steps numba compiles. A step that runs in Python gives Python's answer on every engine, and it
+  is the only kind that can read a file or call a service, so it is never run here.
+- **Which values.** For each input, ordinary values of its type (0, 1, -1, 0.1, 2.5, NaN, an empty text, and a null where the
+  input may be null) and the step's own constants with their neighbours: `{12, 24}` in the body gives 12, 12.5, 24 and
+  24.5 to a float input. Constants come from the body, from the module names it reads, and from its param defaults. A
+  `Columnar` or `Struct` input gets records with such values in its fields. The choice is random with a fixed seed, so
+  two runs give the same report.
+- **What is compared.** Python runs first. A record it raises on is left out, and the kernel is not run on it. So is one that
+  takes more than 200,000 lines, such as a loop that never ends on a negative count. Floats are equal within a relative
+  1e-9, because the last digit may differ in a kernel. If the kernel raises where Python answers, that is a finding.
+- **What it can't test.** A step with a required param, an input type it has no values for, or a step Python refuses for
+  every record is listed in `report.skipped` with the reason.
+
+It takes a few tenths of a second per compiled step, most of it compiling. It samples, so a step without a finding is
+not proven: a difference that needs a value outside the list is missed. It says nothing about constructs where Python
+raises and the kernel answers, such as `np.int64(nan)`; DCD110 reports that one. To compare whole engines, record runs and
+sessions on your own data, use `assert_equivalent`.
 
 ## The `ConfigurableStep.check` hook
 
@@ -670,6 +692,6 @@ served.
 ## Where to go next
 
 - [The checks guide](../../guides/pipeline/checks.md) for running checks and writing your own.
-- [Testing helpers](testing.md) for the corpus and `assert_equivalent` behind `DCD501` and `DCD505`.
+- [Testing helpers](testing.md) for the corpus behind `DCD501`, and `assert_equivalent`.
 - [Data](data.md) for `checks.yaml` discovery and the frames the data checks read.
 - [The lab overview](index.md) for `StepRef` and `describe`.

@@ -40,9 +40,9 @@ def test_without_extends_only_the_listed_checks_run(tmp_path):
 
 
 def test_json_is_read_too_and_options_reach_the_check(tmp_path):
-    path = _write(tmp_path, json.dumps({"checks": [{"type": "mode_divergence", "engines": ["interpreted"]}]}),
-                  "checks.json")
-    assert checks.run(flow(scale, name="term"), config=path).findings
+    path = _write(tmp_path, json.dumps({"checks": [{"type": "int64_overflow", "severity": "info"}]}), "checks.json")
+    report = checks.run(flow(scale, name="term"), config=path)
+    assert {f.severity for f in report.findings if f.check == "int64_overflow"} == {Severity.INFO}
 
 
 def test_the_project_file_is_the_default(tmp_path, monkeypatch):
