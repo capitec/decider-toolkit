@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import typing as t
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 
 from decikit.analytics.trees.schema.conditions import Index, SchemaModel
 from decikit.analytics.trees.schema.flat import (
@@ -27,6 +27,7 @@ from decikit.analytics.trees.schema.nodes import (
     NodeData,
     UnaryNode,
     arity,
+    canvas_node,
 )
 from decikit.analytics.trees.schema.tree import BaseTreeDocument, Node, Rule, Tree, add_node
 
@@ -49,7 +50,7 @@ class Position(BaseModel):
 class PositionedNode(BaseModel):
     id: str
     position: Position = Field(default_factory=Position)
-    data: NodeData
+    data: t.Annotated[NodeData, BeforeValidator(canvas_node)]
 
 
 class MultiEdgeData(SchemaModel):

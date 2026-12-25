@@ -18,6 +18,7 @@ from decikit.analytics.trees.schema.nodes import (
     _Ranges,
     _StringMatch,
     node_tag,
+    without_leftovers,
 )
 from decikit.analytics.trees.schema.tree import BaseTreeDocument, Node, Rule, Tree, TreeOutput, add_node
 
@@ -71,6 +72,11 @@ class _Cases(SchemaModel):
     conditions: t.List[CasesBranch]
     otherwise: Index
     branches: t.List[t.Optional[RuleType]]
+
+    @model_validator(mode="before")
+    @classmethod
+    def _this_op(cls, data: t.Any) -> t.Any:
+        return without_leftovers(data, cls, (CasesRanges, CasesStringMatch, CasesIsIn))
 
     @model_validator(mode="after")
     def _indices(self) -> _Cases:

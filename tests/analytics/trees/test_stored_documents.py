@@ -1,4 +1,5 @@
 """What a stored tree document may hold beside the tree, and what is refused by name."""
+import polars as pl
 import pydantic
 import pytest
 
@@ -38,6 +39,57 @@ def _bands(*bands, **keys):
 ], ids=["null meta", "meta", "decikit 0.3 settings", "id on a group", "editor nulls on a group", "strict_mode"])
 def test_keys_older_documents_and_the_editor_save_still_load(rule, keys):
     assert _tree(rule, **keys).run({"x": 1.0})["b"] == "A"
+
+
+def _canvas(data, output=OUTPUT):
+    return TreeConfig(name="t", tree={
+        "type": "ui-tree", "formatVersion": 3, "nodes": [{"id": "n", "position": {"x": 1, "y": 2}, "data": data}],
+        "edges": [], "subtrees": [{"id": "n", "name": "S"}], "input_schema": [["x", "Float64"]], "output": output})
+
+
+CASES = {"type": "cases", "feature": "x", "conditions": []}
+
+
+@pytest.mark.parametrize("data", [
+    {"type": "unary", "condition": OVER, "result_idx": -1},
+    {**CASES, "op": "ranges", "strict": False, "result_idx": -1, "branches": []},
+    {**CASES, "op": "isin", "strict": False, "case_sensitive": True, "match_type": "exact", "trim_whitespace": False},
+    {**CASES, "op": "isin", "conditions": [{"min": None, "max": 5, "values": [1]}]},
+    {"type": "composite", "op": "and", "conditions": [OVER], "strict": False, "feature": "", "condition": OVER},
+    {"type": "leaf", "result_idx": -1, "condition": OVER, "op": "and", "conditions": []},
+], ids=["leaf to unary", "leaf to cases", "string match to isin", "bands to isin", "cases to composite",
+        "composite to leaf"])
+def test_a_canvas_node_that_was_another_kind_still_loads(data):
+    assert _canvas(data).run({"x": 1.0})["b"] == "D"
+
+
+@pytest.mark.parametrize("data, key", [
+    ({"type": "unary", "condition": OVER, "conditon": OVER}, "conditon"),
+    ({**CASES, "op": "ranges", "conditions": [{"min": 0, "mx": 5}]}, "mx"),
+    ({**CASES, "op": "isin", "branches": [LEAF]}, "branches"),
+    ({"type": "unary", "condition": OVER, "then": LEAF}, "then"),
+])
+def test_a_canvas_node_with_a_key_no_node_reads_is_refused(data, key):
+    with pytest.raises(pydantic.ValidationError, match=rf"{key}\s+Extra inputs are not permitted"):
+        _canvas(data)
+
+
+def test_a_flat_rule_document_loads_as_the_editor_saves_it():
+    isin = {"id": "c", "type": "cases", "op": "isin", "strict": False, "feature": "x", "branches": [LEAF, None],
+            "conditions": [{"when": {"values": [1]}, "then": 0}], "otherwise": 1}
+    meta = {"name": "Rule 1", "position": {"x": 0, "y": 0}}
+    doc = {"type": "prioritized_flat_rule", "mode": "first_match", "output": {**OUTPUT, "display_fmt": "${b}"},
+           "rules": [{"meta": meta, "rule": isin},
+                     {"meta": meta, "rule": {**LEAF, "id": "n", "editMode": False, "isCollapsed": True}}]}
+    assert TreeConfig(name="t", tree=doc).run({"x": 1.0})["b"] == "A"
+
+
+@pytest.mark.parametrize("mode", ["interpreted", "fused"])
+@pytest.mark.parametrize("text", ["inf", "Infinity"])
+def test_infinity_is_written_as_text_because_json_has_no_number_for_it(mode, text):
+    output = {"data": [{"r": text}], "default": {"r": 0.0}, "dtypes": [["r", "Float64"]]}
+    tree = _tree(_unary({"op": "between", "feature": "x", "min": "-inf", "max": text}), output)
+    assert tree.run(pl.DataFrame({"x": [1.0]}), engine=mode)["r"].to_list() == [float("inf")]
 
 
 def test_strict_mode_is_read_as_strict():

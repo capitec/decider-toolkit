@@ -115,8 +115,9 @@ def find(obj: t.Any, kind: type) -> t.Iterator[t.Any]:
             yield from find(value, kind)
 
 
-# Keys decikit 0.3 and the tree editor saved that no tree ever read.
-_UNREAD = frozenset({"meta", "parameters_col", "use_optimized_execution"})
+# Keys decikit 0.3 and the tree editor save that no tree ever read: old settings, layout and what the page shows.
+_UNREAD = frozenset({"meta", "parameters_col", "use_optimized_execution", "position", "editMode", "isCollapsed",
+                     "display_fmt"})
 
 
 class SchemaModel(BaseModel):

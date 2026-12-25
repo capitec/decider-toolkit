@@ -92,13 +92,14 @@ A `prioritized_flat_rule` document holds several rules in `rules` (each `{meta: 
 
 ### What a document may hold
 
-A key the document's model does not declare is refused by name (`threshhold: Extra inputs are not permitted`), because a misspelt key would otherwise change the tree without a word. A number is written as a number: `"30"` or `true` for a threshold, a band edge, a `result_idx` or a `sourceIndex` is refused with the place it stands. The position of a node, the `metadata` and the ids of edges belong to the editor and are not checked.
+A key the document's model does not declare is refused by name (`threshhold: Extra inputs are not permitted`), because a misspelt key would otherwise change the tree without a word. A number is written as a number: `"30"` or `true` for a threshold, a band edge, a `result_idx` or a `sourceIndex` is refused with the place it stands. The position of a node, the `metadata` and the ids of edges belong to the editor and are not checked. JSON has no number for infinity, so `"inf"`, `"-inf"` and `"nan"` are read as the numbers they name.
 
 An output row may only hold columns `dtypes` declares, and each value must be of its column's kind: text for a `String`, a number within range for an `Int8`, one of the `categories` for an `Enum`. A row that leaves a column out answers null there. `0` and `1` are still read as false and true in a `Boolean` column.
 
 ### What older documents carry
 
-- `meta` on a node, `parameters_col` and `use_optimized_execution` are dropped: no tree reads them. So is any undeclared key whose value is null, which the editor leaves on a group it nested.
+- `meta` on a node, `parameters_col` and `use_optimized_execution` are dropped: no tree reads them. So are the keys the editor saves for its own page (`position` in a rule's `meta`, `editMode`, `isCollapsed`, `display_fmt`), and any undeclared key whose value is null, which it leaves on a group it nested.
+- The editor merges a node of a new kind over the old one, so a canvas node may hold keys of another kind of node (a `result_idx` on a `unary`), and a flat cases node the settings of another `op`. They are dropped too. So `case_sensitive` written beside a unary node's `condition`, instead of inside it, is not reported.
 - `strict_mode` on a cases node is read as `strict`.
 - `{"key": "name"}`, decider_old's input reference, is read as `{"param": "name"}`.
 - A `parameters` block (`{name: {type, default_value}}`) gives every local `ParamRef` to `name` without a default that default.
