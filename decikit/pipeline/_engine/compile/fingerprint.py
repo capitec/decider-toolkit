@@ -382,6 +382,13 @@ def _library_callable(w: _Walk, value: Any) -> None:
     w.h.update(f"library:{module}.{name}:{_version(module)}".encode())
 
 
+def _declared(w: _Walk, value: Any) -> None:
+    # `param([])`, `missing_as([])` on a step this one calls: the default's value counts, but it is not state.
+    found, w.found = w.found, None
+    _value(w, value)
+    w.found = found
+
+
 def _member(w: _Walk, value: enum.Enum) -> None:
     w.h.update(f"member:{import_path(type(value))}.{value.name}:".encode())
     _value(w, value.value)  # compiled in as its value
@@ -427,8 +434,8 @@ _FAMILIES: tuple[tuple[Any, Callable[[_Walk, Any], None]], ...] = (
     (enum.Enum, _member),
     (type, lambda w, v: _class(w, v)),
     (np.generic, _array),
-    (ParamSpec, lambda w, v: _value(w, v.default)),  # a default's value, not its marker
-    (MissingAs, lambda w, v: _value(w, v.fill)),
+    (ParamSpec, lambda w, v: _declared(w, v.default)),
+    (MissingAs, lambda w, v: _declared(w, v.fill)),
     (np.dtype, _literal),
     ((ir.Type, numba_types.Type), lambda w, v: w.h.update(f"{type(v).__name__}:{v}".encode())),
 )

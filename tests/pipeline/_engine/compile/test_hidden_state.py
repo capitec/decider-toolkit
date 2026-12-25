@@ -10,6 +10,7 @@ import numpy as np
 import polars as pl
 import pytest
 
+from decikit.pipeline import missing_as
 from decikit.pipeline.steps import step
 from decikit.pipeline._engine.compile import fingerprint, hidden_state
 
@@ -122,6 +123,20 @@ def test_values_functions_modules_enums_arrays_and_frames_are_not_hidden_state()
 def test_a_module_attribute_read_as_module_dot_name_is_named_that_way():
     assert hidden_state(reads_module_data) == []
     assert [h[:3] for h in hidden_state(reads_a_module_object)] == [("HELPERS.SHARED", "object", "Register")]
+
+
+def test_the_declared_default_of_a_step_this_one_calls_is_keyed_but_not_hidden_state():
+    def caller(fill):
+        @step
+        def total(amounts: list[float] = missing_as(fill)) -> float:
+            return sum(amounts)
+
+        def doubled(x: float) -> float:
+            return total() * x
+        return doubled
+
+    assert hidden_state(caller([])) == []
+    assert fingerprint(caller([])) == fingerprint(caller([])) != fingerprint(caller([1.0]))
 
 
 def test_a_step_held_in_a_closure_is_not_hidden_state():
