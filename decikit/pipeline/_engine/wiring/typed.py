@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from types import UnionType
-from typing import Any, Iterable, Iterator, Literal, Union, get_args, get_origin
+from typing import Any, Iterator, Literal, Sequence, Union, get_args, get_origin
 
 import polars as pl
 from typing_extensions import is_typeddict
@@ -66,11 +66,11 @@ def fits(have: Any, want: Any) -> bool:
     return False
 
 
-def check_types(root: Resolved, columns: Iterable[NodeVersion]) -> tuple[Input, ...]:
+def check_types(root: Resolved, versions: Sequence[NodeVersion]) -> tuple[Input, ...]:
     """Give each value no step writes its readers' type, and refuse a plan holding an untyped or mistyped one.
 
-    Returns the input `columns`, each as its first typed reader declares it. The `WiringError` lists every problem
-    of the plan, not only the first.
+    `versions` is every version of the plan. Returns the input columns, each as its first typed reader declares it.
+    The `WiringError` lists every problem of the plan, not only the first.
     """
     nodes = [(r, r.node.origin.path) for r in walk(root)]
     reads: list[tuple[str, Input, NodeVersion]] = []
@@ -90,6 +90,10 @@ def check_types(root: Resolved, columns: Iterable[NodeVersion]) -> tuple[Input, 
         lines = list(dict.fromkeys(problems))
         raise WiringError(lines[0] if len(lines) == 1 else
                           f"{len(lines)} type problems in this pipeline:" + "".join(f"\n  {p}" for p in lines))
+    # Only an input column nothing reads has no type. A runner would hand on anything else as it is stored.
+    untyped = [(v.name, v.producer) for v in versions if v.annotation is None and v.producer is not None]
+    assert not untyped, f"wiring left values without a type: {untyped}"
+    columns = [v for v in versions if v.producer is None]
     return tuple(first[v.id][1] if v.id in first else Input(v.name, v.annotation) for v in columns)
 
 

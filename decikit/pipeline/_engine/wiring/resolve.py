@@ -230,7 +230,9 @@ class _Resolver:
             sources = tuple(e.get(key) for e in emits)
             versions = list(dict.fromkeys(v for v in sources if v is not None))
             if len(versions) > 1 and key not in node.modifies:
-                name, kind = key.partition("@")[0], versions[0].annotation
+                name = key.partition("@")[0]
+                # An arm may hand on an input column, an item field or a carry, none of which has its type yet.
+                kind = next((v.annotation for v in versions if v.annotation is not None), None)
                 # Each row outputs its own arm's version, or, where its arm emits none, one nothing writes: null.
                 null = self.new(name, path, kind, chain=False) if None in sources else None
                 versions.append(self.new(name, path, kind, chain=False))
@@ -352,7 +354,7 @@ class _Resolver:
         for name in drops:
             outputs.pop(name, None)
         return Plan(
-            root, tuple(self.calls), tuple(self.versions), check_types(root, self.leaves.values()), outputs, drops,
+            root, tuple(self.calls), tuple(self.versions), check_types(root, self.versions), outputs, drops,
             {name: tuple(chain) for name, chain in self.chains.items()},
             tuple(n for n, v in self.emitted.items() if v.producer is None and v.id not in self.read and n in outputs),
         )

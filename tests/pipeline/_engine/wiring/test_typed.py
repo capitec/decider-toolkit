@@ -223,6 +223,22 @@ def test_what_the_arms_emit_and_what_a_loop_starts_from_have_one_type():
                                            "p/write_v writes int, p/l/again writes float")
 
 
+def test_an_input_column_a_carry_or_an_items_field_an_arm_emits_has_the_type_another_arm_writes():
+    def more(v: float) -> bool:
+        return v < 5.0
+
+    note = writer(int, "note")
+    keeps, reads, writes = (flow(*steps, name=n).emit("v") for n, steps in (
+        ("keeps", [note]), ("reads", [reader(float), note]), ("writes", [writer(float), note])))
+    for first in (keeps, reads):
+        for arms in ((first, writes), (writes, first)):
+            merged = branch(pick, *arms, modifies=["note"], name="b")
+            again = loop(more, flow(merged, writer(float).named("last"), name="body"), carries=["v"], max_iterations=3, name="l")
+            for pipeline in (merged, flow(writer(float), again, name="q"), each("lines", merged, name="e")):
+                versions = resolve(flow(pipeline, name="p")).versions
+                assert {v.annotation for v in versions if v.name == "v"} == {float}
+
+
 def test_an_items_field_has_one_type_in_an_each_and_in_a_nested_one():
     a, b = reader(int, "qty", "a"), reader(float, "qty", "b")
     said = "reads item field 'qty' as int, but {}/b reads it as float; an item field has one type. "

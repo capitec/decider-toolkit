@@ -17,6 +17,10 @@ def arm(kind: int) -> int:
     return kind
 
 
+def odd(kind: int) -> int:
+    return kind % 2
+
+
 @step(output="fee")
 def fee(amount: Currency) -> Currency:
     return amount * 2
@@ -177,6 +181,51 @@ def more(i: int, sub: int) -> bool:
 
 def repeat(*body):
     return loop(more, flow(*body, tick, name="body"), carries=["fee", "i"], max_iterations=3, name="l")
+
+
+@step(output="fee")
+def flat_fee(kind: int) -> Currency:
+    return 3
+
+
+@step(output="read_fee")
+def reads_fee(fee: Currency | None) -> Currency | None:
+    return fee
+
+
+def emitting(*steps, name):
+    return flow(*steps, name=name).emit("fee")
+
+
+CAME = [D("5.00"), None, D("7.25")]   # the fee column of each row; an arm that computes the fee makes it 3
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+@pytest.mark.parametrize("keep", [(skip,), (skip, reads_fee)], ids=["unread", "read"])
+@pytest.mark.parametrize("order, want", [
+    (("keep", "write", "none"), [CAME[0], D(3), None]),
+    (("write", "keep", "none"), [D(3), None, None]),
+    (("none", "keep", "write"), [None, None, D(3)]),
+    (("keep", "keep", "write"), [CAME[0], None, D(3)]),
+    (("write", "none", "keep"), [D(3), None, CAME[2]]),
+    (("none", "none", "nested"), [None, None, CAME[2]]),
+    (("nested", "write", "none"), [CAME[0], D(3), None]),
+], ids=str)
+def test_an_input_amount_an_arm_emits_beside_one_another_arm_computes_is_the_amount(engine, keep, order, want):
+    def arm_of(kind, name):
+        if kind == "none":
+            return flow(pass_over, name=name)
+        if kind == "write":
+            return emitting(flat_fee, pass_over, name=name)
+        if kind == "keep":
+            return emitting(*keep, name=name)
+        # Its first arm, which emits the column, takes the rows of kinds 0 and 2.
+        return flow(branch(odd, emitting(*keep, name="k"), emitting(flat_fee, pass_over, name="w"), modifies=["note"], name="in"),
+                    name=name)
+
+    arms = [arm_of(kind, f"arm{i}") for i, kind in enumerate(order)]
+    frame = FRAME.select("kind", fee=pl.Series(CAME, dtype=pl.Decimal(18, 2)))
+    check(flow(branch(arm, *arms, modifies=["note"], name="b"), name="p"), engine, want, frame)
 
 
 # Row by row: the outer arm's 3 * amount, the other writer's 101, the inner arm's (or the loop's) 2 * amount.
