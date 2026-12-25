@@ -370,6 +370,14 @@ def _value(w: _Walk, value: Any, names: frozenset | set = frozenset()) -> None:
         _value(w, value.value)
     elif isinstance(value, type):
         _class(w, value)
+    elif isinstance(value, (np.ndarray, np.void)) and value.dtype.hasobject:
+        _by_identity(w, value)
+    elif isinstance(value, (np.ndarray, np.void)) and value.dtype.names:
+        # A table with named columns, or a row of it, field by field: its dtype's `str` is only a size ("|V16"), the
+        # repr of a row leaves values out, and its padding bytes are whatever was in memory.
+        h.update(f"{type(value).__name__}:{value.dtype!r}:{value.shape}".encode())
+        for name in value.dtype.names:
+            _value(w, value[name])
     elif isinstance(value, _LITERALS + _BY_VALUE):
         h.update(f"{type(value).__name__}:{value!r}".encode())
     elif (isinstance(value, tuple) or type(value) in (list, dict, set, frozenset)) and id(value) not in w.open:
@@ -381,7 +389,7 @@ def _value(w: _Walk, value: Any, names: frozenset | set = frozenset()) -> None:
         # A namedtuple's `.cap` compiles to the index its class's field order gives.
         _container(w, t.__name__ if t in (tuple, list, dict, set, frozenset)
                    else f"{import_path(t)}{getattr(t, '_fields', '')}", value)
-    elif isinstance(value, np.ndarray) and value.dtype != object:
+    elif isinstance(value, np.ndarray):
         # Data by value: a re-imported module's equal constant is the same step, and an in-place edit is not.
         h.update(f"ndarray:{value.dtype.str}:{value.shape}".encode())
         h.update(np.ascontiguousarray(value).view(np.uint8).data)
