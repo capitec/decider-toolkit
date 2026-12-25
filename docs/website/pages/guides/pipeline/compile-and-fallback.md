@@ -130,7 +130,7 @@ Beyond the refused constructs above, numba computes a few things differently fro
 | an int or money result past int64: `n * 4_000_000_000` | an error | wraps to a wrong number | bound the inputs, or compute in a float | DCD101 |
 | `n ** k` of ints, with `k < 0` or a result past int64 | `0.5`, or a big int | an error | `float(n) ** k` | DCD101, DCD505 |
 | `int(x)`, `round(x)`, `math.floor(x)` of a float past int64 | a big int | an error | keep it a float | |
-| an int past 2^53 beside a float, or divided: `n > x`, `n / 3`, `round(n, -1)` | exact | rounded to a float first | compare it with an int; divide with `//` and `%` | |
+| an int past 2^53 beside a float, or divided: `n > x`, `n / 3`, `round(n, -1)` | exact | rounded to a float first | compare it with an int; divide with `//` and `%` | DCD105 for the `/` |
 | `math.log(0.0)`, `math.sqrt(-1.0)`, `math.exp(1000.0)` | an error | `-inf`, `nan`, `inf` | guard the input: `math.log(x) if x > 0 else 0.0` | DCD106, DCD108 |
 | `np.sqrt(x) / y` with `y` 0: a numpy result divided by zero | `inf` or `nan` | an error | guard the divisor: `... / y if y != 0 else 0.0` | DCD104, DCD505 |
 | `sum()` of floats, `x ** 2` | | the last digit may differ | test it with a tolerance, not `==` | DCD107 for the `==`; DCD505 if it shows |
