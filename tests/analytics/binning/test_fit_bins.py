@@ -81,6 +81,28 @@ def test_a_weighted_quantile_follows_the_weights():
     assert bins.bins[0].upper_bound == 1
 
 
+def test_rows_aggregated_to_counts_get_the_cuts_and_woe_of_the_rows():
+    # missed payments: 600 customers with none, 10 each with 1 to 40, so one value outweighs all the others
+    missed = [0] * 600 + [v for v in range(1, 41) for _ in range(10)]
+    rows = pl.DataFrame({"x": missed, "y": [int(i % 10 < 1 + v // 8) for i, v in enumerate(missed)]})
+    counts = rows.group_by("x", "y").len("w").sort("x", "y")
+
+    fitted = fit_bins(counts["x"], counts["y"], weight=counts["w"])
+
+    assert [b.upper_bound for b in fitted.bins[:4]] == [0, 10, 20, 30]
+    assert fitted == fit_bins(rows["x"], rows["y"])
+
+
+@pytest.mark.parametrize("n_bins", [2, 3, 7, 10, 20])
+def test_counts_with_a_smallest_of_one_cut_as_the_rows_they_count(n_bins):
+    counts = [1, 3, 5000, 2, 1, 40, 7, 1, 900, 12, 1, 1, 300]
+    x = pl.Series("x", [float(i) for i in range(len(counts))])
+    rows = pl.Series("x", [v for v, n in zip(x, counts) for _ in range(n)])
+
+    assert fit_bins(x, method=QuantileBinning(n_bins), weight=pl.Series(counts)) == fit_bins(
+        rows, method=QuantileBinning(n_bins))
+
+
 def test_weighted_quantile_cuts_do_not_depend_on_the_weight_scale():
     x = pl.Series("x", [float(i) for i in range(1, 101)])
     method = QuantileBinning(4)
@@ -100,6 +122,10 @@ def test_a_weight_near_zero_cuts_as_a_zero_weight_does():
     assert zero == fit_bins(x.slice(1), method=method).labels
     assert fit_bins(x, method=method, weight=pl.Series([1e-9] + [1.0] * 19)).labels == zero
     assert fit_bins(x, method=method, weight=pl.Series([1e-300] + [1e10] * 19)).labels == zero
+
+    tied = pl.Series("x", [10, 20, 30, 40, 50])
+    assert fit_bins(tied, method=QuantileBinning(2), weight=pl.Series([1e-9, 1.0, 1.0, 1.0, 1.0])) == fit_bins(
+        tied.slice(1), method=QuantileBinning(2))
 
 
 @pytest.mark.parametrize("bad", [math.nan, -1.0, math.inf])
