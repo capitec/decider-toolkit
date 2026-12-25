@@ -57,6 +57,7 @@ Read this before changing `Decimal`, `Currency`, rounding or overflow behaviour:
 ## Past int64 Python raises and a kernel wraps; DCD101 flags it
 
 - `OverflowError` in Python (`_fit`), low 64 bits in a kernel; `assert_equivalent` reports it.
+- Except with a float factor or divisor: both raise, also where the result is NaN or infinite. The unchecked cast gave -922,337,203,685,477.58 for all of them, and the check costs about 17 ns a row in a batch (the money flow of `docs/benchmarks/decimal_steps.py`: 97 ms for a million rows, 78 without it) and nothing measurable on a record.
 - Why: a kernel cannot check per operation, and wrapping in Python too would hide the bug.
 - Corpora include `.xx5` ties and large principals. See `decikit/lab/checks/_builtin/numeric/money.py`.
 
