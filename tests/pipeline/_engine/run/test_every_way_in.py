@@ -1,6 +1,7 @@
 """One value for one declared type has one answer, whichever way it reaches a step and whatever engine runs it."""
 from __future__ import annotations
 
+import ast
 import datetime as dt
 import math
 from decimal import Decimal as D
@@ -159,9 +160,33 @@ def columnar_past_the_size_switch(declared, value, engine):
     return _columnar(declared, value, engine, 256)
 
 
+def _in_python(reads, declared, engine):
+    # No kernel stores text, so the step runs in Python and says what it was given.
+    def got(s) -> str:
+        x = s["x"] if reads is Struct else s.x[0]
+        return repr(x.item() if hasattr(x, "item") else x)
+
+    got.__annotations__["s"] = reads[ITEMS[declared]]
+    exe = flow(allow_fallback(got), name="p").compile(engine)
+    return lambda data: ast.literal_eval(exe.run(data)["got"] if isinstance(data, dict) else exe.run(data)["got"][1])
+
+
+def struct_of_a_record_in_python(declared, value, engine):
+    return _in_python(Struct, declared, engine)({"s": {"x": value}})
+
+
+def struct_column_in_python(declared, value, engine):
+    return _in_python(Struct, declared, engine)(pl.DataFrame({"s": column(value).to_frame().to_struct()}))
+
+
+def columnar_of_a_record_in_python(declared, value, engine):
+    return _in_python(Columnar, declared, engine)({"s": [{"x": value}]})
+
+
 INPUTS = (frame_column, record, record_beside_a_frame_step, item_of_a_record, item_under_the_size_switch,
           item_past_the_size_switch)
-FIELDS = (struct_of_a_record, struct_column, columnar_under_the_size_switch, columnar_past_the_size_switch)
+FIELDS = (struct_of_a_record, struct_column, columnar_under_the_size_switch, columnar_past_the_size_switch,
+          struct_of_a_record_in_python, struct_column_in_python, columnar_of_a_record_in_python)
 RESULTS = (frame_step_result, python_step_result, step_result)
 
 
@@ -181,6 +206,8 @@ def test_every_way_in_follows_the_same_rules(way, engine):
         except Exception as e:
             got = e
         ok = isinstance(got, want) if isinstance(want, type) else got == want and not isinstance(got, Exception)
+        if way in FIELDS and not isinstance(want, type):
+            ok = ok and type(got) is type(want)   # a step's body tells 2 from True and 3 from 3.0
         if not ok:
             wrong.append(f"{declared} <- {value!r}: wanted {want!r}, got {got!r}")
     assert not wrong, "\n".join(wrong)

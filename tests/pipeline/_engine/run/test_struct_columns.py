@@ -11,7 +11,7 @@ import polars as pl
 import pytest
 
 from decikit.pipeline._engine.run import Engine, FusedEngine
-from decikit.pipeline.steps import branch, flow, frame_step, step
+from decikit.pipeline.steps import allow_fallback, branch, flow, frame_step, step
 from decikit.pipeline._engine.params import missing_as
 from decikit.types import Currency, Struct, Text
 from decikit.exceptions import FallbackWarning, MissingInputError, WiringError
@@ -140,6 +140,51 @@ def test_text_in_a_number_field_beside_text_fields_is_refused_on_interpreted():
     exe = Engine.resolve("interpreted")().bind(flow(account_score, name="p"))
     with pytest.raises(TypeError, match="'acct.rate'"):
         exe.run({"acct": {**ACCOUNT, "rate": "1.5"}})
+
+
+@allow_fallback
+def shown(applicant: Struct[Mixed]) -> str:
+    return "{income} {age} {flagged}".format(**applicant)
+
+
+@allow_fallback
+def shown_if_any(applicant: Struct[Mixed] | None) -> str:
+    return "none" if applicant is None else "{income} {age} {flagged}".format(**applicant)
+
+
+@allow_fallback
+def shown_or_filled(applicant: Struct[Mixed] = missing_as({"income": 0, "age": 1, "flagged": 0})) -> str:
+    return "{income} {age} {flagged}".format(**applicant)
+
+
+@pytest.mark.parametrize("engine", (*MODES, "polars"))
+@pytest.mark.parametrize("fn, missing", [(shown, None), (shown_if_any, "none"), (shown_or_filled, "0.0 1 False")],
+                         ids=["required", "optional", "filled"])
+def test_a_step_in_python_reads_a_field_as_its_declared_type(engine, fn, missing):
+    exe = flow(step(output="shown")(fn), name="p").compile(engine)
+
+    def both(row):
+        column = pl.Series("applicant", [row, row], strict=False)
+        return exe.run({"applicant": row})["shown"], exe.run(column.to_frame())["shown"][1]
+
+    assert both({"income": 3, "age": 2.0, "flagged": 2}) == ("3.0 2 True",) * 2
+    assert both({"income": 3, "age": None, "flagged": True}) == ("3.0 None True",) * 2   # a missing number stays missing
+    if missing is not None:
+        assert exe.run({"applicant": None})["shown"] == missing
+    for field, value, error in (("age", 2.5, ValueError), ("age", "2", TypeError), ("age", 2**63, OverflowError)):
+        with pytest.raises(error, match=f"^input 'applicant.{field}'"):
+            both({"income": 1.0, "age": 2, "flagged": True, field: value})
+
+
+@pytest.mark.parametrize("mode", COMPILED)
+def test_a_struct_column_of_no_rows_that_a_step_made_is_read(mode):
+    @frame_step(reads={"n": int}, writes={"applicant": Struct[Applicant]})
+    def made(df):
+        return df.with_columns(applicant=pl.Series([{"income": 1, "age": 2}] * df.height, dtype=ST))
+
+    exe = flow(made, afford, name="p").compile(mode)
+    assert exe.run(pl.DataFrame({"n": pl.Series([], dtype=pl.Int64)}))["afford"].to_list() == []
+    assert exe.run({"n": 1})["afford"] == 4.0
 
 
 def test_two_steps_must_declare_the_same_fields_of_one_column():

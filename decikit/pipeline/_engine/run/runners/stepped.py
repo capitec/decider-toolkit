@@ -11,7 +11,7 @@ from decikit.exceptions import MissingInputError
 from decikit.pipeline._engine.compile import Fallback, Kernel, Packed, Unit, compile_plan, numpy_dtype
 from decikit.pipeline._engine.compile.kernel import NOT_WHOLE
 from decikit.pipeline._engine.compile.rows import build_ragged, build_rows, rows_needs_no_fill
-from decikit.pipeline._engine.compile.structs import build_struct
+from decikit.pipeline._engine.compile.structs import build_struct, struct_rows
 from decikit.pipeline._engine.ir.decls import Input, NullPolicy, base_annotation, is_typed, read_key, stored_fill
 from decikit.pipeline._engine.run.params import RunParams
 from decikit.pipeline._engine.run.representations import span_objects, spans
@@ -175,7 +175,7 @@ class SteppedRunner(InterpretedRunner):
         for decl, v, path, want, kind, build, raw, key in compiled.reads[id(unit)]:
             x, mask = state.read(v, rows)
             filled = False
-            # `Text` and `Columnar[...]` are a contract about the value, not an optimisation, so
+            # `Text`, `Struct[...]` and `Columnar[...]` are a contract about the value, not an optimisation, so
             # their representation is built for a step running in Python too, where every other
             # annotation wants the Python value instead.
             if _records(kind, python) or (x.dtype == object and (raw or not python)):
@@ -276,9 +276,12 @@ def _boxed(decl: Input, row: bool, path: str, kernel: bool = False,
            python: bool = False) -> tuple[Any, Any]:
     # The `(kind, build)` pair `State.representation` needs for an object array of `decl`, or
     # `(None, dtype)` for a boxed number, which is only ever cast.
-    item = struct_item(decl.annotation)
+    annotation = base_annotation(decl.annotation)
+    item = struct_item(annotation)
     if item is not None:
         fields = item_schema(item)
+        if python:   # the same key interpreted uses
+            return ("dicts", fields), lambda values, source, alive: struct_rows(fields, values, decl.name)
         return ("struct", fields), lambda values, source, alive: build_struct(fields, values, source, decl.name, path)
     item = columnar_item(decl.annotation)
     if item is not None:
@@ -288,7 +291,6 @@ def _boxed(decl: Input, row: bool, path: str, kernel: bool = False,
         if kernel and not row:
             return ("ragged", schema), lambda values, source, alive: build_ragged(values, schema, source, alive)
         return ("rows", schema), lambda values, source, alive: build_rows(values, schema, source, alive)
-    annotation = base_annotation(decl.annotation)
     if annotation not in (str, bytes):
         return None, numpy_dtype(annotation)
     kind = representation_for(decl.annotation, row=row)
@@ -307,9 +309,10 @@ def _boxed(decl: Input, row: bool, path: str, kernel: bool = False,
 
 
 def _declared(annotation: Any, row: bool) -> bool:
-    # `Text` and `Columnar[...]` say how the value is read, so they hold when the step runs in Python
-    # too. A scalar step's `bytes` says the same; a row node falling back matches on the strings.
-    return is_raw(annotation) or (not row and base_annotation(annotation) is bytes)
+    # `Text`, `Struct[...]` and `Columnar[...]` say how the value is read, so they hold when the step runs in
+    # Python too. A scalar step's `bytes` says the same; a row node falling back matches on the strings.
+    base = base_annotation(annotation)
+    return is_raw(annotation) or struct_item(base) is not None or not row and base is bytes
 
 
 def _records(kind: Any, python: bool) -> bool:

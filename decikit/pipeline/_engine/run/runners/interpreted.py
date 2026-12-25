@@ -10,7 +10,7 @@ from decikit.pipeline._engine.boundary.convert import from_series, rule_for, sto
 from decikit.exceptions import MissingInputError
 from decikit.pipeline._engine.compile.python import PythonBody
 from decikit.pipeline._engine.compile.rows import build_rows, rows_needs_no_fill
-from decikit.pipeline._engine.compile.structs import check_fields
+from decikit.pipeline._engine.compile.structs import struct_rows
 from decikit.pipeline._engine.ir.decls import Input, NullPolicy, base_annotation, stored_fill
 from decikit.pipeline._engine.ir.nodes import ScatterGatherNode
 from decikit.pipeline._engine.params.validate import _local_view
@@ -321,14 +321,15 @@ def _argument(state: State, version: NodeVersion, decl: Input, rows: np.ndarray 
               node_kind: str = "scalar") -> np.ndarray:
     values, valid = state.read(version, None)
     span = encoded = False
-    item = columnar_item(decl.annotation) if values.dtype == object else None
+    item = struct = None
     if values.dtype == object:
-        if item is not None:
+        if (item := columnar_item(decl.annotation)) is not None:
             schema = item_schema(item)
             values = state.representation(version, ("rows", schema),
                                           lambda v, s, a: build_rows(v, schema, s, a))
-        elif (struct := struct_item(decl.annotation)) is not None:
-            check_fields(item_schema(struct), values, decl.name)
+        elif (struct := struct_item(base_annotation(decl.annotation))) is not None:
+            schema = item_schema(struct)
+            values = state.representation(version, ("dicts", schema), lambda v, s, a: struct_rows(schema, v, decl.name))
         elif base_annotation(decl.annotation) in (str, bytes):
             # Never the row-only span/code shape here: interpreted trees keep real str/bytes values.
             kind = representation_for(decl.annotation, row=False)
@@ -360,7 +361,10 @@ def _argument(state: State, version: NodeVersion, decl: Input, rows: np.ndarray 
         # A null row of a `Columnar[...]` input already reads as a row with no items. A `bytes` input's
         # fill is read as bytes too, as the compiled engines read it.
         fill = _string_input(decl.name, _encoded, [stored_fill(decl)])[0] if encoded else stored_fill(decl)
-        return values if rows_needs_no_fill(decl, item is not None) else fill_missing(values, valid, fill)
+        if rows_needs_no_fill(decl, item is not None):
+            return values
+        values = fill_missing(values, valid, fill)
+        return values if struct is None else struct_rows(schema, values, decl.name)
     values = values.astype(object)
     values[missing] = None
     return values
