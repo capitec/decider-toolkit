@@ -11,7 +11,7 @@ from typing import Any, Callable, Iterator, get_args
 
 from numba.core.dispatcher import Dispatcher
 
-from decikit.pipeline import InterpretedEngine, SteppedEngine
+from decikit.pipeline import Executable, InterpretedEngine, SteppedEngine
 from decikit.pipeline._engine.compile import compile_call
 from decikit.pipeline._engine.types import columnar_item, item_schema, text_as_str
 from decikit.pipeline.ir import CallNode, NullPolicy, base_annotation, decimal_info
@@ -23,38 +23,61 @@ MAX_LINES = 200_000
 _COMPILE = Dispatcher._compile_for_args.__code__
 
 
-def first_difference(node: CallNode) -> tuple[dict, Any, Any] | str | None:
-    """`(record, python, compiled)`, why the step was not compared, or `None` when every answer agrees."""
+def first_difference(node: CallNode, given: dict[str, Any]) -> tuple[dict, Any, Any] | str | None:
+    """`(record, python, compiled)`, why the step was not compared, or `None` when every answer agrees.
+
+    `given` holds the values set for the step's params, by param name; the others keep their defaults.
+    """
     if not isinstance(compile_call(node)[1], Dispatcher):
         return None  # it runs in Python on every engine
     fn = getattr(node.fn, "py_func", node.fn)
-    constants = [*_constants(fn.__code__, fn.__globals__), *(p.default for p in node.params), *(v for _, v in node.consts)]
+    python, compiled, params = InterpretedEngine().bind(node), SteppedEngine().bind(node), _document(node, given)
+    constants = [*_constants(fn.__code__, fn.__globals__), *_tuned(python, params), *(v for _, v in node.consts)]
     pools = {}
     for i in node.inputs or ():
         pool = _values(i.annotation, constants)
         if not pool:
             return f"no values for input {i.name!r} of type {i.annotation}"
         pools[i.name] = pool if i.null_policy is NullPolicy.REQUIRED else [*pool, None]
-    python, compiled = InterpretedEngine().bind(node), SteppedEngine().bind(node)
     names = [o.name for o in node.outputs or ()]
     pick, compared, refusal = random.Random(0), False, ""
     for _ in range(RECORDS):
         record = {name: pick.choice(pool) for name, pool in pools.items()}
-        given = deepcopy(record)   # a step may change its input
+        copy = deepcopy(record)   # a step may change its input
         try:
-            out = _bounded(lambda: python.run(given))
+            out = _bounded(lambda: python.run(copy, params))
         except Exception as e:  # Python refuses the value: `crash_probe`'s finding, and there is no answer to compare
             refusal = _shown(e)
             continue
         want, compared = {n: out[n] for n in names}, True
         try:
-            out = compiled.run(record)
+            out = compiled.run(record, params)
             got = {n: out[n] for n in names}
         except Exception as e:
             got = _shown(e)
         if not _same(want, got):
             return record, want, got
     return None if compared else f"Python refuses every value made for it, the last with {refusal}"
+
+
+def _document(node: CallNode, given: dict[str, Any]) -> dict[str, Any]:
+    """The params document that sets `given` for `node` when it is bound on its own."""
+    if not given:
+        return {}
+    shared = {p.shared_key: given[p.name] for p in node.params if p.shared_key is not None and p.name in given}
+    own: Any = {p.name: given[p.name] for p in node.params if p.shared_key is None and p.name in given}
+    for part in reversed(node.origin.path.split("/")):
+        own = {part: own}
+    return {"shared": shared, **own}
+
+
+def _tuned(exe: Executable, params: dict[str, Any]) -> Iterator[Any]:
+    """The value each param of the bound step has in a run; money as a float."""
+    # The runs then find these in the cache, so reading a long table does not count as the step running long.
+    for step in exe.nodes.values():
+        for p, v in zip(step.decls, exe.cache.validate(exe.cache.key(params), params, step).bundle or ()):
+            info = decimal_info(p.annotation)
+            yield v if info is None or v is None else v / 10 ** info.scale
 
 
 def _shown(e: Exception) -> str:
@@ -76,7 +99,8 @@ def _values(annotation: Any, constants: list[Any]) -> list[Any]:
     t = base_annotation(text_as_str(annotation))
     numbers = [c for c in constants if type(c) in (int, float) and abs(c) < 1e6]
     if info := decimal_info(annotation):
-        return [decimal.Decimal(str(v)).quantize(decimal.Decimal(1).scaleb(-info.scale)) for v in (0, 1, -2.5, 99.99, *numbers)]
+        amounts = [0, 1, -2.5, 99.99, *(c + d for c in numbers for d in (0, 0.5))]
+        return [decimal.Decimal(str(v)).quantize(decimal.Decimal(1).scaleb(-info.scale)) for v in amounts]
     if t is float:
         return [math.nan, 0.0, 1.0, -1.0, 0.1, 2.5, 1234.56, *(c + d for c in numbers for d in (0.0, 0.5))]
     if t is int:

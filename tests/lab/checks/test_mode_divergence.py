@@ -1,6 +1,7 @@
 """DCD505: a step whose compiled answer visibly differs from Python's is reported, with the record that shows it."""
 import ast
 import math
+from decimal import Decimal
 from typing import TypedDict
 
 import numpy as np
@@ -10,7 +11,7 @@ from numba import njit
 from decikit.lab import checks
 from decikit.lab.checks import Severity
 from decikit.lab.checks._builtin import _agreement, runtime
-from decikit.pipeline import FusedEngine, flow, missing_as, param, step
+from decikit.pipeline import FusedEngine, each, flow, missing_as, param, step
 from decikit.types import Columnar, Currency, Struct, Text
 
 
@@ -24,8 +25,8 @@ class Person(TypedDict):
     employed: bool
 
 
-def run(*fns):
-    return checks.run(flow(*fns, name="p"), ["mode_divergence"])
+def run(*fns, params=None):
+    return checks.run(flow(*fns, name="p"), ["mode_divergence"], params=params)
 
 
 def compiles(fn):
@@ -74,8 +75,16 @@ def zero_divisor(x: float, y: float) -> float:
     return np.sqrt(np.abs(x)) / y
 
 
+def lowest(a: float, b: float, c: float) -> float:
+    return sorted([a, b, c])[0]
+
+
+def found_by_identity(x: float) -> bool:
+    return x in [x, 1.0]
+
+
 WRONG = [adverse_count, remainder, middle, shifted, one_name_two_types, mixed_lists, digits, in_a_lambda, negative_power,
-         zero_divisor]
+         zero_divisor, lowest, found_by_identity]
 
 
 @pytest.mark.parametrize("fn", WRONG, ids=lambda f: f.__name__)
@@ -146,8 +155,16 @@ def guarded_divisor(x: float, y: float) -> float:
     return np.sqrt(np.abs(x)) / y if y != 0 else 0.0
 
 
+def sorted_array(a: float, b: float, c: float) -> float:
+    return np.sort(np.array([a, b, c]))[0]
+
+
+def nan_tested(x: float) -> bool:
+    return math.isnan(x) or x in [x, 1.0]
+
+
 REWRITES = [plain_bool, int_of_a_float, float_fmod, float_power, small_shift, one_type, guarded_median, with_a_tolerance,
-            float_members, item_by_item, guarded_divisor]
+            float_members, item_by_item, guarded_divisor, sorted_array, nan_tested]
 
 
 @pytest.mark.parametrize("fn", REWRITES, ids=lambda f: f.__name__)
@@ -258,6 +275,65 @@ def test_a_step_it_cannot_test_is_listed_with_the_reason():
     assert "'rate' is required" in report.skipped[0].reason
 
 
+def gated(k: int, on: int = param(0)) -> int:
+    return not not k if on else 0
+
+
+def gated_by_shared(k: int, on: int = param(0, shared_key="switch")) -> int:
+    return not not k if on else 0
+
+
+def needs_a_factor(k: int, by: int = param(required=True)) -> int:
+    return (not not k) * by
+
+
+def past_a_limit(k: int, limit: int = param(10)) -> int:
+    return not not k if k > limit else 0
+
+
+def past_an_amount(amount: Currency, k: int, limit: Currency = param(Currency(5))) -> int:
+    return not not k if amount > limit else 0
+
+
+@pytest.mark.parametrize("fn, params", [
+    (gated, {"p": {"gated": {"on": 1}}}), (gated_by_shared, {"shared": {"switch": 1}}),
+    (needs_a_factor, {"p": {"needs_a_factor": {"by": 1}}}), (past_a_limit, {"p": {"past_a_limit": {"limit": 5_000}}}),
+    (past_an_amount, {"p": {"past_an_amount": {"limit": "5000.00"}}}),
+], ids=lambda v: getattr(v, "__name__", ""))
+def test_the_params_document_reaches_the_step_and_its_values_make_records(fn, params):
+    def other(k: int, z: float = param(1.0)) -> float:
+        return k * z
+
+    params = {**params, "p": {"other": {"z": 2.0}, **params.get("p", {})}}
+    (finding,) = run(fn, other, params=params).findings
+    record = eval(finding.detail["record"], {"Decimal": Decimal})
+    assert flow(fn, other, name="p").compile("fused").run(record, params)[fn.__name__] == record["k"] != 1
+
+
+def test_a_step_inside_an_each_takes_its_params_from_the_entry_of_the_each():
+    def plain(k: int, z: int = param(1)) -> int:
+        return k * z
+
+    body = flow(gated, plain, name="body")
+    params = {"p": {"items": {"on": 1, "z": 2}}}
+    assert not run(each("items", body)).findings
+    (finding,) = run(each("items", body), params=params).findings
+    assert finding.step.path == "p/items/body/gated"
+    items = [ast.literal_eval(finding.detail["record"])]
+    assert flow(each("items", body), name="p").compile("interpreted").run({"items": items}, params)["items"][0]["gated"] == 1
+
+
+@pytest.mark.parametrize("params, said", [
+    ({"p": {"gated": {"onn": 1}}}, "unknown param 'onn'; did you mean 'on'?"), ({"p": {"gate": {"on": 1}}}, "Did you mean 'p/gated'?"),
+    ({"p": {"gated": {"on": "yes"}}}, "param 'on'"),
+])
+def test_a_params_document_the_pipeline_refuses_skips_the_check_with_the_reason(params, said):
+    report = run(gated, params=params)
+    assert not report.findings
+    assert [s.check for s in report.skipped] == ["mode_divergence"]
+    assert report.skipped[0].reason.startswith("the pipeline refuses the params document: ") and said in report.skipped[0].reason
+
+
 @njit
 def scaled(x, by):
     return x * by
@@ -277,11 +353,13 @@ def test_a_step_used_twice_is_compared_once_and_a_changed_param_again(monkeypatc
         return x - at
 
     compared = []
-    monkeypatch.setattr(runtime, "first_difference", lambda node: compared.append(node.params[0].default))
+    monkeypatch.setattr(runtime, "first_difference", lambda node, given: compared.append(given.get("at", node.params[0].default)))
     twice = step(output="y")(cut)
-    checks.run(flow(flow(twice, name="a"), flow(twice, name="b"), flow(twice.with_defaults(at=2.0), name="c"), name="p"),
-               ["mode_divergence"])
-    assert sorted(compared) == [1.0, 2.0]
+    pipeline = flow(flow(twice, name="a"), flow(twice, name="b"), flow(twice.with_defaults(at=2.0), name="c"), name="p")
+    checks.run(pipeline, ["mode_divergence"])
+    assert compared == [1.0, 2.0]
+    checks.run(pipeline, ["mode_divergence"], params={"p": {"b": {"cut": {"at": 3.0}}}})
+    assert compared == [1.0, 2.0, 1.0, 3.0, 2.0]
 
 
 @pytest.mark.parametrize("name", ["mode_divergence", "DCD505"])
