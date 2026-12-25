@@ -69,11 +69,10 @@ def apply_scorecard(
     schema = data.collect_schema()
     points = [_points(name, bins, nan_handling, schema.get(name)).alias(f"{name}_points")
               for name, bins in scorecard.items()]
-    scored = data.with_columns(points)
-    scored = scored.with_columns(score=pl.sum_horizontal(f"{name}_points" for name in scorecard))
     if only_total:
-        scored = scored.drop(f"{name}_points" for name in scorecard)
-    return scored
+        return data.with_columns(score=pl.sum_horizontal(points))
+    scored = data.with_columns(points)
+    return scored.with_columns(score=pl.sum_horizontal(f"{name}_points" for name in scorecard))
 
 
 @apply_scorecard.register
