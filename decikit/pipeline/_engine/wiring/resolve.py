@@ -319,7 +319,9 @@ class _Resolver:
             if is_decimal(last.annotation) and decimal_scale(last.annotation) != decimal_scale(v.annotation):
                 raise WiringError(f"loop {path}: {last.producer} writes {c!r} as a Decimal; annotate its starting value too")
             carries.append(Carry(v, initial, last))
-            # What the loop hands on comes after its body's versions, as a branch's merge follows its arms'.
+            # The body's versions come before what the loop hands on, so a bare emit among them gives way to it.
+            if self.emitted.get(c, v).id > v.id:
+                self.emitted[c] = v
             self.chains[c].remove(v)
             self.chains[c].append(v)
         scope.absorb(inner)
@@ -414,10 +416,8 @@ class _Resolver:
     def finish(self, root: Resolved, scope: _Scope) -> Plan:
         # Input columns read only inside a branch or loop still pass through.
         outputs = dict(self.leaves)
-        outputs.update(
-            (name, v) for name, v in scope.names.items()
-            if name in self.leaves or v.id in self.passthrough or v.id not in self.read
-        )
+        outputs |= {name: v for name, v in scope.names.items()
+                    if name in self.leaves or v.id in self.passthrough or v.id not in self.read}
         for n, v in self.emitted.items():
             # A bare emit gives way to a later write of the name, not to an earlier one a branch or loop hid it from.
             final = None if "@" in n else scope.names.get(n)

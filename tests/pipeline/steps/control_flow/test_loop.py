@@ -2,7 +2,7 @@
 import polars as pl
 import pytest
 
-from decikit.pipeline.steps import branch, flow, loop, step
+from decikit.pipeline.steps import branch, flow, frame_step, loop, step
 from decikit.pipeline import missing_as
 from decikit.pipeline._engine.params import param
 from decikit.pipeline._engine import FusedEngine, to_ir
@@ -220,6 +220,85 @@ def test_a_loop_leaves_the_nulls_of_the_value_it_started_from_alone(engine):
     assert out["balance@p/start"].to_list() == [None, 3.0]
     assert out["balance"].to_list() == [8.0, 6.0]
     assert exe.run({"x": -1.0})["balance@p/start"] is None
+
+
+# --- a body that emits what it carries ----------------------------------------------------
+
+
+@step(output="limit")
+def requested(points: float) -> float:
+    return points
+
+
+@step(output="limit")
+def raise_limit(limit: float) -> float:
+    return limit + 500.0
+
+
+@step(output="limit")
+def fee(limit: float) -> float:
+    return limit - 30.0
+
+
+def too_small(limit: float) -> bool:
+    return limit < 2000.0
+
+
+def grow_limit(body, name="grow"):
+    return loop(too_small, body, carries=["limit"], max_iterations=9, name=name)
+
+
+raised = flow(raise_limit, name="unit").emit("limit")
+
+
+@pytest.mark.parametrize("body, grown", [
+    pytest.param(flow(raise_limit, name="body").emit("limit"), 2100.0, id="emitted last"),
+    pytest.param(flow(raised, fee, name="body"), 2010.0, id="emitted, then rewritten"),
+    pytest.param(flow(grow_limit(raised, "inner"), fee, name="body"), 2070.0, id="emitted in a nested loop"),
+    pytest.param(flow(branch(too_small, raised, fee, modifies=["limit"], name="br"), fee, name="body"), 2010.0,
+                 id="emitted in an arm"),
+])
+def test_a_loop_whose_body_emits_a_carried_name_outputs_the_value_it_ended_with(body, grown):
+    # 5000 never enters the loop, so it keeps the value it started from.
+    frame = pl.DataFrame({"points": [600.0, 5000.0]})
+    pipeline = flow(requested, grow_limit(body), name="app")
+    assert assert_equivalent(pipeline, frame)["limit"].to_list() == [grown, 5000.0]
+    after = assert_equivalent(flow(pipeline, fee, name="outer"), frame)
+    assert after["limit"].to_list() == [grown - 30.0, 4970.0]
+
+
+def test_a_frame_step_after_a_loop_reads_the_value_it_ended_with_when_the_body_emits_it():
+    # Polars wires the loop as a segment of its own, whose output columns are what the frame step reads.
+    @frame_step(reads=["limit"], writes={"double": pl.Float64})
+    def double(df: pl.DataFrame) -> pl.DataFrame:
+        return df.with_columns(double=pl.col("limit") * 2)
+
+    pipeline = flow(requested, grow_limit(raised), double, name="app")
+    out = assert_equivalent(pipeline, pl.DataFrame({"points": [600.0, 5000.0]}))
+    assert out["double"].to_list() == [4200.0, 10000.0]
+
+
+def test_an_arm_that_keeps_its_loops_carry_to_itself_outputs_the_value_the_loop_ended_with():
+    @step(output="offer")
+    def half(limit: float) -> float:
+        return limit / 2
+
+    def big(points: float) -> bool:
+        return points > 2000.0
+
+    arms = [flow(grow_limit(raised), half, name=n) for n in "ab"]
+    pipeline = flow(requested, branch(big, *arms, modifies=["offer"], name="br"), name="app")
+    out = assert_equivalent(pipeline, pl.DataFrame({"points": [600.0, 5000.0]}))
+    assert out["limit"].to_list() == [2100.0, 5000.0]
+    assert out["offer"].to_list() == [1050.0, 2500.0]
+
+
+@pytest.mark.parametrize("engine", ["interpreted", "stepped", "fused"])
+def test_a_carried_name_emitted_by_path_is_the_value_that_step_wrote(engine):
+    pipeline = flow(requested, grow_limit(flow(raised, fee, name="body").emit("limit@unit/raise_limit")), name="app")
+    out = pipeline.run(pl.DataFrame({"points": [600.0, 5000.0]}), engine=engine)
+    assert out["limit@unit/raise_limit"].to_list() == [2040.0, None]
+    assert out["limit"].to_list() == [2010.0, 5000.0]
 
 
 # --- relabel ------------------------------------------------------------------------------

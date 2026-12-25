@@ -339,7 +339,9 @@ barrier may write what the branch modifies, and `final` asks the barrier for it.
 - every emitted value.
 
 `emit("name")` adds the latest version of a name, unless a branch inside already emits a later one (its arms'
-merged column), which it keeps: emitting a name twice outputs what emitting it once does. `emit("name@path")` adds one version by its producer, the path
+merged column), which it keeps: emitting a name twice outputs what emitting it once does. If a loop body emits a
+name the loop carries, the column is the version the loop hands on: the value it ended with, or the starting value on
+a row that never ran the body. `emit("name@path")` adds one version by its producer, the path
 relative to the flow that declares the emit or absolute, as `step_map` and run reports use it; the column is named
 as written. `emit("name@*")` adds every version, each as `name@<relative path>`. Emitting an input column nothing
 reads makes it required.
