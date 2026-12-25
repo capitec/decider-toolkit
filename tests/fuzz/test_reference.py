@@ -74,7 +74,7 @@ RULES = {
         flow(halve("x", "y"), Each("e", "items", flow(shorten("x", "x"), name="item"), "scored"), halve("x", "z", "c")),
         [({"x": 8.0, "items": [{"x": 5}, {"x": 2}]},
           {"x": 8.0, "y": 4.0, "items": [{"x": 5}, {"x": 2}], "scored": [{"x": 2}, {"x": 1}], "z": 4.0})]),
-    "and it can be emitted after the each": (
+    "a column read before an each can be emitted after it": (
         flow(halve("x", "y"), Each("e", "items", flow(shorten("x", "x"), name="item"), "scored"), emits=("x",)),
         [({"x": 8.0, "items": [{"x": 5}]}, {"x": 8.0, "y": 4.0, "items": [{"x": 5}], "scored": [{"x": 2}]})]),
     "drop takes away the value its flow leaves, not one written later": (
