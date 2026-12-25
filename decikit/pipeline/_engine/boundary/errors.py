@@ -24,3 +24,14 @@ class NeedsKernelSplit(ArrowKindError):
 
 class ArrowImportError(DecikitError, RuntimeError):
     """nanoarrow refused what `__arrow_c_stream__()` handed over."""
+
+
+class OutOfRangeError(ArrowKindError, OverflowError):
+    """A number too large for what its declared type is stored in: 2**63 for an `int`, 1e15 for a `Currency`.
+
+    Examples
+    --------
+    ```python
+    flow(lambda n: n).run({"n": 2**63})   # OutOfRangeError: input 'n' is declared int but got int 9223372036854775808 ...
+    ```
+    """
