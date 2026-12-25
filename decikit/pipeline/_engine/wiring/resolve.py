@@ -14,7 +14,7 @@ from decikit.pipeline._engine.types import columnar_item, decimal_info, decimal_
 from decikit.pipeline._engine.ir.nodes import (BranchNode, CallNode, IRNode, LoopNode, ScatterGatherNode, SequenceNode,
                                      iter_nodes)
 from decikit.pipeline._engine.wiring.plan import (Branch, Call, Carry, Loop, Merge, Plan, Resolved, ScatterGather, Sequence,
-                                        NodeVersion, as_read, typed_inputs)
+                                        NodeVersion, as_read, check_row_input, typed_inputs)
 from decikit.exceptions import WiringError
 from decikit._utils.suggest import TYPO_CUTOFF, hint, suggest
 
@@ -31,8 +31,8 @@ def resolve(ir: Any) -> Plan:
 
     Raises `WiringError` (a `ValueError`), naming the node path, for: a likely
     typo, readers declaring one input column with different types, a table
-    or tree reading as `int` a value a step writes as `float`, a node
-    reading an input column that a later node overwrites, a read or bare
+    or tree reading as `int` a value a step writes as `float`, or as text a
+    number, a node reading an input column that a later node overwrites, a read or bare
     emit of a name written only inside a branch arm, branch condition or loop
     body that doesn't pass it on, an emit or drop of a name close to an
     existing one but not it, a drop of a value only used internally, a
@@ -125,12 +125,8 @@ class _Resolver:
             for i, v in zip(node.inputs, reads):
                 if v.producer is None:
                     scope.leaf_readers.setdefault(v.name, path)
-                # A row node (a table or tree) takes its inputs as one tuple typed by their writers, so a float
-                # where it reads an int is not converted: compiled modes would read the wrong slot.
-                elif node.kind == "row" and base_annotation(i.annotation) is int and base_annotation(v.annotation) is float:
-                    raise WiringError(
-                        f"{path} reads {v.name!r} as int, but {v.producer} writes it as float. Annotate both the "
-                        f"same, and convert in the step that needs the other.")
+                elif node.kind == "row":
+                    check_row_input(i, v, path)
         call = Call(len(self.calls), as_read(node, reads), reads, ())
         self.calls.append(call)
         if node.outputs is None:

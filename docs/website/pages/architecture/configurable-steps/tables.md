@@ -175,7 +175,7 @@ What each condition and output stores:
 | a float output | `n` validity flags | `n` values |
 | an int, bool or String output | `n` validity flags, then `n` values (a String output's values are indices into its `Literal` choices) | nothing |
 
-`between` bounds are resolved when the rows are packed (the next section), so the kernel reads a finished `(has_lo, lo, has_hi, hi)` per row and never looks at a neighbour. Numbers compare as float64, exact up to 2**53, unless the document declares the variable `int` in `variable_types`: the table then reads it as an int64 input (null is `-2**63`) and compares exactly, using integer columns only. Nothing is inferred from a column's dtype, so a document without `variable_types` compiles to the same program as before.
+`between` bounds are resolved when the rows are packed (the next section), so the kernel reads a finished `(has_lo, lo, has_hi, hi)` per row and never looks at a neighbour. Numbers compare as float64, exact up to 2**53, unless the document declares the variable `int` in `variable_types`: the table then reads it as an int64 input (null is `-2**63`) and compares exactly, using integer columns only. Nothing is inferred from a column's dtype, so a document without `variable_types` compiles to the same program as before. A variable that an earlier step writes is converted to its type by the same rules as a [tree feature](trees.md#features-and-their-kinds).
 
 ## Matching
 

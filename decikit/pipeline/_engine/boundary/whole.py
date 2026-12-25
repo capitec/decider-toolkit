@@ -63,6 +63,39 @@ def int64_array(values: list, subject: Callable[[int], str]) -> np.ndarray:
     return out
 
 
+def row_input(values: np.ndarray, valid: np.ndarray | None, dtype: np.dtype, name: str, path: str) -> np.ndarray:
+    """`values` as the `dtype` that row node `path` (a tree, a table) reads its input `name` in; object is text.
+
+    A compiled row node finds each input by its declared type, so a step's value of another type is
+    converted first. As for an input column, a number read as a bool is whether it is not 0 and a float
+    read as an int must be whole; text is no number, and a number no text.
+
+    Examples
+    --------
+    ```python
+    row_input(np.array([0, 2]), None, np.dtype(bool), "flag", "p/risk")      # array([False, True])
+    row_input(np.array([2.5]), None, np.dtype(np.int64), "n", "p/risk")      # NotIntegralError
+    ```
+    """
+    if dtype == object:
+        odd = next((x for x in values.tolist() if x is not None and not isinstance(x, str)), None)
+        if odd is not None or values.dtype != object:
+            got = values.dtype.name if odd is None else f"{type(odd).__name__} {odd!r:.80}"
+            raise ArrowKindError(f"'{name}' is a string input of step '{path}', but got {got}; cast it to a string, "
+                                 "or declare the type the data has")
+        return values
+    subject = lambda _: f"input '{name}' of step '{path}'"
+    if valid is not None:
+        if not valid.any():
+            return np.zeros(len(values), dtype)
+        values = np.where(valid, values, 0)
+    if values.dtype == object:
+        refuse_text(values, dtype, subject)
+    if dtype == np.int64 and not np.can_cast(values.dtype, dtype):
+        return int64_array(values.tolist(), subject)
+    return values.astype(dtype)
+
+
 def check_series(series: pl.Series) -> None:
     """Refuse a float or Decimal column's NaN, infinity or fractional value, before it is cast to an integer.
 

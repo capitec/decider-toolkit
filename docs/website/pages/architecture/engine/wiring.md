@@ -228,7 +228,9 @@ neither hides a later step's `date` annotation nor reads the column at another t
 `each` body's reads, are not looked at there: a typed reader of those may read another value. A Decimal adds
 its scale: a reader and writer of one produced value must agree on Decimal-or-not and on the scale, or the reader
 would see the wrong digits. A step argument with no type takes the Decimal type of what it reads (`as_read` in
-`plan.py`), so it gets the amount, not the stored int64.
+`plan.py`), so it gets the amount, not the stored int64. A tree or table converts what a step wrote to the type it
+declares, so it is refused only what has no conversion: a `float` read as an `int`, or a number read as text
+(`check_row_input` in `plan.py`).
 
 ## Scopes: branches and loops
 

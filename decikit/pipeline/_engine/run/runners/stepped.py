@@ -9,6 +9,7 @@ import numpy as np
 from numba.core.dispatcher import Dispatcher
 
 from decikit.exceptions import MissingInputError
+from decikit.pipeline._engine.boundary.whole import row_input
 from decikit.pipeline._engine.compile import Fallback, Kernel, Packed, Unit, compile_plan, numpy_dtype
 from decikit.pipeline._engine.compile.kernel import NOT_WHOLE
 from decikit.pipeline._engine.compile.rows import build_ragged, build_rows, rows_needs_no_fill
@@ -18,7 +19,7 @@ from decikit.pipeline._engine.run.params import RunParams
 from decikit.pipeline._engine.run.representations import span_objects, spans
 from decikit.pipeline._engine.run.runners.base import Checkpoint
 from decikit.pipeline._engine.run.runners.interpreted import (InterpretedRunner, _absent, _Context, _emit_rows, _encoded, _Scope,
-                                                              _string_input)
+                                                              _row_dtype, _string_input)
 from decikit.pipeline._engine.run.state import State, all_set, fill_missing
 from decikit.pipeline._engine.trace.envelope import Kind
 from decikit.exceptions import FallbackWarning, NotIntegralError, StrictCompileError
@@ -31,7 +32,7 @@ from decikit.pipeline._engine.wiring.plan import Call, Plan, NodeVersion
 class Compiled(NamedTuple):
     plan: Plan | None
     units: dict[int, Unit]
-    reads: dict[int, tuple[tuple[Input, NodeVersion, str, np.dtype | None, Any, Any, bool, Any], ...]]
+    reads: dict[int, tuple[tuple[Input, NodeVersion, str, np.dtype | None, Any, Any, bool, Any, np.dtype | None], ...]]
     strs: dict[int, tuple[str, ...]]
     fallbacks: dict[str, str]
     python: dict[int, str]
@@ -173,8 +174,10 @@ class SteppedRunner(InterpretedRunner):
         values: dict[int, np.ndarray] = {}
         valid: dict[int, np.ndarray] = {}
         alive: list = []
-        for decl, v, path, want, kind, build, raw, key in compiled.reads[id(unit)]:
+        for decl, v, path, want, kind, build, raw, key, row_dtype in compiled.reads[id(unit)]:
             x, mask = state.read(v, rows)
+            if row_dtype is not None and x.dtype != row_dtype:
+                x = row_input(x, mask, row_dtype, decl.name, path)
             filled = False
             # `Text` and `Columnar[...]` are a contract about the value, not an optimisation, so
             # their representation is built for a step running in Python too, where every other
@@ -249,14 +252,15 @@ class SteppedRunner(InterpretedRunner):
         return entry[0]
 
 
-def _external(unit: Unit) -> tuple[tuple[Input, NodeVersion, str, np.dtype | None, Any, Any, bool, Any], ...]:
+def _external(unit: Unit) -> tuple[tuple[Input, NodeVersion, str, np.dtype | None, Any, Any, bool, Any, np.dtype | None], ...]:
     # What a unit reads from outside itself, with the null policy that applies, the dtype a number is
-    # read as, and how an object array of it becomes what the kernel takes. Everything here is decided
+    # read as, how an object array of it becomes what the kernel takes, and the dtype a row node needs. All is decided
     # once per plan: a single record has no time for annotation introspection per call.
     inside = {v.id for c in unit.calls for v in c.writes} | getattr(unit, "inner", set())
-    reads = [(i, v, c.node.origin.path) for c in unit.calls for i, v in zip(c.node.inputs, c.reads) if v.id not in inside]
+    reads = [(i, v, c.node.origin.path, c.node.kind == "row")
+             for c in unit.calls for i, v in zip(c.node.inputs, c.reads) if v.id not in inside]
     # A value a packed branch or loop only copies needs no policy: a null in it sends the run down the unpacked path.
-    reads += [(Input(v.name, base_annotation(v.annotation)), v, "") for v in getattr(unit, "passthrough", ())]
+    reads += [(Input(v.name, base_annotation(v.annotation)), v, "", False) for v in getattr(unit, "passthrough", ())]
     row = any(c.node.kind == "row" for c in unit.calls)
     # Only a shared array kernel takes the flat arrays; a fallback is called once per row and
     # wants that row's items already sliced.
@@ -265,7 +269,8 @@ def _external(unit: Unit) -> tuple[tuple[Input, NodeVersion, str, np.dtype | Non
     # `Text` objects; a compiled body reads the `(address, length)` pairs through span overloads.
     python = isinstance(unit, Fallback) and not isinstance(unit.fn, Dispatcher)
     return tuple((i, v, path, numpy_dtype(b) if is_typed(b := base_annotation(i.annotation)) else None,
-                  *_boxed(i, row, path, kernel, python), _declared(i.annotation, row), read_key(v, i)) for i, v, path in reads)
+                  *_boxed(i, row, path, kernel, python), _declared(i.annotation, row), read_key(v, i, of_row),
+                  _row_dtype(i) if of_row else None) for i, v, path, of_row in reads)
 
 
 def _boxed(decl: Input, row: bool, path: str, kernel: bool = False,

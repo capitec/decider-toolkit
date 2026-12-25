@@ -46,7 +46,8 @@ def compile_packed(plan: Plan, lazy: bool = False, python: Collection[int] = ())
     One packs when every call in it (condition, arms, body, nested branches
     and loops) is a scalar or row (tree, table) call numba compiles, with no
     nullable or `Columnar[...]` output, and none of them is in `python` (call
-    ids that must run in Python);
+    ids that must run in Python); no tree or table reads as an `int`, `bool` or
+    text what a call in it wrote as another type;
     every merged or carried name is a `float`, `int` or `bool` of one dtype
     throughout, and written on every path to where it is merged; and
     nothing made inside it but what it merges or carries is a pipeline
@@ -149,6 +150,11 @@ def _pack(top: Branch | Loop, outputs: set[int], lazy: bool, python: Collection[
     # `done`: the versions every path to this point has set.
     def block(r: Resolved, done: set[int]) -> list:
         if isinstance(r, Call):
+            # A tree or table takes a value made in here as it is, but for an int it reads as a float.
+            if r.node.kind == "row" and any(
+                    v.id in lay.produced and (t := base_annotation(i.annotation)) in (int, bool, bytes)
+                    and t is not base_annotation(v.annotation) for i, v in zip(r.node.inputs, r.reads)):
+                raise _Unpackable
             refs.append(r.id + 1)
             done.update(v.id for v in r.writes)
             return [lay.spec(r, *compiled[r.id])]

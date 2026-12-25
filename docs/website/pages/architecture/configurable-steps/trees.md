@@ -141,6 +141,8 @@ ValueError tree node '0': a numeric comparison on the string feature 'channel'; 
 ValueError tree node '0': string_match on the float feature 'score'; declare it str in feature_types
 ```
 
+A feature that an earlier step writes is converted to its kind, as an input column is: a number read as `bool` is true when it is not 0, so a 0/1 flag from an `-> int` step works with `is_true`, and a float read as `int` must be whole (`NotIntegralError`). Text and numbers are never converted into each other. A step declared `-> float` that feeds an `int` feature, or one declared as a number that feeds a `str` feature, is a `WiringError`; a value whose type no step declares is checked when it arrives.
+
 Computed features are float arithmetic and may read only float features. `feature_types` naming a column the tree does not read is also an error, as is a fractional literal threshold on an `int` feature.
 
 ## A worked example: the loan tree
