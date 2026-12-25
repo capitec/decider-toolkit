@@ -31,7 +31,7 @@ from decikit.pipeline._engine.params import NodeParams
 from decikit.pipeline.steps._helpers import allows_fallback, helper_signatures
 from decikit.types.decimal._numba import DecimalType
 from decikit.types.nested import struct_item
-from decikit.pipeline._engine.types import decimal_scale, is_raw, columnar_item, item_schema
+from decikit.pipeline._engine.types import decimal_scale, is_raw, columnar_item, item_schema, type_name
 
 # UnsupportedBytecodeError (e.g. an `import` inside a step) isn't a NumbaError.
 FALLBACK_ERRORS = (NumbaError, UnsupportedBytecodeError)
@@ -250,14 +250,7 @@ def _unstored(name: str, annotation: Any) -> str:
                f"(a one-field {item} for a list of numbers)")
     else:
         fix = "no compiled step returns one; accept it with @allow_fallback"
-    return f"writes '{name}' as {_shown(annotation)}, which no kernel stores; {fix}"
-
-
-def _shown(annotation: Any) -> str:
-    args = get_args(annotation)
-    if not args:
-        return getattr(annotation, "__name__", str(annotation))
-    return f"{_shown(get_origin(annotation))}[{', '.join(_shown(a) for a in args)}]"
+    return f"writes '{name}' as {type_name(annotation)}, which no kernel stores; {fix}"
 
 
 def _ragged_reason(output: Output, item: Any, dispatcher: Dispatcher, sig: tuple) -> str | None:

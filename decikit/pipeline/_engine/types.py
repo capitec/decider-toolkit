@@ -3,8 +3,8 @@ from __future__ import annotations
 import sys
 from enum import Enum
 from functools import lru_cache, wraps
-from types import UnionType
-from typing import Annotated, Any, NamedTuple, Union, get_args, get_origin, get_type_hints
+from types import NoneType, UnionType
+from typing import Annotated, Any, Literal, NamedTuple, Union, get_args, get_origin, get_type_hints
 
 import numpy as np
 
@@ -46,6 +46,24 @@ def hoist_metadata(annotation: Any) -> Any:
         return annotation
     metadata = tuple(m for a in args if get_origin(a) is Annotated for m in a.__metadata__)
     return Annotated[(Union[tuple(plain_annotation(a) for a in args)], *metadata)]
+
+
+def type_name(annotation: Any) -> str:
+    """How `annotation` is written in a signature, for a message or a params schema.
+
+    >>> type_name(list[int] | None), type_name(Literal["low", "high"])
+    ("list[int] | None", "Literal['low', 'high']")
+    """
+    if (info := decimal_info(annotation)) is not None:
+        name = info.cls.__name__ if info.cls.__name__ == "Currency" else f"Decimal[{info.precision}, {info.scale}]"
+        return f"{name} | None" if NoneType in get_args(plain_annotation(annotation)) else name
+    annotation = plain_annotation(annotation)
+    origin, args = get_origin(annotation), get_args(annotation)
+    if origin in (Union, UnionType):
+        return " | ".join("None" if a is NoneType else type_name(a) for a in args)
+    shown = ", ".join(map(repr if origin is Literal else type_name, args))
+    name = getattr(origin or annotation, "__name__", None) or repr(annotation)
+    return f"{name}[{shown}]" if args else name
 
 
 def annotation_cache(fn):

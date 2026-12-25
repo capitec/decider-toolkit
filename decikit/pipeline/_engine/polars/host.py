@@ -9,8 +9,9 @@ import polars as pl
 from decikit.pipeline._engine.ir.context import to_ir
 from decikit.pipeline._engine.ir.nodes import CallNode, IRNode, SequenceNode, iter_nodes
 from decikit.pipeline._engine.run.engine import Executable
-from decikit.pipeline._engine.run.gathered import fitted, gathered_dtype, named
+from decikit.pipeline._engine.run.gathered import fitted, gathered_dtype
 from decikit.pipeline._engine.run.state import annotated_dtype
+from decikit.pipeline._engine.types import type_name
 from decikit.exceptions import EngineError, WiringError
 
 _FRAME_NOTE = "in frame step "
@@ -187,7 +188,7 @@ def _declared(seg: _Segment, name: str, schema: pl.Schema) -> Any:
     writer = v.producer if v is not None else ", ".join(seg.paths)
     raise EngineError(
         f"the polars engine needs every column's dtype before any row arrives, and '{name}', written by {writer} "
-        f"as {named(annotation)}, has none until it holds values. Annotate the step "
+        f"as {type_name(annotation)}, has none until it holds values. Annotate the step "
         f"that writes it with a type polars can name (a TypedDict, list[float], str); a frame step declares it, "
         f"as in `writes={{{name!r}: pl.Float64}}`. Or run the pipeline on the numba engine.")
 
