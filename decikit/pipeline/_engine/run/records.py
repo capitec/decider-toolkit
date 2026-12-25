@@ -62,8 +62,8 @@ def load_record(state: State, record: Mapping[str, Any], group: InputGroup) -> N
 def record_frame(state: State, record: Mapping[str, Any]) -> pl.DataFrame:
     """The one-row frame a frame step sees of the `record` `state` was loaded with."""
     inputs = {v.name: v for v in state.plan.versions if v.producer is None}
-    return pl.DataFrame([state.column(name, inputs[name]) if name in inputs else _one(name, x, dict)
-                         for name, x in record.items()])
+    columns = [state.column(name, inputs[name]) if name in inputs else _one(name, x, dict) for name, x in record.items()]
+    return pl.DataFrame(columns or [{}])   # an empty record is a row as well
 
 
 def in_a_frame(name: str, x: Any, annotation: Any = None) -> Any:

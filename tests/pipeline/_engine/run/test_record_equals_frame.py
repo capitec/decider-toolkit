@@ -81,3 +81,14 @@ def test_a_key_an_item_leaves_out_stays_out_beside_a_frame_step(engine):
     assert exe.run({"n": 1, "offer": {"amount": 1.0}})["keys"] == "amount"
     frame = pl.DataFrame({"n": [1, 1], "offer": [{"amount": 1.0, "note": None}, {"amount": 1.0, "note": "a"}]})
     assert exe.run(frame)["keys"].to_list() == ["amount", "amount,note"]
+
+
+def four() -> int:
+    return 4
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_an_empty_record_is_one_row_to_a_frame_step(engine):
+    exe = flow(four, frame_step(lambda df: df.with_columns(rank=pl.col("four") * df.height), name="ranked",
+                                reads={"four": int}, writes={"rank": int})).compile(engine)
+    assert exe.run({}) == {"rank": 4}
