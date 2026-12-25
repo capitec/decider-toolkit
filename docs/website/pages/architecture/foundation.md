@@ -36,7 +36,7 @@ The types load lazily through a module `__getattr__`, because `decimal` imports 
 
 ### Two layers of kernel functions
 
-Kernels must give the same answer as Python, so the functions they run come in two layers, described in
+A number or text should mean the same in a kernel as in Python, so the functions kernels run come in two layers, described in
 `docs/design_decisions/decisions/api-layout.md`:
 
 ```mermaid
@@ -122,7 +122,7 @@ ValueError: a float needs a scale: Decimal(2.65, scale=2)
 ValueError: Decimal[20, 2]: a Decimal is an int64, so its precision is at most 19; cast a wider column in the frame tier or keep it as a float
 ```
 
-The same step gives the same answer in every mode. In a kernel a `Decimal` is an int64 typed as `DecimalType(scale)`
+A `Decimal` gives the same answer in every mode, except past int64, where a kernel wraps and Python raises. In a kernel a `Decimal` is an int64 typed as `DecimalType(scale)`
 (`decikit/types/decimal/_numba.py`), and the operators in `decikit/types/decimal/_operators.py` are overloads on that type only. They do
 the 128-bit work in uint64 halves, because LLVM's i128 division calls `__udivti3`, which aborts the process:
 

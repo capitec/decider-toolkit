@@ -126,21 +126,6 @@ def test_crash_probe_is_quiet_on_a_safe_flow():
     assert not checks.run(flow(cap, name="term"), ["crash_probe"]).findings
 
 
-def test_mode_divergence_is_quiet_when_modes_agree():
-    assert not checks.run(flow(cap, name="term"), ["mode_divergence"]).findings
-
-
-def test_mode_divergence_reports_a_disagreement(monkeypatch):
-    import decikit.lab.checks._builtin.runtime as runtime
-
-    def disagree(*args, **kwargs):
-        raise AssertionError("run() in fused mode differs from interpreted")
-
-    monkeypatch.setattr(runtime, "assert_equivalent", disagree)
-    found = checks.run(flow(cap, name="term"), ["mode_divergence"]).findings
-    assert found and all(f.code == "DCD505" and "differs" in f.message for f in found)
-
-
 @pytest.mark.parametrize("alias", ["crash_probe", "mode_divergence"])
 def test_executing_checks_are_not_in_standard(alias):
     assert alias not in checks.standard

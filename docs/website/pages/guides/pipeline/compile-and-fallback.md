@@ -4,7 +4,7 @@ icon: lucide/zap
 
 # Compiled modes and fallback
 
-`pipeline.compile(mode)` turns a pipeline into an `Executable` that runs in one of three modes. All three give the same answers. They differ in speed, in where a debug session can pause, and in what happens to a step numba cannot compile.
+`pipeline.compile(mode)` turns a pipeline into an `Executable` that runs in one of three modes. They give the same answers except where numba computes differently; the short list is in [What a kernel answers differently](#what-a-kernel-answers-differently). They also differ in speed, in where a debug session can pause, and in what happens to a step numba cannot compile.
 
 ## Example
 
@@ -119,7 +119,38 @@ The table looks at types, not values, so it also refuses steps whose answer was 
 - a float stored or looked up on a path that never runs;
 - a list or set that starts with ints and gets its first float from an `append` or `add` written below the store or lookup (start it with a float).
 
-`~` on an array is not refused: `amounts[~flags]` compiles. A function you compile yourself with `@njit` is left alone, wrong answers included; use `@helper`. The same constructs inside a `lambda` given to `map`, `filter` or `sorted` are not seen, so write those as a loop.
+`~` on an array is not refused: `amounts[~flags]` compiles. A function you compile yourself with `@njit` is left alone, wrong answers included; use `@helper`. The same constructs inside a `lambda` given to `map`, `filter` or `sorted` are not seen, so write those as a loop; the `mode_divergence` [check](checks.md#finding-a-step-that-compiles-to-another-answer) reports them.
+
+## What a kernel answers differently
+
+Beyond the refused constructs above, numba computes a few things differently from Python, without a warning. This is the list we know of:
+
+| You write | Python | Kernel | Write instead | Reported by |
+|---|---|---|---|---|
+| an int or money result past int64: `n * 4_000_000_000` | an error | wraps to a wrong number | bound the inputs, or compute in a float | DCD101 |
+| `n ** k` of ints, with `k < 0` or a result past int64 | `0.5`, or a big int | an error | `float(n) ** k` | DCD101, DCD505 |
+| `int(x)`, `round(x)`, `math.floor(x)` of a float past int64 | a big int | an error | keep it a float | |
+| an int past 2^53 beside a float, or divided: `n > x`, `n / 3`, `round(n, -1)` | exact | rounded to a float first | compare it with an int; divide with `//` and `%` | DCD105 for the `/` |
+| `round(n, 2)` of an int, where `n * 100` is past 2^53 | `n` | can be off in the last digit: 432109876543211.06 for 432109876543211. An error if the output is an `int` | `n`: an int has no decimals to round | |
+| `math.log(0.0)`, `math.sqrt(-1.0)`, `math.exp(1000.0)` | an error | `-inf`, `nan`, `inf` | guard the input: `math.log(x) if x > 0 else 0.0` | DCD106, DCD108 |
+| `np.sqrt(x) / y` with `y` 0: a numpy result divided by zero | `inf` or `nan` | an error | guard the divisor: `... / y if y != 0 else 0.0` | DCD104, DCD505 |
+| `sum()` of floats, `x ** 2` | | the last digit may differ | test it with a tolerance, not `==` | DCD107 for the `==`; DCD505 if it shows |
+| `not not k` of a number, used as a value | `True` | `k` | `bool(k)` | DCD505 |
+| `np.int64(x)`, `np.uint8(x)` and the like, of NaN or a number too large | an error | a wrong int | `int(x)` | DCD110 |
+| `n >> 64` with `n = -8` | -1 | 0 | shift by less than 64 | DCD505 |
+| `np.fmod(5, -3)` of ints | 2 | 5 | `np.fmod(float(n), -3)` | DCD505 |
+| `np.median` of an array with a NaN | `nan` | a number | test `np.isnan(a).any()` first | DCD505 |
+| `sorted([a, b, c])` or `list.sort()` with a NaN | an order that depends on where the NaN was | another order | `np.sort(np.array([a, b, c]))`, which puts a NaN last | DCD505 |
+| `x in [x, 1.0]`, `{x, x}`, `[x] == [x]` with `x` NaN | the same object, so equal | a NaN equals nothing | test `math.isnan(x)` first | DCD505 |
+| `np.power(2, -1)` of ints | an error | 0 | `float(n) ** k` | |
+| `a += b` of arrays of unequal length | an error | wrong values | check the lengths first | |
+| `y = True` on one path and `y = 2` on another | keeps each | an int on both | one type per name | DCD505 |
+| `[amount, x] == [x, amount]` with a `Currency` and a float | compares by value | `False` | compare the items | DCD505 |
+| `str(n)` of an int just below a power of ten, from 999,999,999,999,998 up | exact | one character too many | compare the number | |
+
+The codes are [checks](checks.md). DCD505 is `mode_divergence`, which runs your compiled steps both ways and shows a record where they differ. It is not in the standard set, so [turn it on](checks.md#finding-a-step-that-compiles-to-another-answer). To compare the engines on your own data, use [`assert_equivalent`](debugging-and-testing.md#testing-a-flow).
+
+A NaN is below no limit and above none, so a rule after `math.sqrt(-1.0)` takes its `else` arm. When you test an edge record, run it on the compiled engine too.
 
 ## The first call
 

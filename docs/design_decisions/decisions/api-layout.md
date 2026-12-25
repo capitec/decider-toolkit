@@ -66,7 +66,7 @@ The rules that shape the public surface (layers, private names, checks, diff, th
 
 - Implicit semantics (`round`, `**`, string ops on spans, decimal operators) are `@overload`/`@intrinsic` in each type's `decikit/types/<type>/_operators.py` (number semantics in `_engine/compile/semantics/`), only on the toolkit's own numba types or concrete builtin signatures. Functions users call live in `decikit/types/<type>/__init__.py` as `@register_jitable`, one source for Python and kernels.
 - Why: an overload on a generic type (all ints, bare tuples) would hijack user code in the whole process. `SALT` hashes every file in `semantics/` and `decikit/types/`, plus `_utils/numba_intrinsics.py`, by walking, so a new file cannot leave stale disk-cached machine code.
-- Same answer in every mode, pure, nogil-safe; third parties write `@helper` functions or their own `register_jitable` modules, never overloads. `fingerprint` follows `module.attr` calls, so editing a helper module invalidates dependent kernels.
+- Such a function gives the same answer in every mode, is pure and nogil-safe; third parties write `@helper` functions or their own `register_jitable` modules, never overloads. `fingerprint` follows `module.attr` calls, so editing a helper module invalidates dependent kernels.
 - Domain modules are named `text` and `decimal`, not `str`; `from decikit.types import decimal` shadowing stdlib `decimal` is accepted since stdlib `Decimal` cannot run in a step.
 - Not: a `Cents` int subclass with overloads; money is `Decimal` / `Currency`.
 - See: [Foundation](../../architecture/foundation.md), `tests/test_conventions.py`

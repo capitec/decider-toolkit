@@ -15,7 +15,7 @@ name the parts of a flow, and `describe`, the function that builds them.
 | `decikit/lab/_refs.py` | `FlowRef`, `StepRef`, `EdgeRef`, `ValueSlotRef`, `RecordRef`, `FlowDescription`, `CONTRACT_VERSION`, `check_version` | this page |
 | `decikit/lab/_describe.py` | `describe`, `resolve_step`, `source_location` | this page |
 | `decikit/lab/_load.py`, `_formats.py`, `_input.py` | `read`, `scan`, `LoadedData`, `LoadError`, `InputFingerprint` | [Data](data.md) |
-| `decikit/lab/checks/` | The `Check` registry, `CheckContext`, the runner, `Report`, and 34 built-in checks | [Checks](checks.md) |
+| `decikit/lab/checks/` | The `Check` registry, `CheckContext`, the runner, `Report`, and 33 built-in checks | [Checks](checks.md) |
 | `decikit/lab/testing/` | `assert_equivalent`, `corpus`, `no_recompile` | [Testing helpers](testing.md) |
 | `decikit/lab/diff/` | Structural, output, revision and proof comparison of two versions | [Diff](diff.md) |
 | `decikit/lab/experiments/` | Baseline against scenarios over the same records, metrics, plots, reports | [Experiments](experiments.md) |
@@ -49,8 +49,7 @@ experiments`:
   `resolve`).
 - `diff` imports the refs and `describe`.
 - `checks` imports the refs and `describe`, and `testing`: the
-  runtime checks `crash_probe` and `mode_divergence` run over `testing.corpus` and call
-  `testing.assert_equivalent`. The structure checks import `decikit.lab.diff._smt` through `importlib` at the moment
+  runtime check `crash_probe` runs over `testing.corpus`. The structure checks import `decikit.lab.diff._smt` through `importlib` at the moment
   they solve a tree or table, so a missing `z3` is a skipped check and never an import error.
 - `experiments` imports `_load.py`, `_input.py`, `checks`, `diff`, the refs and `describe`.
 

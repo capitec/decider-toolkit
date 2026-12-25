@@ -44,23 +44,12 @@ Impact: a served tree with many nullable features pays a compile per new pattern
 
 ## Numbers
 
-**int64 arithmetic wraps silently.** Kernels do not saturate, and interpreted mode raises `OverflowError` where fused wraps. A float turned into an int inside a step (`int(x)`, `round(x)`, `math.floor/ceil/trunc`) raises `ValueError` for NaN and `OverflowError` for inf or a value beyond int64 in a kernel, where interpreted mode returns a big int for the latter. A `Decimal` times or divided by a float raises the same errors in every mode.
-Workaround: `Decimal` / `Currency` for money, and the `int64_overflow` check (DCD101).
-
-**An int past 2^53 meets a float as a float64 in a kernel.** Comparing an int with a float, `int / int` and `round(n, -k)` turn the int into a float64 first, so beyond 2^53 (about 9.0e15) a kernel answers on the rounded value: `2**53 + 1 > 9007199254740992.0` is False, `(2**53 + 1) / 3` is `3002399751580330.5` and `round(2**62, -1)` is `2**62`. Interpreted mode compares exactly and rounds once: True, `3002399751580331.0` and `4611686018427387900`.
-Workaround: compare such ints with ints, and divide them with `//` and `%`, which are exact in every mode.
+**A kernel does not give Python's exact answer everywhere.** An int or money result past int64 wraps, an int past 2^53 meets a float as a float64, `math.log(0.0)` is `-inf` where Python raises, `sum()` and a literal `x ** 2` can differ by one ulp, and a few numpy and list constructs differ. The guide has the [whole list](../website/pages/guides/pipeline/compile-and-fallback.md#what-a-kernel-answers-differently), with what to write instead and the check that reports each.
+Impact: `mode_divergence` (DCD505) finds such steps by sampling, so it misses a difference that needs an unusual value, and it cannot see a case where Python raises and the kernel answers.
+Workaround: turn the check on, run edge records on a compiled engine as well as interpreted, and use `assert_equivalent` on your own data.
 
 **`decimal.round` is approximate in two corners.** It is one ulp off on rare halfway cases just past 2^53, and approximate beyond 22 digits (`ops/decimal.py`).
 Impact: only matters for very large or very precise values.
-
-**A literal `x ** 2`, `pow(x, 2)` or `math.pow(x, 2)` can differ from libm `pow` by one ulp** because LLVM folds it into `x * x` (`types/decimal/_operators.py`).
-Workaround: write a variable exponent if bit-equality with CPython matters.
-
-**`n ** k` and `pow(n, k)` with int `n` and `k` are an exact int64 power in a kernel, so two Python results are errors there.** A kernel types the result once, so a negative `k` raises `ValueError` (CPython gives a float) and a result beyond int64 raises `OverflowError` (CPython gives a big int); `0 ** negative` raises `ZeroDivisionError` as in Python. The same holds for a literal or a variable `k` (`types/_operators.py`); interpreted runs keep Python's results.
-Workaround: `float(n) ** k` where a float result is wanted.
-
-**Float math that Python refuses gives nan or inf in a kernel.** `math.log(0.0)` is `-inf`, `math.sqrt(-1.0)` and `(-4.0) ** 0.5` are `nan`, and `math.exp(1000.0)`, `1e200 ** 2.0` and `0.0 ** -2` are `inf` on the stepped, fused and polars engines, where interpreted mode raises `ValueError`, `OverflowError` or `ZeroDivisionError` (or fails storing a complex). The other `math` functions numba compiles (`log10`, `acos`, `math.pow`, ...) behave the same way; `x / 0.0`, and `pow` and `math.pow` of zero with a negative int exponent, raise in every mode. A nan compares false against every threshold, so a rule after it takes its `else` arm.
-Workaround: guard the domain in the step (`math.log(x) if x > 0 else floor`), and run edge records on a compiled engine as well as interpreted.
 
 **Some array access is not checked in a kernel.** A step or a `@helper` raises `IndexError` for an index past the end of an array. These still read or write other memory:
 
@@ -78,6 +67,7 @@ Workaround: check an index that comes from the input before using it (`0 <= k < 
 - `d.get(k)` and `d.pop(k)` where `k` is a tuple with a float in an int's place, or a number in a dict with bool keys: `{(12, 1): r}.get((x, 1))` finds 12.9;
 - all of them in a function you compile yourself with `@njit`.
 
+The opt-in check `mode_divergence` (DCD505) reports a step with one of these when its made-up records reach it.
 Workaround: write the numbers as floats (`{(12.0, 1): r}`), a loop instead of `map`, and `@helper` instead of `@njit`.
 
 **Decimal does not mix with floats freely.** `float / Decimal` and `Decimal ± float` are errors in Python and kernels; a float may multiply or divide a decimal.

@@ -7,8 +7,9 @@ description: Decider toolkit projects, decision pipelines built from Python func
 
 The decider toolkit (package `decikit`) builds decision pipelines (credit, pricing, fraud rules, campaigns). A
 pipeline runs over a polars frame or one record, interpreted or compiled with
-numba, and serves over HTTP with `decikit serve`. Every compiled mode gives the
-same answers as plain Python.
+numba, and serves over HTTP with `decikit serve`. The engines give the same
+answers except where numba computes differently: an int past int64 wraps, for
+example. The `mode_divergence` check runs your steps both ways to find such steps.
 
 ## Mental model
 

@@ -4,7 +4,7 @@ icon: lucide/shield-check
 
 # Checks
 
-Checks read a pipeline and report what is risky about it before it ships: a division by an input that may be zero, a `round()` that differs between Python and a compiled kernel, a step that reads the clock, a param without bounds. Each finding has a stable code (`DCD104`), names the step, points at the file and line, and says in one line what to do instead.
+Checks read a pipeline and report what is risky about it before it ships: a division by an input that may be zero, an int product that can pass int64 and wrap, a step that reads the clock, a param without bounds. Each finding has a stable code (`DCD104`), names the step, points at the file and line, and says in one line what to do instead.
 
 The toolkit only reports. Whether a warning blocks a release is your policy.
 
@@ -38,8 +38,6 @@ print(report.ok, report.fail_on("warning"))
 ```text
 pipeline.py:16: warning DCD102 float_money: loan/fee: returns float round(amount * rate, 2) into a Decimal output (suppressed by float_money on loan/fee)
     fix: return a Decimal: multiply a Decimal by the float, or build one with Currency(major, minor)
-pipeline.py:16: error DCD103 bare_round: loan/fee: round(amount * rate, 2) rounds differently in Python and compiled modes on .xx5
-    fix: use decikit.types.decimal.round(x, n, Rounding.HALF_UP)
 pipeline.py:7: warning DCD104 division_by_variable: loan/ratio: debt / income divides by income, which may be zero
     fix: guard it (`if b != 0`), use max(b, eps), or bound the param with gt=0
 pipeline.py:11: info DCD108 nan_propagation: loan/approved: ratio is compared without a NaN guard; a NaN takes the false side silently
@@ -48,8 +46,8 @@ info DCD301 param_unconstrained: param 'limit' of loan/approved has no bounds
     fix: add `ge=`/`le=` so a bad params document is refused
 info DCD301 param_unconstrained: param 'rate' of loan/fee has no bounds
     fix: add `ge=`/`le=` so a bad params document is refused
-loan: 3 info, 1 warning, 1 error, 1 suppressed
-False True
+loan: 3 info, 1 warning, 0 error, 1 suppressed
+True True
 ```
 
 ## How it works
@@ -67,7 +65,7 @@ The third digit of a code is its family. `decikit check --list` prints every che
 | Codes | Family | Finds, for example |
 |---|---|---|
 | `DCD0xx` | Determinism | clock or random reads, shared state, in-place mutation |
-| `DCD1xx` | Numeric | int64 overflow, float money, bare `round`, division by a variable, NaN, float equality |
+| `DCD1xx` | Numeric | int64 overflow, float money, division by a variable, NaN, float equality |
 | `DCD2xx` | Structure | unreachable branches, dead outputs, shadowed writes, unbounded loops |
 | `DCD3xx` | Params | no bounds, default out of bounds, unused params, an invalid params document |
 | `DCD4xx` | Ids | missing or duplicate durable ids, unknown suppression names |
@@ -88,6 +86,41 @@ fail_on: error
 ```
 
 On the command line, `decikit check loanchk.pipeline:build` prints the report and exits 1 when the gate fails. `--select DCD1` keeps one family, `--fail-on warning` tightens the gate, `--data` enables data checks, and `--format sarif` writes SARIF for GitHub code scanning.
+
+## Finding a step that compiles to another answer
+
+numba [computes a few things differently](compile-and-fallback.md#what-a-kernel-answers-differently) from Python. The `mode_divergence` check looks for them in your own steps. It runs each compiled step in Python and in a kernel on 200 made-up records, whose values come from the input types and from the numbers and texts in the step and its params, and reports the first record whose answers visibly differ:
+
+```python
+def adverse_count(arrears: int, judgments: int) -> int:
+    return (not not arrears) + (not not judgments)      # a kernel gives the number itself, not True
+
+
+print(checks.run(flow(adverse_count, name="loan"), ["mode_divergence"]).to_text())
+```
+
+```text
+pipeline.py:1: error DCD505 mode_divergence: loan/adverse_count: the compiled step gives {'adverse_count': 10} where Python gives {'adverse_count': 2}, for {'arrears': 5, 'judgments': 5}
+    fix: rewrite the expression that differs; the known ones are listed under 'What a kernel answers differently' in the compiled modes guide
+loan: 0 info, 0 warning, 1 error
+```
+
+It is not in the standard set, because it runs your steps and compiles them. Turn it on for a project in `checks.yaml`:
+
+```yaml
+extends: standard
+checks:
+  - {type: mode_divergence}
+```
+
+- Only steps numba compiles are run. A step that runs in Python has Python's answer already. Compiled code cannot read a file or call a service, with one exception: a step that uses numba's `objmode` runs that Python code up to 400 times, on made-up values. Leave the check out for a pipeline with such a step.
+- Params keep their defaults. To test your own values, pass the document: `checks.run(pipeline, ["mode_divergence"], params=doc)`.
+- It does not report a difference in the last digits of a float.
+- It tries a sample of values. A report with no finding is good evidence, not a proof.
+- A step it cannot test, such as one with a required param you passed no value for, is listed as `skipped` with the reason.
+- A step that draws random numbers is reported too, because no two runs of it agree. Pass the number in as an input.
+
+To compare whole engines on your own data, use [`assert_equivalent`](debugging-and-testing.md#testing-a-flow).
 
 ## Writing your own
 

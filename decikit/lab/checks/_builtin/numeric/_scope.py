@@ -156,10 +156,6 @@ class Scope:
             cur = parent
         return False
 
-    def money_output(self) -> bool:
-        """Whether an output is an amount of money: a Decimal or Currency."""
-        return any(decimal_info(o.annotation) is not None for o in self.node.outputs or ())
-
 
 def scopes(ctx: CheckContext) -> Iterator[tuple[CallNode, Any, Scope]]:
     """Each authored step function with its parsed source and type scope."""

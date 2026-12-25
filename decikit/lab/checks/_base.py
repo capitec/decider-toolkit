@@ -16,7 +16,7 @@ from decikit.pipeline.ir import CallNode, IRNode, iter_nodes, step_map, to_ir
 from decikit.pipeline.registry import BaseRegistryModule
 
 # What `decikit.lab.checks.standard` runs: the static checks, which need no data and no execution.
-_NUMERIC = ("int64_overflow", "float_money", "bare_round", "division_by_variable", "int_true_division",
+_NUMERIC = ("int64_overflow", "float_money", "division_by_variable", "int_true_division",
             "pow_exp_overflow", "float_equality", "nan_propagation", "accumulator_dtype", "unsafe_cast")
 STANDARD = ("wall_clock", "impure", "mutates_input", *_NUMERIC, "param_unconstrained", "param_default_out_of_bounds",
             "param_unused", "durable_ids", "duplicate_ids", "unknown_suppression",

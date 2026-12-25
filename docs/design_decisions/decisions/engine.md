@@ -113,6 +113,16 @@ Why the engine (IR, wiring, runners, kernels, compile cache, fallback, `run`'s r
 - Cost: types decide, so some steps that were right are refused too, such as a float that is always whole looked up among ints; the guide lists them. numba documents neither the target registries nor that a non-numba error stops the search for an overload. Run `test_refused.py` on every numba upgrade.
 - See: [kernel semantics](../../website/pages/architecture/engine/kernels.md)
 
+## The engines do not promise Python's exact answer; a check looks for the differences
+
+- What numba computes differently is listed in one table in the guide, with what to write instead. Overloads close the common gaps (`round`, `x ** n`, `int(x)`), `types/_refused.py` refuses the plainly wrong constructs, and the rest is documented (owner, 2026-12-25).
+- Why: every exact emulation cost an overload or a compiler pass, and there was always one more construct.
+- `mode_divergence` (DCD505) runs each compiled step in Python and in a kernel on 200 records made from its input types and its own constants. One comparison needs no list and finds constructs nobody has named. On the 12 example projects it compares 442 steps and reports nothing.
+- Not: a source rule per construct, which guesses types from text and never ends; a comparison while compiling, which would make a build slow and sometimes fail; whole engines on generated frames, which is what the check did before and which skipped 10 of the 12 examples (`assert_equivalent` does it on your own data).
+- Not: `bare_round` (DCD103). It said `round` of a float differs between Python and a kernel; over 400,000 values it never did.
+- Cost: it samples, so no finding is not a proof. It runs the steps, so it is opt-in. A few tenths of a second per compiled step.
+- See: [checks](../../website/pages/architecture/lab/checks.md), [the list](../../website/pages/guides/pipeline/compile-and-fallback.md#what-a-kernel-answers-differently)
+
 ## A declared dict, list, `Struct` or `Columnar` output is checked where the step runs
 
 - No kernel stores a dict, so a step returning a dict or `list[dict]` runs in Python (as a `Fallback`). It is validated with strict pydantic on every call, cached per annotation; strict, so an int is a float but a str or bool is not. A `Struct` or `Columnar` step returning tuples does run in a kernel: its tuple type, as numba infers it, is compared with the `Item` once at compile time (`compile/declared.py`); a mismatch is a fallback, which the Python check then refuses.

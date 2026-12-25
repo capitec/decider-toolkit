@@ -15,12 +15,13 @@ covers using them; this page covers how they work.
 | `decikit/lab/checks/_report.py` | `Severity`, `Suppression`, `Finding`, `SkippedCheck`, `Report` with `to_text` and `to_sarif` |
 | `decikit/lab/checks/_ast.py` | `Source`, `parse`, `source_file`: a step function's parsed source |
 | `decikit/lab/checks/_builtin/determinism.py` | DCD001 to DCD003 |
-| `decikit/lab/checks/_builtin/numeric/` | DCD101 to DCD110: `_scope.py` (type and bound inference), `money.py`, `floats.py` |
+| `decikit/lab/checks/_builtin/numeric/` | DCD101, DCD102, DCD104 to DCD110: `_scope.py` (type and bound inference), `money.py`, `floats.py` |
 | `decikit/lab/checks/_builtin/structure.py` | DCD201 to DCD208, including the z3 pass over trees and tables |
 | `decikit/lab/checks/_builtin/params.py` | DCD301 to DCD304 |
 | `decikit/lab/checks/_builtin/ids.py` | DCD401 to DCD403 |
 | `decikit/lab/checks/_builtin/data.py` | DCD502, DCD503, DCD504, DCD506: checks that need a frame |
-| `decikit/lab/checks/_builtin/runtime.py` | DCD501, DCD505: checks that run the flow over generated cases |
+| `decikit/lab/checks/_builtin/runtime.py` | DCD501, which runs the flow over generated cases, and DCD505, which runs each compiled step both ways |
+| `decikit/lab/checks/_builtin/_agreement.py` | `first_difference(node)`, the comparison behind DCD505 |
 
 ## A check is a registry module
 
@@ -40,8 +41,8 @@ path, lazy built-ins, a JSON Schema per check for editor forms, and validation o
 Checks are frozen pydantic models with `extra="forbid"`, so an option a check doesn't declare is a validation
 error naming the check.
 
-The 34 built-ins are registered lazily. `_base.py` calls `Check.lazy({...})` with every alias mapped to the module
-that defines it, so `checks.run(pipeline, ["bare_round"])` imports only `_builtin/numeric`. `registered()` is the
+The 33 built-ins are registered lazily. `_base.py` calls `Check.lazy({...})` with every alias mapped to the module
+that defines it, so `checks.run(pipeline, ["float_money"])` imports only `_builtin/numeric`. `registered()` is the
 full list: it loads every `decikit.checks` entry point (that is how an installed package ships checks), then
 resolves every name in `Check.json_schema()`. `catalogue()`, `decikit check --list` and `DCD403` use it.
 
@@ -49,13 +50,13 @@ resolves every name in `Check.json_schema()`. `catalogue()`, `decikit check --li
 a `Check` subclass with `type(...)`, a `Literal` alias (the function name by default) and `run` delegating to the
 function, and returns an instance ready for a `run` list.
 
-`standard` is a tuple of aliases (`STANDARD` in `_base.py`): the 26 checks that need no data and no execution.
+`standard` is a tuple of aliases (`STANDARD` in `_base.py`): the 24 checks that need no data and no execution.
 `table_overlap`, `table_gap`, `invalid_params_doc` and every `DCD5xx` check are opt-in.
 
 ## The check catalogue
 
 <div class="diagram" markdown>
-![The 34 built-in checks grouped by family, each with its code, alias and default severity: determinism DCD001 to DCD003, numeric DCD101 to DCD110, ids DCD401 to DCD403, structure DCD201 to DCD208, params DCD301 to DCD304, data DCD502 DCD503 DCD504 DCD506, runtime DCD501 and DCD505; opt-in checks are marked](../../../assets/diagrams/lab-check-catalogue.svg)
+![The 33 built-in checks grouped by family, each with its code, alias and default severity: determinism DCD001 to DCD003, numeric DCD101, DCD102 and DCD104 to DCD110, ids DCD401 to DCD403, structure DCD201 to DCD208, params DCD301 to DCD304, data DCD502 DCD503 DCD504 DCD506, runtime DCD501 and DCD505; opt-in checks are marked](../../../assets/diagrams/lab-check-catalogue.svg)
 
 *The family is the digit after `DCD`. The data and runtime files share the `DCD5xx` range.*
 </div>
@@ -214,7 +215,7 @@ which is how `{type: durable_ids, severity: error}` promotes a check. Finally an
 `disable` is dropped.
 
 `disable` is not validated. A name that matches no alias and no code removes nothing and raises nothing. A config
-with `disable: [numeric]` still runs all ten numeric checks, because `numeric` is a family, not an alias.
+with `disable: [numeric]` still runs all nine numeric checks, because `numeric` is a family, not an alias.
 
 Here is a project with this `checks.yaml`, run against a flow with no durable ids:
 
@@ -324,8 +325,6 @@ risky.py:17: warning DCD001 wall_clock: loan/stamp reads time.time(); a wall-clo
     fix: pass the value in as an input column
 risky.py:21: warning DCD101 int64_overflow: loan/scaled: principal * factor is a product in int64, which wraps silently
     fix: bound the operands, or compute in float64 (exact to 2**53)
-risky.py:12: warning DCD103 bare_round: loan/instalment: round(principal * (1 + rate) / months, 2) rounds differently in Python and compiled modes on .xx5
-    fix: use decikit.types.decimal.round(x, n, Rounding.HALF_UP)
 risky.py:7: warning DCD104 division_by_variable: loan/affordability: debt / income divides by income, which may be zero
     fix: guard it (`if b != 0`), use max(b, eps), or bound the param with gt=0
 risky.py:12: warning DCD104 division_by_variable: loan/instalment: principal * (1 + rate) / months divides by months, which may be zero
@@ -346,7 +345,7 @@ warning DCD401 durable_ids: loan/scaled has no committed durable id
     fix: run `decikit ids`
 risky.py:16: info DCD204 unused_input: loan/stamp: argument 'income' is never used
     fix: remove the argument; if it only orders this step after its producer, keep it and suppress this check
-loan: 3 info, 9 warning, 0 error, 1 suppressed
+loan: 3 info, 8 warning, 0 error, 1 suppressed
 ```
 
 `report.ok` is `True` and `report.fail_on("warning")` is `True`. The order follows the check list, not the source.
@@ -393,7 +392,6 @@ The numeric checks need more than syntax: whether `cents` is an int, whether `mo
   `max(x, c)` with a positive constant.
 - `guarded(at, value)` is true when an enclosing `if`, conditional expression or `while` tests the same expression
   text, or an earlier `assert` or early-exit `if ...: return/raise` in an enclosing block mentions it.
-- `money_output()` is true when an output is a `Decimal` or `Currency`.
 
 ## Worked trace: `DCD104` from source to finding
 
@@ -502,22 +500,22 @@ All three default to `warning`. Reads of the environment, files or the network a
 
 ### Numeric (DCD1xx)
 
-All ten use the `Scope` above, so they know which names are ints, floats and decimals.
+All nine use the `Scope` above, so they know which names are ints, floats and decimals. `DCD103` is a retired code: it
+reported every `round`, which gives the same answer in Python and in a kernel.
 
 | Code | Alias | What it inspects | Severity |
 |---|---|---|---|
 | DCD101 | `int64_overflow` | `*`, `**` and `<<` (unless both sides are constants), and `+=` inside a `for` or `while`, when both operands are int, or a decimal is involved and no float is | warning; error when a decimal is involved and the instance kept the default severity |
 | DCD102 | `float_money` | `int(x * 100)` truncation, and a float-typed `return` from a step whose output is a `Decimal` or `Currency` | warning |
-| DCD103 | `bare_round` | The builtin `round` (unless the module rebinds `round`) and `np.round`, `np.around`, `numpy.round`, `numpy.around` | warning; error on a money output |
 | DCD104 | `division_by_variable` | `/`, `//`, `%` and their augmented forms whose divisor isn't `nonzero` and isn't `guarded` | warning |
 | DCD105 | `int_true_division` | `/` between two int-typed operands that aren't both constants | info |
 | DCD106 | `pow_exp_overflow` | `**` (DCD101 owns int to int powers), `exp`/`expm1`, and `pow`/`power`, when the exponent is neither a constant nor a `min`/`clip`/`minimum` call | warning |
 | DCD107 | `float_equality` | `==` or `!=` with a float constant on either side, or between two float-typed names; one finding per comparison | warning |
 | DCD108 | `nan_propagation` | An ordering comparison on a float input when no `isnan`/`isfinite`/`isinf` call in the body mentions it (once per name), and `sqrt`, `log`, `log2`, `log10`, `log1p` of an argument that isn't provably in domain | info |
 | DCD109 | `accumulator_dtype` | Outputs of a loop body call that are loop carries, and outputs of an `each` accumulate call: `float32` always, int when the body's return grows by multiplication or by adding two non-constants (a counter `i + 1` doesn't count) | warning |
-| DCD110 | `unsafe_cast` | Narrowing casts named `int8`, `int16`, `int32`, `uint8`, `uint16`, `uint32`, `float16`, `float32`, and `float(x)` on a decimal | warning |
+| DCD110 | `unsafe_cast` | Narrowing casts named `int8`, `int16`, `int32`, `uint8`, `uint16`, `uint32`, `float16`, `float32`, `int64` or `uint64` of a float (a kernel gives a wrong int for NaN, where Python raises), and `float(x)` on a decimal | warning |
 
-The severity promotion in DCD101 and DCD103 passes `severity=Severity.ERROR` to `ctx.finding` only when the
+The severity promotion in DCD101 passes `severity=Severity.ERROR` to `ctx.finding` only when the
 instance's severity is still `warning`, so a config that sets `severity: info` on the check keeps it at info.
 
 ### Structure (DCD2xx)
@@ -616,7 +614,7 @@ findings at all. `crash_probe` doesn't cover this case, because it runs over gen
 | Code | Alias | What it does | Severity |
 |---|---|---|---|
 | DCD501 | `crash_probe` | Binds the flow once and runs every frame of `testing.corpus(pipeline)` with `params`. Each exception is a finding at the flow root, naming the case frame | error |
-| DCD505 | `mode_divergence` | Calls `testing.assert_equivalent(pipeline, frame, params, engines)` for every corpus frame. An `AssertionError` is a finding; any other exception is ignored, since `crash_probe` reports crashes. `engines` is an option (tags), default every built-in engine, polars included | error |
+| DCD505 | `mode_divergence` | Runs each compiled step of `ctx.calls()` in Python and in a kernel on up to 200 made-up records, and reports the first record whose answers visibly differ. `detail` holds `record`, `python` and `compiled` as text | error |
 
 Neither needs `data=`; both build their own inputs. Over a flow that divides by an unguarded `income`:
 
@@ -625,8 +623,32 @@ DCD501 case 'boundary': ZeroDivisionError: division by zero
 DCD501 case 'chunked': ZeroDivisionError: division by zero
 ```
 
-The `single` and `empty` frames don't reach the zero-income row. How the corpus and the mode comparison work is on
-the [Testing helpers](testing.md) page.
+The `single` and `empty` frames don't reach the zero-income row. The [Testing helpers](testing.md) page describes the
+corpus.
+
+`mode_divergence` looks at one step at a time, so its finding names the step and holds a record that shows the
+difference:
+
+- **Which steps.** Scalar steps numba compiles. A step that runs in Python gives Python's answer on every engine, so it is
+  never run here, and compiled code cannot read a file or call a service. The exception is a step that uses numba's
+  `objmode`: it compiles, and the Python code inside runs up to 400 times.
+- **Which params.** The values in the `params=` document, else the defaults, checked by the same code as in a run. A document
+  the pipeline refuses skips the whole check, with the pipeline's message as the reason.
+- **Which values.** For each input, ordinary values of its type (0, 1, -1, 0.1, 2.5, NaN, an empty text, and a null where the
+  input may be null) and the step's own constants with their neighbours: `{12, 24}` in the body gives 12, 12.5, 24 and
+  24.5 to a float input. Constants come from the body, from the module names it reads, and from the values of its params. A
+  `Columnar` or `Struct` input gets records with such values in its fields. The choice is random with a fixed seed, so
+  two runs give the same report.
+- **What is compared.** Python runs first. A record it raises on is left out, and the kernel is not run on it. So is one that
+  takes more than 200,000 lines, such as a loop that never ends on a negative count. Floats are equal within a relative
+  1e-9, because the last digit may differ in a kernel. If the kernel raises where Python answers, that is a finding.
+- **What it can't test.** A step with a required param and no value for it, an input type it has no values for, or a step
+  Python refuses for every record is listed in `report.skipped` with the reason.
+
+It takes a few tenths of a second per compiled step, most of it compiling. It samples, so a step without a finding is
+not proven: a difference that needs a value outside the list is missed. It says nothing about constructs where Python
+raises and the kernel answers, such as `np.int64(nan)`; DCD110 reports that one. To compare whole engines, record runs and
+sessions on your own data, use `assert_equivalent`.
 
 ## The `ConfigurableStep.check` hook
 
@@ -659,7 +681,7 @@ The redesign replaced two packages (`decikit.check` and `decikit.checks`) that i
 each other; checks that were plain callables with no stable code, configuration, suppression or listing; three
 report shapes; an IR rebuilt by every check; findings with a weaker step reference that couldn't join to
 `describe()` nodes; a numeric check that was pure AST with no type knowledge, so it flagged `cents * rate / 12`
-and missed `a / b` and bare `round()`; and no CLI or gate, so CI had to write Python.
+and missed `a / b`; and no CLI or gate, so CI had to write Python.
 
 The redesign made a check a registry module so JSON, VS Code and MCP can name and configure it, built one shared
 context, gave every finding the contract `StepRef`, and made the numeric checks read types and bounds from the
@@ -673,6 +695,6 @@ served.
 ## Where to go next
 
 - [The checks guide](../../guides/pipeline/checks.md) for running checks and writing your own.
-- [Testing helpers](testing.md) for the corpus and `assert_equivalent` behind `DCD501` and `DCD505`.
+- [Testing helpers](testing.md) for the corpus behind `DCD501`, and `assert_equivalent`.
 - [Data](data.md) for `checks.yaml` discovery and the frames the data checks read.
 - [The lab overview](index.md) for `StepRef` and `describe`.
