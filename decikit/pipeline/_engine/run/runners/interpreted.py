@@ -8,12 +8,13 @@ import numpy as np
 import polars as pl
 
 from decikit.pipeline._engine.boundary.dtypes import decimal_mantissa
-from decikit.pipeline._engine.boundary.whole import check_series, int64_array, refuse_text
+from decikit.pipeline._engine.boundary.errors import ArrowKindError
+from decikit.pipeline._engine.boundary.whole import check_series, int64_array, refuse_text, row_input
 from decikit.exceptions import MissingInputError
 from decikit.pipeline._engine.compile.declared import check_output
 from decikit.pipeline._engine.compile.rows import build_rows, rows_needs_no_fill
 from decikit.pipeline._engine.compile.structs import check_fields
-from decikit.pipeline._engine.ir.decls import Input, NullPolicy, base_annotation, stored_fill
+from decikit.pipeline._engine.ir.decls import TYPED, Input, NullPolicy, base_annotation, stored_fill
 from decikit.pipeline._engine.params.validate import _local_view
 from decikit.pipeline._engine.run.params import RunParams
 from decikit.pipeline._engine.run.representations import span_objects
@@ -388,6 +389,8 @@ def _argument(state: State, version: NodeVersion, decl: Input, rows: np.ndarray 
     if rows is not None:
         values = values[rows]
         valid = None if valid is None else valid[rows]
+    if node_kind == "row" and (dtype := _row_dtype(decl)) is not None and (values.dtype != dtype or dtype == object):
+        values = row_input(values, valid, dtype, decl.name, path)
     if valid is None or all_set(valid):
         return values
     missing = ~valid
@@ -408,12 +411,19 @@ def _argument(state: State, version: NodeVersion, decl: Input, rows: np.ndarray 
     return values
 
 
+def _row_dtype(decl: Input) -> np.dtype | None:
+    # The dtype a tree or table finds its input in, object for text; `None` for a scorecard's text levels, which
+    # also match numbers.
+    t = base_annotation(decl.annotation)
+    return dtype_of(t) if t in (*TYPED, bytes) else None
+
+
 def _string_input(name: str, convert: Callable[..., np.ndarray], *args: Any) -> np.ndarray:
     # A value a string read cannot take (bytes where text is read, a number) names the input it came from.
     try:
         return convert(*args)
     except TypeError as e:
-        raise TypeError(f"'{name}' is a string input: {e}") from None
+        raise ArrowKindError(f"'{name}' is a string input: {e}") from None
 
 
 def _encoded(values: np.ndarray) -> np.ndarray:

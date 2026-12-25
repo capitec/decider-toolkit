@@ -419,6 +419,9 @@ Python-driven path of stepped mode, which gives the same answers:
 - every call inside (condition, arms, body, nested branches and loops) is a scalar call that
   `compile_call` compiles, and none is in the runner's forced-Python set;
 - no call inside has a nullable or `Columnar[...]` output;
+- no tree or table inside reads what a call inside wrote as another type, except a number or bool read as a
+  `float`: only the runner converts the rest;
+- nothing inside reads the text or list a tree or table inside wrote, which in a kernel is the index of its value;
 - every merged or carried name is `float`, `int`, `bool` or a `Struct[Item]`, with one dtype across
   the arms or the carry's versions, and is set on every path through its arm or body: a value an arm
   emits from a nested arm or loop body is not;
@@ -431,7 +434,8 @@ At run time the [fused runner](runners.md) checks `Packed.guarded` before each l
 the kernel only copies (a merge's earlier value, a carry's initial value) or a REQUIRED input of a
 call that may not run has a null on a row in the batch, it takes the unpacked path for that
 launch. `ArmOutOfRange` also sends the branch down the unpacked path, which raises the usual error
-naming the branch, the arm and the row count. A packed kernel numba cannot build as a whole is
+naming the branch, the arm and the row count, and so do `NotIntegralError` and `ArrowKindError`, for a
+value a step inside cannot take. A packed kernel numba cannot build as a whole is
 dropped for the life of the runner.
 
 Measured against the previous engine on the same box:

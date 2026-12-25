@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-from typing import Collection, Iterator
+from typing import Any, Collection, Iterator
 
 from decikit.pipeline._engine.compile.kernel import Fork, Repeat, SrcKind, fused_kernel
 from decikit.pipeline._engine.compile.njit import compile_call
-from decikit.pipeline._engine.compile.outputs import output_dtype
+from decikit.pipeline._engine.compile.outputs import coded_values, output_dtype
 from decikit.pipeline._engine.compile.units import Kernel, Layout
-from decikit.pipeline._engine.ir.decls import NullPolicy, base_annotation, is_typed, nullable
+from decikit.pipeline._engine.ir.decls import Input, NullPolicy, base_annotation, is_typed, nullable
 from decikit.pipeline._engine.types import columnar_item
 from decikit.pipeline._engine.wiring.plan import (Branch, Call, Loop, NodeVersion, Plan, Resolved, ScatterGather,
                                                   Sequence, children, walk)
@@ -46,7 +46,9 @@ def compile_packed(plan: Plan, lazy: bool = False, python: Collection[int] = ())
     One packs when every call in it (condition, arms, body, nested branches
     and loops) is a scalar or row (tree, table) call numba compiles, with no
     nullable or `Columnar[...]` output, and none of them is in `python` (call
-    ids that must run in Python);
+    ids that must run in Python); no tree or table reads what a call in it wrote
+    as another type, but for a number or bool read as a `float`; nothing reads
+    the text or list a tree or table in it wrote;
     every merged or carried name is a `float`, `int` or `bool` of one dtype
     throughout, and written on every path to where it is merged; and
     nothing made inside it but what it merges or carries is a pipeline
@@ -93,6 +95,14 @@ def _calls(r: Resolved) -> Iterator[Call]:
     else:
         # An each or a state machine runs outside any kernel.
         raise _Unpackable
+
+
+def _converts(call: Call, v: NodeVersion, inp: Input) -> bool:
+    # Whether only the runner can turn `v`, made in the same pack, into what `call` reads.
+    if coded_values(v.annotation) is not None:
+        return True   # in a kernel, a tree's or table's text or list is the index of its value
+    read, made = base_annotation(inp.annotation), base_annotation(v.annotation)
+    return call.node.kind == "row" and read is not made and not (read is float and made in (int, bool, Any))
 
 
 def _trace_factor(program: tuple) -> int:
@@ -149,6 +159,8 @@ def _pack(top: Branch | Loop, outputs: set[int], lazy: bool, python: Collection[
     # `done`: the versions every path to this point has set.
     def block(r: Resolved, done: set[int]) -> list:
         if isinstance(r, Call):
+            if any(v.id in lay.produced and _converts(r, v, i) for i, v in zip(r.node.inputs, r.reads)):
+                raise _Unpackable
             refs.append(r.id + 1)
             done.update(v.id for v in r.writes)
             return [lay.spec(r, *compiled[r.id])]

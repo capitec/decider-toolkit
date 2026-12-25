@@ -170,7 +170,8 @@ class Fallback:
         node = call.node
         bundle = bundles[call.id] if node.params else ()
         # A null `Text` is `Text(None)`, as a kernel's span of length -1 is, so only other inputs take a mask.
-        cols = [(i.arg, _per_row(values[k if (k := read_key(v, i)) in values else v.id], self._python),
+        row = node.kind == "row"
+        cols = [(i.arg, _per_row(values[k if (k := read_key(v, i, row)) in values else v.id], self._python),
                  valid.get(v.id) if i.null_policy is NullPolicy.OPTIONAL and base_annotation(i.annotation) is not bytes
                  else None) for i, v in zip(node.inputs, call.reads)]
         outs = [np.empty(n, dtype) for _, dtype in self.writes]
@@ -369,7 +370,7 @@ class Layout:
         self._p = 0
         self._specs = 0
 
-    def source(self, v: NodeVersion, inp: Input | None = None) -> tuple:
+    def source(self, v: NodeVersion, inp: Input | None = None, row: bool = False) -> tuple:
         if v.id in self.produced:
             # An int made in this kernel reaches a `float` reader as a float, as an int column does.
             cast = (inp is not None and base_annotation(inp.annotation) is float
@@ -387,7 +388,7 @@ class Layout:
                 raise TypeError(f"'{v.name}' is read as Columnar[...] with two different Item types in one "
                                 "kernel; read it with one Item type")
             return source
-        if (key := read_key(v, inp)) not in self._cols:
+        if (key := read_key(v, inp, row)) not in self._cols:
             self._cols[key] = len(self.reads)
             self.reads.append(key)
         # A null `bytes` value is a span of length -1, so it needs no mask.
@@ -400,7 +401,7 @@ class Layout:
 
     def spec(self, call: Call, key: str, fn) -> Spec:
         node = call.node
-        sources = [self.source(v, inp) for inp, v in zip(node.inputs, call.reads)]
+        sources = [self.source(v, inp, node.kind == "row") for inp, v in zip(node.inputs, call.reads)]
         if node.kind != "row":
             sources = [_decimal(src, inp.annotation) for src, inp in zip(sources, node.inputs)]
         consts = tuple(v for _, v in node.consts)

@@ -153,13 +153,14 @@ def stored_fill(decl: Input) -> Any:
     return decl.fill if scale is None or decl.fill is None else to_raw_input(decl.fill, scale)
 
 
-def read_key(v: Any, decl: Input | None) -> int | tuple[int, str]:
+def read_key(v: Any, decl: Input | None, row: bool = False) -> int | tuple[int, str]:
     """Where a reader's array sits in a run's values: a `missing_as` reader has its own fill applied, and a reader of
-    another number type than the value's (an `int` read as `float`) its own cast, so each is its own array."""
+    another number type than the value's (an `int` read as `float`) its own cast, so each is its own array. A `row`
+    node's cast is its own too: a function step reading an `int` as `bool` gets the int."""
     if decl is None or columnar_item(decl.annotation) is not None:
         return v.id
     want = base_annotation(decl.annotation)
-    cast = f" as {want.__name__}" if want in TYPED and want is not base_annotation(v.annotation) else ""
+    cast = f" as {'row ' * row}{want.__name__}" if want in TYPED and want is not base_annotation(v.annotation) else ""
     if decl.null_policy is not NullPolicy.MISSING_AS:
         return (v.id, cast) if cast else v.id
     return v.id, repr(decl.fill) + cast

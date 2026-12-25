@@ -165,7 +165,8 @@ way.
 2. `params.bundle(call.id, m)` gets the validated bundle, `m` being the number of rows in scope.
 3. `_argument` reads each input version on the scope's rows and applies that input's null policy: a null in a
    `REQUIRED` input raises `MissingInputError`, `MISSING_AS` fills it (a fresh deep copy per row for a list, dict or
-   tuple fill), `OPTIONAL` passes `None`. `.tolist()` turns each column into Python scalars, so `x / 0.0` raises
+   tuple fill), `OPTIONAL` passes `None`. A `row` node's number, bool or text input is first converted to its
+   declared type (`row_input` in `boundary/whole.py`). `.tolist()` turns each column into Python scalars, so `x / 0.0` raises
    `ZeroDivisionError` as it does in a kernel instead of giving `inf` with a numpy warning.
 4. A Decimal input or param is boxed from its int64 into a `Decimal` for a scalar step.
 5. The function runs once per row. A `scalar` call gets keyword arguments by `Input.arg`, consts and params; a `row`
@@ -307,8 +308,9 @@ of it:
 
 `_call` looks up the call's unit and runs it with `_run`; a call with no unit (a frame step) falls through to the
 interpreted `_call`. `_run` validates the params of every call in the unit (they all run on every row the unit runs
-on), reads each external input on the scope's rows, builds or fetches its compiled representation, applies the null
-policy, runs the unit, and writes its outputs.
+on), reads each external input on the scope's rows, converts a `row` node's to their declared types (`row_input`, as
+the interpreted runner does), builds or fetches its compiled representation, applies the null policy, runs the unit,
+and writes its outputs.
 
 While it builds the snapshot, `_build` passes every `Fallback` unit to `_report`: `fallbacks` records each step with
 its reason, `strict=True` raises unless the step is `@allow_fallback`, and a `FallbackWarning` is given only when the
@@ -338,7 +340,8 @@ shared kernel warns once. It overrides three methods:
 - `_branch` and `_loop` run the packed kernel when there is one and every version it guards is present and non-null
   on the scope's rows; then the branch or loop yields only its own two checkpoints. Otherwise they fall back to the
   interpreted branch or loop. A packed kernel that fails to compile is dropped for the rest of the runner's life,
-  under the lock. An arm index out of range sends the call down the unpacked path, which raises with the branch name.
+  under the lock. An arm index out of range, or a value a step inside cannot take (a fraction for an `int`, a number
+  for text), sends the call down the unpacked path, which raises naming the branch or the step if a row reaches it.
 
 <div class="diagram" markdown>
 ![Two flame-chart lanes: interpreted and stepped show 14 checkpoints with the branch's condition and both arms nested inside it; fused shows 8, with the branch as one packed kernel and nothing nested](../../../assets/diagrams/engine-checkpoint-timeline.svg)

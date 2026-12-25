@@ -3,7 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from typing import Any, Collection, Iterator, Union
 
-from decikit.pipeline._engine.ir.decls import Input, base_annotation
+from decikit.exceptions import WiringError
+from decikit.pipeline._engine.ir.decls import TYPED, Input, base_annotation
 from decikit.pipeline._engine.codec import Codec, codec_for
 from decikit.pipeline._engine.types import is_decimal
 from decikit.pipeline._engine.ir.nodes import BranchNode, CallNode, IRNode, LoopNode, SequenceNode, ScatterGatherNode
@@ -68,6 +69,15 @@ def as_read(node: CallNode, reads: tuple[NodeVersion, ...] | None) -> CallNode:
     inputs = tuple(replace(i, annotation=v.annotation) if base_annotation(i.annotation) is Any
                    and is_decimal(v.annotation) else i for i, v in zip(node.inputs, reads))
     return node if inputs == node.inputs else replace(node, inputs=inputs)
+
+
+def check_row_input(decl: Input, v: NodeVersion, path: str) -> None:
+    # A row node (a table or tree) converts what a step wrote to the type it declares. Two have no conversion:
+    # a float read as an int may be a fraction, and a number is no text.
+    t, made = base_annotation(decl.annotation), base_annotation(v.annotation)
+    if t is int and made is float or t is bytes and made in TYPED:
+        raise WiringError(f"{path} reads {v.name!r} as {'int' if t is int else 'str'}, but {v.producer} writes it as "
+                          f"{made.__name__}. Annotate both the same, and convert in the step that needs the other.")
 
 
 def typed_inputs(ir: IRNode, written: Collection[str]) -> dict[str, Input]:

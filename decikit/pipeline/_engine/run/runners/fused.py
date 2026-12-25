@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import Iterable, Iterator
 
+from decikit.exceptions import NotIntegralError
+from decikit.pipeline._engine.boundary.errors import ArrowKindError
 from decikit.pipeline._engine.compile import FALLBACK_ERRORS, ArmOutOfRange, compile_packed
 from decikit.pipeline._engine.run.params import RunParams
 from decikit.pipeline._engine.run.runners.base import Checkpoint
@@ -77,8 +79,9 @@ class FusedRunner(SteppedRunner):
                 return False
         try:
             self._run(kernel, state, params, scope)
-        except ArmOutOfRange:
-            # The unpacked path raises it again, naming the branch, the arm and the rows.
+        except (ArmOutOfRange, ArrowKindError, NotIntegralError):
+            # The unpacked path raises it again, naming the branch, the arm and the rows, or the step that cannot
+            # read a value; a value only a step no row reaches cannot read is right there.
             return False
         except FALLBACK_ERRORS:
             # ponytail: dropped for the rest of this runner's life; retry per call if a kernel only fails on some inputs.

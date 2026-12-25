@@ -385,8 +385,9 @@ def load_record(state: State, record: Mapping[str, Any], versions: list[NodeVers
 
 def from_series(s: pl.Series) -> tuple[np.ndarray, np.ndarray | None]:
     """A polars Series as `(values, valid)`; nulls hold a zero (or `None` for objects) and are masked."""
-    if s.dtype.is_nested() or s.dtype.is_temporal():
-        # numpy turns structs into float rows, dates into epoch ints and lists into arrays; keep Python objects.
+    if s.dtype.is_nested() or s.dtype.is_temporal() or s.dtype == pl.Null:
+        # numpy turns structs into float rows, dates into epoch ints, lists into arrays and Nulls into float NaNs;
+        # keep Python objects.
         values = np.fromiter(s.to_list(), object, len(s))
         return values, (s.is_not_null().to_numpy() if s.null_count() else None)
     if not s.null_count():
