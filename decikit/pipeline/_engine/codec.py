@@ -57,11 +57,16 @@ _all_plain = PLAIN_TYPES.issuperset
 
 
 def plain(x: Any) -> Any:
-    """`x` as a caller reads it: a `Text` is its `str | None`, a numpy number its Python one."""
+    """`x` as a caller reads it: a `Text` is its `str | None`, a numpy number its Python one.
+
+    So is an array of no dimensions, which `np.where` and `np.select` make of one number.
+    """
     if type(x) in PLAIN_TYPES:
         return x
     if isinstance(x, Text):
         return x.text
+    if isinstance(x, np.ndarray) and x.ndim == 0:
+        x = x[()]   # not `item()`, which reads a masked value as 0.0
     return x.item() if isinstance(x, np.generic) and x.dtype.kind in "biuf" else x
 
 
