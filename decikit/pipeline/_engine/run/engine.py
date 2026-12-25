@@ -212,7 +212,9 @@ class Executable:
             for k, v in self._results:
                 if k in self._boxers and out[k] is not None:
                     out[k] = self._boxers[k](state.read(v)[0].tolist()[0])
-            return out | {k: record[k] for k in money if k in out}
+            # An amount nothing wrote over goes back as the caller spelled it; a frame step may rewrite any column.
+            kept = (out.keys() & money.keys()) - self._hidden
+            return out | {k: record[k] for k in kept if type(out[k]) is type(row[k]) and out[k] == row[k]}
         # A pipeline without frame steps never needs a frame: the record goes
         # straight into one-row arrays and the result straight into a dict.
         self._check_columns(record.keys())
