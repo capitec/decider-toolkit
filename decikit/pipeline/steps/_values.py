@@ -3,9 +3,10 @@ from __future__ import annotations
 import keyword
 import typing as t
 
-from pydantic import AfterValidator, BaseModel, ConfigDict
+from pydantic import AfterValidator, BaseModel, ConfigDict, WrapValidator
 
 from decikit.types._serde import FrameDoc
+from decikit.types.exact import refuse_converted
 
 T = t.TypeVar("T")
 
@@ -72,8 +73,18 @@ class TableRef(BaseModel):
     shared: bool = False
 
 
-Value = t.Union[T, ParamRef]
-"""`Value[float]` accepts a literal (`0.7`) or a `ParamRef` dict."""
+def _exact_value(given: t.Any, handler: t.Callable[[t.Any], t.Any]) -> t.Any:
+    value = handler(given)
+    if not isinstance(value, ParamRef):
+        refuse_converted(given, value)
+    elif value.default is not None:
+        refuse_converted(value.default, handler(value.default), f"the default of param {value.param!r}: ")
+    return value
+
+
+Value = t.Annotated[t.Union[T, ParamRef], WrapValidator(_exact_value)]
+"""`Value[float]` accepts a literal (`0.7`) or a `ParamRef` dict. Nothing is converted: `"0.7"` or `true` is refused,
+as the literal and as the ref's default."""
 
 TableValue = t.Union[FrameDoc, TableRef]
 """A table field: rows inline (a list of row dicts, or `{"data": [...]}`), or `{"table": "<param>"}` for rows

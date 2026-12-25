@@ -13,6 +13,7 @@ from decikit.pipeline.steps._base import Bindable
 from decikit.pipeline.steps._configurable import ConfigurableStep
 from decikit.pipeline.steps._values import ParamRef, Value
 from decikit.pipeline.steps.scorecard import _kernels as kernels
+from decikit.types.exact import EXACT
 from decikit.types.bins import Bin, Bins, NanHandling, ScoredBins, _missing_index, _values
 
 if t.TYPE_CHECKING:
@@ -67,7 +68,7 @@ class ValuesBin(DefaultBin):
     ```
     """
 
-    items: list[t.Union[int, float, str]] = Field(default_factory=list)
+    items: list[t.Annotated[t.Union[int, float, str], EXACT]] = Field(default_factory=list)
 
 
 def _bin_tag(b: t.Any) -> str:

@@ -6,7 +6,7 @@ import warnings
 
 import polars as pl
 import pytest
-from pydantic import TypeAdapter
+from pydantic import TypeAdapter, ValidationError
 
 from decikit.pipeline.steps import ConfigurableStep, CustomFunction, Value, allow_fallback, flow, step
 from decikit.exceptions import FallbackWarning
@@ -225,3 +225,29 @@ def test_a_custom_function_writing_an_int_feeds_a_declared_int_table_exactly():
     assert out["pts"].to_list() == [5, 0]
     with pytest.raises(NotIntegralError, match="input 'raw'"):
         pipeline.compile("fused").run({"raw": 0.5})
+
+
+class Capped(CustomFunction):
+    type: t.Literal["custom_optional_cap"] = "custom_optional_cap"
+    x: str
+    limit: Value[float] | None = None
+
+    @staticmethod
+    def impl(x: float, limit: float | None = None) -> float:
+        return x if limit is None else min(x, limit)
+
+
+def test_an_optional_value_field_is_still_a_value():
+    pipe = flow(Capped(name="capped", x="amount", limit={"param": "limit", "default": 100.0}), name="p")
+    assert pipe.run(FRAME, params={"p": {"capped": {"limit": 60.0}}})["capped"].to_list() == [50.0, 60.0, 60.0]
+    assert flow(Capped(name="capped", x="amount", limit=70.0)).run(FRAME)["capped"].to_list() == [50.0, 70.0, 70.0]
+
+
+@pytest.mark.parametrize("given, message", [
+    (True, "True is not a number"), ("100", "'100' is not a number"),
+    ({"param": "limit", "default": "100"}, "the default of param 'limit': '100' is not a number"),
+    ({"param": "limit", "default": True}, "the default of param 'limit': True is not a number"),
+])
+def test_a_value_field_never_converts_what_a_document_holds(given, message):
+    with pytest.raises(ValidationError, match=message):
+        Cap(name="c", x="amount", limit=given)

@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+from typing import Annotated
+
 from pydantic import BaseModel, ConfigDict
+
+from decikit.types.exact import EXACT
 
 __all__ = ["MISSING_VALUE", "SpecialValue"]
 
@@ -22,7 +26,7 @@ class SpecialValue(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     name: str
-    code: int | float | str | None = None
+    code: Annotated[int | float | str | None, EXACT] = None
 
 
 MISSING_VALUE = SpecialValue(name="missing")
