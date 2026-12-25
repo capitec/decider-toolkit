@@ -11,6 +11,7 @@ The code lives in `decikit/pipeline/_engine/wiring/`:
 | File | Holds |
 |---|---|
 | `resolve.py` | `resolve`, the `_Resolver` walk and its `_Scope`, every wiring error |
+| `typed.py` | `check_types`: every value has one declared type, and a read has its writer's |
 | `plan.py` | `NodeVersion`, `Call`, `Sequence`, `Branch` and `Merge`, `Loop` and `Carry`, `ScatterGather`, `Plan` |
 
 ## The rule
@@ -22,6 +23,7 @@ Written order is execution order. The resolver walks the IR once, depth first, t
 - A name nothing has produced yet is a pipeline input column, unless it looks like a typo of a name produced earlier.
 - A name read as an input column must not be written by a later node (a forward reference).
 - Branch arms, branch conditions and loop bodies are scopes: only `modifies` and `carries` leave them.
+- Every value has one declared type, and a read has its writer's type.
 
 ## The Plan, on the example
 
@@ -68,13 +70,12 @@ merge limit v7 prior None arms ['v5', 'v6']
 All of these are in `decikit/pipeline/_engine/wiring/plan.py`.
 
 `NodeVersion(id, name, producer, annotation)` is one written value. `producer` is the origin path of the node that
-wrote it, or `None` for a pipeline input column. A branch's merged value is produced by the branch path, a loop's
-carried value by the loop path, and a name read after an unknown-lineage frame step by that frame step.
+wrote it, or `None` for a pipeline input column. A branch's merged value is produced by the branch path and a loop's
+carried value by the loop path. `annotation` is its declared type.
 
 `Call(id, node, reads, writes)` is a `CallNode` with its versions: `reads[i]` feeds `node.inputs[i]` and
-`writes[i]` receives `node.outputs[i]`. `reads` is `None` for a frame step of unknown inputs. Its `decimals` field,
-computed in `__post_init__`, holds the Decimal boxers for inputs and params and the scale of each output, so a
-runner never inspects annotations per call.
+`writes[i]` receives `node.outputs[i]`. Its `codecs` field, computed in `__post_init__`, holds how each input, param
+and output is stored, so a runner never inspects annotations per call.
 
 `Sequence(node, children)` keeps the IR's shape. `Branch(node, condition, arms, merges)` holds one
 `Merge(version, prior, arms)` per `modifies` name: on each row, `version` takes the taken arm's `arms[k]`, or
@@ -88,7 +89,7 @@ version is the output column; it is not in `chains` and not in sight after the b
 as `initial`, is what the condition and the body read on every iteration, is set from `last` at the end of each
 iteration, and is what nodes after the loop read.
 
-`ScatterGather(node, column, body, fields, new_fields, out, accumulate)` pairs each item field the body reads with
+`ScatterGather(node, column, body, fields, new_fields, out, accumulate)` pairs each item field the body uses with
 a synthetic version produced by the node, lists the versions the body writes (gathered back into each item), and
 `out`, the version of the list it hands on.
 
@@ -111,7 +112,7 @@ path text, so renaming a step leaves every id unchanged (`test_ids_do_not_depend
 ## How the walk works
 
 `resolve` builds a `_Resolver` and walks the IR with a `_Scope`, a dict from name to the version in sight, plus
-the current barrier and the first reader of each input column. A branch or loop gives its children child scopes
+the first reader of each input column. A branch or loop gives its children child scopes
 that start as copies of the parent's:
 
 ```mermaid
@@ -129,7 +130,7 @@ flowchart TD
 For each node the walk does this:
 
 - A `CallNode` looks up each input in the scope, then writes each output as a new version produced by the call's
-  path. A frame step with unknown outputs clears the scope and becomes the barrier.
+  path.
 - A `SequenceNode` walks its children in the same scope, then records its `emits` and `drops`.
 - A `BranchNode` runs the condition in a child scope, each arm in a child of that, then makes one merged version per
   `modifies` name and puts only those back in the parent scope, then one per name its arms emit in different
@@ -137,11 +138,13 @@ For each node the walk does this:
 - A `LoopNode` looks up each carry's initial version, makes the carried version, walks the condition and body in a
   child scope where the carry names point at the carried versions, and takes each carry's `last` version from what
   the body left. The carried version is moved to the end of its chain, after the body's versions.
-- A `ScatterGatherNode` reads its list column (as `list[dict]`), makes a synthetic version for each name the body
-  reads but never writes (the item's fields), walks the body in a child scope, and writes its output. An emit
-  inside the body adds no output column: what the body writes is gathered into each item anyway.
+- A `ScatterGatherNode` reads its list column (as `list[dict]`), walks the body in an empty scope of its own, and
+  writes its output. The body is wired as a pipeline of its own on one item: a name it has not written yet is a field
+  of the item, a synthetic version, whether a step reads it, a branch keeps it or a loop starts from it. It never
+  reads a column or a step's value of the pipeline around it. An emit inside the body adds no output column: what the
+  body writes is gathered into each item anyway.
 
-After the walk, `finish` builds the outputs and checks the drops.
+After the walk, `finish` builds the outputs, checks the drops and then the types.
 
 ## Reading a name nothing produced
 
@@ -149,11 +152,11 @@ After the walk, `finish` builds the outputs and checks the drops.
 
 ```mermaid
 flowchart TD
-    A["read of a name<br/>not in scope"]:::ir --> B{"a barrier<br/>is in scope?"}:::ir
-    B -- yes --> B1["read it from the barrier:<br/>a version produced by the frame step"]:::engine
-    B -- no --> C{"its last version was written<br/>inside a finished branch or loop?"}:::ir
+    A["read of a name<br/>not in scope"]:::ir --> C{"its last version was written<br/>inside a finished branch or loop?"}:::ir
     C -- yes --> X1["WiringError: written only inside<br/>the branch; list it in modifies"]:::err
-    C -- no --> D{"within the typo cutoff of a name<br/>produced earlier, and not declared?"}:::ir
+    C -- no --> B{"inside an each?"}:::ir
+    B -- yes --> B1["a field of the item<br/>(a version produced by the each)"]:::engine
+    B -- no --> D{"within the typo cutoff of a name<br/>produced earlier, and not declared?"}:::ir
     D -- no --> I["an input column<br/>(producer None)"]:::data
     D -- "yes, within two edits" --> X2["WiringError: did you mean ...?"]:::err
     D -- "yes, only similar" --> W["UserWarning, then<br/>an input column"]:::warn
@@ -211,10 +214,47 @@ A node that reads and writes the same name (the self-read waterfall, `cap_by_inc
 allowed: the reader and the writer are the same path. Reading an input and narrowing it later in another step is
 rejected, as decider2 did.
 
-### One type per input column
+## One declared type per value
 
-An input column arrives as one type, so every typed reader must declare the same one (`str`, `Text` and `bytes`
-count as one, being three reads of one string column; `T` and `T | None` agree):
+The last thing `resolve` does is `check_types` (`typed.py`): every value of the plan has one declared type, and every
+read has its writer's type, or nothing is built. One `WiringError` lists every problem, each with the step, the value
+and what to write:
+
+```text
+WiringError: 2 type problems in this pipeline:
+  credit/ratio: argument 'debt' has no type; write its type, for example `debt: float`
+  credit/label: output 'label' has no type; write its type, for example `-> float`
+```
+
+What counts as declared:
+
+| Declared | Not declared |
+|---|---|
+| `float`, `int`, `bool`, `str`, `bytes`, a date or time, `Currency`, `Decimal[18, 2]`, each also with `\| None` | nothing, `Any`, `object` |
+| `list[T]`, `list`, `dict`, a TypedDict, `Text`, `Struct[Item]`, `Columnar[Item]` | `int \| str` |
+| a `Literal` of one type | `Literal["a", 1]` |
+| a `type X = ...` alias or a `NewType` of any of these | |
+| `param(5.0)` with no annotation: the default's type | `missing_as(0.0)` or `param(required=True)` with no annotation |
+| a polars dtype in a frame step's `writes` | `pl.Decimal`, `pl.Null`, `pl.Object` |
+| `branch("is_new", ...)`: the column is a `bool` | a lambda |
+
+A frame step's `reads=["client_id"]` gives no type, so another step, or the frame step's own
+`reads={"client_id": int}`, must.
+
+`kind` maps an annotation to what the value is, and `fits` compares two kinds. A read fits its writer when both are
+the same kind, or when an int is read as a float, also inside a list. `str`, `Text`, `bytes` and a `Literal` of text
+are one kind, being ways to read one string, and so are a TypedDict, a `Struct` and a `dict`. A Decimal's kind has its
+scale: `Currency` and `Decimal[18, 2]` are different types. Nothing is converted between a writer and a reader:
+
+```text
+WiringError: risk/band reads 'score' as int, but risk/score writes it as
+  float. Annotate both the same, and convert in the step that needs the other.
+```
+
+An input column, and a field of an `each`'s item, is written by no step, so its type is the one its first typed reader
+declares, wherever that reader is (`T` and `T | None` agree). It becomes the version's `annotation`, and the column's
+`Input` in `plan.inputs`. It is read once for all its readers, so they must agree exactly; an int column is not also a
+float:
 
 ```text
 WiringError: kyc/a reads input column 'age' as int, but kyc/b reads it as
@@ -222,15 +262,8 @@ WiringError: kyc/a reads input column 'age' as int, but kyc/b reads it as
   in the step that needs the other type.
 ```
 
-The column's `Input` in `plan.inputs` comes from its first typed reader, found before any version is made
-(`typed_inputs` in `plan.py`), so an untyped reader (a frame step, an argument with no annotation) that comes first
-neither hides a later step's `date` annotation nor reads the column at another type. Of a name some step also writes,
-only a Decimal reader that gets the column (nothing before it in its scope wrote the name) is looked at: the column
-is then loaded as int64s, which an untyped version would pass for amounts. An `each` body's reads are its item's
-fields, not columns. A Decimal adds its scale: a reader and writer of one produced value must agree on Decimal-or-not
-and on the scale, or the reader would see the wrong digits. So must a reader of an input column that a branch or loop
-keeps beside a Decimal. A step argument with no type takes the Decimal type of what it reads (`as_read` in
-`plan.py`), so it gets the amount, not the stored int64.
+The columns a frame step returns are free code's, so they are checked at run time, against its `writes`
+([runners](runners.md#frame-steps)).
 
 ## Scopes: branches and loops
 
@@ -265,18 +298,8 @@ WiringError: loop repay: the starting value and the body disagree on the type
 
 Arms must agree on a modified name's type because one merged column holds rows from different arms. A loop's
 starting value and body must agree on a carry's type for the same reason: the body's value is copied into the
-carried column, which takes the starting value's type.
-
-A value nothing declares (a frame step's `writes=["fee"]`, a step with no return annotation) agrees with every type.
-Beside a Decimal, the merged or carried version is that Decimal and the runner converts the undeclared amounts
-(`stored_as`, see [Runners](runners.md)), because in an untyped column the Decimal's stored int64 would read as the
-amount. A carry is made before its body is wired, so `carried_type` in `plan.py` looks ahead for a Decimal the body
-leaves. One it can't see, such as a relabelled branch keeping another name's value, is an error:
-
-```text
-WiringError: loop repay: repay/month/pick writes 'fee' as a Decimal; annotate
-  its starting value too
-```
+carried column. `check_types` compares them. An input column that no step reads, only a branch keeps or a loop starts
+from, takes the type written beside it.
 
 The loop carry works like this on the repayment loop from the [runners](runners.md) page:
 
@@ -301,41 +324,12 @@ flowchart LR
 Reads inside the loop do not count as consuming the carried version, so a carried value nothing reads after the
 loop still reaches the output.
 
-## Frame barriers
-
-A frame step with unknown outputs (`frame_step()` without `writes=`) may rewrite any column. After one, every name
-not produced after it is read from it: `from_barrier` makes a version produced by the frame step's path and appends
-it to the barrier `Call`'s `writes`. The runner then checks that the frame the step returned has each of those
-columns. Names read after a barrier never become input columns and are never typo errors:
-
-```python
-@frame_step()
-def enrich(df):
-    return df
-
-def uses(bureau: float) -> float:
-    return bureau
-```
-
-```text
->>> p = resolve(flow(enrich, uses, name="f"))
->>> [(c.node.origin.path, [(v.name, v.producer) for v in c.writes])
-...  for c in p.calls]
-[('f/enrich', [('bureau', 'f/enrich')]), ('f/uses', [('uses', 'f/uses')])]
->>> [i.name for i in p.inputs]
-[]
-```
-
-A frame step with declared `reads=` and `writes=` is no barrier; it wires like any other call. Inside an arm, a
-barrier may write what the branch modifies, and `final` asks the barrier for it.
-
 ## Outputs, emits and drops
 
 `finish` decides what reaches the output frame:
 
 - every input column, including ones read only inside a branch or loop;
 - every value in the root scope that nothing reads (`limit` and `affordable` above, but not `disposable_income`);
-- every value read after a barrier;
 - every emitted value.
 
 `emit("name")` adds the latest version of a name, unless a branch inside already emits a later one (its arms'
@@ -375,8 +369,7 @@ close match for a known name.
 ## interface
 
 `node.interface()` returns the names a node reads from outside and the names it writes. A branch writes only its
-`modifies`, a loop only its `carries` (and reads them too), and a frame step of unknown lineage reads and writes
-nothing known:
+`modifies` and a loop only its `carries` (and reads them too):
 
 ```text
 >>> to_ir(credit).interface()

@@ -50,11 +50,12 @@ else about how sub-plans are made. In `__init__` it:
 4. Binds each segment, last first, as `SequenceNode(root.origin, nodes, emits=..., inputs=every pipeline name)`:
    - `emits` is the segment's visible writes (`node.interface()[1]`: a branch's `modifies`, a loop's `carries`,
      an `each`'s output, never a name internal to them) that a later segment reads or the final output takes.
-     Before a frame step of unknown inputs, which may read any column, a segment emits all its visible writes.
+   - A frame step's reads carry the types the whole pipeline gave them (`_typed`), since its segment does not hold
+     the steps that wrote those columns.
    - `inputs` declares every name of the whole pipeline, which switches off the typo heuristic: a value an
      earlier segment wrote is an input column here, and it may look like a name this segment writes.
    - `unneeded` lists the produced outputs no later segment and not the final output takes; the batch
-     function drops them, so an untyped intermediate never reaches polars.
+     function drops them, so an intermediate polars has no dtype for never reaches it.
    - A `WiringError` from a segment (a read-then-rewrite inside one nested flow, which cannot be split) becomes
      an `EngineError` naming the segment.
 
@@ -110,7 +111,7 @@ value, so the zero-row run returns it as `Null`. For each such column the host l
 annotation in the segment's plan: a polars dtype (a frame step's declared `writes={name: dtype}`) is used as
 is, and otherwise `declared_dtype` maps it (`str` to `String`, `date` to `Date`, a TypedDict to a `Struct`).
 The column goes into `nulls`, so a batch where it is all null is cast to that dtype. An annotation with no
-dtype (`dict`, bare `list`, `Any`) is refused with an `EngineError` naming the column, its writer and what to
+dtype (`dict`, bare `list`) is refused with an `EngineError` naming the column, its writer and what to
 annotate.
 
 An `each`'s gathered list (`gathered_dtype` in `decikit/pipeline/_engine/run/gathered.py`, shared with the numba engines) is

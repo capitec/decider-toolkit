@@ -60,7 +60,7 @@ plainest, is the reference. For each engine, in order, it:
    compares the result with the first numba engine's scripted result.
 
 A later engine that refuses the pipeline, by raising `EngineError` while binding or running it (the polars engine
-and an untyped `dict` output, say), is skipped with a `UserWarning` naming the engine and the reason. It returns
+and a bare `dict` output, say), is skipped with a `UserWarning` naming the engine and the reason. It returns
 `expected`.
 
 ```mermaid
@@ -200,7 +200,7 @@ rounding ties, and large money amounts.
 ```mermaid
 flowchart TD
   A["resolve(step): the wiring plan"]:::engine --> B["plan.inputs: each pipeline input<br/>and its annotation"]:::engine
-  B --> C["type per input:<br/>Decimal (with scale), bool, int, float, str, date or datetime<br/>(untyped is treated as float; any other type raises TypeError)"]:::ir
+  B --> C["type per input:<br/>Decimal (with scale), bool, int, float, str, date or datetime<br/>(any other type raises TypeError)"]:::ir
   A --> R["required: inputs some reader<br/>declares REQUIRED"]:::engine
   C --> D["baseline row: every input at baseline<br/>case = 'baseline'"]:::data
   D --> E["per input, one row per edge,<br/>moving only that column"]:::data
@@ -229,7 +229,7 @@ The baseline value per type is `baseline` (`1`, `1.0`, or a decimal at the input
 A required input never gets a null row, because a required null is an error by contract rather than a divergence.
 The `case` column names each row as `{edge}:{column}`. Columns are typed from their declarations: `pl.Decimal(38,
 scale)` for a `Decimal` or `Currency`, `Boolean`, `Int64`, `Float64`, `String`, `Date` or `Datetime` otherwise, and
-`Float64` for an untyped input. An input of any other type (a list, a record) makes `corpus` raise `TypeError`;
+`Float64` for a column that is only emitted. An input of any other type (a list, a record) makes `corpus` raise `TypeError`;
 `crash_probe` and `mode_divergence` then list themselves in `report.skipped` with that message.
 
 The four frames:

@@ -65,7 +65,7 @@ columns.
 
 `harvest(fn)` reads the signature once, when the step's IR is built. A parameter whose default is a `ParamSpec`
 becomes a `ParamDecl`; the annotation goes to pydantic untouched, because a validator in `Annotated` metadata
-checks something different depending on where it sits relative to `| None`. An unannotated param takes the
+checks something different depending on where it sits relative to `| None`. A param with no annotation takes the
 default's type. A table's annotation becomes `table_type(schema)`.
 
 A bare default is refused, because it could mean either a param or a null fill:

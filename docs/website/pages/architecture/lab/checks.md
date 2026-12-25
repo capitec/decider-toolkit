@@ -49,7 +49,7 @@ resolves every name in `Check.json_schema()`. `catalogue()`, `decikit check --li
 a `Check` subclass with `type(...)`, a `Literal` alias (the function name by default) and `run` delegating to the
 function, and returns an instance ready for a `run` list.
 
-`standard` is a tuple of aliases (`STANDARD` in `_base.py`): the 26 checks that need no data and no execution.
+`standard` is a tuple of aliases (`STANDARD` in `_base.py`): the 24 checks that need no data and no execution.
 `table_overlap`, `table_gap`, `invalid_params_doc` and every `DCD5xx` check are opt-in.
 
 ## The check catalogue
@@ -529,11 +529,10 @@ instance's severity is still `warning`, so a config that sets `severity: info` o
 | DCD203 | `shadowed_write` | The same unused write when a later step under the same parent writes the same name: the later write wins | warning |
 | DCD204 | `unused_input` | An argument whose name never appears in the function body; skipped when the body calls `locals()` or `vars()` | info |
 | DCD205 | `unbounded_loop` | A loop with `max_iterations` above 100,000, or a condition that reads none of the carried names | warning |
-| DCD206 | `opaque_frame_step` | A `frame` call node that doesn't declare its inputs or outputs | info |
 | DCD207 | `table_overlap` | Emitted by the z3 pass: two live rows that can both match one input, with an example | info |
 | DCD208 | `table_gap` | Emitted by the z3 pass: an input no row matches, with an example | info; warning when the table has no `default` |
 
-DCD202 and DCD203 skip condition calls and frame steps with unknown outputs. `TableOverlap` and `TableGap` are
+DCD202 and DCD203 skip condition calls. `TableOverlap` and `TableGap` are
 registered classes whose `run` yields nothing, so they exist for the catalogue, for config and for suppression;
 their findings come from `unreachable_branch`, which is in `standard`. `disable: [table_overlap]` drops them
 through the runner's final filter.

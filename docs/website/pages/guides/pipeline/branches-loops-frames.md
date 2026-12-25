@@ -119,7 +119,7 @@ print(flow(repay, name="loan").run(loans)["months"].to_list())
 
 The first row pays off in 11 months. The second starts at zero, so the body never runs. The third never pays off (5 a month does not cover the interest) and stops at 360.
 
-**Frame steps.** Work that needs the whole frame, such as a join, a group-by or a batch model, is a `DataFrame -> DataFrame` function. Declare the columns it reads and writes, so wiring errors surface when you build the pipeline. Scalar steps around it still compile.
+**Frame steps.** Work that needs the whole frame, such as a join, a group-by or a batch model, is a `DataFrame -> DataFrame` function. Declare the columns it reads and the type of each column it writes, so wiring errors surface when you build the pipeline. A returned column that its type cannot hold is an error naming the step: text for a `float`, say. Scalar steps around it still compile.
 
 ```python
 from decikit.pipeline import frame_step, missing_as
@@ -143,7 +143,7 @@ print(screen.run(pl.DataFrame({"client_id": [1, 2, 4]}))["risky"].to_list())
 
 Client 4 has no history, so the join gives a null that `missing_as(0)` fills.
 
-**Per-item rules with `each`.** `each(column, child_flow, name=...)` runs a flow on every item of a list-of-structs column. The child reads each item's fields, and its outputs are added to the item as new fields. A null list counts as empty.
+**Per-item rules with `each`.** `each(column, child_flow, name=...)` runs a flow on every item of a list-of-structs column. The child reads each item's fields, and its outputs are added to the item as new fields. A name in the child is always the item's own: a column of the same name outside the list is not in sight. A null list counts as empty.
 
 ```python
 from decikit.pipeline import each

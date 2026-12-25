@@ -230,8 +230,8 @@ Functions defined in a script have the source `__main__:<name>`; in a project th
 
 `FunctionStep.to_ir` harvests the signature again (cheap), applies any `bind` defaults, and returns one
 `CallNode(kind="scalar")` with the function itself as `fn`. A scalar node is called per row as
-`fn(**{i.arg: value}, **consts, **params)`. The output column is `fn.__name__`; a lambda has no usable name, so
-`name=` is its output (`step(lambda x: x * 2, name="dbl")` writes `dbl`).
+`fn(**{i.arg: value}, **consts, **params)`. The output column is `fn.__name__`. A lambda declares no types, so
+[wiring](engine/wiring.md#one-declared-type-per-value) refuses one.
 
 ```text
 CallNode[scalar] 'affordable'  (dti) -> (affordable)  params=[max_dti (shared max_dti)]  source=__main__:affordable
@@ -239,13 +239,12 @@ CallNode[scalar] 'affordable'  (dti) -> (affordable)  params=[max_dti (shared ma
 
 ### Frame steps
 
-`FrameStep.to_ir` returns `CallNode(kind="frame")`, called as `fn(df, **params)`. With `reads=` and `writes=`
-declared, the node's inputs and outputs are known and typed from a dict form; without them they are `None`, which the
-wiring treats as a barrier and checks against the frame's real columns at run time.
+`FrameStep.to_ir` returns `CallNode(kind="frame")`, called as `fn(df, **params)`. Its inputs and outputs come from
+`reads=` and `writes=`, both required: `writes` gives each column's type, and `reads` may, or may be only a list of
+names that other steps type.
 
 ```text
 CallNode[frame] 'join_bureau'  (client_id) -> (bureau_score)  params=[floor]  source=__main__:join_bureau
-CallNode[frame] 'enrich'  (?) -> (?)  source=__main__:enrich
 ```
 
 ### Flows and the pipe operator
