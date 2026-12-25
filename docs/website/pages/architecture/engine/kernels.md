@@ -138,7 +138,8 @@ and its exact error with Dekker's two-product (no fused multiply-add needed), th
 rounding from both parts. Negative `n` rounds to tens and hundreds; NaN and infinities pass
 through; the sign of zero is kept; past 2**53 a double is already whole. Above 22 digits `10**n`
 is not exact, and the code falls back to float scaling (a `ponytail:` comment in the source marks
-that limit).
+that limit). The overload takes a float `x`. With an int `x` and digits, numba's own `round` runs: it scales the int as a
+float, so `round(432109876543211, 2)` is `432109876543211.06`.
 
 `decimal.round(x, n, mode)` exposes the same function with `HALF_UP` (the default),
 `HALF_EVEN` and `DOWN`. The mode is an int, so one compiled step serves every mode.
@@ -197,7 +198,7 @@ OverflowError: Python int too large to convert to C long
 
 The true product is 40,000,000,000,000,000,000; int64 keeps its low 64 bits. The modes also disagree
 where an int past 2**53 meets a float: a kernel compares it with a float, divides it with `/` and applies
-`round(n, -k)` to it as a float64, so `2**53 + 1 > 9007199254740992.0` is False there. The `int64_overflow` check (DCD101, see
+`round(n, k)` to it as a float64, so `2**53 + 1 > 9007199254740992.0` is False there. The `int64_overflow` check (DCD101, see
 [checks](../../guides/pipeline/checks.md)) flags the products that can overflow. A sum-of-squares accumulator over loan amounts in cents wrapped at 2,667 rows,
 which is why running totals that can grow accumulate in float64, exact to 2**53.
 

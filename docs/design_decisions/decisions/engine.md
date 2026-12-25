@@ -119,7 +119,7 @@ Why the engine (IR, wiring, runners, kernels, compile cache, fallback, `run`'s r
 - Why: every exact emulation cost an overload or a compiler pass, and there was always one more construct.
 - `mode_divergence` (DCD505) runs each compiled step in Python and in a kernel on 200 records made from its input types and its own constants. One comparison needs no list and finds constructs nobody has named. On the 12 example projects it compares 442 steps and reports nothing.
 - Not: a source rule per construct, which guesses types from text and never ends; a comparison while compiling, which would make a build slow and sometimes fail; whole engines on generated frames, which is what the check did before and which skipped 10 of the 12 examples (`assert_equivalent` does it on your own data).
-- Not: `bare_round` (DCD103). It said `round` differs between Python and a kernel; over 400,000 values it never did.
+- Not: `bare_round` (DCD103). It said `round` of a float differs between Python and a kernel; over 400,000 values it never did.
 - Cost: it samples, so no finding is not a proof. It runs the steps, so it is opt-in. A few tenths of a second per compiled step.
 - See: [checks](../../website/pages/architecture/lab/checks.md), [the list](../../website/pages/guides/pipeline/compile-and-fallback.md#what-a-kernel-answers-differently)
 

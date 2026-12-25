@@ -26,7 +26,7 @@ The engine runs a flow three ways: interpreted (plain Python), stepped (one comp
 separate path, and a debug `Session` pauses and resumes a run. That is five ways to compute one answer, and they
 should agree except where numba computes differently
 ([What a kernel answers differently](../../guides/pipeline/compile-and-fallback.md#what-a-kernel-answers-differently)).
-Kernels use CPython-equal `round(x, n)` and `x ** n`, so on most steps they agree to the last bit.
+Kernels use CPython-equal `round(x, n)` and `x ** n` for a float `x`, so on most steps they agree to the last bit.
 [Runners](../engine/runners.md) and [Compile](../engine/compile.md) describe the modes; this package is how a test
 finds out whether a flow is affected.
 
