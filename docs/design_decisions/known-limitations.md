@@ -89,7 +89,7 @@ Workaround: compute the amount inside the `each`, or wrap it: `Currency(item["fe
 **An amount in a NamedTuple a step declares is a float in a frame.** `-> list[Fee]`, where `Fee` is a `NamedTuple` with a `Currency` field, gives a `Float64` field, which holds about 16 digits. The same value inside an `each`, or returned as a bare `list` or `dict`, is a column of Decimals.
 Workaround: declare a `TypedDict` or a `Struct`.
 
-**A field a step declares `Text` in the TypedDict it returns holds a `Text`.** The caller gets `{"name": Text('Ann')}` from a record, an `Object` column from a frame, and an error from the polars engine. `Text` says how an input is read.
+**A field a step declares `Text` in the TypedDict it returns holds a `Text`.** The caller gets `{"name": Text('Ann')}` from a record and an `Object` column from a frame, which the polars engine refuses. `Text` says how an input is read.
 Workaround: declare the field `str`.
 
 **A compiled step declared `-> float`, `-> int` or `-> bool` that returns an array with a dimension gives its first element.** `return np.array([x, y])` answers `x` on the stepped, fused and polars engines, and is refused in interpreted mode. The array of no dimensions that `np.where` makes of one row's values is its value on every engine.
