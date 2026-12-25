@@ -86,6 +86,12 @@ Workaround: return floats for float fields, and keep values inside int64.
 **An amount inside an item is a `decimal.Decimal` for a step that reads a large list as dicts.** The gathered list of an `each` is a column of Decimals either way, but a later step that reads it as `list[dict]` gets `Currency` values below 1,024 items and `decimal.Decimal` values from there on, where `* 1.5` and `+ Currency(1)` fail (`TypeError`, never a wrong amount).
 Workaround: compute the amount inside the `each`, or wrap it: `Currency(item["fee"])`.
 
+**An amount in a NamedTuple a step declares is a float in a frame.** `-> list[Fee]`, where `Fee` is a `NamedTuple` with a `Currency` field, gives a `Float64` field, which holds about 16 digits. The same value inside an `each`, or returned as a bare `list` or `dict`, is a column of Decimals.
+Workaround: declare a `TypedDict` or a `Struct`.
+
+**A JSON array that sends one text input as text in one row and as a number in another reads both as text.** polars makes the column text before the conversion rules see it, so `[{"postal": "0071"}, {"postal": 71}]` gives `"71"` for the second row. A number in a single record, or in every row of an array, is refused.
+Workaround: send a text field as text in every row.
+
 **A frame cannot hold a time with a plain offset that an `each` of 1,024 items or more returns.** polars gathers a list that long, and it nests no Python objects: `run(frame)` raises `InvalidOperationError: nested objects are not allowed`. A UTC time or a named zone works, and so does any time in `run(record)`.
 Workaround: return UTC (`ts.astimezone(timezone.utc)`).
 
