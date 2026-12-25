@@ -38,7 +38,7 @@ def input_groups(plan: Plan) -> list[InputGroup]:
 
 
 def load_record(state: State, record: Mapping[str, Any], group: InputGroup) -> None:
-    """Write `record`'s value of every input of `group` into the one-row `state`.
+    """Write `record`'s value of every input of `group` into a new one-row `state`.
 
     One array per dtype, viewed per input, is far cheaper than one array per input.
     """
@@ -50,13 +50,16 @@ def load_record(state: State, record: Mapping[str, Any], group: InputGroup) -> N
     subject = lambda k: f"input '{given[k].name}'"
     if rules is not None:
         own = rules if len(given) == len(versions) else [r for v, r in zip(versions, rules) if v.name in record]
-        xs = [x if type(x) in exact else stored(x, r, subject, k) for k, (x, (exact, r)) in enumerate(zip(xs, own))]
+        if not all([type(x) in exact for x, (exact, _) in zip(xs, own)]):   # a list: a generator costs more
+            xs = [stored(x, r, subject, k) for k, (x, (_, r)) in enumerate(zip(xs, own))]
     block, valid = array_of(xs, dtype, subject)
-    if dtype != object:
+    if dtype.kind != "O":
         # Read-only like a column read from a frame, so one kernel specialisation serves both.
         block.flags.writeable = False
     for k, v in enumerate(given):
-        state.write(v, block[k:k + 1], valid=None if valid is None or valid[k] else np.zeros(1, bool))
+        state.values[v.id] = block[k:k + 1]
+        if valid is not None and not valid[k]:
+            state.valid[v.id] = np.zeros(1, bool)
 
 
 def record_frame(state: State, record: Mapping[str, Any]) -> pl.DataFrame:
