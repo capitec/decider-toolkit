@@ -62,6 +62,8 @@ def test_every_operator_agrees_between_the_walkers(run, expression, x, y):
 @pytest.mark.parametrize("expression, op, threshold", [
     ("max(y, x)", ">", 0.5), ("min(y, x)", ">", 0.5), ("(y > 0) + (x > 0)", ">", 0.0),
     ("y or x", "==", 1.0), ("y and x", "==", 1.0), ("not x", "==", 0.0), ("y ** x", "==", 1.0), ("x ** 0", "==", 1.0),
+    # Division by zero, before the null in reading order.
+    ("y / (y - 1) - x", "<", 9.0), ("y // (y - 1) - x", "<", 9.0), ("y % (y - 1) - x", "<", 9.0),
 ])
 def test_a_computed_feature_over_a_null_is_unknown_in_every_mode(run, expression, op, threshold):
     tree = two_leaf({"op": op, "feature": computed(expression), "threshold": threshold})
@@ -69,6 +71,13 @@ def test_a_computed_feature_over_a_null_is_unknown_in_every_mode(run, expression
     assert run(tree, frame)["r"].to_list() == [0.0]
     for mode in ("interpreted", "stepped", "fused", "polars"):
         assert Engine.resolve(mode)().bind(tree).run({"x": None, "y": 1.0})["r"] == 0.0, mode
+
+
+@pytest.mark.parametrize("mode", ["interpreted", "stepped", "fused", "polars"])
+def test_a_division_by_zero_with_no_null_input_raises(mode):
+    tree = two_leaf({"op": ">", "feature": computed("x / y"), "threshold": 0.0})
+    with pytest.raises(ZeroDivisionError):
+        Engine.resolve(mode)().bind(tree).run(pl.DataFrame({"x": [1.0], "y": [0.0]}))
 
 
 def test_editing_a_literal_inside_an_expression_never_recompiles():
