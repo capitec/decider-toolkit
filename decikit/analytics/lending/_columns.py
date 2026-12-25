@@ -8,8 +8,9 @@ from decikit.types.data_frame import Expr, PandasSeries, PolarsSeries
 
 
 def as_expr(value: Any) -> Expr:
-    """`value` as an expression: a column stays one, a number becomes a literal."""
-    return value if isinstance(value, pl.Expr) else pl.lit(value)
+    """`value`, a column or a number, as a Float64 expression, so that no arithmetic runs in a narrower column type."""
+    # Multiplied, not cast: a cast would also turn text and dates into numbers.
+    return (value if isinstance(value, pl.Expr) else pl.lit(value)) * pl.lit(1.0, dtype=pl.Float64)
 
 
 def on_polars(expression: Callable[..., Expr], name: str, **arguments: Any) -> PolarsSeries:
