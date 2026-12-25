@@ -298,8 +298,8 @@ WiringError: loop repay: the starting value and the body disagree on the type
 
 Arms must agree on a modified name's type because one merged column holds rows from different arms. A loop's
 starting value and body must agree on a carry's type for the same reason: the body's value is copied into the
-carried column. `check_types` compares them. An input column that no step reads, only a branch keeps or a loop starts
-from, takes the type written beside it.
+carried column. `check_types` compares them. An input column that no step reads, which a branch only keeps, an arm only
+emits or a loop only starts from, takes the type written beside it.
 
 The loop carry works like this on the repayment loop from the [runners](runners.md) page:
 
