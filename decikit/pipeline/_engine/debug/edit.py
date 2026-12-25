@@ -178,10 +178,12 @@ class Edits:
                new_keys: list | None = None) -> Checkpoint | None:
         from decikit.pipeline._engine import step_map
         from decikit.pipeline._engine.run.engine import Executable
+        from decikit.pipeline._engine.run.engines import warn_hidden_state
 
         before, old = self.executable, self.state
         _check_producers(plan, before.plan, label)
         exe = Executable(plan, before.runner, before.lazy, root, engine=before.engine)
+        warn_hidden_state(plan, strict=before.engine.strict_compile)
         state, params = exe.prepare(self.frame, self.params)
         # A copy, so a failure below leaves the running one as it was.
         runner = copy.copy(self._runner)
