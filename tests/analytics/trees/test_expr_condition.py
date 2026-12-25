@@ -96,6 +96,12 @@ def test_null_input_inside_arithmetic_is_false(run):
     assert run(expr_condition("a ** b >= 1", name="o"), df)["o"].to_list() == [False, False]
 
 
+def test_null_input_is_false_when_the_other_side_divides_by_zero(run):
+    cond = expr_condition("debt / income > cushion", name="ok")
+    frame = pl.DataFrame({"debt": [300.0, 100.0], "income": [1000.0, 0.0], "cushion": [0.1, None]})
+    assert run(cond, frame)["ok"].to_list() == [True, False]
+
+
 def test_negated_and_with_a_null_side_stays_uniformly_null_safe(run):
     # "not (crc_model == 'a' and score > 5)" with crc_model null: the inner "and" is false
     # regardless of the null whenever score <= 5 (score > 5 alone already fails it), but when
