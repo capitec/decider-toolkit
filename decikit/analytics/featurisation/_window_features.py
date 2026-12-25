@@ -4,6 +4,7 @@ import polars as pl
 
 from decikit._utils.function_dispatch import decikit_function
 from decikit.analytics._dates import in_months, offset_by
+from decikit.analytics._pandas import with_columns_of
 from decikit.analytics.featurisation._ratio import Ratio
 from decikit.analytics.featurisation._window_feature import WindowFeature
 from decikit.types.data_frame import PandasDataFrame, PolarsDataFrame, PolarsLazyFrame
@@ -151,9 +152,8 @@ def _window_features_pandas(
     observation_date: str,
     account: str | None = None,
 ) -> PandasDataFrame:
-    result = window_features(pl.from_pandas(data).lazy(), features, observation_date, account).collect().to_pandas()
-    result.index = data.index
-    return result
+    result = window_features(pl.from_pandas(data), features, observation_date, account)
+    return with_columns_of(data, result, [feature.name for feature in features])
 
 
 # ----------------------------------------------------------------------------
