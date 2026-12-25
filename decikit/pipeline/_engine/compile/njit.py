@@ -20,7 +20,7 @@ from decikit.types._numba import StepCompiler
 from decikit.pipeline._engine.concurrency import Cache, once
 from decikit.pipeline._engine.compile.declared import tuple_mismatch
 from decikit.pipeline._engine.compile.disk_cache import attach_cache
-from decikit.pipeline._engine.compile.fingerprint import fingerprint
+from decikit.pipeline._engine.compile.fingerprint import NoContentKey, fingerprint
 from decikit.pipeline._engine.compile.rows import rows_probe
 from decikit.types.text._numba import SPAN
 from decikit.pipeline._engine.compile.structs import bad_field, struct_dtype
@@ -68,6 +68,9 @@ def numpy_dtype(annotation: Any) -> np.dtype:
 def jit(fn: Callable) -> tuple[str, Dispatcher]:
     """The content key of `fn` and its njit dispatcher, shared by every function of the same content.
 
+    A function already compiled with `@njit` keeps its own dispatcher. Raises `NoContentKey` for a function
+    `fingerprint` has no key for.
+
     Examples
     --------
     ```python
@@ -76,7 +79,7 @@ def jit(fn: Callable) -> tuple[str, Dispatcher]:
     """
     key = fingerprint(fn)
     if isinstance(fn, Dispatcher):
-        return key, _DISPATCHERS.setdefault(key, fn)
+        return key, fn  # it reads its own module's globals, which a twin's may not match later
     # Unchecked, an index past the end of an array reads or writes other memory: another row's items, or the heap.
     dispatcher = once(_DISPATCHERS, key,
                       lambda: attach_cache(njit(fn, pipeline_class=StepCompiler, boundscheck=True), fn))
@@ -102,7 +105,7 @@ def compile_call(node: CallNode) -> tuple[str, Callable, str | None, bool]:
     """Compile one scalar or row node now: `(content key, callable, fallback reason, declared)`.
 
     The callable is the njit dispatcher, or the plain Python function when
-    numba can't compile it (then the reason says why). `declared` is true when
+    numba can't compile it or it has no content key (then the reason says why). `declared` is true when
     `@allow_fallback` says the author accepts the fallback. Only numba's
     compile-failure errors fall back; anything else raises.
 
@@ -112,13 +115,16 @@ def compile_call(node: CallNode) -> tuple[str, Callable, str | None, bool]:
     key, fn, reason, declared = compile_call(plan.calls[0].node)
     ```
     """
-    prepared, helper_reason, undeclared = (_prepare_function(node.fn) if node.kind == "scalar"
-                                           else (node.fn, None, ()))
-    declared = allows_fallback(node.fn) or (helper_reason or "").startswith(_DECLARED_CALLEE)
-    key, dispatcher = jit(node.fn if helper_reason is not None else prepared)
-    if helper_reason is not None:
-        return key, dispatcher.py_func, helper_reason, declared
-    star = next((p for p in inspect.signature(getattr(node.fn, "py_func", node.fn)).parameters.values()
+    python, declared = getattr(node.fn, "py_func", node.fn), allows_fallback(node.fn)
+    try:
+        prepared, helper_reason, undeclared = (_prepare_function(node.fn) if node.kind == "scalar"
+                                               else (node.fn, None, ()))
+        if helper_reason is not None:
+            return "", python, helper_reason, declared or helper_reason.startswith(_DECLARED_CALLEE)
+        key, dispatcher = jit(prepared)
+    except NoContentKey as e:
+        return "", python, str(e), declared
+    star = next((p for p in inspect.signature(python).parameters.values()
                  if node.kind == "scalar" and p.kind in (p.VAR_POSITIONAL, p.VAR_KEYWORD)), None)
     if star is not None:
         return key, dispatcher.py_func, (f"declares '{'**' if star.kind is star.VAR_KEYWORD else '*'}{star.name}', "
@@ -160,7 +166,7 @@ def compile_call(node: CallNode) -> tuple[str, Callable, str | None, bool]:
     sig = _probe_signature(node)
     if sig is None:
         return key, dispatcher if unstored is None else dispatcher.py_func, unstored, declared
-    reason = once(_REASONS, (key, sig), lambda: _refused(dispatcher.compile, sig))
+    reason = once(_REASONS, (dispatcher, sig), lambda: _refused(dispatcher.compile, sig))
     if reason is not None and undeclared:
         reason = f"calls '{undeclared[0]}' without @helper or @allow_fallback: {reason}"
     if unstored is not None:

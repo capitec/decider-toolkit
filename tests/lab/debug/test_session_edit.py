@@ -4,6 +4,7 @@ from collections import Counter
 
 import polars as pl
 import pytest
+from polars import col
 
 from decikit.pipeline.steps import ConfigurableStep, Value, allow_fallback, branch, each, flow, frame_step, step
 from decikit.pipeline._engine.run import SteppedEngine
@@ -353,3 +354,23 @@ def test_an_edit_inside_optimise_names_the_step_to_replace_and_replacing_it_work
     s.replace("order/best", optimise(bundles, last, max_candidates=8, name="best"))
     s.resume()
     assert s.output()["best_index"].to_list() == [3, 5]
+
+
+def test_reloading_keeps_a_frame_step_that_names_polars_col():
+    def built(bump):
+        @frame_step(reads=["income"], writes=["debt"])
+        def debt(df: pl.DataFrame) -> pl.DataFrame:
+            return df.with_columns((col("income") * 2.0).alias("debt"))
+
+        def after(debt: float) -> float:
+            return debt + bump
+
+        return flow(debt, after, name="p")
+
+    s = built(1.0).session(pl.DataFrame({"income": [10.0]}))
+    s.resume()
+    kept = s.state.read(s.state.versions("debt")[0])[0]
+    s.reload(built(2.0))
+    s.resume()
+    assert s.output()["after"].to_list() == [22.0]
+    assert s.state.read(s.state.versions("debt")[0])[0] is kept

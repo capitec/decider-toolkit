@@ -71,5 +71,5 @@ def test_a_param_or_missing_as_default_of_a_called_function_is_keyed_by_its_valu
 
         return run
 
-    assert fingerprint(step_calling(marked(True)), strict=True) == fingerprint(step_calling(marked(True)))
+    assert fingerprint(step_calling(marked(True))) == fingerprint(step_calling(marked(True)))
     assert fingerprint(step_calling(marked(True))) != fingerprint(step_calling(marked(False)))

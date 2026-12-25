@@ -83,7 +83,7 @@ Both calls have the same `consts` digest: neither has constants, so both hash an
 
 ### Values with no content hash
 
-`_feed` hashes literals, tuples, lists, dicts (keys sorted by `repr`), enums, non-object numpy arrays, polars frames (through their IPC bytes), dataclasses field by field and types by qualified name. A callable goes through `fingerprint(fn, strict=True)`. Anything else, and any function that `fingerprint` could only key by identity, hashes to a fresh `uuid4` token. Such a value never equals another one, so a snapshot holding it never matches any other snapshot, not even one of the same object built twice. The test `test_a_hash_never_reads_an_identity_keyed_global_as_equal` pins this down for a function that reads a plain object global.
+`_feed` hashes literals, tuples, lists, dicts (keys sorted by `repr`), enums, non-object numpy arrays, polars frames (through their IPC bytes), dataclasses field by field and types by qualified name. A callable goes through `fingerprint(fn)`. Anything else, and any function `fingerprint` has no key for, hashes to a fresh `uuid4` token. Such a value never equals another one, so a snapshot holding it never matches any other snapshot, not even one of the same object built twice. The test `test_a_hash_never_reads_an_identity_keyed_global_as_equal` pins this down for a function that reads a plain object global.
 
 This is the safe direction for a proof. A false "different" costs a reviewer a look; a false "identical" would let a real change through.
 

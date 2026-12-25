@@ -156,7 +156,7 @@ def _nonce() -> str:
 
 def _function(fn: Any) -> str:
     try:
-        return fingerprint(fn, strict=True)
+        return fingerprint(fn)
     except Exception:
         return _nonce()
 

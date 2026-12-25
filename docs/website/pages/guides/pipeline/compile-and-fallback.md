@@ -70,7 +70,11 @@ StrictCompileError afford/month_end runs in Python, row by row: reads 'applied_o
 
 ## What falls back
 
-A kernel holds numbers, `Decimal`, `Currency`, `Text`, `Struct` and `Columnar`. A step that reads or writes a `str`, `date`, `dict` or `list[...]` runs in Python, as does one whose body numba refuses (an `import` inside it, an unsupported method). Frame steps always run over polars and are not fallbacks. Errors at run time, such as a `ZeroDivisionError`, are never a fallback; they propagate with a note naming the step. [Types and money](types-and-money.md) covers what compiles.
+A kernel holds numbers, `Decimal`, `Currency`, `Text`, `Struct` and `Columnar`. A step that reads or writes a `str`, `date`, `dict` or `list[...]` runs in Python, as does one whose body numba refuses (an `import` inside it, an unsupported method).
+
+So does a step that reads a global or a closure variable compiled code cannot follow when it changes: an object of your own class, a `@vectorize` function, a masked array, a subclass of `float`. Read a number, text, tuple or numpy array instead, or take the value as a `param()`.
+
+Frame steps always run over polars and are not fallbacks. Errors at run time, such as a `ZeroDivisionError`, are never a fallback; they propagate with a note naming the step. [Types and money](types-and-money.md) covers what compiles.
 
 To accept a fallback, put `@allow_fallback` on the step function. Its warning stops, strict mode allows it, and `fallbacks()` still lists it. To silence every fallback warning, filter the category:
 

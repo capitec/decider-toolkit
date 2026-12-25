@@ -26,10 +26,10 @@ def calls_libraries(x: float) -> float:
 '''
 
 _CHILD = "import json, steps\nfrom decikit.pipeline._engine.compile import fingerprint\n" \
-         "print(json.dumps(fingerprint(steps.calls_libraries, strict=True)))\n"
+         "print(json.dumps(fingerprint(steps.calls_libraries)))\n"
 
 
-def test_a_step_calling_library_functions_has_a_strict_key_that_holds_across_processes(tmp_path):
+def test_a_step_calling_library_functions_has_a_key_that_holds_across_processes(tmp_path):
     (tmp_path / "steps.py").write_text(_STEPS)
     (tmp_path / "child.py").write_text(_CHILD)
 

@@ -111,7 +111,7 @@ def test_what_a_decikit_helper_reads_is_not_reported_against_the_step_calling_it
 
     assert hidden_state(helper) == [] and hidden_state(step_) == []
     with pytest.raises(ValueError, match="Register"):
-        fingerprint(step_, strict=True)  # the key still sees it
+        fingerprint(step_)  # the key still sees it
 
 
 def test_values_functions_modules_enums_arrays_and_frames_are_not_hidden_state():
@@ -137,12 +137,12 @@ def test_a_step_held_in_a_closure_is_not_hidden_state():
     (reads_a_global_object, True), (closing_over(Register()), True), (reads_a_module_object, True),
     (reads_data, False), (reads_a_library, False), (reads_module_data, False),
 ], ids=lambda v: getattr(v, "__name__", v))
-def test_it_flags_a_step_exactly_when_its_strict_key_cannot_be_built(fn, hidden):
-    def strict_key_fails():
+def test_it_flags_a_step_exactly_when_it_has_no_key(fn, hidden):
+    def has_no_key():
         try:
-            fingerprint(fn, strict=True)
+            fingerprint(fn)
         except ValueError:
             return True
         return False
 
-    assert bool(hidden_state(fn)) == strict_key_fails() == hidden
+    assert bool(hidden_state(fn)) == has_no_key() == hidden
