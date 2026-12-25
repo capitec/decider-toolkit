@@ -82,7 +82,7 @@ def score_frame(
             row["iv"] = _finite(iv(feature, target, fit_bins(feature, target, method, special_values, weight),
                                    weight))
         if target is not None and "gini" in metrics and feature.dtype.is_numeric():
-            row["gini"] = _finite(abs(gini(target, feature.fill_nan(None), weight)))
+            row["gini"] = _finite(abs(gini(target, feature, weight)))
         if "psi" in metrics and current is not None:
             reference = data if baseline is None else baseline
             if name in reference.columns and name in current.columns:
