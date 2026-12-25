@@ -70,20 +70,39 @@ RULES = {
         [({"x": 8.0, "items": [{"x": 5}, {"x": 2}]},
           {"x": 8.0, "y": 4.0, "items": [{"x": 5}, {"x": 2}], "scored": [{"x": 5, "y": 2}, {"x": 2, "y": 1}]}),
          ({"x": 8.0, "items": None}, {"x": 8.0, "y": 4.0, "items": None, "scored": []})]),
+    "a column read before an each is still in sight after it, whatever its items write": (
+        flow(halve("x", "y"), Each("e", "items", flow(shorten("x", "x"), name="item"), "scored"), halve("x", "z", "c")),
+        [({"x": 8.0, "items": [{"x": 5}, {"x": 2}]},
+          {"x": 8.0, "y": 4.0, "items": [{"x": 5}, {"x": 2}], "scored": [{"x": 2}, {"x": 1}], "z": 4.0})]),
+    "and it can be emitted after the each": (
+        flow(halve("x", "y"), Each("e", "items", flow(shorten("x", "x"), name="item"), "scored"), emits=("x",)),
+        [({"x": 8.0, "items": [{"x": 5}]}, {"x": 8.0, "y": 4.0, "items": [{"x": 5}], "scored": [{"x": 2}]})]),
     "drop takes away the value its flow leaves, not one written later": (
         flow(flow(halve("x", "z"), name="inner", drops=("z", "x")), Call("zero", pool.zero, {}, "z")),
         [({"x": 8.0}, {"z": 0.0})]),
+    "drop takes away a name that a branch hands on and its arms emit": (
+        flow(Branch("b", POSITIVE, (flow(halve("y", "z"), name="a1", emits=("z",)),
+                                    flow(ZERO, name="a2", emits=("z",))), ("z",)), drops=("z",)),
+        [({"x": 2.0, "y": 8.0}, {"x": 2.0, "y": 8.0})]),
     "an emit brings back what a flow inside dropped": (
         flow(flow(halve("x", "z"), name="inner", drops=("z",)), emits=("z",)), [({"x": 8.0}, {"x": 8.0, "z": 4.0})]),
     "relabel changes the names at the edge of the flow, not inside it": (
         flow(halve("x", "y"), flow(ZERO, halve("x", "w", "b"), name="inner", reads={"x": "y"}, writes={"w": "x2"})),
         [({"x": 8.0}, {"x": 8.0, "z": 0.0, "x2": 2.0})]),
+    "a flow may read a column and then write that name, if the name is another one outside": (
+        flow(flow(halve("x", "y"), halve("y", "x", "b"), name="inner", writes={"x": "x2"})),
+        [({"x": 8.0}, {"x": 8.0, "x2": 2.0})]),
     "a frame step works on each row like any other": (
         flow(Call("d", pool.doubled, {"a": "x"}, "y"), halve("y", "z")),
         [({"x": 8.0}, {"x": 8.0, "z": 8.0}), ({"x": None}, None)]),
 }
 
 REFUSED = {
+    "a step reads what stayed inside an each, and nothing read the column before": flow(
+        Each("e", "items", flow(shorten("x", "x"), name="item"), "scored"), halve("x", "z")),
+    "a step reads what stayed inside an each, and only a branch read the column before": flow(
+        Branch("b", POSITIVE, (flow(ZERO, name="arm"),), ("z",)),
+        Each("e", "items", flow(shorten("x", "x"), name="item"), "scored"), halve("x", "y")),
     "a step reads what stayed inside a branch": flow(
         Branch("b", POSITIVE, (flow(halve("x", "y"), ZERO, name="arm"),), ("z",)), halve("y", "w", "after")),
     "a step writes an input column that another step read before": flow(halve("x", "y"), Call("z", pool.zero, {}, "x")),

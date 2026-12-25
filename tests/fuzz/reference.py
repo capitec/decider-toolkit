@@ -42,15 +42,22 @@ class Scope:
         self.own, self.around = own, around
         self.reads, self.writes = (flow.reads, flow.writes) if flow else ({}, {})    # relabelled name -> name outside
         self.asked: dict[str, str | None] = {}      # input column -> the first step in here that reads it, if one does
+        self.seen: set[str] = set()     # the input columns read in here, less those only a finished branch or loop read
 
     def get(self, name: str) -> Any:
         if name in self.own or self.around is None:
             return self.own.get(name)
         return self.around.get(self.reads.get(name, name))
 
+    def sees(self, name: str) -> bool:
+        """Whether `name` is an input column read before in sight of here. It stays one when an each hides the name."""
+        return name in self.seen or self.around is not None and self.around.sees(self.reads.get(name, name))
+
     def read_as(self, name: str) -> str:
         """What a name read from here is called outside every relabelled flow."""
-        return name if name in self.own or self.around is None else self.around.read_as(self.reads.get(name, name))
+        if name in self.own:
+            return self.written_as(name)
+        return name if self.around is None else self.around.read_as(self.reads.get(name, name))
 
     def written_as(self, name: str) -> str:
         """What a name written here is called outside every relabelled flow."""
@@ -60,10 +67,11 @@ class Scope:
         self.asked[name] = self.asked.get(name) or step
 
     def asker(self, name: str) -> str | None:
-        """The step that read `name` as an input column, if nothing has written it since."""
+        """The step that read the input column a write of `name` would replace, if nothing has written it since."""
         if name in self.own:
             return None
-        return (self.around and self.around.asker(self.writes.get(name, name))) or self.asked.get(name)
+        here = self.asked.get(name) if self.read_as(name) == self.written_as(name) else None
+        return (self.around and self.around.asker(self.writes.get(name, name))) or here
 
 
 # ---- values: what every node writes for one row ----------------------------------------------------------------------
@@ -186,6 +194,7 @@ class Wiring:
         self.clock = itertools.count(1)
         self.read: set[Writer] = set()
         self.dropped: set[Writer] = set()
+        self.drops: set[str] = set()         # the names dropped, as called outside
         self.hidden: dict[str, str] = {}     # name, as called outside -> the finished branch, loop or each it stayed in
         row = Scope({n: Writer(0, "", n) for n in read_first(tree)} if item else {})
         emitted = self.walk(tree, row)
@@ -193,7 +202,7 @@ class Wiring:
         found = {n: Writer(0, None, n) for n in row.asked}
         found |= {n: w for n, w in row.own.items() if w not in self.read or n in row.asked}
         found |= {n: max(w, row.own.get(n, w), key=lambda w: w.order) for n, w in emitted.items()}
-        if unknown := {w.name for w in self.dropped if w.name not in found and w not in found.values()}:
+        if unknown := self.drops - found.keys():
             raise Refused(f"drops {unknown}, which the output does not have")
         self.outputs = {n: w for n, w in found.items() if w not in self.dropped}
 
@@ -211,10 +220,12 @@ class Wiring:
                     emitted |= self.walk(child, inner, path)
                 for name in node.emits:
                     emitted[name] = self.emit(name, inner, path, emitted.get(name))
+                self.drops |= {inner.read_as(name) for name in node.drops}
                 for name in node.drops:
                     self.dropped.add(inner.get(name) or Writer(0, None, inner.read_as(name)))
                     self.dropped.update({emitted[name]} if name in emitted else ())
                 self.leave(inner, scope, path, tuple(inner.own))
+                scope.seen |= {node.reads.get(n, n) for n in inner.seen}
                 for name, writer in inner.own.items():
                     self.put(node.writes.get(name, name), scope, writer)
                 made_here = {n for n, w in emitted.items() if (w.path or "").startswith(path + "/")}
@@ -224,7 +235,7 @@ class Wiring:
                 if isinstance(node.condition, Call):
                     self.walk(node.condition, test, path)
                 else:
-                    self.look(node.condition, scope, path)
+                    self.look(node.condition, test, path)
                 arms = [Scope({}, test) for _ in node.arms]
                 by_arm = [self.walk(arm, s, path) for arm, s in zip(node.arms, arms)]
                 for name in node.modifies:
@@ -265,9 +276,11 @@ class Wiring:
         if writer is not None:
             self.read.add(writer)
             return
-        if hidden := self.hidden.get(scope.read_as(name)) or self.hidden.get(scope.written_as(name)):
+        hidden = self.hidden.get(scope.read_as(name)) or self.hidden.get(scope.written_as(name))
+        if hidden and not scope.sees(name):
             raise Refused(f"{name} is read after {hidden}, which it stayed inside")
         scope.ask(name, reader)
+        scope.seen.add(name)
 
     def write(self, name: str, scope: Scope, writer: Writer) -> None:
         if not self.item and scope.asker(name) not in (None, writer.path):
@@ -281,7 +294,7 @@ class Wiring:
     def emit(self, name: str, scope: Scope, path: str, inner: Writer | None) -> Writer:
         """The last value of `name`; `inner` is the one already emitted from inside the flow."""
         writer = scope.get(name)
-        if writer is None and scope.written_as(name) in self.hidden:
+        if writer is None and scope.written_as(name) in self.hidden and not scope.sees(name):
             raise Refused(f"{path} emits {name}, which stayed inside a branch, loop or each")
         if writer is None:
             scope.ask(name, None)
