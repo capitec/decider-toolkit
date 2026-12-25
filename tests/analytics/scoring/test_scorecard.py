@@ -88,6 +88,37 @@ def test_apply_scorecard_frame_types(sample, card):
     assert isinstance(scored, pd.DataFrame) and list(scored.index) == [10, 11, 12, 13, 14]
 
 
+@pytest.mark.parametrize("only_total", [False, True])
+def test_a_pandas_frame_keeps_its_own_columns_as_they_are(card, only_total):
+    frame = pd.DataFrame({
+        "id": pd.array([2**53, 2**53 + 1, None], dtype="Int64"),
+        "opted_in": pd.array([True, None, False], dtype="boolean"),
+        "tier": pd.Categorical(["a", "b", "a"], categories=["b", "a", "unused"], ordered=True),
+        "age": pd.array([25, None, 60], dtype="Int64"),
+        "income": [4000.0, 5000.0, 6000.0],
+        7: [1, 2, 3],
+    }, index=[1, 1, 0])
+
+    out = apply_scorecard(frame, card, only_total=only_total)
+
+    added = ["score"] if only_total else ["age_points", "income_points", "score"]
+    assert out.columns.to_list() == [*frame.columns, *added]
+    pd.testing.assert_frame_equal(out[frame.columns.to_list()], frame)
+    rows = [{"age": 25, "income": 4000.0}, {"age": None, "income": 5000.0}, {"age": 60, "income": 6000.0}]
+    assert out["score"].to_list() == pytest.approx([points(card, row) for row in rows])
+
+
+def test_scoring_a_scored_pandas_frame_again_replaces_its_points_in_place(card):
+    frame = pd.DataFrame({"score": ["old", "old"], "age": [25, 60], "age_points": [0, 0], "income": [4000.0, 6000.0]})
+
+    out = apply_scorecard(frame, card)
+
+    assert out.columns.to_list() == ["score", "age", "age_points", "income", "income_points"]
+    scored = apply_scorecard(pl.from_pandas(frame), card)
+    assert [out[c].to_list() for c in ("score", "age_points")] == [scored[c].to_list() for c in ("score", "age_points")]
+    assert frame["score"].to_list() == ["old", "old"]
+
+
 def test_a_missing_value_scores_the_missing_bin_and_an_unseen_level_the_default():
     from decikit.analytics.binning import ManualBinning
 

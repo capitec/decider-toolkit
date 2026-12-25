@@ -3,6 +3,7 @@ from collections.abc import Mapping
 import polars as pl
 
 from decikit._utils.function_dispatch import decikit_function
+from decikit.analytics._pandas import with_columns_of
 from decikit.analytics.binning._apply_bins import _index_expr
 from decikit.types.bins import NanHandling, ScoredBins
 from decikit.types.data_frame import PandasDataFrame, PolarsDataFrame, PolarsLazyFrame
@@ -95,9 +96,9 @@ def _apply_scorecard_pandas(
     only_total: bool = False,
     nan_handling: NanHandling = "missing",
 ) -> PandasDataFrame:
-    result = apply_scorecard(pl.from_pandas(data).lazy(), scorecard, only_total, nan_handling).collect().to_pandas()
-    result.index = data.index
-    return result
+    scored = apply_scorecard(pl.from_pandas(data), scorecard, only_total, nan_handling)
+    points = [] if only_total else [f"{name}_points" for name in scorecard]
+    return with_columns_of(data, scored, [*points, "score"])
 
 
 # ----------------------------------------------------------------------------

@@ -150,6 +150,31 @@ def test_pandas_keeps_index_and_order(data):
     assert out["x_sum_2mo"].isna().tolist()[:2] == [True, True]
 
 
+@pytest.mark.parametrize("features", [[], [WindowFeature("x", "sum")]], ids=["no_features", "one_feature"])
+def test_pandas_keeps_its_own_columns_as_they_are(features):
+    frame = pd.DataFrame({
+        "account": pd.array([2**53 + 1, 2**53, 2**53 + 1, None], dtype="Int64"),
+        "opted_in": pd.array([True, None, False, True], dtype="boolean"),
+        "date": pd.to_datetime([MONTHS[1], MONTHS[0], MONTHS[0], MONTHS[0]]).as_unit("s"),
+        "x": [1, 2, 4, 8],
+    }, index=[3, 3, 1, 0])
+
+    out = run(frame, features)
+
+    assert out.columns.to_list() == [*frame.columns, *(f.name for f in features)]
+    pd.testing.assert_frame_equal(out[frame.columns.to_list()], frame)
+    assert [out[f.name].to_list() for f in features] == [[5, 2, 4, 8] for _ in features]
+
+
+def test_a_feature_named_like_a_pandas_column_replaces_it_in_place():
+    frame = pd.DataFrame({"x_sum_all": ["old", "old"], "date": pd.to_datetime(MONTHS[:2]), "x": [1, 2]})
+
+    out = run(frame, [WindowFeature("x", "max"), WindowFeature("x", "sum")], account=None)
+
+    assert out.columns.to_list() == ["x_sum_all", "date", "x", "x_max_all"]
+    assert out["x_sum_all"].to_list() == [1, 3]
+
+
 def test_inputs_not_mutated(data):
     before = data.clone()
     features = [WindowFeature("x", "sum", "2mo")]
