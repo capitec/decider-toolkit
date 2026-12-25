@@ -31,8 +31,10 @@ class Text:
     f-strings) needs a `str` input, which runs in Python.
 
     A null is not a string: it equals nothing, not even another null, and holds
-    no prefix, suffix or part. Declare it `Text | None` to accept one. An output
-    declared `Text` is written as a `str` column, in Python.
+    no prefix, suffix or part. Declare it `Text | None` to accept one, and test
+    for it with `employer[1] < 0`: it is not `None`, so a step that tests
+    `employer is None` is refused. An output declared `Text` is written as a
+    `str` column, in Python.
 
     Examples
     --------

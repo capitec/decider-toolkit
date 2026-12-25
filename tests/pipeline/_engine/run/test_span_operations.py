@@ -6,10 +6,10 @@ import pytest
 from numba.core import types
 from numba.core.errors import TypingError
 
-from decikit.exceptions import FallbackWarning
+from decikit.exceptions import FallbackWarning, IRError
 from decikit.pipeline._engine.run import Engine
-from decikit.pipeline.steps import flow
-from decikit.pipeline._engine.params import missing_as, param
+from decikit.pipeline.steps import flow, helper, step
+from decikit.pipeline._engine.params import input, missing_as, param
 from decikit.types import Text
 from decikit.types.text._operators import _span_eq
 from decikit.types.text._numba import SPAN
@@ -197,3 +197,98 @@ def test_a_text_output_is_copied_out_so_it_survives_the_frame_it_was_read_from(m
     junk = [bytes(1_000_000) for _ in range(50)]  # churn the allocator over the freed frame
     assert out.to_list() == VALUES * 1000
     del junk
+
+
+def null_first(sector: Text | None) -> int:
+    if sector is None:
+        return 100
+    return 5 if sector.startswith("priv") else 20
+
+
+def not_null_and(sector: Text | None) -> bool:
+    return sector is not None and sector.startswith("priv")
+
+
+def null_filled(sector: Text | None) -> bool:
+    if sector is None:
+        sector = "unknown"
+    return sector == "unknown"
+
+
+def blank_as_null(sector: Text | None) -> int:
+    if sector == "":
+        sector = None
+    return 100 if sector is None else 20
+
+
+def matched_null(sector: Text | None) -> str:
+    match sector:
+        case None:
+            return "none"
+        case _:
+            return "some"
+
+
+def null_in_a_closure(sector: Text | None) -> int:
+    if sector is None:
+        return 100
+    return sum(1 for word in ("priv", "pub") if sector.startswith(word))
+
+
+# A jump over a body this long needs more than one bytecode instruction.
+_LONG = {}
+exec("def long_body(sector, x):\n    if sector is None:\n" + "        x = x * 2.0 + 1.0\n" * 200 + "    return x\n", _LONG)
+long_body = _LONG["long_body"]
+long_body.__annotations__ = {"sector": Text | None, "x": float, "return": float}
+
+
+@pytest.mark.parametrize("mode", ("interpreted", *COMPILED, "polars"))
+@pytest.mark.parametrize("fn", [null_first, not_null_and, null_filled, blank_as_null, matched_null, null_in_a_closure,
+                                long_body])
+def test_a_null_text_tested_with_is_none_is_refused_when_the_pipeline_is_built(mode, fn):
+    # It can never be true: the null is a `Text` too, so the null branch would silently never run.
+    with pytest.raises(IRError, match=rf"p/{fn.__name__} tests 'sector is None'.*write `sector\[1\] < 0`"):
+        flow(fn, name="p").compile(mode)
+
+
+def null_code(sector: Text | None, score: float | None) -> int:
+    if sector[1] < 0:
+        return 100
+    return 50 if score is None else 20
+
+
+def test_the_null_test_the_error_names_answers_in_every_mode():
+    frame = pl.DataFrame({"sector": ["private", "", None], "score": [None, 1.0, 1.0]})
+    assert assert_equivalent(flow(null_code, name="p"), frame)["null_code"].to_list() == [50, 20, 100]
+
+
+def never_null(sector: Text) -> int:
+    return 100 if sector is None else 20
+
+
+def never_null_filled(sector: Text | None = missing_as("unknown")) -> int:
+    return 100 if sector is None else 20
+
+
+def another_value(sector: Text | None) -> int:
+    sector = sector or None
+    return 100 if sector is None else 20
+
+
+@pytest.mark.filterwarnings("ignore::decikit.exceptions.FallbackWarning")
+@pytest.mark.parametrize("fn, want", [(never_null, [20, 20]), (never_null_filled, [20, 20]), (another_value, [20, 100])])
+def test_is_none_is_allowed_where_no_null_text_reaches_it(fn, want):
+    frame = pl.DataFrame({"sector": ["private", ""]})
+    assert assert_equivalent(flow(fn, name="p"), frame)[fn.__name__].to_list() == want
+
+
+def test_is_none_is_allowed_on_an_input_wired_with_a_fill():
+    filled = step(null_first).with_defaults(sector=input("sector", missing="private"))
+    assert assert_equivalent(flow(filled, name="p"), FRAME)["null_first"].to_list()[-1] == 5
+
+
+def test_a_helper_that_tests_a_text_with_is_none_is_refused():
+    with pytest.raises(IRError, match=r"helper 'missing' tests 'sector is None'.*write `sector\[1\] < 0`"):
+        @helper(signatures=[((float, Text), bool)])
+        def missing(cut, sector):
+            return cut > 0 and sector is None

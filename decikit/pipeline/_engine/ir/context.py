@@ -6,10 +6,11 @@ from typing import TYPE_CHECKING, Any, Callable, Mapping, Sequence
 
 from pydantic import BaseModel
 
-from decikit.pipeline._engine.ir.decls import ParamDecl
+from decikit.pipeline._engine.ir.decls import NullPolicy, ParamDecl, refuse_none_test
 from decikit.pipeline._engine.ir.nodes import BranchNode, CallNode, IRNode, LoopNode, SequenceNode, iter_nodes
 from decikit.pipeline._engine.ir.origin import Origin, check_id, check_name
 from decikit.pipeline._engine.params.models import record_shared_type
+from decikit.pipeline._engine.types import is_raw, raw_base
 from decikit.pipeline.registry import import_path
 from decikit.types._serde import FrameDoc
 from decikit.exceptions import IRError, WiringError
@@ -271,6 +272,9 @@ def _check(root: IRNode) -> None:
             )
         seen[path] = origin
         if isinstance(node, CallNode):
+            for i in node.inputs or () if node.kind == "scalar" else ():
+                if i.null_policy is NullPolicy.OPTIONAL and raw_base(i.annotation) is bytes and is_raw(i.annotation):
+                    refuse_none_test(node.fn, i.arg, path)
             for decl in node.params:
                 if not isinstance(decl, ParamDecl):
                     raise IRError(

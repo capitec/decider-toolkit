@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+import inspect
 from collections.abc import Iterable
 from typing import Any, Callable
+
+from decikit.pipeline._engine.ir.decls import refuse_none_test
+from decikit.types.text import Text
 
 _HELPER_SIGNATURES = "__decikit_helper_signatures__"
 _ALLOW_FALLBACK = "__decikit_allow_fallback__"
@@ -26,6 +30,10 @@ def helper(*, signatures: Iterable[tuple[tuple[type, ...], type]]) -> Callable:
         raise TypeError("helper signatures must be ((input types...), output type) pairs")
 
     def mark(fn: Callable) -> Callable:
+        for inputs, _ in declared:
+            for arg, t in zip(inspect.signature(fn).parameters, inputs):
+                if t is Text:
+                    refuse_none_test(fn, arg, f"helper '{fn.__name__}'")
         setattr(fn, _HELPER_SIGNATURES, declared)
         return fn
 

@@ -275,7 +275,11 @@ The overloads in `decikit/types/text/_operators.py`:
   length -1 stays in `span[1]`.
 - `startswith`, `endswith` and `in` match bytes against a literal or another span.
 - A null equals nothing, not even another null, and holds no prefix, suffix or part, as a NaN
-  feature does.
+  feature does. `span[1] < 0` tests for one. It is a `Text` in Python and a span in a kernel, never `None`, so
+  `to_ir` refuses a step that tests a `Text | None` input with `is None`, and `@helper` a function that tests a
+  `Text` argument with it (`refuse_none_test` in `ir/decls.py` reads the function's bytecode). A test through another
+  variable, a nested function or an undeclared helper, or of a `Columnar[Item]` field (`items.code[j] is None`), is
+  not seen, and is false.
 
 Outside a kernel the same column is a `SpanArray` (a numpy view with the `SPAN_DTYPE` record
 `(address, length)`), whose elements read back as `decikit.types.Text` objects. `Text` answers the same
