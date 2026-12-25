@@ -193,7 +193,7 @@ LEVELS = _card(_bin(10.0, categories=["gold"]), _bin(20.0, categories=["silver",
                _bin(30.0, special=SpecialValue(code="N/A", name="unknown")))
 CODES = _card(_bin(30.0, special=SpecialValue(code=-999, name="unknown")))
 MIXED = _card(_bin(10.0, categories=[1, "NaN"]), _bin(20.0, categories=[2]))
-NUMERIC_FLAGS = _card(_bin(10.0, categories=[False]), _bin(20.0, categories=[True]))
+NUMERIC_FLAGS = _card(_bin(10.0, categories=[0]), _bin(20.0, categories=[1]))
 FLAG_CUT = _card(_bin(10.0, upper_bound=0.5), _bin(20.0, lower_bound=0.5))
 FLAG_CUT_CODE = _card(*FLAG_CUT.bins[:2], _bin(30.0, special=SpecialValue(code=1, name="one")))
 FLAG_CUT_TEXT = _card(*FLAG_CUT.bins[:2], _bin(30.0, special=SpecialValue(code="true", name="yes")))
