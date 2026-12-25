@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 import numpy as np
 import polars as pl
+from pydantic import ValidationInfo
 
 from decikit.pipeline._engine.params.tables import rows_like
 from decikit.pipeline import PolarsSchema
@@ -25,6 +26,7 @@ from decikit.analytics.tables.schema import (
 )
 from decikit.analytics.trees._encode import exact
 from decikit.analytics.trees._ops import GE, GT, LE, LT
+from decikit.types.exact import refuse_converted
 
 # Condition kinds, the columns of a program row, and the two ends of a program.
 BETWEEN, EQ_F, EQ_B, EQ_S, IN_F, IN_S, TRUE, EQ_I, IN_I, BETWEEN_I = range(10)
@@ -174,9 +176,10 @@ class Shape:
     dtypes: dict[str, t.Any]
     kinds: dict[str, str]
 
-    def arrive(self, frame: t.Any) -> Rows:
+    def arrive(self, frame: t.Any, info: ValidationInfo) -> Rows:
         """Rows from a params document, checked against the declared columns and packed."""
-        return pack(typed(frame.data, self.dtypes), self)
+        # `validate_node` names its context "stored" for a document that is kept, not one passed to a run.
+        return pack((written if info.context == "stored" else typed)(frame.data, self.dtypes), self)
 
     def given(self, value: t.Any) -> t.Any:
         """Refuse a params value that isn't a list of rows before it is read as one."""
@@ -221,6 +224,13 @@ def typed(data: list[dict], types: dict[str, t.Any]) -> list[dict]:
                 for v in raw[column]:
                     if v is not None:
                         exact(v, "int", types[column].inner, f"row {r}, column {column!r} holds")
+    return cast
+
+
+def written(data: list[dict], types: dict[str, t.Any]) -> list[dict]:
+    """`typed`, for rows a stored document holds: text or true/false in a number column is refused too."""
+    cast = typed(data, types)
+    refuse_converted(data, cast)
     return cast
 
 

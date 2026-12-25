@@ -63,7 +63,7 @@ The expression vocabulary:
 
 There is no NOT in the vocabulary, so a table never has to tell a null result apart from a false one.
 
-Validation happens when the document loads. `_legacy` rewrites decider 0.3's `"parameters": {"data": [...], "dtypes": {...}}` into `columns` and `rows` (inferring dtypes with polars when they are missing) and drops `unnest_output`. `_check` then refuses an output column the table lacks or one that is a list, a `default` of the wrong length or with a value its Int or Boolean output would change (`2.7`, `"false"`), a condition naming an unknown column or one of the wrong type (`Lower bound column 'lo' must be numeric, got str`), a variable compared as two different kinds, and, for inline rows, rows that do not fit the declared dtypes or bands that do not resolve.
+Validation happens when the document loads. `_legacy` rewrites decider 0.3's `"parameters": {"data": [...], "dtypes": {...}}` into `columns` and `rows` (inferring dtypes with polars when they are missing) and drops `unnest_output`. `_check` then refuses an output column the table lacks or one that is a list, a `default` of the wrong length or with a value a row could not hold in that column, a condition naming an unknown column or one of the wrong type (`Lower bound column 'lo' must be numeric, got str`), a variable compared as two different kinds, and, for inline rows, rows that do not fit the declared dtypes, text or `true` in a number column, or bands that do not resolve. A misspelt key in the `expression` is refused by name.
 
 ## A worked example: loan pricing
 
@@ -288,7 +288,9 @@ ParamsError invalid params (affects 6 rows):
 loans/pricing: param 'prices': Value error, rows don't fit the declared columns: row 0, column 'lo': 'x' is not a Float64; expected a list of rows like [{"product": String, "lo": Float64, "hi": Float64, "rate": Float64, "tier": Enum(categories=['small', 'large', 'card', 'none'])}, ...] (got [{'product': 'loan', 'lo': 'x', 'hi': None, 'rate': 0.1, 'tier': 'small'}])
 ```
 
-When polars refuses the frame as a whole, `typed` re-casts cell by cell (`_misfit`) to name the first value that does not fit. An `Enum` column turns a value outside its categories into a null instead of failing, and an Int or Boolean column (or a List of Int) turns `2.7` into `2` and `2` into `true`, so `typed` also compares the cast rows with the raw ones and refuses a value its column would change, by the same rule as a `default`.
+When polars refuses the frame as a whole, `typed` re-casts cell by cell (`_misfit`) to name the first value that does not fit. An `Enum` column turns a value outside its categories into a null instead of failing, and an Int or Boolean column (or a List of Int) turns `2.7` into `2` and `2` into `true`, so `typed` also compares the cast rows with the raw ones and refuses a value its column would change. A `default` goes through `typed` as a one-row table, so it is held exactly as a row's value is.
+
+Polars reads `"0.2"` and `true` as 0.2 and 1.0 in a Float column. `written` is `typed` plus a refusal of those two, for what a document holds: inline rows, a `default`, and rows in a stored params document. Rows passed to `run(params=...)` go through `typed` alone.
 
 One engine detail follows from this: the compile probe builds a defaults bundle to type a node ahead of time, and a defaults bundle has no `Rows`, so a node with a table param skips the probe and compiles on first use. The [params page](../engine/params.md) covers the params bundle and its cache.
 
@@ -341,8 +343,10 @@ The rows-param rows paid for hashing the whole params document on every call. Af
 |---|---|
 | `Output column 'x' not found in parameters columns` | an output is not declared in `columns` |
 | `Default values length (1) must match outputs length (2)` | `default` has the wrong number of values |
-| `default for output 'limit' is 2.7, which is not a Int64 (it would become 2)` | a default its output's type would change; write it as that type |
+| `default for output 'limit' is 2.7, which is not a Int64` | a default its output's type would change or cannot hold; write it as that type |
 | `row 0, column 'limit' holds 2.7, which is not a Int64 (it would become 2)` | a row value its column's type would change; write it as that type |
+| `row 0, column 'rate': '0.2' is not a number` | a quoted number or `true` in a number column |
+| `expression.between.upper_bound_colum: Extra inputs are not permitted` | a misspelt key in the `expression` |
 | `Values column 'c' must be a list type` | an `in` condition points at a non-list column |
 | `variable 'v' is compared as float and as str` | one variable used against columns of different kinds |
 | `Row i: both bounds are unresolvable` / `ranges are not contiguous` | a band ladder with a hole or two open edges; fix the rows or set `allow_gaps` |

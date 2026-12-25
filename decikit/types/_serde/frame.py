@@ -1,7 +1,7 @@
 import datetime as dt
 import typing as t
 import polars as pl
-from pydantic import BaseModel, TypeAdapter, model_validator, model_serializer
+from pydantic import BaseModel, ConfigDict, TypeAdapter, model_validator, model_serializer
 from .schema import PolarsSchema
 
 TDataFrameRow = t.Dict[str, t.Any]
@@ -48,6 +48,8 @@ def _parser(dtype: pl.DataType) -> t.Optional[t.Callable[[t.Any], t.Any]]:
 
 
 class FrameDoc(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     data: TDataFrameData
     dtypes: t.Optional[PolarsSchema] = None
 
