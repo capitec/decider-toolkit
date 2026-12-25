@@ -246,17 +246,25 @@ def test_a_step_never_answers_with_the_code_of_another(name, engine):
         assert exe.run(pl.DataFrame({"x": [1.0]}))["priced"].to_list() == [step(1.0)]
 
 
-def test_a_step_that_falls_back_keeps_its_own_data_and_its_compiled_helper():
+@pytest.mark.parametrize("body, holds", [("doubled(x) + G.CAP", _inherits), ("doubled(x) + G", Rate)],
+                         ids=["numba refuses it", "it has no key"])
+def test_a_step_that_falls_back_keeps_its_own_data_and_its_compiled_helper(body, holds):
     @helper(signatures=[((float,), float)])
     def doubled(x: float) -> float:
         return x * 2.0
 
     for cap in (2.0, 3.0):
-        step = _computes("doubled(x) + G.CAP", _inherits(cap))
+        step = _computes(body, holds(cap))
         step.__globals__["doubled"] = doubled
         _, fn, reason, _ = compile_call(resolve(flow(step, name="p")).calls[0].node)
         assert reason is not None and isinstance(fn.__globals__["doubled"], Dispatcher)
         assert fn(1.0) == step(1.0) == 2.0 + cap
+
+
+def test_a_step_whose_helper_has_no_key_runs_its_own_function():
+    step = _computes("G(x)", helper(signatures=[((float,), float)])(_computes("x * G", Rate(2.0))))
+    _, fn, reason, _ = compile_call(resolve(flow(step, name="p")).calls[0].node)
+    assert fn is step and "reads Rate `G`" in reason and fn(1.0) == 2.0
 
 
 def test_a_bound_step_is_keyed_by_the_values_a_call_of_it_uses():

@@ -121,13 +121,13 @@ def compile_call(node: CallNode) -> tuple[str, Callable, str | None, bool]:
                                                else (node.fn, None, ()))
         if helper_reason is not None:
             return "", python, helper_reason, declared or helper_reason.startswith(_DECLARED_CALLEE)
+        # From here a fallback calls its helpers compiled. `dispatcher.py_func` is the first step's with this key, not ours.
+        python = getattr(prepared, "py_func", prepared)
         key, dispatcher = jit(prepared)
     except NoContentKey as e:
         return "", python, str(e), declared
     star = next((p for p in inspect.signature(python).parameters.values()
                  if node.kind == "scalar" and p.kind in (p.VAR_POSITIONAL, p.VAR_KEYWORD)), None)
-    # From here a fallback calls its helpers compiled. `dispatcher.py_func` is the first step's with this key, not ours.
-    python = getattr(prepared, "py_func", prepared)
     if star is not None:
         return key, python, (f"declares '{'**' if star.kind is star.VAR_KEYWORD else '*'}{star.name}', "
                              "which no kernel can bind columns to"), declared
