@@ -69,6 +69,7 @@ PRIVATE_IMPORT: dict[str, str] = {  # {"importer -> imported": reason}
     "lab.diff._hash -> pipeline._engine.compile.fingerprint": "fingerprint has no public home",
     "lab.diff._worker -> pipeline.steps._entry": "import_flow has no public home",
     "lab.experiments._experiments -> pipeline.steps._entry": "import_flow has no public home",
+    "lab.experiments._runner -> pipeline._engine.boundary.convert": "an override follows the engine's conversion rules",
     "lab.experiments._runner -> pipeline._engine.params": "param merge has no public home",
     "lab.experiments._runner -> pipeline._engine.run.state": "batch state and dtype mapping are internal",
     "lab.experiments._runner -> pipeline._engine.wiring.plan": "walks the resolved plan, which is internal",

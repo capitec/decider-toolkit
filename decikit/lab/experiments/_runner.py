@@ -31,7 +31,8 @@ from decikit.lab import checks
 from decikit.lab._load import LoadedData
 from decikit.pipeline import FusedEngine, SteppedEngine
 from decikit.pipeline._engine.params import merge
-from decikit.pipeline._engine.run.state import State
+from decikit.pipeline._engine.boundary.convert import store
+from decikit.pipeline._engine.run.state import State, input_rules, series
 from decikit.pipeline._engine.wiring.plan import Branch, walk
 from decikit.exceptions import DecikitError
 from decikit.lab.experiments.callbacks import (Batch, Callback, JobProgress, NodeBatch, Run, WriteOutputs, overrides,
@@ -251,7 +252,7 @@ class _Local:
     def run(self, index: int, offset: int, batch: pl.DataFrame) -> tuple[pl.DataFrame, list[NodeBatch]]:
         sc = self.sc
         if sc.overrides and sc.at is None:
-            batch = _set_inputs(batch, sc, offset)
+            batch = _set_inputs(self.exe.plan, batch, sc, offset)
         state, params = self.exe.prepare(batch, self.params)
         pending = bool(sc.overrides) and sc.at is not None
         nodes = []
@@ -297,12 +298,16 @@ def _reply(stdout: str, stderr: str, returncode: int) -> dict:
         return {"ok": False, "error": f"revision subprocess exited {returncode}: {(stderr or stdout)[-500:]}"}
 
 
-def _set_inputs(batch: pl.DataFrame, sc: Scenario, offset: int) -> pl.DataFrame:
-    if sc.row is not None and not offset <= sc.row < offset + batch.height:
-        return batch
+def _set_inputs(plan, batch: pl.DataFrame, sc: Scenario, offset: int) -> pl.DataFrame:
+    rules, inputs = input_rules(plan), {v.name: v for v in plan.versions if v.producer is None}
     for name, value in sc.overrides.items():
-        new = pl.lit(value).cast(batch.schema[name]) if name in batch.columns else pl.lit(value)
-        if sc.row is not None:
+        if (v := inputs.get(name)) is not None:
+            # Of the declared type, not the column's: 7.5 for a `float` read from a column of ints stays 7.5.
+            values, valid = store([value], rules[v.id], lambda _: f"override '{name}'")
+            new = pl.lit(series(name, values, valid, v.annotation)).first()
+        else:
+            new = pl.lit(value).cast(batch.schema[name]) if name in batch.columns else pl.lit(value)
+        if sc.row is not None:   # in every batch, so that the column has one type in all of them
             new = pl.when(pl.int_range(pl.len()) == sc.row - offset).then(new).otherwise(pl.col(name))
         batch = batch.with_columns(new.alias(name))
     return batch
