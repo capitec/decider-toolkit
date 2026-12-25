@@ -1,6 +1,7 @@
 """Compiled code is keyed by content: names and paths never recompile, edits recompile only their kernel."""
 from __future__ import annotations
 
+import importlib
 import json
 import os
 import pickle
@@ -10,6 +11,7 @@ import sys
 
 import numba
 import numpy as np
+import pytest
 
 from decikit.pipeline.steps import flow
 from decikit.pipeline._engine.compile import compile_plan, cpu_target, fingerprint, jit
@@ -274,8 +276,6 @@ def test_a_changed_function_called_through_a_module_invalidates_a_disk_cached_ca
 
 
 def test_the_fingerprint_follows_module_attribute_calls_to_the_function(tmp_path, monkeypatch):
-    import importlib
-
     (tmp_path / "helpermod.py").write_text("def f(x):\n    return x * 2.0\n")
     (tmp_path / "stepmod.py").write_text("import helpermod\n\ndef s(x: float) -> float:\n    return helpermod.f(x)\n")
     monkeypatch.syspath_prepend(str(tmp_path))
@@ -347,6 +347,21 @@ def test_an_unreadable_disk_cache_index_is_a_miss_and_is_rewritten(tmp_path):
     index.write_bytes(stale)
     run()
     assert index.read_bytes() != stale
+
+
+def test_a_function_compiled_with_other_options_is_not_served_from_the_disk_cache(tmp_path, monkeypatch):
+    from decikit.pipeline._engine.compile.disk_cache import cached_njit
+
+    (tmp_path / "rate_picks.py").write_text("def pick(rates, k):\n    return rates[k]\n")
+    monkeypatch.syspath_prepend(tmp_path)
+    pick = importlib.import_module("rate_picks").pick
+    rates = np.zeros(5)[:3]
+    assert cached_njit()(pick)(rates, 3) == 0.0
+    for hits in (0, 1):
+        checked = cached_njit(boundscheck=True)(pick)
+        with pytest.raises(IndexError):
+            checked(rates, 3)
+        assert len(checked.stats.cache_hits) == hits
 
 
 def test_a_shared_kernels_cache_is_keyed_by_the_files_it_compiles_from(tmp_path, monkeypatch):

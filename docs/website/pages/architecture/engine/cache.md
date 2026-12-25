@@ -18,7 +18,7 @@ and check the CPU target. How a compiled kernel is assembled is on [compilation]
 | Cache | Keyed by | Lives | Holds |
 |---|---|---|---|
 | step dispatchers (`_DISPATCHERS`) | `fingerprint(fn)` | the process | one numba dispatcher per distinct function content |
-| numba's disk cache, salted | signature, CPU target, bytecode, `SALT`, `fingerprint(fn)` | `__pycache__/` beside the step's file | the machine code of each step signature |
+| numba's disk cache, salted | signature, CPU target, bytecode, `SALT`, `fingerprint(fn)`, the `njit` options | `__pycache__/` beside the step's file | the machine code of each step signature |
 | fused kernels (`_KERNELS`) | the program's shape and its calls' content keys | the process | one njit kernel per distinct program |
 
 Two smaller ones sit beside them: `_REASONS` remembers why a `(content key, signature)` failed to
@@ -28,7 +28,7 @@ content-keyed build cache. All in-process caches are filled through `once()` in
 however many threads ask (see [concurrency](concurrency.md)).
 
 <div class="diagram" markdown>
-![Three columns: the in-process step dispatcher keyed by a fingerprint of bytecode, constants, closures and globals but not names or paths; the on-disk numba cache in __pycache__ keyed by signature, CPU target, bytecode hash, SALT and fingerprint; and the in-process fused kernel keyed by its program shape and never written to disk](../../../assets/diagrams/engine-cache-keys.svg)
+![Three columns: the in-process step dispatcher keyed by a fingerprint of bytecode, constants, closures and globals but not names or paths; the on-disk numba cache in __pycache__ keyed by signature, CPU target, bytecode hash, SALT, fingerprint and njit options; and the in-process fused kernel keyed by its program shape and never written to disk](../../../assets/diagrams/engine-cache-keys.svg)
 
 *What each cache is keyed by, and what it leaves out.*
 </div>
@@ -106,9 +106,9 @@ editing one step recompiles only its kernel.
 ## The disk cache
 
 `jit(fn)` returns `(key, dispatcher)`. The first time a content key is seen it wraps
-`njit(fn, pipeline_class=StepCompiler)` and
-attaches a `_SaltedCache`, a subclass of numba's `FunctionCache` whose index key appends `SALT` and
-`fingerprint(fn)` to numba's own `(signature, CPU target, sha256 of co_code and closure)`.
+`njit(fn, pipeline_class=StepCompiler, boundscheck=True)` and
+attaches a `_SaltedCache`, a subclass of numba's `FunctionCache` whose index key appends `SALT`,
+`fingerprint(fn)` and the `njit` options to numba's own `(signature, CPU target, sha256 of co_code and closure)`.
 The package's own shared kernels (`walk` for trees, `match` for tables, `string_spans`) use the same cache
 through `cached_njit(*directories)`, which also keys on the bytes of every file under the directories the
 kernel compiles from: a fingerprint cannot see an `@overload`, so content alone would miss an edit to one.
@@ -129,7 +129,7 @@ fee         cache hits {(float64, float64): 1} misses {}
 instalment  cache hits {(float64, float64): 1} misses {}
 ```
 
-The two additions close gaps in numba's own key:
+The additions close gaps in numba's own key:
 
 - numba hashes `co_code`, which excludes `co_consts`. In a
   reproduction, an edit that replaced a constant used once, kept the file size, restored the mtime, and got a cache
@@ -139,6 +139,8 @@ The two additions close gaps in numba's own key:
   every `.py` file under `decikit/types/`, so an
   edit to how `round` or a `Decimal` compiles misses every step once
   ([kernel semantics](kernels.md) lists the files).
+- numba's key leaves out the options a function is compiled with, so code compiled without `boundscheck`
+  would keep serving a function that now asks for it.
 
 numba also invalidates an index whose source file's `(mtime, size)` changed, and its key includes
 the CPU target. `_TolerantIndexFile` treats an index it cannot unpickle (one written by another

@@ -77,7 +77,9 @@ def jit(fn: Callable) -> tuple[str, Dispatcher]:
     key = fingerprint(fn)
     if isinstance(fn, Dispatcher):
         return key, _DISPATCHERS.setdefault(key, fn)
-    dispatcher = once(_DISPATCHERS, key, lambda: attach_cache(njit(fn, pipeline_class=StepCompiler), fn))
+    # Unchecked, an index past the end of an array reads or writes other memory: another row's items, or the heap.
+    dispatcher = once(_DISPATCHERS, key,
+                      lambda: attach_cache(njit(fn, pipeline_class=StepCompiler, boundscheck=True), fn))
     # Dispatchers are shared by content, so the first sight of this code may have been a notebook
     # cell or an exec'd block: attach the cache as soon as any copy of it does have a file, or a
     # step stays uncacheable for the life of the process and `decikit build` warms nothing for it.

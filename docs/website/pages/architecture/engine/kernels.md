@@ -75,7 +75,7 @@ flowchart TD
     imp --> reg["@overload(..., target='cpu')<br/>registered process-wide"]:::engine
     imp --> salt["SALT = sha256(file bytes)"]:::engine
     reg --> step["every njit step and kernel<br/>compiled afterwards"]:::engine
-    salt --> key["disk cache index key<br/>(signature, target, SALT, fingerprint)"]:::engine
+    salt --> key["disk cache index key<br/>(signature, target, SALT, fingerprint, options)"]:::engine
     key --> hit{"same SALT?"}:::engine
     hit -->|"yes"| load["load machine code"]:::data
     hit -->|"no"| recompile["recompile against<br/>the new overloads"]:::error
@@ -166,6 +166,14 @@ compares it with a float, divides it with `/` and applies `round(n, -k)` to it a
 `design_decisions/known-limitations.md`). The `int64_overflow` check (DCD101, see
 [checks](../../guides/pipeline/checks.md)) flags the products that can overflow. A sum-of-squares accumulator over loan amounts in cents wrapped at 2,667 rows,
 which is why running totals that can grow accumulate in float64, exact to 2**53.
+
+## Array indexes
+
+A `Columnar[Item]` field, a `param_table` column and a numpy array a step reads or makes are numpy arrays, and
+numba does not check an index into one by default: past the end it reads or writes whatever memory is there, for
+a `Columnar` field the next row's items. `jit(fn)` compiles a step or a `@helper` with `boundscheck=True`, so
+`items.price[0]` on an empty list raises `IndexError` in every mode. The kernel around the steps stays unchecked,
+as it only indexes its own columns by row. A user's own `@njit` function keeps the option it was given.
 
 ## Decimal and Currency
 

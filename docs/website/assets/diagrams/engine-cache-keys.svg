@@ -40,7 +40,7 @@
   <text x="372" y="268" font-size="13" fill="#14532d">CPU features</text>
   <text x="372" y="288" font-size="13" fill="#14532d">sha256 of co_code and closure</text>
   <text x="372" y="308" font-size="13" fill="#14532d">SALT (semantics files), added</text>
-  <text x="372" y="328" font-size="13" fill="#14532d">fingerprint(fn), added</text>
+  <text x="372" y="328" font-size="13" fill="#14532d">fingerprint(fn), njit options, added</text>
   <text x="372" y="356" font-size="13" fill="#14532d">the index file is valid only for the</text>
   <text x="372" y="374" font-size="13" fill="#14532d">source file's (mtime, size)</text>
   <text x="360" y="414" font-size="13" fill="#14532d">Only functions defined in a real</text>

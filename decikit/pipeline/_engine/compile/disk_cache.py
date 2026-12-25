@@ -1,4 +1,4 @@
-"""The disk cache of compiled functions: numba's, keyed also by the package's salt and the function's content."""
+"""The disk cache of compiled functions: numba's, keyed also by our salt, the function's content and its options."""
 from __future__ import annotations
 
 import functools
@@ -34,14 +34,16 @@ def _digest(sources: tuple[str, ...]) -> str:
 
 
 class _SaltedCache(FunctionCache):
-    def __init__(self, py_func, sources: tuple[str, ...] = ()):
+    def __init__(self, py_func, options: dict[str, Any], sources: tuple[str, ...] = ()):
         super().__init__(py_func)
         f = self._cache_file
         self._cache_file = _TolerantIndexFile(f._cache_path, self._impl.filename_base, f._source_stamp)
+        self._options = repr(sorted(options.items()))
         self._sources = sources
 
     def _index_key(self, sig, codegen):
-        return (*super()._index_key(sig, codegen), SALT, fingerprint(self._py_func), _digest(self._sources))
+        return (*super()._index_key(sig, codegen), SALT, fingerprint(self._py_func), self._options,
+                _digest(self._sources))
 
 
 def cached_njit(*sources: str, **options: Any) -> Callable[[Callable], Dispatcher]:
@@ -65,5 +67,5 @@ def attach_cache(dispatcher: Dispatcher, fn: Callable, sources: tuple[str, ...] 
     # numba's disk cache needs a real source file and never hits for a closure. Attached before the
     # dispatcher is shared, so no thread compiles through it half set up.
     if isinstance(dispatcher._cache, NullCache) and fn.__closure__ is None and os.path.isfile(fn.__code__.co_filename):
-        dispatcher._cache = _SaltedCache(fn, sources)
+        dispatcher._cache = _SaltedCache(fn, dispatcher.targetoptions, sources)
     return dispatcher

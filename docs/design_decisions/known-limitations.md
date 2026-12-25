@@ -62,6 +62,9 @@ Workaround: `float(n) ** k` where a float result is wanted.
 **Float math that Python refuses gives nan or inf in a kernel.** `math.log(0.0)` is `-inf`, `math.sqrt(-1.0)` and `(-4.0) ** 0.5` are `nan`, and `math.exp(1000.0)`, `1e200 ** 2.0` and `0.0 ** -2` are `inf` on the stepped, fused and polars engines, where interpreted mode raises `ValueError`, `OverflowError` or `ZeroDivisionError` (or fails storing a complex). The other `math` functions numba compiles (`log10`, `acos`, `math.pow`, ...) behave the same way; `x / 0.0` raises in every mode. A nan compares false against every threshold, so a rule after it takes its `else` arm.
 Workaround: guard the domain in the step (`math.log(x) if x > 0 else floor`), and run edge records on a compiled engine as well as interpreted.
 
+**Two array indexes are not checked in a kernel.** A step or a `@helper` raises `IndexError` for an index past the end of an array, but a function you compile yourself with `@njit` keeps numba's default, and numba never checks `arr.flat[k]`. Past the end, both read or write other memory.
+Workaround: `@njit(boundscheck=True)`, or `@helper` instead; `arr.ravel()[k]` instead of `arr.flat[k]`.
+
 **Decimal does not mix with floats freely.** `float / Decimal` and `Decimal ± float` are errors in Python and kernels; a float may multiply or divide a decimal.
 Workaround: `float(d)` for ratios; see the [types guide](../guides/types-and-money.md).
 
