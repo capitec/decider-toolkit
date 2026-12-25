@@ -1,6 +1,7 @@
 """What scorecards share: the functions the IR calls, plain numeric Python that numba also compiles."""
 from __future__ import annotations
 
+import numpy as np
 from numba.extending import register_jitable
 
 
@@ -44,7 +45,7 @@ def score_bins_tuned(row, params, consts):
 def score_levels(row, params, consts):
     # Text levels run in Python, row by row. A bool is the level a Boolean column casts to: "true" or "false".
     x = row[0]
-    if isinstance(x, bool):
+    if isinstance(x, (bool, np.bool_)):
         nb, vals, items, *rest = consts
         level = str(x).lower()
         if nb and level not in items:

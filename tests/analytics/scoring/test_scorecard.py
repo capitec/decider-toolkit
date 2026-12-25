@@ -268,3 +268,28 @@ def test_every_entry_point_bins_and_scores_a_value_alike(case, nan_handling):
                 run()
         else:
             assert run() == (index if name in indexes else expected), name
+
+
+def _cut_beside(code) -> ScoredBins:
+    return _card(_bin(10.0, upper_bound=0.5), _bin(20.0, lower_bound=0.5), _bin(30.0, special=SpecialValue(code="N/A", name="unknown")),
+                 _bin(50.0, special=SpecialValue(code=code, name="other")))
+
+
+@pytest.mark.parametrize("engine", ["interpreted", "stepped", "fused", "polars"])
+@pytest.mark.parametrize("bins, flag, index, expected", [
+    pytest.param(FLAGS, True, 1, 20.0, id="true"),
+    pytest.param(FLAGS, False, 0, 10.0, id="false"),
+    pytest.param(MIXED, True, 2, -1.0, id="in-no-text-level"),
+    pytest.param(_cut_beside(-999), True, 1, 20.0, id="true-in-an-interval"),
+    pytest.param(_cut_beside(-999), False, 0, 10.0, id="false-in-an-interval"),
+    pytest.param(_cut_beside(1), True, 1, 20.0, id="in-an-interval-not-the-code-1"),
+    pytest.param(_cut_beside("true"), True, 3, 50.0, id="in-a-text-code-before-an-interval"),
+])
+def test_a_numpy_bool_in_a_record_scores_as_a_bool(bins, flag, index, expected, engine):
+    assert apply_scorecard(pl.DataFrame({"x": [flag]}), {"x": bins})["x_points"][0] == expected
+    for value in (np.bool_(flag), flag):
+        record = {"x": value}
+
+        assert points({"x": bins}, record) == expected
+        assert PointsStep.from_bins(bins).compile(engine).run(record)["x_points"] == expected
+        assert apply_bins.bind(bins=bins, to="index").compile(engine).run(record)["x_index"] == index
