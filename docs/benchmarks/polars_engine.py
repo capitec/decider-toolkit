@@ -149,6 +149,8 @@ def _fallback_exprs() -> dict[str, tuple[list[str], pl.DataType, pl.Expr]]:
 
 
 FALLBACK_CONSUMED = ["region", "tenure_months"]
+FALLBACK_READS = {"open_date": date, "as_of": date, "birth_date": date, "name": str, "account_code": str, "branch_code": str}
+FALLBACK_TYPES = FALLBACK_READS | {"region": str, "tenure_months": int}
 
 
 def fallback_native(lf: pl.LazyFrame) -> pl.LazyFrame:
@@ -163,7 +165,7 @@ def fallback_frames() -> list:
         def body(df):
             return df.with_columns(expr.alias(name))
         body.__name__ = name
-        return frame_step(body, reads=reads, writes={name: dtype})
+        return frame_step(body, reads={c: FALLBACK_TYPES[c] for c in reads}, writes={name: dtype})
 
     return [make(name, *spec) for name, spec in _fallback_exprs().items()]
 
@@ -171,7 +173,7 @@ def fallback_frames() -> list:
 def fallback_one_frame():
     def fallback_columns(df: pl.DataFrame) -> pl.DataFrame:
         return fallback_native(df.lazy()).collect()
-    return frame_step(fallback_columns, reads=["open_date", "as_of", "birth_date", "name", "account_code", "branch_code"],
+    return frame_step(fallback_columns, reads=FALLBACK_READS,
                       writes={k: v[1] for k, v in _fallback_exprs().items() if k not in FALLBACK_CONSUMED})
 
 

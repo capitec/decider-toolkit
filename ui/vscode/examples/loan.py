@@ -7,7 +7,7 @@ from decikit.pipeline.ir import CallNode, Input, Output
 BUREAU = pl.DataFrame({"client_id": [1, 2], "bureau_score": [640.0, 710.0]})
 
 
-@frame_step(reads=["client_id"], writes=["bureau_score"])
+@frame_step(reads=["client_id"], writes={"bureau_score": float})
 def join_bureau(df: pl.DataFrame) -> pl.DataFrame:
     return df.join(BUREAU, on="client_id", how="left")
 

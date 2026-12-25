@@ -233,7 +233,7 @@ def pay(balance: float, instalment: float, rate: float = param(0.01)) -> float:
 def tick(months: int) -> int:
     return months + 1
 
-@frame_step(reads=["client_id"], writes=["prior_defaults"])
+@frame_step(reads={"client_id": int}, writes={"prior_defaults": int})
 def join_history(df: pl.DataFrame) -> pl.DataFrame:
     return df.join(pl.DataFrame({"client_id": [1, 2], "prior_defaults": [2, 0]}), on="client_id", how="left")
 
@@ -1016,7 +1016,7 @@ def ratio(income: float, debt: float) -> float:
 def approved(ratio: float, limit: float = param(0.4)) -> bool:
     return ratio <= limit
 
-@frame_step(reads=["income"], writes=["income_rank"])
+@frame_step(reads=["income"], writes={"income_rank": float})
 def rank_income(df: pl.DataFrame) -> pl.DataFrame:        # cross-row: it needs the whole frame
     return df.with_columns(pl.col("income").rank().alias("income_rank"))
 

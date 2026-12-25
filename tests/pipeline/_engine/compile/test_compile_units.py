@@ -108,7 +108,7 @@ def test_without_fusion_every_call_is_its_own_unit():
 
 
 def test_a_frame_call_breaks_the_kernel_and_gets_no_unit():
-    @frame_step(reads=["affordability_ratio"], writes=["flag"])
+    @frame_step(reads=["affordability_ratio"], writes={"flag": float})
     def flag(df):
         return df
 

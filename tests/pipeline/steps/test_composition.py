@@ -284,7 +284,7 @@ def test_relabel_of_a_name_the_step_does_not_use_is_an_error_listing_its_names()
 def test_relabel_renames_a_frame_steps_declared_columns():
     import polars as pl
 
-    @frame_step(reads=["x"], writes=["y"])
+    @frame_step(reads={"x": float}, writes={"y": float})
     def double(df):
         return df.with_columns(y=pl.col("x") * 2)
 
@@ -304,7 +304,7 @@ def test_relabel_of_a_frame_step_of_unknown_lineage_is_an_error():
 def test_frame_step_params_come_from_the_params_document():
     import polars as pl
 
-    @frame_step(reads=["x"], writes=["y"])
+    @frame_step(reads={"x": float}, writes={"y": float})
     def scale(df, k: float = param(3.0), on: bool = param(True)):
         return df.with_columns(y=pl.col("x") * (k if on else 0.0))
 

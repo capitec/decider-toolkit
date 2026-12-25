@@ -126,7 +126,7 @@ from decikit.pipeline import frame_step, missing_as
 
 HISTORY = pl.DataFrame({"client_id": [1, 2, 3], "prior_defaults": [2, 0, 1]})
 
-@frame_step(reads=["client_id"], writes=["prior_defaults"])
+@frame_step(reads={"client_id": int}, writes={"prior_defaults": int | None})
 def join_history(df: pl.DataFrame) -> pl.DataFrame:
     return df.join(HISTORY, on="client_id", how="left")
 

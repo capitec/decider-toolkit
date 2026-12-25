@@ -353,7 +353,7 @@ def minus_two(df: pl.DataFrame) -> pl.DataFrame:
 
 
 def test_a_branch_with_a_frame_step_inside_runs_unpacked_with_the_same_answers():
-    rules = branch(is_employed, frame_step(minus_two, reads=["income"], writes=["limit"]), flat_limit,
+    rules = branch(is_employed, frame_step(minus_two, reads=["income"], writes={"limit": float}), flat_limit,
                    modifies=["limit"], name="rules")
     out = assert_equivalent(flow(rules), EMPLOYMENT)
     assert out["limit"].to_list() == [3998.0, 1000.0, 1498.0]

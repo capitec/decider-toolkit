@@ -82,7 +82,7 @@ def affordability(disposable_income: float, instalment: float) -> float:
 def approved(affordability: float, min_ratio: float = param(1.5)) -> bool:
     return affordability >= min_ratio
 
-@frame_step(reads=["client_id"], writes=["bureau_score"])
+@frame_step(reads={"client_id": int}, writes={"bureau_score": float})
 def join_bureau(df: pl.DataFrame) -> pl.DataFrame:
     return df.with_columns(bureau_score=pl.lit(640.0))
 

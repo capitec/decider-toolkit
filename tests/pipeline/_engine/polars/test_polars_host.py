@@ -20,7 +20,7 @@ def affordable(ratio: float, limit: float = param(0.4)) -> bool:
     return ratio <= limit
 
 
-@frame_step(reads=["income"], writes=["rank"])
+@frame_step(reads=["income"], writes={"rank": float})
 def rank_income(df: pl.DataFrame) -> pl.DataFrame:
     return df.with_columns(pl.col("income").rank().alias("rank"))
 
@@ -197,7 +197,7 @@ def test_names_written_inside_a_branch_arm_stay_inside_it():
 
 
 def test_frame_step_that_cannot_run_on_zero_rows_gets_a_clear_error():
-    @frame_step(reads=["income"], writes=["top"])
+    @frame_step(reads={"income": float}, writes={"top": float})
     def top_income(df: pl.DataFrame) -> pl.DataFrame:
         return df.with_columns(top=pl.lit(df["income"][0]))
 

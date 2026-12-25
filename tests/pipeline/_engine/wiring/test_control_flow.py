@@ -187,7 +187,7 @@ def test_a_name_produced_after_the_frame_is_read_from_its_producer():
 
 
 def test_a_frame_with_known_columns_is_no_barrier():
-    known = frame_step(enrich, name="join", reads=["client_id"], writes=["bureau_score"])
+    known = frame_step(enrich, name="join", reads={"client_id": int}, writes={"bureau_score": float})
 
     def risky(bureau_score: float) -> bool:
         return bureau_score < 600

@@ -71,10 +71,11 @@ def allocation_priority(
 
 
 @frame_step(
-    reads=["account_id", "selection_blocker_code", "pool_code", "pool_supply", "pool_reserved_share",
-           "balance_band_code", "recovery_estimate", "cost_to_collect", "allocation_priority"],
-    writes=["allocated", "allocation_rank", "allocation_cutoff_rank", "allocation_ranking_basis",
-            "non_selection_reason_code"])
+    reads={"account_id": int, "selection_blocker_code": int, "pool_code": int, "pool_supply": float,
+           "pool_reserved_share": float, "balance_band_code": int, "recovery_estimate": float,
+           "cost_to_collect": float, "allocation_priority": float},
+    writes={"allocated": bool, "allocation_rank": int | None, "allocation_cutoff_rank": int | None,
+            "allocation_ranking_basis": str, "non_selection_reason_code": int | None})
 def allocate_capacity(df: pl.DataFrame, ranking_basis: str = param(BASIS_VALUE)) -> pl.DataFrame:
     """Rank the day's accounts within each pool and allocate down to its supply.
 

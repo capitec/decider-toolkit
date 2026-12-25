@@ -238,7 +238,7 @@ def test_a_frame_step_sees_values_computed_before_it(bind):
         seen.update(df.to_dict(as_series=False))
         return df
 
-    bind(flow(doubled, frame_step(look))).run(INCOME)
+    bind(flow(doubled, frame_step(look, reads=["doubled"], writes={}))).run(INCOME)
     assert seen["doubled"] == [2200.0, 4200.0]
 
 
@@ -248,21 +248,21 @@ def test_a_barrier_missing_a_column_later_steps_read_is_an_error(bind):
 
 
 def test_a_frame_step_missing_a_declared_column_is_an_error(bind):
-    lazy = frame_step(lambda df: df, name="lazy", reads=["client_id"], writes=["bureau_score"])
+    lazy = frame_step(lambda df: df, name="lazy", reads={"client_id": int}, writes={"bureau_score": float})
     with pytest.raises(ValueError, match="frame step lazy returned no column 'bureau_score', which it declares"):
         bind(lazy).run(INCOME)
 
 
 def test_a_frame_step_changing_the_row_count_is_an_error(bind):
     with pytest.raises(ValueError, match="frame step head returned 1 rows for 2"):
-        bind(frame_step(lambda df: df.head(1), name="head")).run(INCOME)
+        bind(frame_step(lambda df: df.head(1), name="head", reads=[], writes={})).run(INCOME)
 
 
 def test_a_frame_step_inside_an_arm_sees_only_that_arms_rows(bind):
     def mark(df: pl.DataFrame) -> pl.DataFrame:
         return df.with_columns(term_cap=pl.col("term_cap") - pl.len().cast(pl.Float64))
 
-    arm = frame_step(mark, name="mark", reads=["term_cap"], writes=["term_cap"])
+    arm = frame_step(mark, name="mark", reads=["term_cap"], writes={"term_cap": float})
     pipeline = flow(term_cap, branch(is_private, arm, cap_public, modifies=["term_cap"], name="by"))
     out = bind(pipeline).run(pl.DataFrame({"requested_term": [72.0, 72.0, 72.0], "sector_code": [1, 2, 1]}))
     assert out["term_cap"].to_list() == [70.0, 60.0, 70.0]

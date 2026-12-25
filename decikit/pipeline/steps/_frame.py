@@ -73,7 +73,7 @@ def frame_step(
     Examples
     --------
     ```python
-    @frame_step(reads=["client_id"], writes=["bureau_score"])
+    @frame_step(reads={"client_id": int}, writes={"bureau_score": float})
     def join_bureau(df: pl.DataFrame, floor: float = param(300.0)) -> pl.DataFrame:
         return df.join(BUREAU, on="client_id", how="left").with_columns(
             pl.col("bureau_score").clip(lower_bound=floor))

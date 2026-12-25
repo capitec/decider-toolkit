@@ -73,17 +73,17 @@ def mixed_list(ts: dt.datetime) -> list[dt.datetime]:
     return [ts, ts.replace(tzinfo=None)]
 
 
-@frame_step(reads=["x"], writes=["y"])
+@frame_step(reads={"x": float}, writes={"y": float})
 def double(df: pl.DataFrame) -> pl.DataFrame:
     return df.with_columns(y=pl.col("x") * 2)
 
 
-@frame_step(reads={"ts": dt.datetime}, writes=["hour_of"])
+@frame_step(reads={"ts": dt.datetime}, writes={"hour_of": int})
 def hour_of_frame(df: pl.DataFrame) -> pl.DataFrame:
     return df.with_columns(hour_of=pl.col("ts").dt.hour())
 
 
-@frame_step(reads={"events": list[Event]}, writes=["n"])
+@frame_step(reads={"events": list[Event]}, writes={"n": int})
 def count_events(df: pl.DataFrame) -> pl.DataFrame:
     return df.with_columns(n=pl.col("events").list.len())
 

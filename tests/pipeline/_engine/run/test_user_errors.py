@@ -97,7 +97,7 @@ def test_a_frame_step_error_names_the_step():
         raise KeyError("nope")
 
     with pytest.raises(KeyError) as err:
-        flow(frame_step(broken)).run(FRAME)
+        flow(frame_step(broken, reads=[], writes={})).run(FRAME)
     assert "in frame step broken" in notes(err)
 
 

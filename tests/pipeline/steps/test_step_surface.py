@@ -67,7 +67,7 @@ def _score(index: int) -> float:
 
 every_step = {
     "function": lambda: step(ratio),
-    "frame": lambda: frame_step(lambda df: df, name="noop"),
+    "frame": lambda: frame_step(lambda df: df, name="noop", reads=[], writes={}),
     "sequence": lambda: pipeline,
     "dag": lambda: dag(ratio, affordable, name="afford"),
     "branch": lambda: branch(_positive, ratio, modifies=["ratio"], name="by_debt"),

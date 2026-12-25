@@ -325,7 +325,7 @@ def test_records_stay_valid_after_the_arrow_export_is_released():
 
 
 def test_a_struct_reaches_the_kernel_through_the_frame_path_too():
-    @frame_step(reads=["applicant"], writes=["seen"])
+    @frame_step(reads=["applicant"], writes={"seen": float})
     def mark(df):
         return df.with_columns(seen=pl.lit(1.0))
 

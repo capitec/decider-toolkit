@@ -207,7 +207,7 @@ def test_replace_a_branch_arm(mode):
     assert s.output()["instalment_months"].to_list() == [54.0, 50.0, 54.0]
 
 
-@frame_step(reads=["term_cap"], writes=["term_cap"])
+@frame_step(reads=["term_cap"], writes={"term_cap": float})
 def cap_at_30(df: pl.DataFrame) -> pl.DataFrame:
     return df.with_columns(pl.col("term_cap").clip(upper_bound=30.0))
 

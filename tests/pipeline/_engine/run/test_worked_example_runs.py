@@ -62,7 +62,7 @@ def banding(ratio: float) -> tuple[int, float]:
     return (1, 10.0) if ratio > 2 else (0, 0.0)
 
 
-@frame_step(reads=["client_id"], writes=["bureau_score"])
+@frame_step(reads={"client_id": int}, writes={"bureau_score": int})
 def join_bureau(df: pl.DataFrame) -> pl.DataFrame:
     return df.join(BUREAU, on="client_id", how="left")
 

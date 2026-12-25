@@ -51,7 +51,7 @@ def risk_tree(ratio: float, hi_thresh: float = param(0.7)) -> int:
     return int(ratio > hi_thresh)
 
 
-@frame_step(reads=["client_id"], writes=["bureau_score"])
+@frame_step(reads={"client_id": int}, writes={"bureau_score": int})
 def join_bureau(df):
     return df
 

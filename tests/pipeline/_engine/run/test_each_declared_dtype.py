@@ -33,7 +33,7 @@ def heavy(weight: float = missing_as(0.0)) -> bool:
     return weight > 15.0
 
 
-@frame_step(reads=["n"], writes=["rank"])
+@frame_step(reads=["n"], writes={"rank": float})
 def rank_n(df: pl.DataFrame) -> pl.DataFrame:
     return df.with_columns(pl.col("n").rank().alias("rank"))
 
