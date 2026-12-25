@@ -5,6 +5,7 @@ import decimal
 import math
 import random
 import sys
+from copy import deepcopy
 from types import CodeType
 from typing import Any, Callable, Iterator, get_args
 
@@ -39,8 +40,9 @@ def first_difference(node: CallNode) -> tuple[dict, Any, Any] | str | None:
     pick, compared, refusal = random.Random(0), False, ""
     for _ in range(RECORDS):
         record = {name: pick.choice(pool) for name, pool in pools.items()}
+        given = deepcopy(record)   # a step may change its input
         try:
-            out = _bounded(lambda: python.run(record))
+            out = _bounded(lambda: python.run(given))
         except Exception as e:  # Python refuses the value: `crash_probe`'s finding, and there is no answer to compare
             refusal = _shown(e)
             continue

@@ -239,6 +239,14 @@ def test_every_input_type_a_kernel_takes_gets_values(fn):
     assert len(run(fn).findings) == 1
 
 
+def test_a_step_that_changes_its_input_gets_a_fresh_record_for_each_run():
+    def birthday(person: Struct[Person]) -> int:
+        person["age"] = person["age"] + 1
+        return person["age"]
+
+    assert compiles(birthday) and not run(birthday).findings
+
+
 def test_a_step_it_cannot_test_is_listed_with_the_reason():
     def card_rate(x: float, rate: float = param(required=True)) -> float:
         return x * rate
