@@ -215,7 +215,7 @@ which is how `{type: durable_ids, severity: error}` promotes a check. Finally an
 `disable` is dropped.
 
 `disable` is not validated. A name that matches no alias and no code removes nothing and raises nothing. A config
-with `disable: [numeric]` still runs all ten numeric checks, because `numeric` is a family, not an alias.
+with `disable: [numeric]` still runs all nine numeric checks, because `numeric` is a family, not an alias.
 
 Here is a project with this `checks.yaml`, run against a flow with no durable ids:
 
@@ -629,18 +629,21 @@ corpus.
 `mode_divergence` looks at one step at a time, so its finding names the step and holds a record that shows the
 difference:
 
-- **Which steps.** Scalar steps numba compiles. A step that runs in Python gives Python's answer on every engine, and it
-  is the only kind that can read a file or call a service, so it is never run here.
+- **Which steps.** Scalar steps numba compiles. A step that runs in Python gives Python's answer on every engine, so it is
+  never run here, and compiled code cannot read a file or call a service. The exception is a step that uses numba's
+  `objmode`: it compiles, and the Python code inside runs up to 400 times.
+- **Which params.** The values in the `params=` document, else the defaults, checked by the same code as in a run. A document
+  the pipeline refuses skips the whole check, with the pipeline's message as the reason.
 - **Which values.** For each input, ordinary values of its type (0, 1, -1, 0.1, 2.5, NaN, an empty text, and a null where the
   input may be null) and the step's own constants with their neighbours: `{12, 24}` in the body gives 12, 12.5, 24 and
-  24.5 to a float input. Constants come from the body, from the module names it reads, and from its param defaults. A
+  24.5 to a float input. Constants come from the body, from the module names it reads, and from the values of its params. A
   `Columnar` or `Struct` input gets records with such values in its fields. The choice is random with a fixed seed, so
   two runs give the same report.
 - **What is compared.** Python runs first. A record it raises on is left out, and the kernel is not run on it. So is one that
   takes more than 200,000 lines, such as a loop that never ends on a negative count. Floats are equal within a relative
   1e-9, because the last digit may differ in a kernel. If the kernel raises where Python answers, that is a finding.
-- **What it can't test.** A step with a required param, an input type it has no values for, or a step Python refuses for
-  every record is listed in `report.skipped` with the reason.
+- **What it can't test.** A step with a required param and no value for it, an input type it has no values for, or a step
+  Python refuses for every record is listed in `report.skipped` with the reason.
 
 It takes a few tenths of a second per compiled step, most of it compiling. It samples, so a step without a finding is
 not proven: a difference that needs a value outside the list is missed. It says nothing about constructs where Python

@@ -15,7 +15,7 @@ name the parts of a flow, and `describe`, the function that builds them.
 | `decikit/lab/_refs.py` | `FlowRef`, `StepRef`, `EdgeRef`, `ValueSlotRef`, `RecordRef`, `FlowDescription`, `CONTRACT_VERSION`, `check_version` | this page |
 | `decikit/lab/_describe.py` | `describe`, `resolve_step`, `source_location` | this page |
 | `decikit/lab/_load.py`, `_formats.py`, `_input.py` | `read`, `scan`, `LoadedData`, `LoadError`, `InputFingerprint` | [Data](data.md) |
-| `decikit/lab/checks/` | The `Check` registry, `CheckContext`, the runner, `Report`, and 34 built-in checks | [Checks](checks.md) |
+| `decikit/lab/checks/` | The `Check` registry, `CheckContext`, the runner, `Report`, and 33 built-in checks | [Checks](checks.md) |
 | `decikit/lab/testing/` | `assert_equivalent`, `corpus`, `no_recompile` | [Testing helpers](testing.md) |
 | `decikit/lab/diff/` | Structural, output, revision and proof comparison of two versions | [Diff](diff.md) |
 | `decikit/lab/experiments/` | Baseline against scenarios over the same records, metrics, plots, reports | [Experiments](experiments.md) |

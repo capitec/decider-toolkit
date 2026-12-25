@@ -89,7 +89,7 @@ On the command line, `decikit check loanchk.pipeline:build` prints the report an
 
 ## Finding a step that compiles to another answer
 
-numba [computes a few things differently](compile-and-fallback.md#what-a-kernel-answers-differently) from Python. The `mode_divergence` check looks for them in your own steps. It runs each compiled step in Python and in a kernel on 200 made-up records, whose values come from the input types and from the numbers and texts in the step itself, and reports the first record whose answers visibly differ:
+numba [computes a few things differently](compile-and-fallback.md#what-a-kernel-answers-differently) from Python. The `mode_divergence` check looks for them in your own steps. It runs each compiled step in Python and in a kernel on 200 made-up records, whose values come from the input types and from the numbers and texts in the step and its params, and reports the first record whose answers visibly differ:
 
 ```python
 def adverse_count(arrears: int, judgments: int) -> int:
@@ -113,10 +113,12 @@ checks:
   - {type: mode_divergence}
 ```
 
-- Only steps numba compiles are run, so it reads no files and calls no services. A step that runs in Python has Python's answer already.
+- Only steps numba compiles are run. A step that runs in Python has Python's answer already. Compiled code cannot read a file or call a service, with one exception: a step that uses numba's `objmode` runs that Python code up to 400 times, on made-up values. Leave the check out for a pipeline with such a step.
+- Params keep their defaults. To test your own values, pass the document: `checks.run(pipeline, ["mode_divergence"], params=doc)`.
 - It does not report a difference in the last digits of a float.
 - It tries a sample of values. A report with no finding is good evidence, not a proof.
-- A step it cannot test, such as one with a required param, is listed as `skipped` with the reason.
+- A step it cannot test, such as one with a required param you passed no value for, is listed as `skipped` with the reason.
+- A step that draws random numbers is reported too, because no two runs of it agree. Pass the number in as an input.
 
 To compare whole engines on your own data, use [`assert_equivalent`](debugging-and-testing.md#testing-a-flow).
 
