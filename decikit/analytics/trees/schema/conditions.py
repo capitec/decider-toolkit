@@ -4,10 +4,12 @@ from __future__ import annotations
 import enum
 import typing as t
 
-from pydantic import BaseModel, BeforeValidator, Discriminator, Field, PrivateAttr, RootModel, Tag, model_validator
+from pydantic import (BaseModel, BeforeValidator, ConfigDict, Discriminator, Field, PrivateAttr, RootModel, Tag,
+                      model_validator)
 
 from decikit.pipeline.steps import expr
 from decikit.pipeline.steps import ParamRef, Value
+from decikit.types.exact import EXACT
 
 __all__ = [
     "CompositeCondition",
@@ -79,6 +81,7 @@ def _input_ref(value: t.Any) -> t.Any:
 
 
 Number = t.Union[int, float]
+Index = t.Annotated[int, EXACT]
 Threshold = t.Annotated[Value[Number], BeforeValidator(_input_ref)]
 """A literal number or a `ParamRef`; `{"key": "x"}` is read as `{"param": "x"}`."""
 Pattern = t.Annotated[Value[str], BeforeValidator(_input_ref)]
@@ -112,7 +115,26 @@ def find(obj: t.Any, kind: type) -> t.Iterator[t.Any]:
             yield from find(value, kind)
 
 
+# Keys decikit 0.3 and the tree editor saved that no tree ever read.
+_UNREAD = frozenset({"meta", "parameters_col", "use_optimized_execution"})
+
+
 class SchemaModel(BaseModel):
+    """A part of a stored document: a key it does not declare is refused, so a misspelt one is not ignored."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _old_keys(cls, data: t.Any) -> t.Any:
+        if not isinstance(data, dict) or not (extra := data.keys() - cls.model_fields.keys()):
+            return data
+        # An undeclared null says nothing; the editor leaves them on a group it nested.
+        kept = {k: v for k, v in data.items() if k not in extra or (k not in _UNREAD and v is not None)}
+        if "strict" in cls.model_fields and "strict_mode" in kept:  # its old name
+            kept.setdefault("strict", kept.pop("strict_mode"))
+        return kept
+
     def required_features(self) -> set[str]:
         """Every input column this part of the tree reads."""
         return set().union(*(f.required_features() for f in find(self, Feature)))
@@ -122,7 +144,7 @@ class SchemaModel(BaseModel):
         return {ref.param for ref in find(self, ParamRef)}
 
 
-class ComputedFeature(BaseModel):
+class ComputedFeature(SchemaModel):
     """A feature computed from other columns, e.g. `{"type": "computed", "expression": "x - y"}`."""
 
     type: t.Literal["computed"] = "computed"
@@ -296,6 +318,12 @@ def validate_range_conditions(conditions: t.Sequence[RangeCondition], strict: bo
         (i, rc.min, rc.max) for i, rc in enumerate(conditions)
         if not isinstance(rc.min, ParamRef) and not isinstance(rc.max, ParamRef)
     ]
+    for i, lo, hi in static:
+        if lo is not None and hi is not None and lo >= hi:
+            raise ValueError(f"Range {i} is empty: its min={lo} is not below its max={hi}.")
+        if hi is None and i < len(conditions) - 1:
+            raise ValueError(f"Range {i} has no max, so it takes every value from {lo} up and range {i + 1} is never "
+                             "reached. Give it a max.")
     for (i, lo, hi), (j, next_lo, _) in zip(static, static[1:]):
         if lo is not None and next_lo is not None and lo >= next_lo:
             raise ValueError(f"Ranges must be in sorted order. Range {i} has min={lo}, but range {j} has min={next_lo}.")

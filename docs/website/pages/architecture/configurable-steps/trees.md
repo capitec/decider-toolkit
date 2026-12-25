@@ -90,11 +90,19 @@ print({k: (type(v.data).__name__, v.children) for k, v in flat.nodes.items()})
 
 A `prioritized_flat_rule` document holds several rules in `rules` (each `{meta: {name, description}, rule}`) and a `mode`. With `first_match` the first rule that reaches a leaf other than the default answers; with `all` every rule answers, and the outputs are named `<rule name>.<column>` (`rule_<i>` when unnamed) because a row node writes flat columns.
 
+### What a document may hold
+
+A key the document's model does not declare is refused by name (`threshhold: Extra inputs are not permitted`), because a misspelt key would otherwise change the tree without a word. A number is written as a number: `"30"` or `true` for a threshold, a band edge, a `result_idx` or a `sourceIndex` is refused with the place it stands. The position of a node, the `metadata` and the ids of edges belong to the editor and are not checked.
+
+An output row may only hold columns `dtypes` declares, and each value must be of its column's kind: text for a `String`, a number within range for an `Int8`, one of the `categories` for an `Enum`. A row that leaves a column out answers null there. `0` and `1` are still read as false and true in a `Boolean` column.
+
 ### What older documents carry
 
+- `meta` on a node, `parameters_col` and `use_optimized_execution` are dropped: no tree reads them. So is any undeclared key whose value is null, which the editor leaves on a group it nested.
+- `strict_mode` on a cases node is read as `strict`.
 - `{"key": "name"}`, decider_old's input reference, is read as `{"param": "name"}`.
 - A `parameters` block (`{name: {type, default_value}}`) gives every local `ParamRef` to `name` without a default that default.
-- `output_fn`, `post_process_fn` and `format_prioritized_fn` name Python functions and are rejected by name: a document never holds code.
+- `output_fn`, `post_process_fn` and `format_prioritized_fn` name Python functions and are rejected by name unless they are null: a document never holds code.
 - `input_schema` is checked for shape and round-trips on dump, but the tree never reads it.
 
 ## The `Tree` model
@@ -120,7 +128,7 @@ Every format normalises to the same `Tree`:
 | `leaf` | none | `result_idx` selects `output.data[i]`; `-1` selects the default row |
 | `unary` | 0 when the condition holds, 1 otherwise | `condition` is one of the eleven conditions below |
 | `composite` | 0 when it holds, 1 otherwise | `op` is `and`, `or` or `not` over nested conditions; `not` takes exactly one; an empty composite is rejected |
-| `cases` / `ranges` | `i` for the first band that holds, `len(conditions)` otherwise | bands `{min, max}`; `end_logic` closes `[lo, hi)` (`lower_inclusive`, the default) or `(lo, hi]`; with `strict` (default) literal bands must be sorted and contiguous |
+| `cases` / `ranges` | `i` for the first band that holds, `len(conditions)` otherwise | bands `{min, max}`; `end_logic` closes `[lo, hi)` (`lower_inclusive`, the default) or `(lo, hi]`; with `strict` (default) literal bands must be sorted and contiguous, none may be empty, and only the last may leave out its `max` |
 | `cases` / `string_match` | first case whose patterns match | `match_type`, `case_sensitive`, `trim_whitespace` |
 | `cases` / `isin` | first value set holding the feature | values are numbers or one `ParamRef` |
 
@@ -436,5 +444,10 @@ Walking data won over generating code per tree, though generated trees were 2.0 
 | `FallbackWarning: ... runs in Python, row by row` | regex, case folding or trimming; expected |
 | `MissingInputError` on a numeric feature | `null_handling: "error"` with a null in the data |
 | `result_idx 5 is not a row of the output` | a leaf points past `output.data` |
+| `...threshhold: Extra inputs are not permitted` | a key the document's model does not have; check its spelling |
+| `'30' is not a number; a value is never converted, so write it as one` | text, `true` or a date where the document needs a number |
+| `output row 0 has column(s) ['bnad'] that dtypes does not declare` | an output row's column is misspelt or missing from `dtypes` |
+| `Range 0 has no max, so it takes every value from 0 up and range 1 is never reached` | a strict band ladder with an open band before its end; give it a `max`, or set `strict: false` |
+| `Range 1 is empty: its min=9 is not below its max=5` | a strict band no value falls in |
 
 When a tree gives an unexpected answer, run it in interpreted mode with a session and `break_at` on the suspicious node, or call `reference` directly as above with a `visit` that prints. `encode(...)` (with `IRContext().value` for the `value` argument) prints the program rows and layout shown on this page for any tree.

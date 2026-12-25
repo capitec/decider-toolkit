@@ -7,6 +7,7 @@ from pydantic import Discriminator, Tag, model_validator
 from decikit.analytics.trees.schema.conditions import (
     CompositeCondition,
     Feature,
+    Index,
     IsInCondition,
     RangeCondition,
     RangeEndLogic,
@@ -35,7 +36,7 @@ class LeafNode(SchemaModel):
 
     type: t.Literal["leaf"] = "leaf"
     id: t.Optional[str] = None
-    result_idx: int = -1
+    result_idx: Index = -1
 
 
 class UnaryNode(SchemaModel):

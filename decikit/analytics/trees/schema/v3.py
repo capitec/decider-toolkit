@@ -5,6 +5,7 @@ import typing as t
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from decikit.analytics.trees.schema.conditions import Index, SchemaModel
 from decikit.analytics.trees.schema.flat import (
     CasesBranch,
     CasesIsInRule,
@@ -51,10 +52,10 @@ class PositionedNode(BaseModel):
     data: NodeData
 
 
-class MultiEdgeData(BaseModel):
+class MultiEdgeData(SchemaModel):
     """The branch indices of the source node this edge leaves from."""
 
-    sourceIndex: t.List[int]
+    sourceIndex: t.List[Index]
 
     @model_validator(mode="before")
     @classmethod

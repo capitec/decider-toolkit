@@ -4,9 +4,9 @@ from __future__ import annotations
 import enum
 import typing as t
 
-from pydantic import BaseModel, Discriminator, Field, Tag, model_validator
+from pydantic import Discriminator, Field, Tag, model_validator
 
-from decikit.analytics.trees.schema.conditions import IsInCondition, RangeCondition, StringMatchCondition
+from decikit.analytics.trees.schema.conditions import Index, IsInCondition, RangeCondition, SchemaModel, StringMatchCondition
 from decikit.analytics.trees.schema.nodes import (
     CasesIsIn,
     CasesRanges,
@@ -40,7 +40,7 @@ __all__ = [
 LeafRule = LeafNode
 
 
-class _ThenOtherwise(BaseModel):
+class _ThenOtherwise(SchemaModel):
     then: t.Optional[RuleType] = None
     otherwise: t.Optional[RuleType] = None
 
@@ -60,16 +60,16 @@ class CompositeRule(CompositeNode, _ThenOtherwise):
     node_type: t.ClassVar[type] = CompositeNode
 
 
-class CasesBranch(BaseModel):
+class CasesBranch(SchemaModel):
     """Case `when` leads to `branches[then]`."""
 
     when: t.Union[RangeCondition, StringMatchCondition, IsInCondition]
-    then: int
+    then: Index
 
 
-class _Cases(BaseModel):
+class _Cases(SchemaModel):
     conditions: t.List[CasesBranch]
-    otherwise: int
+    otherwise: Index
     branches: t.List[t.Optional[RuleType]]
 
     @model_validator(mode="after")
@@ -136,12 +136,12 @@ def _flatten(rule: t.Any, nid: str, nodes: dict[str, Node], defaults: dict[str, 
     return nid
 
 
-class RuleMeta(BaseModel):
+class RuleMeta(SchemaModel):
     name: t.Optional[str] = None
     description: t.Optional[str] = None
 
 
-class RuleRoot(BaseModel):
+class RuleRoot(SchemaModel):
     meta: RuleMeta = Field(default_factory=RuleMeta)
     rule: RuleType
 
