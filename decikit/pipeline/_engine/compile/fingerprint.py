@@ -31,17 +31,19 @@ _BY_VALUE = (datetime.date, datetime.time, datetime.timedelta, datetime.tzinfo, 
 
 
 class _Walk:
-    """The state of one traversal: the hash being fed, the ids already visited and what hidden state it met.
+    """The state of one traversal: the hash being fed, what was already visited and what hidden state it met.
 
+    `seen` numbers each function, class and module in the order first met; `open` holds the containers being walked.
     `where` is the (name, site) of the closure variable or global being read; `found` is collected only
     when a caller asks, so the cache key and `hidden_state` are one walk and cannot disagree.
     """
 
-    __slots__ = ("h", "seen", "strict", "found", "where", "probe")
+    __slots__ = ("h", "seen", "open", "strict", "found", "where", "probe")
 
     def __init__(self, strict: bool = False, found: list | None = None):
         self.h = hashlib.sha256()
-        self.seen: set = set()
+        self.seen: dict = {}
+        self.open: set = set()
         self.strict = strict
         self.found = found
         self.where: tuple[str, str] = ("", "")
@@ -126,16 +128,23 @@ def cpu_target() -> tuple[str, str, str]:
     return target.target_context.codegen().magic_tuple()
 
 
+def _repeated(w: _Walk, key: Any) -> bool:
+    # Hashes which one it was: `(f, g, f)` and `(f, g, g)` both end in a function already met.
+    if key in w.seen:
+        w.h.update(f"<seen {w.seen[key]}>".encode())
+        return True
+    w.seen[key] = len(w.seen)
+    return False
+
+
 def _function(w: _Walk, fn: Any, root: bool = False) -> None:
     if isinstance(fn, Dispatcher):
         # The signatures count only when it compiles no others: a lazy one's grow with its calls.
         locked = None if fn._can_compile else sorted(map(str, fn.nopython_signatures))
         w.h.update(repr((sorted(fn.targetoptions.items()), sorted((fn.locals or {}).items()), locked)).encode())
     fn = getattr(fn, "py_func", fn)
-    if id(fn) in w.seen:
-        w.h.update(b"<recursive>")
+    if _repeated(w, id(fn)):
         return
-    w.seen.add(id(fn))
     code = fn.__code__
     _code(w.h, code)
     if not root and _is_library(code.co_filename):
@@ -243,9 +252,8 @@ def _by_identity(w: _Walk, value: Any) -> None:
 
 def _class(w: _Walk, cls: type) -> None:
     w.h.update(f"class:{import_path(cls)}".encode())
-    if id(cls) in w.seen:
+    if _repeated(w, id(cls)):
         return
-    w.seen.add(id(cls))
     if issubclass(cls, enum.Enum):  # a member's value is compiled in as a constant
         _container(w, "members", [(m.name, m.value) for m in cls])
     # Its body too, or a step keeps the code it compiled against an edited method, constant or namedtuple
@@ -268,7 +276,8 @@ def _class(w: _Walk, cls: type) -> None:
             w.h.update(f"{name}:{held.h.hexdigest()}".encode())
             continue
         part = _Walk(True)
-        part.seen, part.probe = set(w.seen), True  # a copy: a failed attempt must not mark what it reached as hashed
+        # copies: a failed attempt must not mark what it reached as hashed
+        part.seen, part.open, part.probe = dict(w.seen), set(w.open), True
         try:
             _value(part, attr)
         except ValueError:
@@ -280,13 +289,13 @@ def _class(w: _Walk, cls: type) -> None:
 
 def _attribute(w: _Walk, name: str) -> _Walk:
     held = _Walk(w.strict, w.found)
-    held.seen, held.where = set(w.seen), (f"{w.where[0]}.{name}", w.where[1])
+    held.seen, held.open, held.where = dict(w.seen), set(w.open), (f"{w.where[0]}.{name}", w.where[1])
     return held
 
 
 def _container(w: _Walk, kind: str, items: Any) -> None:
     # Delimited, so (1, (2,)) and ((1,), 2) differ; a container reaching itself is hashed once.
-    w.seen.add(id(items))
+    w.open.add(id(items))
     w.h.update(f"{kind}[{len(items)}](".encode())
     if isinstance(items, dict):
         flat = [x for pair in items.items() for x in pair]
@@ -297,7 +306,7 @@ def _container(w: _Walk, kind: str, items: Any) -> None:
     for item in flat:
         _value(w, item)
     w.h.update(b")")
-    w.seen.discard(id(items))
+    w.open.discard(id(items))
 
 
 def _digest(value: Any, strict: bool) -> str:
@@ -333,10 +342,8 @@ def _value(w: _Walk, value: Any, names: frozenset | set = frozenset()) -> None:
         h.update(f"module:{value.__name__}".encode())
         # `mod.f(x)` and `mod.K` read off the module: follow the attributes the function names, so editing one
         # changes the key. `__dict__`, not getattr: a module's `__getattr__` can run code or raise.
-        key = (id(value), frozenset(names))
-        if key in w.seen:
+        if _repeated(w, (id(value), frozenset(names))):
             return
-        w.seen.add(key)
         contents = getattr(value, "__dict__", {})
         outer = w.where
         for name in sorted(names):
@@ -365,7 +372,7 @@ def _value(w: _Walk, value: Any, names: frozenset | set = frozenset()) -> None:
         _class(w, value)
     elif isinstance(value, _LITERALS + _BY_VALUE):
         h.update(f"{type(value).__name__}:{value!r}".encode())
-    elif (isinstance(value, tuple) or type(value) in (list, dict, set, frozenset)) and id(value) not in w.seen:
+    elif (isinstance(value, tuple) or type(value) in (list, dict, set, frozenset)) and id(value) not in w.open:
         # Exact types: a Counter or defaultdict is a mutable store, and a key that moves as it fills never hits.
         # A dict, list or set read by a step can be edited in place after the build, so it is hidden state too.
         t = type(value)
