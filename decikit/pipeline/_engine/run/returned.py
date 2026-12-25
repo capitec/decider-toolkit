@@ -22,19 +22,19 @@ def returned(call: Call, out: pl.DataFrame) -> Iterator[tuple[NodeVersion, np.nd
                                else annotated_dtype(v.annotation), scale) for v in call.writes)
     for v, (dtype, scale) in zip(call.writes, call.expected):
         s = out[v.name]
-        if holds_no_type(s.dtype) and dtype is not None:
-            s = s.cast(dtype)
-        if s.dtype != dtype:
-            where = f"frame step {call.node.origin.path}"
-            if is_typed(base_annotation(v.annotation)):
+        if (got := s.dtype) != dtype:
+            wrong = f"frame step {call.node.origin.path} declares {v.name!r} as {type_name(v.annotation)} but returned {got}"
+            if holds_no_type(got) and dtype is not None:
+                s = s.cast(dtype)
+            elif is_typed(base_annotation(v.annotation)):
                 # A number is read as an input column's is, so it has the declared type or is refused.
                 try:
                     column = extract_frame(s.to_frame(), [Input(v.name, v.annotation, NullPolicy.OPTIONAL)]).columns[v.name]
                 except Exception as e:
-                    e.add_note(f"{where} declares {v.name!r} as {type_name(v.annotation)} but returned {s.dtype}")
+                    e.add_note(wrong)
                     raise
                 yield v, *column, None
                 continue
-            if (got := kind(s.dtype)) is not None and not fits(got, kind(v.annotation)):
-                raise TypeError(f"{where} declares {v.name!r} as {type_name(v.annotation)} but returned {s.dtype}")
+            elif (k := kind(got)) is not None and not fits(k, kind(v.annotation)):
+                raise TypeError(wrong)
         yield v, *from_series(s if scale is None else decimal_mantissa(s, scale)), s
