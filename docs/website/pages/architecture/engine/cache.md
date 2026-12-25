@@ -41,7 +41,9 @@ however many threads ask (see [concurrency](concurrency.md)).
   the process's hash seed), and the argument layout;
 - the value of every closure cell;
 - every global the function reads: a function by its own content (recursively), a step it calls by the function
-  it wraps and the values `with_defaults` bound to it, a module by name
+  it wraps and the values `with_defaults` bound to it, a function of `decikit.analytics` by every overload of it
+  and their annotations, a settings object of the decider toolkit such as `QuantileBinning(5)` by its class and
+  fields, a module by name
   plus the functions, submodules and data the code reaches through it (so editing `rates.rate`
   changes a caller of `rates.rate(x)`, and editing `rates.LIMIT` changes a caller of `rates.LIMIT`),
   a literal by value, a numpy array or polars frame by its data, a class by `module:qualname` plus

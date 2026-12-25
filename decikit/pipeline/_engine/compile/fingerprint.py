@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import datetime
 import enum
 import fractions
@@ -22,6 +23,7 @@ from numba import types as numba_types
 from numba.core.dispatcher import Dispatcher
 from numba.extending import _Intrinsic
 
+from decikit._utils.function_dispatch import Dispatcher as Overloaded
 from decikit.pipeline._engine.params.declare import InputRef, MissingAs, ParamSpec
 from decikit.pipeline.registry import import_path
 
@@ -74,10 +76,10 @@ def fingerprint(fn: Callable) -> str:
     `lru_cache` wrapper by the function it wraps; one of the standard library or
     an installed package by its name, version, code and closure, not what it
     reaches), modules by name plus what the function reaches through them
-    (`mod.LIMIT`), classes by `module:qualname` and their own methods and
-    constants, and data by value: numbers, strings, dates, Decimals, regexes,
-    enum members, numpy arrays, polars DataFrames, and tuples, lists, dicts and
-    sets of those. Leaves out the function's name, file and line numbers, so
+    (`mod.LIMIT`), a function of `decikit.analytics` by its overloads, classes
+    by `module:qualname` and their own methods and constants, and data by value:
+    numbers, strings, dates, Decimals, regexes, enum members, numpy arrays,
+    polars DataFrames, and tuples, lists, dicts and sets of those. Leaves out the function's name, file and line numbers, so
     renaming or moving a step keeps its compiled code, while editing a
     constant, a closure value or a global it reads does not.
 
@@ -264,11 +266,17 @@ def _library_name(value: Any) -> str | None:
 
 
 def _unkeyed(w: _Walk, value: Any) -> None:
+    from decikit.pipeline.steps import Step
     from decikit.pipeline.steps._function import FunctionStep
 
     if isinstance(value, FunctionStep):  # called as the function it wraps, with the values bound to it as defaults
         _function(w, value.fn)
         _declared(w, tuple(sorted((k, v) for k, v in value.bound if not isinstance(v, InputRef))))
+        return
+    cls = type(value)
+    if (dataclasses.is_dataclass(cls) and cls.__dataclass_params__.frozen and cls.__module__.startswith("decikit.")
+            and not isinstance(value, Step)):  # settings of decikit's own, such as `QuantileBinning(5)`
+        _container(w, "settings", (cls, *(getattr(value, f.name) for f in dataclasses.fields(cls))))
         return
     if (name := _library_name(value)) is not None:
         w.h.update(name.encode())
@@ -390,6 +398,11 @@ def _declared(w: _Walk, value: Any) -> None:
     w.found = found
 
 
+def _overloads(w: _Walk, value: Overloaded) -> None:
+    # `lending.instalment`: the annotations count, as they choose which overload a call runs.
+    _container(w, "overloads", [(repr(f.__annotations__), f) for f in value.overloads])
+
+
 def _member(w: _Walk, value: enum.Enum) -> None:
     w.h.update(f"member:{import_path(type(value))}.{value.name}:".encode())
     _value(w, value.value)  # compiled in as its value
@@ -432,6 +445,7 @@ _KINDS: dict[type, Callable[[_Walk, Any], None]] = {
 # Kinds whose every value has a class of its own.
 _FAMILIES: tuple[tuple[Any, Callable[[_Walk, Any], None]], ...] = (
     (Dispatcher, lambda w, v: _function(w, v)),
+    (Overloaded, _overloads),
     (enum.Enum, _member),
     (type, lambda w, v: _class(w, v)),
     (np.generic, _array),

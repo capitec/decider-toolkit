@@ -23,9 +23,11 @@ from numba import types as numba_types
 from numba.core.dispatcher import Dispatcher
 from numba.extending import _Intrinsic, intrinsic
 
+from decikit import analytics
+from decikit._utils.function_dispatch import Dispatcher as Overloaded
 from decikit.exceptions import EngineError, FallbackWarning, HiddenStateWarning
 from decikit.pipeline._engine import Engine
-from decikit.pipeline._engine.compile import fingerprint
+from decikit.pipeline._engine.compile import fingerprint, hidden_state
 from decikit.pipeline._engine.compile.fingerprint import _FAMILIES, _KINDS, NoContentKey
 from decikit.pipeline._engine.compile.njit import compile_call
 from decikit.pipeline._engine.params import input as from_column
@@ -45,6 +47,21 @@ def _doubles(x):
 
 def _triples(x):
     return x * 3.0
+
+
+def _takes(kind, factor=2.0):
+    def scaled(x):
+        return x * factor
+
+    scaled.__annotations__ = {"x": kind}
+    return scaled
+
+
+def _overloaded(*overloads):
+    made = Overloaded(overloads[0], "scaled")
+    for overload in overloads:
+        made.register(overload)
+    return made
 
 
 def _intrinsic(width):
@@ -107,6 +124,8 @@ PAIRS = {
     type(np.where): [(np.where, np.sum)],
     _Intrinsic: [(_intrinsic(8), _intrinsic(16))],
     Dispatcher: [(njit(_doubles), njit(_triples)), (njit(_doubles), njit(_doubles, fastmath=True))],
+    Overloaded: [(_overloaded(_takes(int)), _overloaded(_takes(int, 3.0))), (_overloaded(_takes(int)), _overloaded(_takes(float))),
+                 (_overloaded(_takes(int)), _overloaded(_takes(int), _takes(float)))],
     enum.Enum: [(_enum(1).GOLD, _enum(2).GOLD)],
     type: [(_class(1.0), _class(2.0)), (Decimal, fractions.Fraction)],
     np.generic: [(np.float64(1.0), np.float32(1.0)), (np.int64(1), np.int64(2)), (_row(1.0), _row(2.0)),
@@ -326,6 +345,35 @@ def test_strict_compile_refuses_it_and_allow_fallback_accepts_it():
         warnings.simplefilter("error", FallbackWarning)
         exe = flow(allow_fallback(step), name="p").compile("fused")
         assert exe.run({"x": 1.0})["priced"] == 2.0
+
+
+# --- decikit's own functions ----------------------------------------------------
+
+
+@pytest.mark.parametrize("name", [n for n in analytics.__all__ if isinstance(getattr(analytics, n), Overloaded)])
+def test_a_function_of_decikit_analytics_has_a_key_and_is_not_hidden_state(name):
+    for body, value in ((f"G.{name}(x)", analytics), ("G(x)", getattr(analytics, name))):
+        step = _computes(body, value)
+        assert fingerprint(step) == fingerprint(_computes(body, value)) and hidden_state(step) == []
+
+
+def test_a_settings_object_of_decikit_is_keyed_by_its_fields():
+    def reads(value):
+        return _computes("x * G.n_bins", value)
+
+    five, ten = reads(analytics.QuantileBinning(5)), reads(analytics.QuantileBinning(10))
+    assert fingerprint(five) == fingerprint(reads(analytics.QuantileBinning(5))) != fingerprint(ten)
+    assert hidden_state(five) == []
+    with pytest.raises(NoContentKey, match="reads SequentialStep `G`"):  # a flow answers with more than its functions
+        fingerprint(reads(flow(_capped, name="p")))
+
+
+def test_strict_compile_accepts_a_declared_fallback_that_calls_one():
+    step = allow_fallback(_computes("G.lending.instalment(x, 0.01, 12)", analytics))
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        exe = Engine.resolve("fused")(strict_compile=True).bind(flow(step, name="p"))
+        assert exe.run({"x": 1000.0})["priced"] == step(1000.0)
 
 
 # --- what a library holds -----------------------------------------------------
