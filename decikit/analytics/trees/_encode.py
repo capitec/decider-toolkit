@@ -475,7 +475,7 @@ def _pack(enc: _Encoder, roots: list[int], values: list[tuple]) -> tuple[tuple, 
     return consts, arrays
 
 
-def _input(name: str, kind: str, nulls: str, strict: set[str]) -> Input:
+def input_decl(name: str, kind: str, nulls: str = "otherwise", strict: t.Collection[str] = ()) -> Input:
     if kind == "str":
         return Input(name, bytes) if name in strict else Input(name, bytes | None, NullPolicy.OPTIONAL)
     if nulls == "error":
@@ -510,7 +510,7 @@ def encode(tree: Tree, feature_types: t.Mapping[str, str], value: t.Callable[...
     rank = {k: i for i, k in enumerate(KINDS)}
     strict = {str(c.feature) for node in tree.nodes.values() for c in find(node.data, UnaryStringMatch)
               if c.null_handling is NullHandling.error}
-    inputs = tuple(_input(name, kind, nulls, strict)
+    inputs = tuple(input_decl(name, kind, nulls, strict)
                    for name, kind in sorted(kinds.items(), key=lambda nk: (rank[nk[1]], nk[0])))
     params = tuple(sorted(enc.params.values(), key=lambda d: rank[d.annotation.__name__]))
     outputs, values, columns = _outputs(tree, list(enc.leaves), path, trace, order)

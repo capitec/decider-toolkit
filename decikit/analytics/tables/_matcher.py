@@ -4,7 +4,6 @@ from __future__ import annotations
 from numba import njit, types
 from numba.extending import overload
 
-from decikit.types.numba_intrinsics import load_f64, load_i64
 from decikit.pipeline._engine.compile.disk_cache import cached_njit
 from decikit.analytics.tables._encode import (
     BETWEEN,
@@ -26,17 +25,7 @@ from decikit.analytics.tables._encode import (
     VAR,
     WIDTH,
 )
-from decikit.analytics.trees._walker import EXACT, NULL_INT, _compare, _kind, _matches, split
-
-
-@njit(inline="always")
-def _i(base, k):
-    return load_i64(base + 8 * k)
-
-
-@njit(inline="always")
-def _f(base, k):
-    return load_f64(base + 8 * k)
+from decikit.analytics.trees._walker import EXACT, NULL_INT, _compare, _f, _i, _kind, _matches, split
 
 
 @njit

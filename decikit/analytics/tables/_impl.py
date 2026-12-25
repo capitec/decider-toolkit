@@ -1,28 +1,15 @@
 """Internals the decision-table step shares: encoder, matcher, reference and output helpers."""
 from __future__ import annotations
 
-import math
 import typing as t
 
 import polars as pl
 
-from decikit.pipeline.ir import Input, NullPolicy
 from decikit.analytics.tables._encode import Shape, check_columns, check_int_rows, dtypes, kind, pack, program, typed, variables
 from decikit.analytics.tables._matcher import match
 from decikit.analytics.tables._reference import reference
 from decikit.analytics.tables.schema import check_rows, leaves
-from decikit.analytics.trees._encode import exact, kind_of
-from decikit.analytics.trees._walker import NULL_INT
-
-
-
-def input_decl(name: str, kind: str) -> Input:
-    # A null number is NaN, which no comparison matches: a fill costs a launch less than an Optional's mask.
-    if kind == "float":
-        return Input(name, float, NullPolicy.MISSING_AS, math.nan)
-    if kind == "int":
-        return Input(name, int, NullPolicy.MISSING_AS, NULL_INT)
-    return Input(name, (bytes if kind == "str" else bool) | None, NullPolicy.OPTIONAL)
+from decikit.analytics.trees._encode import exact, input_decl, kind_of
 
 
 def output_choices(column: str, dtype: t.Any, data: t.Optional[list[dict]], default: t.Any, name: str) -> tuple[str, ...]:
