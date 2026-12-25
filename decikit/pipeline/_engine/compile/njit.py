@@ -126,27 +126,29 @@ def compile_call(node: CallNode) -> tuple[str, Callable, str | None, bool]:
         return "", python, str(e), declared
     star = next((p for p in inspect.signature(python).parameters.values()
                  if node.kind == "scalar" and p.kind in (p.VAR_POSITIONAL, p.VAR_KEYWORD)), None)
+    # From here a fallback calls its helpers compiled. `dispatcher.py_func` is the first step's with this key, not ours.
+    python = getattr(prepared, "py_func", prepared)
     if star is not None:
-        return key, dispatcher.py_func, (f"declares '{'**' if star.kind is star.VAR_KEYWORD else '*'}{star.name}', "
-                                                    "which no kernel can bind columns to"), declared
+        return key, python, (f"declares '{'**' if star.kind is star.VAR_KEYWORD else '*'}{star.name}', "
+                             "which no kernel can bind columns to"), declared
     columnar_inputs = [i for i in node.inputs if columnar_item(i.annotation) is not None]
     struct_inputs = [i for i in node.inputs if struct_item(i.annotation) is not None]
     struct_reason = _struct_reason(node, struct_inputs)
     if struct_reason is not None:
-        return key, dispatcher.py_func, struct_reason, declared
+        return key, python, struct_reason, declared
     # numba would type a `date` or `list` input as the float64 it can't be converted to.
     odd = next((i for i in node.inputs if i not in columnar_inputs and i not in struct_inputs
                 and base_annotation(i.annotation) not in (float, int, bool, str, bytes, Any)
                 and (node.kind == "row" or decimal_scale(i.annotation) is None)), None)
     if odd is not None:
-        return key, dispatcher.py_func, f"reads '{odd.name}' as {odd.annotation}, which no kernel takes", declared
+        return key, python, f"reads '{odd.name}' as {odd.annotation}, which no kernel takes", declared
     # numba types a scalar `bytes` argument as an array, so `==` against a literal compares
     # elementwise rather than as a whole value; there's no kernel signature for that.
     semantic_bytes = next((i for i in node.inputs
                            if base_annotation(i.annotation) is bytes and not is_raw(i.annotation)), None)
     if semantic_bytes is not None and node.kind == "scalar":
-        return key, dispatcher.py_func, (f"reads '{semantic_bytes.name}' as bytes: numba can't type a scalar "
-                                         "bytes value, only a byte array, so no kernel can compare it whole"), declared
+        return key, python, (f"reads '{semantic_bytes.name}' as bytes: numba can't type a scalar "
+                             "bytes value, only a byte array, so no kernel can compare it whole"), declared
     # No array kernel can hold a variable-length string: numba's array of strings is fixed width, so its
     # element type would move with the longest value in the batch and recompile on every new one. Calling a
     # compiled dispatcher once per row instead costs more than the Python body it replaces, on a batch and
@@ -158,14 +160,14 @@ def compile_call(node: CallNode) -> tuple[str, Callable, str | None, bool]:
                  or next((f"reads '{i.name}' as str, which no kernel holds" for i in node.inputs
                           if base_annotation(i.annotation) is str), None))
     if no_kernel is not None:
-        return key, dispatcher.py_func, no_kernel, declared
+        return key, python, no_kernel, declared
     # A function step returning a dict, a TypedDict, a list, a tuple, a set or an array compiles alone, but no
     # kernel column stores it: inside a kernel it fails at launch and takes every other step of the kernel with it.
     unstored = next((_unstored(o.name, base_annotation(o.annotation)) for o in node.outputs
                      if node.kind == "scalar" and not _stored(base_annotation(o.annotation))), None)
     sig = _probe_signature(node)
     if sig is None:
-        return key, dispatcher if unstored is None else dispatcher.py_func, unstored, declared
+        return key, dispatcher if unstored is None else python, unstored, declared
     reason = once(_REASONS, (dispatcher, sig), lambda: _refused(dispatcher.compile, sig))
     if reason is not None and undeclared:
         reason = f"calls '{undeclared[0]}' without @helper or @allow_fallback: {reason}"
@@ -216,7 +218,7 @@ def compile_call(node: CallNode) -> tuple[str, Callable, str | None, bool]:
     # reports back how many items that row added, an ordinary int64 scalar a kernel already stores.
     if reason is None and ragged_item is not None:
         return (*jit(_ragged_wrapper(dispatcher)), None, declared)
-    return key, (dispatcher if reason is None else dispatcher.py_func), reason, declared
+    return key, (dispatcher if reason is None else python), reason, declared
 
 
 def _stored(annotation: Any) -> bool:

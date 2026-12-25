@@ -214,7 +214,8 @@ per-record cost that measured below 3% (see the serving decisions).
 
 A step numba cannot compile runs in Python, row by row, as its own unit. The kernel splits around
 it, so the steps before and after it stay compiled (see the grouping rules on
-[compilation](compile.md)). Three rules keep this honest.
+[compilation](compile.md)). It runs its own function, never one shared by content, so whatever the
+content key leaves out, a step cannot answer for another. Three rules keep this honest.
 
 ### Compile errors only
 

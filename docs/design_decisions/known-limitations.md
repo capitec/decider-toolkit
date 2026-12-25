@@ -8,6 +8,11 @@ Gaps in the current code that users and maintainers should know about before rel
 Impact: a `FallbackWarning` and a Python call per row, and `decikit.lab.diff` reads the step as always changed. Binding warns with `HiddenStateWarning` (`FusedEngine(strict_compile=True)` raises); put the data in literals, a config document, `param()`s or `param_table`s.
 
 **Some objects a class holds are not seen.** An object a class of the project holds as a public attribute (`Holder.reg`) is warned about, and the step reading it has no key. A private attribute (`_reg`), a callable object, an attribute of a class from decikit or an installed package, and a class reached through a tuple or dict class attribute are neither keyed nor warned about.
+A constant a class inherits, the result of a property and a value a method closes over are not keyed either.
+Impact: a step reading one runs in Python with the right answer, but `decikit.lab.diff` and a debug reload do not see it change.
+
+**`getattr(rates, "CAP")` hides the constant from the content key.** numba compiles it to the value `CAP` has at that moment, so after an edit of `CAP` alone the step keeps answering with the old value.
+Workaround: write `rates.CAP`, which the key follows.
 
 **A library is versioned by the distribution of its top-level module's name.** `importlib.metadata.version("yaml")` finds no `PyYAML`, so such a library is keyed by the Python version instead.
 Impact: upgrading it changes the key of a step that calls one of its jitted functions only if that function's own bytecode changed, not if only a function it calls did; clear the numba cache (`NUMBA_CACHE_DIR`) after upgrading such a library.

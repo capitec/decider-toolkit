@@ -27,10 +27,12 @@ from decikit.exceptions import EngineError, FallbackWarning, HiddenStateWarning
 from decikit.pipeline._engine import Engine
 from decikit.pipeline._engine.compile import fingerprint
 from decikit.pipeline._engine.compile.fingerprint import _FAMILIES, _KINDS, NoContentKey
+from decikit.pipeline._engine.compile.njit import compile_call
 from decikit.pipeline._engine.params import input as from_column
 from decikit.pipeline._engine.params import missing_as, param
 from decikit.pipeline._engine.params.declare import MissingAs, ParamSpec
-from decikit.pipeline.steps import allow_fallback, flow
+from decikit.pipeline._engine.wiring import resolve
+from decikit.pipeline.steps import allow_fallback, flow, helper
 from decikit.pipeline.steps import step as as_step
 
 ENGINES = ["interpreted", "stepped", "fused", "polars"]
@@ -171,6 +173,27 @@ def _module(factor):
     return module
 
 
+def _inherits(cap):
+    return type("Gold", (_class(cap),), {"__module__": "caps"})
+
+
+def _property(cap):
+    class Caps:
+        @property
+        def cap(self):
+            return cap
+
+    return Caps
+
+
+def _closes_over(cap):
+    class Caps:
+        def cap(self):
+            return cap
+
+    return Caps
+
+
 def _capped(x: float, cap: float = param(1.0), on: bool = param(True)) -> float:
     return min(x * 10.0, cap) if on else x
 
@@ -197,6 +220,12 @@ KNOWN = {
     "a step bound to a value": ("G(x)", _bound(cap=2.0), _bound(cap=3.0)),
     "a step bound to a param": ("G(x)", _bound(cap=param(2.0)), _bound(cap=param(3.0))),
 }
+# The same, for what the key leaves out: numba compiles none of it, so each step must run its own Python.
+LEFT_OUT = {
+    "a constant a class inherits": ("x + G.CAP", _inherits(2.0), _inherits(3.0)),
+    "a property": ("x + G().cap", _property(2.0), _property(3.0)),
+    "a value a method closes over": ("x + G().cap()", _closes_over(2.0), _closes_over(3.0)),
+}
 
 
 def _computes(body, value):
@@ -206,15 +235,28 @@ def _computes(body, value):
 
 
 @pytest.mark.parametrize("engine", ENGINES)
-@pytest.mark.parametrize("name", [*UNKNOWN, *KNOWN])
+@pytest.mark.parametrize("name", [*UNKNOWN, *KNOWN, *LEFT_OUT])
 @pytest.mark.filterwarnings("ignore")
 def test_a_step_never_answers_with_the_code_of_another(name, engine):
-    body, before, after = {**UNKNOWN, **KNOWN}[name]
+    body, before, after = {**UNKNOWN, **KNOWN, **LEFT_OUT}[name]
     for value in (before, after):
         step = _computes(body, value)
         exe = flow(step, name="p").compile(engine)
         assert exe.run({"x": 1.0})["priced"] == step(1.0)
         assert exe.run(pl.DataFrame({"x": [1.0]}))["priced"].to_list() == [step(1.0)]
+
+
+def test_a_step_that_falls_back_keeps_its_own_data_and_its_compiled_helper():
+    @helper(signatures=[((float,), float)])
+    def doubled(x: float) -> float:
+        return x * 2.0
+
+    for cap in (2.0, 3.0):
+        step = _computes("doubled(x) + G.CAP", _inherits(cap))
+        step.__globals__["doubled"] = doubled
+        _, fn, reason, _ = compile_call(resolve(flow(step, name="p")).calls[0].node)
+        assert reason is not None and isinstance(fn.__globals__["doubled"], Dispatcher)
+        assert fn(1.0) == step(1.0) == 2.0 + cap
 
 
 def test_a_bound_step_is_keyed_by_the_values_a_call_of_it_uses():
