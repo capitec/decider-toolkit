@@ -97,7 +97,7 @@ Inside a tree, every distinct computed feature's rows go into the `EXPR_CODE` re
 
 Two semantic points follow from the encoding:
 
-- Everything is float64 arithmetic. A computed feature may read only `float` features, and a null input reaches it as NaN, which makes the comparison unknown.
+- Everything is float64 arithmetic. A computed feature may read only `float` features, and a null input reaches it as NaN, which makes the comparison unknown. So a null `cushion` makes `debt / income - cushion` unknown even where `income` is 0: before dividing by zero, `evaluate` looks for a NaN among the names still to be read. With no null, the division raises `ZeroDivisionError`.
 - `and` and `or` evaluate both sides. A guard such as `x == 0 or 1 / x > 2` raises where Python would short-circuit. The code leaves a `ponytail` comment naming jump opcodes as the fix if a tree needs it.
 
 ## `expr_condition`: an expression as a one-rule tree

@@ -113,6 +113,16 @@ def _apply(op, a, b):
 
 
 @njit
+def _reads_null(code, start, end, names):
+    for pc in range(start, end):
+        if load_i64(code + 16 * pc) == NAME:
+            x = names[load_i64(code + 16 * pc + 8)]
+            if x != x:
+                return True
+    return False
+
+
+@njit
 def evaluate(code, start, end, consts, names, depth):
     """The value of postfix rows `start` to `end` at address `code` (two int64 per row).
 
@@ -143,5 +153,8 @@ def evaluate(code, start, end, consts, names, depth):
             stack[top - 1] = abs(stack[top - 1])
         else:
             top -= 1
+            # A division by zero raises, unless a null read after it makes the value null.
+            if DIV <= op <= MOD and stack[top] == 0.0 and _reads_null(code, pc + 1, end, names):
+                return np.nan
             stack[top - 1] = _apply(op, stack[top - 1], stack[top])
     return stack[0]
