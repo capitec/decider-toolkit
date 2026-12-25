@@ -118,6 +118,16 @@ def test_the_weight_columns_are_not_scored_and_the_baseline_one_stays(credit, la
     assert result.columns == [*credit.columns, "w"]
 
 
+@pytest.mark.parametrize("baseline_weight", [None, "bw"])
+def test_a_baseline_column_named_like_the_current_weight_stays_unscored(credit, later_credit, baseline_weight):
+    baseline = credit.with_columns(w=pl.lit(1.0), bw=pl.lit(1.0))
+    current = later_credit.with_columns(w=pl.lit(2.0), bw=pl.lit(1.0))
+
+    result = select_by_psi(baseline, current, baseline_weight=baseline_weight, current_weight="w")
+
+    assert result.columns == [*select_by_psi(credit, later_credit).columns, "w", "bw"]
+
+
 def test_a_missing_weight_column_raises(credit, later_credit):
     with pytest.raises(ValueError, match="weight column 'nope' is not in the frame"):
         select_by_psi(credit, later_credit, baseline_weight="nope")

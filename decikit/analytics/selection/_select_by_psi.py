@@ -62,12 +62,12 @@ def select_by_psi(
     -----
     The scores are the ``psi`` of ``feature_scores``: bins are fitted to the baseline
     feature (weighted by ``baseline_weight``), and missing values have their own bin.
-    The weight columns are not scored; ``baseline_weight`` stays in the result, as do
-    the ``keep`` columns. A feature missing from ``current``, or whose PSI is null, NaN
-    or infinite, is dropped. A column of a type that cannot be binned, such as a date, is
-    passed through unscored, as the ``keep`` columns are. A LazyFrame
-    is collected to score the features; the result is a LazyFrame selecting the kept
-    columns.
+    The weight columns are not scored; ``baseline_weight``, and a ``baseline`` column
+    with the name of ``current_weight``, stay in the result, as do the ``keep`` columns.
+    A feature missing from ``current``, or whose PSI is null, NaN or infinite, is
+    dropped. A column of a type that cannot be binned, such as a date, is passed through
+    unscored, as the ``keep`` columns are. A LazyFrame is collected to score the
+    features; the result is a LazyFrame selecting the kept columns.
 
     Changed from Credit Crate: was ``filter_psi``. ``bin_cuts`` is dropped, ``bin_count``
     is ``n_bins``, missing values are a bin of their own instead of being removed,
@@ -93,8 +93,8 @@ def select_by_psi(
     frame = baseline.collect()
     current_frame = as_polars(current)
     base_weight, base_weight_names = resolve_weight(frame, baseline_weight)
-    cur_weight, _ = resolve_weight(current_frame, current_weight)
-    protected = {*base_weight_names, *(keep or ())}
+    cur_weight, cur_weight_names = resolve_weight(current_frame, current_weight)
+    protected = {*base_weight_names, *cur_weight_names, *(keep or ())}
     protected |= unscored(frame, [c for c in frame.columns if c not in protected], "psi")
     features = [c for c in frame.columns if c not in protected]
     scores = score_frame(frame, features, None, None, None, current_frame, base_weight, cur_weight,
