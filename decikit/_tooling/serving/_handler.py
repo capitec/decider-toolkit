@@ -24,6 +24,7 @@ from decikit._utils.project import src_paths
 from decikit.pipeline.config import ConfigStore, Version
 from decikit.pipeline import Engine, Executable, FusedEngine, NumbaEngine
 from decikit.pipeline._engine.run.zones import row_steps_only
+from decikit.pipeline._engine.run.loose import rows_frame
 from decikit.pipeline.ir import base_annotation, has_optional_key
 from decikit.pipeline.steps import ConfigurableStep, Step
 from decikit.types.nested import Columnar, struct_item
@@ -258,7 +259,7 @@ class RequestHandler:
         if isinstance(output, dict):
             if key == "application/json":
                 return Response(to_json(output, fallback=_json_fallback, inf_nan_mode="null"), "application/json")
-            output = pl.DataFrame([output])
+            output = rows_frame([output])
         content_type, write = DEFAULT_OUTPUT_FORMATTERS[key]
         try:
             return Response(write(printable(output)), content_type)
@@ -305,7 +306,7 @@ class RequestHandler:
                     dates = _dates(executable)
                     record = coerce_record(json.load(f), dates, _nested(dates))
             executable.run(record, params)
-            executable.run(pl.DataFrame([record]), params)
+            executable.run(rows_frame([record]), params)
         except (exc.ParamsError, exc.StrictCompileError):
             raise
         except Exception as e:

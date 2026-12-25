@@ -75,6 +75,33 @@ def test_a_level_or_special_value_named_missing_keeps_the_null_bin_apart(special
     assert apply_bins(feature, bins, to="bin").to_list() == ["salaried", "missing", "self-employed", "missing (null)"]
 
 
+@pytest.mark.parametrize("feature, special_values, counts", [
+    (["-999", "a", "a", "-999"], [-999], {"-999": 2, "a": 2, "-999 (number)": 0, "missing": 0}),
+    (["-999", "a", "a", "-999"], [-999, "-999"], {"a": 2, "-999": 0, "-999 (text)": 2, "missing": 0}),
+    ([-999, 1, 1, -999], [-999, "-999"], {"(-inf, inf]": 2, "-999": 2, "-999 (text)": 0, "missing": 0}),
+])
+def test_a_number_code_and_a_text_that_reads_like_it_each_count_their_own_rows(feature, special_values, counts):
+    feature, bad = pl.Series("x", feature), pl.Series("bad", [1, 0, 1, 1])
+
+    bins = fit_bins(feature, bad, QuantileBinning(1), special_values)
+
+    table = bin_table(feature, bad, bins)
+    assert dict(zip(table["bin"], table["count"])) == counts
+    assert apply_bins(feature, bins, to="bin").value_counts().height == 2
+
+
+@pytest.mark.parametrize("method", [OptimalBinning(max_n_bins=2), ManualBinning([["a", "b"], "a, b"])])
+def test_a_level_that_reads_like_a_group_of_levels_keeps_its_name(method):
+    level = pl.Series("s", ["a, b"] * 200 + ["a"] * 200 + ["b"] * 200)
+    bad = pl.Series("bad", [1] * 160 + [0] * 40 + ([1] * 20 + [0] * 180) * 2)
+
+    bins = fit_bins(level, bad, method)
+
+    assert bins.labels == ("a, b (group)", "a, b", "missing")
+    assert bin_table(level, bad, bins)["count"].to_list() == [400, 200, 0]
+    assert apply_bins("a", bins, to="bin") == "a, b (group)" and apply_bins("a, b", bins, to="bin") == "a, b"
+
+
 def test_a_weighted_quantile_follows_the_weights():
     bins = fit_bins(pl.Series("x", [1, 2, 3, 4]), method=QuantileBinning(2), weight=pl.Series([10.0, 1.0, 1.0, 1.0]))
 
@@ -145,6 +172,49 @@ def test_optimal_binning_leaves_rows_with_a_missing_target_out():
                       + [int(i % 10 < 1) for i in range(40)] + [None] * 200, dtype=pl.Int64)
     assert fit_bins(levels, rated, OptimalBinning(time_limit=10)).labels == fit_bins(
         levels.head(120), rated.head(120), OptimalBinning(time_limit=10)).labels
+
+
+@pytest.mark.parametrize("unknown", ["missing target", "weight 0"])
+def test_optimal_binning_leaves_a_level_with_no_known_outcome_in_no_bin(unknown):
+    pytest.importorskip("ortools")
+    grade = pl.Series("grade", ["low"] * 100 + ["mid"] * 100 + ["high"] * 100 + ["declined"] * 100 + [None] * 100)
+    bad = pl.Series("bad", [int(i % 10 < tenths) for tenths in (1, 3, 6, 10, 7) for i in range(100)])
+    weight = None
+    declined = grade.eq_missing("declined")
+    if unknown == "missing target":
+        bad = bad.set(declined, None)
+    else:
+        weight = pl.Series([1.0] * 500).set(declined, 0.0)
+    seen = ~declined
+
+    bins = fit_bins(grade, bad, OptimalBinning(), weight=weight)
+
+    assert bins == fit_bins(grade.filter(seen), bad.filter(seen), OptimalBinning(),
+                            weight=None if weight is None else weight.filter(seen))
+    assert bins.labels == ("low", "mid", "high", "missing")
+    assert apply_bins(grade, bins, to="bin").filter(declined).unique().to_list() == ["missing"]
+    assert apply_bins("declined", bins) == apply_bins("never seen", bins) == bins.bins[-1].woe
+
+
+def test_optimal_binning_puts_every_level_in_one_neutral_bin_when_no_outcome_is_known():
+    pytest.importorskip("ortools")
+    bins = fit_bins(pl.Series("grade", ["b", "a", None]), pl.Series("bad", [None] * 3, dtype=pl.Int64), OptimalBinning())
+
+    assert [(b.label, b.woe) for b in bins.bins] == [("a, b", 0.0), ("missing", 0.0)]
+
+
+@pytest.mark.parametrize("dtype", [pl.Int32, pl.UInt32, pl.Int64, pl.Float32])
+def test_optimal_binning_groups_levels_alike_when_a_weight_total_passes_the_weight_dtype(dtype):
+    pytest.importorskip("ortools")
+    # "best" weighs 5e9 in total, over the UInt32 limit, and "worst" 3e9, over the Int32 one.
+    grade = pl.Series("grade", ["best"] * 100 + ["mid"] * 20 + ["worst"] * 60)
+    bad = pl.Series("bad", [int(i % 10 < tenths) for tenths, n in ((2, 100), (4, 20), (6, 60)) for i in range(n)])
+    weight = pl.Series([50_000_000] * 180)
+
+    bins = fit_bins(grade, bad, OptimalBinning(gamma=0), weight=weight.cast(dtype))
+
+    assert bins.labels == ("best", "mid", "worst", "missing")
+    assert bins == fit_bins(grade, bad, OptimalBinning(gamma=0), weight=weight.cast(pl.Float64))
 
 
 def test_optimal_binning_respects_its_constraints():

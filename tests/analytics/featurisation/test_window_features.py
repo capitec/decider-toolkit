@@ -1,5 +1,7 @@
 import calendar
-from datetime import date
+import math
+import random
+from datetime import date, datetime, timedelta
 
 import pandas as pd
 import polars as pl
@@ -110,6 +112,36 @@ def test_null_denominator_gives_null():
     assert window_features(d, [ratio], "date")[ratio.name].to_list() == [None, 1.0, None, 0.5, 0.25]
 
 
+@pytest.mark.parametrize("operation", ["sum", "mean", "max", "min", "first", "last"])
+@pytest.mark.parametrize(("x_type", "y_type"), [
+    (pl.Decimal(18, 2), pl.Decimal(18, 2)),
+    (pl.Decimal(18, 2), pl.Int64),
+    (pl.Int64, pl.Decimal(38, 0)),
+])
+def test_a_ratio_over_decimals_is_not_rounded_to_their_scale(operation, x_type, y_type):
+    d = pl.DataFrame({"date": MONTHS, "x": [1, 2, 2, 5, 1], "y": [3, 3, 300, 2000, 3]})
+    ratio = Ratio(WindowFeature("x", operation, "1mo"), WindowFeature("y", operation, "1mo"))
+    out = window_features(d.cast({"x": x_type, "y": y_type}), [ratio], "date")[ratio.name]
+    assert out.dtype == pl.Float64
+    assert out.to_list() == [None, *(pytest.approx(v) for v in (2 / 3, 2 / 300, 5 / 2000, 1 / 3))]
+
+
+@pytest.mark.parametrize("x_type", [pl.Decimal(18, 2), pl.Int64])
+def test_a_zero_decimal_denominator_gives_null(x_type):
+    # Polars raises for a Decimal zero divisor in 60 rows, but not in 10.
+    dates = [date(2024, 1, 1) + timedelta(days=i) for i in range(60)]
+    d = pl.DataFrame({"date": dates, "x": [1] * 60, "z": [0, 4, 4] * 20}).cast({"x": x_type, "z": pl.Decimal(18, 2)})
+    ratio = Ratio(WindowFeature("x", "sum", "1d"), WindowFeature("z", "sum", "1d"))
+    assert window_features(d, [ratio], "date")[ratio.name].to_list() == [None, 0.25, 0.25] * 20
+
+
+def test_a_plain_feature_over_decimals_stays_decimal():
+    d = pl.DataFrame({"date": MONTHS, "x": [1, 2, 3, 4, 5]}, schema_overrides={"x": pl.Decimal(18, 2)})
+    out = window_features(d, [WindowFeature("x", "sum", "2mo")], "date")["x_sum_2mo"]
+    assert out.dtype.is_decimal()
+    assert out.to_list() == [None, None, 5, 7, 9]
+
+
 def test_input_row_order_is_kept(data):
     shuffled = data.sample(fraction=1.0, shuffle=True, seed=3)
     out = run(shuffled, [WindowFeature("x", "sum", "2mo")])
@@ -164,3 +196,76 @@ def test_a_quarter_or_year_window_on_month_ends_matches_its_months(window, month
     d = pl.DataFrame({"date": ends, "x": [2.0 ** i for i in range(len(ends))]})
     out = window_features(d, [WindowFeature("x", "sum", window), WindowFeature("x", "sum", months)], "date")
     assert out[f"x_sum_{window}"].to_list() == out[f"x_sum_{months}"].to_list()
+
+
+@pytest.mark.parametrize("account", ["account", None])
+@pytest.mark.parametrize(("dtype", "value"), [
+    (pl.Int8, 100), (pl.UInt8, 200), (pl.Int16, 30_000), (pl.UInt16, 60_000),
+    (pl.Int32, 2_000_000_000), (pl.UInt32, 4_000_000_000), (pl.Int64, 2**40),
+])
+def test_a_sum_does_not_overflow_the_dtype_of_its_column(dtype, value, account):
+    # From month-ends and mid-month dates, which roll separately.
+    for day in (1, 31):
+        dates = [date(2024, m, min(day, calendar.monthrange(2024, m)[1])) for m in (1, 2, 3, 4)]
+        d = pl.DataFrame({"account": ["a"] * 4, "date": dates, "x": pl.Series([value] * 4, dtype=dtype)})
+        ratio = Ratio(WindowFeature("x", "sum", "3mo"), WindowFeature("x", "mean", "3mo"))
+        out = run(d, [WindowFeature("x", "sum", "3mo"), WindowFeature("x", "sum"), ratio], account)
+        assert out.row(-1)[3:] == (3 * value, 4 * value, 3.0)
+        assert out.schema["x_sum_all"] == pl.Int64
+        assert out.schema["x"] == dtype
+
+
+@pytest.mark.parametrize("account", ["account", None])
+def test_a_sum_of_a_float32_column_keeps_float64_precision(account):
+    x = pl.Series([16_777_216.0, 1.0, 1.0, 1.0], dtype=pl.Float32)
+    d = pl.DataFrame({"account": ["a"] * 4, "date": MONTHS[:4], "x": x})
+    out = run(d, [WindowFeature("x", "sum")], account)
+    assert out["x_sum_all"].to_list() == [16_777_216.0, 16_777_217.0, 16_777_218.0, 16_777_219.0]
+
+
+def test_a_sum_of_an_int32_pandas_column_does_not_overflow():
+    frame = pd.DataFrame({"date": pd.to_datetime(MONTHS[:2]), "x": pd.array([2_000_000_000] * 2, dtype="int32")})
+    assert window_features(frame, [WindowFeature("x", "sum")], "date")["x_sum_all"].tolist() == [2_000_000_000, 4_000_000_000]
+
+
+@pytest.mark.parametrize("window", ["3d", "1mo"])
+@pytest.mark.parametrize("account", ["account", None])
+@pytest.mark.parametrize(("operation", "dtype"), [
+    ("sum", pl.Float64), ("sum", pl.Float32), ("mean", pl.Float64), ("mean", pl.Decimal(18, 2)),
+])
+@pytest.mark.parametrize("idle", [0.0, None])
+def test_a_window_emptied_of_other_values_keeps_no_rounding_residue(idle, operation, dtype, account, window):
+    # 40 days of amounts in cents, then 40 idle days, five times over: idle on month-ends and on other dates.
+    amounts = random.Random(0)
+    x = [round(amounts.uniform(0, 5000), 2) if i % 80 < 40 else idle for i in range(400)]
+    dates = [date(2024, 1, 1) + timedelta(days=i) for i in range(400)]
+    d = pl.DataFrame({"account": ["a"] * 400, "date": dates, "x": pl.Series(x, dtype=pl.Float64).cast(dtype), "n": range(400)})
+    feature = WindowFeature("x", operation, window)
+    ratio = Ratio(WindowFeature("n", "last", window), feature)
+    out = run(d, [feature, ratio, WindowFeature("x", "max", window), WindowFeature("n", "first", window)], account)
+    empty = out.filter(pl.col(f"x_max_{window}").fill_null(0) == 0, pl.col(f"n_first_{window}").is_not_null())
+    assert len(empty) > 40
+    zero = None if idle is None and operation == "mean" else "0.0"  # as text, to tell 0.0 from -0.0
+    assert empty[feature.name].cast(pl.String).unique().to_list() == [zero]
+    assert empty[ratio.name].null_count() == len(empty)
+
+
+def test_a_sum_and_mean_keep_nan_and_inf_while_they_are_in_the_window():
+    d = pl.DataFrame({"date": MONTHS, "x": [0.0, math.nan, 0.0, math.inf, 0.0]})
+    out = window_features(d, [WindowFeature("x", "sum", "1mo"), WindowFeature("x", "mean", "1mo")], "date")
+    for name in ("x_sum_1mo", "x_mean_1mo"):
+        assert [str(v) for v in out[name]] == ["None", "nan", "0.0", "inf", "0.0"]
+
+
+@pytest.mark.parametrize(("operation", "x", "expected"), [
+    ("sum", pl.Series([0, 0, 3], dtype=pl.Int64), pl.Series([None, 0, 3], dtype=pl.Int64)),
+    ("sum", pl.Series([0, 0, 3], dtype=pl.Decimal(18, 2)), pl.Series([None, 0, 3], dtype=pl.Decimal(38, 2))),
+    ("mean", pl.Series([0, 0, 3], dtype=pl.Int64), pl.Series([None, 0.0, 3.0])),
+    ("mean", pl.Series([0, 0, 3], dtype=pl.Duration("ms")), pl.Series([None, 0, 3], dtype=pl.Duration("ms"))),
+    ("mean", pl.Series([date(2024, 1, 1)] * 3), pl.Series([None, *[datetime(2024, 1, 1)] * 2], dtype=pl.Datetime("us"))),
+])
+def test_a_sum_and_mean_keep_the_type_polars_gives_them(operation, x, expected):
+    d = pl.DataFrame({"date": MONTHS[:3], "x": x})
+    out = window_features(d, [WindowFeature("x", operation, "1mo")], "date")[f"x_{operation}_1mo"]
+    assert out.dtype == expected.dtype
+    assert out.to_list() == expected.to_list()

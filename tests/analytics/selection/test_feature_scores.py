@@ -7,7 +7,7 @@ from polars.testing import assert_frame_equal
 
 from decikit.analytics.binning import QuantileBinning, fit_bins
 from decikit.analytics.metrics import gini, iv
-from decikit.analytics.selection import feature_scores
+from decikit.analytics.selection import feature_scores, select_by_iv, select_by_psi
 
 
 def test_scores_one_row_per_feature_in_column_order_without_the_named_target(credit):
@@ -98,6 +98,18 @@ def test_categorical_features_are_scored_with_an_iv_and_no_gini():
     assert scores.filter(feature="channel")["iv"].item() > 0.1
 
 
+def test_a_decimal_feature_scores_as_its_float_values(credit, later_credit):
+    weight = pl.Series("w", np.arange(len(credit)) % 3 + 1.0)
+    money = pl.when(pl.col("noise") > 0.1).then(pl.col("credit_score").cast(pl.Decimal(12, 2)))
+    data, current = (df.select("default", balance=money) for df in (credit, later_credit))
+    floats, float_current = (df.with_columns(pl.col("balance").cast(pl.Float64)) for df in (data, current))
+
+    scores = feature_scores(data, "default", current=current, weight=weight)
+
+    assert scores["gini"].item() > 0.6
+    assert_frame_equal(scores, feature_scores(floats, "default", current=float_current, weight=weight))
+
+
 def test_a_date_feature_has_no_iv_or_gini():
     df = pl.DataFrame({"opened": pl.date_range(pl.date(2024, 1, 1), pl.date(2024, 1, 10), eager=True),
                        "bad": [0, 1] * 5})
@@ -113,10 +125,21 @@ def test_missing_share_counts_null_and_nan():
     assert feature_scores(df, "bad")["missing_share"].to_list() == [0.5]
 
 
-def test_an_all_missing_feature_scores_null_except_for_its_missing_share():
-    df = pl.DataFrame({"x": pl.Series([None] * 6, dtype=pl.Float64), "bad": [0, 1, 0, 1, 0, 1]})
+@pytest.mark.parametrize("missing", [
+    pl.Series([None] * 6, dtype=pl.Float64), pl.Series([float("nan")] * 6), pl.Series([float("nan"), None] * 3),
+    pl.Series([float("nan")] * 6, dtype=pl.Float32), pl.Series([None] * 6)],
+    ids=["null", "nan", "mixed", "nan32", "untyped"])
+def test_an_all_missing_feature_scores_null_except_for_its_missing_share(missing):
+    df = pl.DataFrame({"x": missing, "bad": [0, 1, 0, 1, 0, 1]})
 
-    assert feature_scores(df, "bad").row(0) == ("x", None, None, None, 1.0)
+    assert feature_scores(df, "bad", current=df).row(0) == ("x", None, None, None, 1.0)
+
+
+@pytest.mark.parametrize("missing", [None, float("nan")])
+def test_a_feature_with_values_only_in_rows_of_weight_zero_is_all_missing(missing):
+    df = pl.DataFrame({"x": [missing, missing, 1.0, 2.0], "w": [1, 1, 0, 0], "bad": [0, 1, 0, 1]})
+
+    assert feature_scores(df, "bad", weight="w").row(0) == ("x", None, None, None, 1.0)
 
 
 def test_a_single_class_target_gives_no_scores_instead_of_failing():
@@ -136,6 +159,21 @@ def test_special_values_get_their_own_bin():
     special = feature_scores(df, "bad", n_bins=3, special_values=[-1]).filter(feature="x")["iv"].item()
 
     assert special != pytest.approx(plain)
+
+
+@pytest.mark.parametrize("special_values", [[-999], [-999, "-999"]])
+def test_a_special_value_that_another_column_holds_as_text_does_not_stop_the_scoring(special_values):
+    df = pl.DataFrame({"score": [-999, 610, 640, 700, 720, -999, 655, 690] * 5,
+                       "segment": ["-999", "A", "B", "A", "B", "A", "B", "-999"] * 5,
+                       "bad": [1, 1, 0, 0, 0, 1, 0, 1] * 5})
+
+    got = feature_scores(df, "bad", current=df[:21], special_values=special_values)
+
+    alone = [feature_scores(df.select(name, "bad"), "bad", current=df[:21], special_values=codes)
+             for name, codes in (("score", [-999]), ("segment", None))]
+    assert_frame_equal(got, pl.concat(alone))
+    assert select_by_iv(df, "bad", 0.01, special_values=special_values).columns == df.columns
+    assert select_by_psi(df, df, special_values=special_values).columns == df.columns
 
 
 def test_psi_is_filled_only_when_current_is_given_and_defaults_the_baseline_to_data(credit, later_credit):

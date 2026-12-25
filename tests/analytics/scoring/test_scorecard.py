@@ -77,6 +77,20 @@ def test_apply_scorecard_keeps_every_input_column(sample, card):
     assert apply_scorecard(sample, card, only_total=True).columns == ["age", "income", "bad", "score"]
 
 
+@pytest.mark.parametrize("to_frame", [pl.DataFrame, pl.LazyFrame, lambda data: pl.DataFrame(data).to_pandas()],
+                         ids=["polars", "lazy", "pandas"])
+def test_only_total_leaves_an_input_points_column_alone(card, to_frame):
+    data = {"age": [25, 60], "income": [4000.0, 6000.0], "age_points": [1.5, 2.5]}
+
+    out = apply_scorecard(to_frame(data), card, only_total=True)
+
+    out = pl.from_pandas(out) if isinstance(out, pd.DataFrame) else out.lazy().collect()
+    totals = [points(card, {"age": 25, "income": 4000.0}), points(card, {"age": 60, "income": 6000.0})]
+    assert out.columns == ["age", "income", "age_points", "score"]
+    assert out["age_points"].to_list() == [1.5, 2.5]
+    assert out["score"].to_list() == pytest.approx(totals)
+
+
 def test_apply_scorecard_frame_types(sample, card):
     lazy = apply_scorecard(sample.lazy(), card)
     frame = sample.head(5).to_pandas()
@@ -179,6 +193,10 @@ LEVELS = _card(_bin(10.0, categories=["gold"]), _bin(20.0, categories=["silver",
                _bin(30.0, special=SpecialValue(code="N/A", name="unknown")))
 CODES = _card(_bin(30.0, special=SpecialValue(code=-999, name="unknown")))
 MIXED = _card(_bin(10.0, categories=[1, "NaN"]), _bin(20.0, categories=[2]))
+NUMERIC_FLAGS = _card(_bin(10.0, categories=[False]), _bin(20.0, categories=[True]))
+FLAG_CUT = _card(_bin(10.0, upper_bound=0.5), _bin(20.0, lower_bound=0.5))
+FLAG_CUT_CODE = _card(*FLAG_CUT.bins[:2], _bin(30.0, special=SpecialValue(code=1, name="one")))
+FLAG_CUT_TEXT = _card(*FLAG_CUT.bins[:2], _bin(30.0, special=SpecialValue(code="true", name="yes")))
 FLAGS = _card(_bin(10.0, categories=["false"]), _bin(20.0, categories=["true"]))
 # (bins, value, column dtype, apply_bins index, points); a value in no bin is the missing bin's to apply_bins
 # and default_points (-1) to a scorecard.
@@ -203,11 +221,20 @@ CASES = {
     "mixed-int": (MIXED, 1, pl.Int64, 0, 10.0),
     "mixed-float": (MIXED, 2.0, pl.Float64, 1, 20.0),
     "mixed-bool": (MIXED, True, pl.Boolean, 2, -1.0),
+    "numeric-flags-true": (NUMERIC_FLAGS, True, pl.Boolean, 1, 20.0),
+    "numeric-flags-false": (NUMERIC_FLAGS, False, pl.Boolean, 0, 10.0),
+    "intervals-true": (FLAG_CUT, True, pl.Boolean, 1, 20.0),
+    "intervals-false": (FLAG_CUT, False, pl.Boolean, 0, 10.0),
+    "intervals-bool-null": (FLAG_CUT, None, pl.Boolean, 2, 40.0),
+    "intervals-code-true": (FLAG_CUT_CODE, True, pl.Boolean, 2, 30.0),
+    "intervals-code-false": (FLAG_CUT_CODE, False, pl.Boolean, 0, 10.0),
+    "intervals-text-true": (FLAG_CUT_TEXT, True, pl.Boolean, 2, 30.0),
+    "intervals-text-false": (FLAG_CUT_TEXT, False, pl.Boolean, 0, 10.0),
     "flags-true": (FLAGS, True, pl.Boolean, 1, 20.0),
     "flags-false": (FLAGS, False, pl.Boolean, 0, 10.0),
     "flags-null": (FLAGS, None, pl.Boolean, 2, 40.0),
 }
-ENGINES = ("interpreted", "stepped", "fused")
+ENGINES = ("interpreted", "stepped", "fused", "polars")
 
 
 def _first(value):
@@ -241,3 +268,28 @@ def test_every_entry_point_bins_and_scores_a_value_alike(case, nan_handling):
                 run()
         else:
             assert run() == (index if name in indexes else expected), name
+
+
+def _cut_beside(code) -> ScoredBins:
+    return _card(_bin(10.0, upper_bound=0.5), _bin(20.0, lower_bound=0.5), _bin(30.0, special=SpecialValue(code="N/A", name="unknown")),
+                 _bin(50.0, special=SpecialValue(code=code, name="other")))
+
+
+@pytest.mark.parametrize("engine", ["interpreted", "stepped", "fused", "polars"])
+@pytest.mark.parametrize("bins, flag, index, expected", [
+    pytest.param(FLAGS, True, 1, 20.0, id="true"),
+    pytest.param(FLAGS, False, 0, 10.0, id="false"),
+    pytest.param(MIXED, True, 2, -1.0, id="in-no-text-level"),
+    pytest.param(_cut_beside(-999), True, 1, 20.0, id="true-in-an-interval"),
+    pytest.param(_cut_beside(-999), False, 0, 10.0, id="false-in-an-interval"),
+    pytest.param(_cut_beside(1), True, 1, 20.0, id="in-an-interval-not-the-code-1"),
+    pytest.param(_cut_beside("true"), True, 3, 50.0, id="in-a-text-code-before-an-interval"),
+])
+def test_a_numpy_bool_in_a_record_scores_as_a_bool(bins, flag, index, expected, engine):
+    assert apply_scorecard(pl.DataFrame({"x": [flag]}), {"x": bins})["x_points"][0] == expected
+    for value in (np.bool_(flag), flag):
+        record = {"x": value}
+
+        assert points({"x": bins}, record) == expected
+        assert PointsStep.from_bins(bins).compile(engine).run(record)["x_points"] == expected
+        assert apply_bins.bind(bins=bins, to="index").compile(engine).run(record)["x_index"] == index

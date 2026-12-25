@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 
 import pytest
 from pydantic import TypeAdapter
@@ -99,6 +100,38 @@ def test_read_errors_propagate(tmp_path):
     with pytest.raises(FileNotFoundError):
         store.read("9.9.9")
     assert not hasattr(store, "subscribe_version_updates")
+
+
+@pytest.mark.parametrize("umask", [0o022, 0o027])
+def test_a_version_directory_gets_the_mode_of_a_plain_mkdir(tmp_path, umask):
+    previous = os.umask(umask)
+    try:
+        JsonFileStore(basepath=str(tmp_path)).create_version({"params": {"cut": 0.9}})
+        (tmp_path / "plain").mkdir()
+    finally:
+        os.umask(previous)
+    assert oct((tmp_path / "0.0.0").stat().st_mode) == oct((tmp_path / "plain").stat().st_mode)
+
+
+@pytest.mark.parametrize("unreadable", ["0.0.0", "0.0.0/credit"])
+def test_reading_a_directory_that_cannot_be_listed_raises(tmp_path, unreadable):
+    store = JsonFileStore(basepath=str(tmp_path))
+    store.create_version({"params": {"cut": 0.9}, "credit.bureau": {"a": 1}})
+    folder = tmp_path / unreadable
+    folder.chmod(0)
+    try:
+        if os.access(folder, os.R_OK):
+            pytest.skip("this user can read every directory")
+        with pytest.raises(PermissionError, match=unreadable):
+            store.read("0.0.0")
+    finally:
+        folder.chmod(0o700)
+
+
+def test_a_directory_in_place_of_a_document_is_an_error(tmp_path):
+    (tmp_path / "0.0.0" / "params.json").mkdir(parents=True)
+    with pytest.raises(OSError):
+        JsonFileStore(basepath=str(tmp_path)).read("0.0.0")
 
 
 def test_configurable_step_and_params_round_trip(tmp_path):

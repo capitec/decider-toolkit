@@ -205,7 +205,9 @@ are cleared, matching the barrier the [wiring](wiring.md) put there.
 index: `np.where(picked, 0, 1)` for a bool, the value itself for an int. An index outside the arms raises
 `ValueError` naming the branch, the arm and the row count. Each arm with at least one row runs in a child scope
 narrowed to its rows, with `arm` set. Then each `Merge` copies, arm by arm, the arm's version (or the prior one when
-the arm left the name alone) on that arm's rows into the merged version.
+the arm left the name alone) on that arm's rows into the merged version. When the merged version is a Decimal,
+`stored_as` turns what is not a mantissa yet into one: the nulls of a name nothing wrote, and the amounts of a value
+nothing declares, such as a frame step's column. A loop copies its carries the same way.
 
 <div class="diagram" markdown>
 ![Four rows enter the branch; the condition gives True, False, True, False; arm 0 computes salaried_limit on rows 0 and 2 and writes them into a full-length v5 with a validity mask; arm 1 does the same on rows 1 and 3 into v6; the merge v7 takes each row from its arm](../../../assets/diagrams/engine-branch-rows.svg)

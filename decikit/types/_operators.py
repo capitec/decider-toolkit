@@ -4,6 +4,8 @@
 #
 # `n ** k` (int n, int k) is an exact int64 power, literal k or not. A kernel types the result once, so a negative
 # k (a float in CPython) raises instead, and a result beyond int64 raises OverflowError (CPython gives a big int).
+# The builtin `pow` and `math.pow` are numba functions of their own, so they are registered too. With an int exponent
+# numba squares a float repeatedly, which drifts a few ulps from the libm `pow` CPython calls.
 #
 # `~flag` on a bool is the int -2 or -1 in CPython and the negation in numba. `StepCompiler`, the pipeline decikit
 # compiles a step or a helper with, refuses it, so the step runs in Python, with the reason in its FallbackWarning.
@@ -86,8 +88,27 @@ def _int_pow(x, n):
         return lambda x, n: _int_power(np.int64(x), np.int64(n))
 
 
-overload(operator.pow, target="cpu", prefer_literal=True)(_int_pow)
-overload(operator.ipow, target="cpu", prefer_literal=True)(_int_pow)
+for _op in (operator.pow, operator.ipow, pow):
+    overload(_op, target="cpu", prefer_literal=True)(_int_pow)
+
+
+@overload(math.pow, target="cpu")
+def _math_pow(x, n):
+    if not (isinstance(x, (types.Integer, types.Float)) and isinstance(n, types.Integer)):
+        return None
+
+    def impl(x, n):
+        if x == 0 and n < 0:   # numba raises here too; libm answers inf
+            raise ZeroDivisionError("0.0 cannot be raised to a negative power")
+        return math.pow(float(x), float(n))
+
+    return impl
+
+
+@overload(pow, target="cpu")
+def _builtin_pow(x, n):
+    if isinstance(x, types.Float) and isinstance(n, types.Integer):
+        return lambda x, n: math.pow(x, n)
 
 
 @register_pass(mutates_CFG=False, analysis_only=True)

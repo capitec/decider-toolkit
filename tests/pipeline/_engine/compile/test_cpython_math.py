@@ -53,19 +53,51 @@ def _kernel_pow(x, n):
     return x ** n
 
 
+@njit
+def _kernel_builtin_pow(x, n):
+    return pow(x, n)
+
+
+@njit
+def _kernel_math_pow(x, n):
+    return math.pow(x, n)
+
+
 def annual_rate(monthly: float) -> float:
     return (1.0 + monthly) ** 12 - 1.0
 
 
-def test_float_to_an_int_power_matches_cpython_in_every_mode():
+def annual_rate_builtin(monthly: float) -> float:
+    return pow(1.0 + monthly, 12) - 1.0
+
+
+def annual_rate_math(monthly: float) -> float:
+    return math.pow(1.0 + monthly, 12) - 1.0
+
+
+@pytest.mark.parametrize("kernel", [_kernel_pow, _kernel_builtin_pow, _kernel_math_pow])
+def test_kernel_float_to_an_int_power_matches_cpython_on_random_values(kernel):
     rng = random.Random(3)
     for _ in range(5_000):
         x, n = rng.uniform(-3, 3), rng.randint(-40, 400)
-        assert _kernel_pow(x, n) == x ** n, (x, n)
+        assert kernel(x, n) == x ** n, (x, n)
+
+
+@pytest.mark.parametrize("fn", [annual_rate, annual_rate_builtin, annual_rate_math])
+def test_float_to_an_int_power_matches_cpython_in_every_mode(fn):
     frame = pl.DataFrame({"monthly": [0.3 / 12, 0.2675 / 12, 0.0123]})
-    want = [annual_rate(x) for x in frame["monthly"]]
+    want = [fn(x) for x in frame["monthly"]]
     for mode in ("interpreted", "stepped", "fused"):
-        assert Engine.resolve(mode)().bind(flow(annual_rate)).run(frame)["annual_rate"].to_list() == want, mode
+        assert Engine.resolve(mode)().bind(flow(fn)).run(frame)[fn.__name__].to_list() == want, mode
+    for engine in ("interpreted", "stepped", "fused", "polars"):
+        assert flow(fn, name="p").compile(engine).run({"monthly": 0.0123})[fn.__name__] == want[2], engine
+
+
+def test_kernel_math_pow_of_two_ints_matches_cpython():
+    rng = random.Random(5)
+    for _ in range(5_000):
+        x, n = rng.choice([-1, 1]) * rng.randint(1, 1000), rng.randint(-40, 40)
+        assert _kernel_math_pow(x, n) == math.pow(x, n), (x, n)
 
 
 def inverse(n: int) -> float:
@@ -74,6 +106,26 @@ def inverse(n: int) -> float:
 
 def power(n: int, k: int) -> int:
     return n ** k
+
+
+def builtin_inverse(n: int) -> float:
+    return pow(n, -1)
+
+
+def builtin_power(n: int, k: int) -> int:
+    return pow(n, k)
+
+
+def builtin_power_modulo(n: int, k: int) -> int:
+    return pow(n, k, 97)
+
+
+def builtin_float_power(x: float, k: int) -> float:
+    return pow(x, k)
+
+
+def math_float_power(x: float, k: int) -> float:
+    return math.pow(x, k)
 
 
 def square(n: int) -> int:
@@ -118,20 +170,22 @@ def test_an_int_to_an_int_power_is_exact_above_2_to_53_in_the_kernel(mode):
 
 
 @pytest.mark.parametrize("mode", COMPILED)
-def test_int_power_edge_values_match_cpython_in_the_kernel(mode):
+@pytest.mark.parametrize("fn", [power, builtin_power])
+def test_int_power_edge_values_match_cpython_in_the_kernel(fn, mode):
     frame = pl.DataFrame({"n": [0, 1, -1, 2, -2, 5, 2], "k": [0, 10 ** 12, 10 ** 12 + 1, 62, 63, 0, 1]})
-    assert run_mode(mode, power, frame) == [1, 1, -1, 2 ** 62, -2 ** 63, 1, 2]
+    assert run_mode(mode, fn, frame, strict_compile=True) == [1, 1, -1, 2 ** 62, -2 ** 63, 1, 2]
 
 
 @pytest.mark.parametrize("mode", COMPILED)
-@pytest.mark.parametrize("fn,n,k", [(over_power, 3, 40), (power, 3, 40), (power, 2, 63), (power, -2, 64), (power, 10 ** 10, 2)])
+@pytest.mark.parametrize("fn,n,k", [(over_power, 3, 40), (power, 3, 40), (power, 2, 63), (power, -2, 64), (power, 10 ** 10, 2),
+                                    (builtin_power, 10, 20), (builtin_power, 2, 63)])
 def test_an_int_power_beyond_int64_raises_in_the_kernel(mode, fn, n, k):
     with pytest.raises(OverflowError):
         run_mode(mode, fn, pl.DataFrame({"n": [n], "k": [k]}))
 
 
 @pytest.mark.parametrize("mode", COMPILED)
-@pytest.mark.parametrize("fn", [inverse, power])
+@pytest.mark.parametrize("fn", [inverse, power, builtin_inverse, builtin_power])
 def test_an_int_to_a_negative_int_power_raises_in_the_kernel(fn, mode):
     with pytest.raises(ValueError, match="no int result"):
         run_mode(mode, fn, pl.DataFrame({"n": [2], "k": [-1]}))
@@ -144,10 +198,25 @@ def test_an_int_to_a_negative_int_power_is_a_float_when_interpreted():
 
 
 @pytest.mark.parametrize("mode", ALL_MODES)
-@pytest.mark.parametrize("fn", [inverse, power])
+@pytest.mark.parametrize("fn", [inverse, power, builtin_inverse, builtin_power])
 def test_zero_to_a_negative_int_power_raises_in_every_mode(fn, mode):
     with pytest.raises(ZeroDivisionError):
         run_mode(mode, fn, pl.DataFrame({"n": [0], "k": [-1]}))
+
+
+@pytest.mark.parametrize("mode", ALL_MODES)
+@pytest.mark.parametrize("fn", [builtin_float_power, math_float_power])
+@pytest.mark.parametrize("x", [0.0, -0.0])
+def test_pow_of_a_zero_float_to_a_negative_int_raises_in_every_mode(x, fn, mode):
+    with pytest.raises((ZeroDivisionError, ValueError)):   # CPython's math.pow raises ValueError
+        run_mode(mode, fn, pl.DataFrame({"x": [x], "k": [-2]}))
+
+
+@pytest.mark.filterwarnings("ignore::decikit.exceptions.FallbackWarning")
+@pytest.mark.parametrize("mode", ALL_MODES)
+def test_pow_with_a_modulus_answers_as_python_in_every_mode(mode):
+    frame = pl.DataFrame({"n": [3, 3], "k": [500, -1]})
+    assert run_mode(mode, builtin_power_modulo, frame) == [pow(3, 500, 97), pow(3, -1, 97)]
 
 
 def test_a_float_to_an_int_power_keeps_the_float_result_in_every_mode():

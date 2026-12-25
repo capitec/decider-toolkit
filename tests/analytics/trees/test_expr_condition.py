@@ -39,6 +39,28 @@ def test_two_columns_compared_with_no_constant_side(run):
     assert out["a_bigger"].to_list() == [True, False, False]
 
 
+INF = float("inf")
+
+
+@pytest.mark.parametrize("source", ["a >= b", "a <= b", "a == b", "a < b", "a > b", "a != b"])
+def test_two_columns_that_may_be_infinite_compare_as_python_does(run, source):
+    rows = [{"a": a, "b": b} for a in (INF, -INF, 1.0) for b in (INF, -INF, 1.0)]
+    for text in (source, f"not ({source})", f"not (not ({source}))", f"{source} and a > 0", f"not ({source} or a > 0)"):
+        expected = [eval(text, {}, row) for row in rows]
+        condition = expr_condition(text, name="ok")
+        assert run(condition, pl.DataFrame(rows))["ok"].to_list() == expected, text
+        for engine in ("interpreted", "stepped", "fused", "polars"):
+            assert [condition.run(row, engine=engine)["ok"] for row in rows] == expected, (text, engine)
+
+
+@pytest.mark.parametrize("source", ["a - b >= c", "a - b <= c", "a - b == c", "a - b < c", "a - b > c", "a - b != c"])
+def test_two_sides_are_unknown_when_a_side_has_no_value(run, source):
+    # inf - inf has no value and a null has none either: the condition is false, negated or not.
+    df = pl.DataFrame({"a": [INF, None, 1.0], "b": [INF, 1.0, 1.0], "c": [INF, 1.0, None]})
+    assert run(expr_condition(source, name="ok"), df)["ok"].to_list() == [False] * 3
+    assert run(expr_condition(f"not ({source})", name="ok"), df)["ok"].to_list() == [False] * 3
+
+
 def test_string_equality(run):
     df = pl.DataFrame({"crc_model": ["CrC3.0", "CrB", None]})
     out = run(expr_condition('crc_model == "CrC3.0"', name="is_crc"), df)
@@ -94,6 +116,12 @@ def test_null_input_inside_arithmetic_is_false(run):
     assert run(expr_condition("(a > 0) + (b > 0) >= 1", name="o"), df)["o"].to_list() == [False, False]
     assert run(expr_condition("max(a, b) > 2", name="o"), df)["o"].to_list() == [False, False]
     assert run(expr_condition("a ** b >= 1", name="o"), df)["o"].to_list() == [False, False]
+
+
+def test_null_input_is_false_when_the_other_side_divides_by_zero(run):
+    cond = expr_condition("debt / income > cushion", name="ok")
+    frame = pl.DataFrame({"debt": [300.0, 100.0], "income": [1000.0, 0.0], "cushion": [0.1, None]})
+    assert run(cond, frame)["ok"].to_list() == [True, False]
 
 
 def test_negated_and_with_a_null_side_stays_uniformly_null_safe(run):

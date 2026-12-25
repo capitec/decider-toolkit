@@ -97,7 +97,7 @@ Inside a tree, every distinct computed feature's rows go into the `EXPR_CODE` re
 
 Two semantic points follow from the encoding:
 
-- Everything is float64 arithmetic. A computed feature may read only `float` features, and a null input reaches it as NaN, which makes the comparison unknown.
+- Everything is float64 arithmetic. A computed feature may read only `float` features, and a null input reaches it as NaN, which makes the comparison unknown. So a null `cushion` makes `debt / income - cushion` unknown even where `income` is 0: before dividing by zero, `evaluate` looks for a NaN among the names still to be read. With no null, the division raises `ZeroDivisionError`.
 - `and` and `or` evaluate both sides. A guard such as `x == 0 or 1 / x > 2` raises where Python would short-circuit. The code leaves a `ponytail` comment naming jump opcodes as the fix if a tree needs it.
 
 ## `expr_condition`: an expression as a one-rule tree
@@ -112,7 +112,8 @@ The translation in `_condition`:
 | `not a` | a `composite` `not`, with the negation tracked downwards |
 | `score >= 600`, `600 <= score` | a unary comparison, flipped so the feature is on the left; `-5` is a plain threshold |
 | `income - expenses > 1000` | a comparison on a computed feature |
-| `a < b` (no number on either side) | `(a) - (b) < 0` on a computed feature |
+| `a < b`, `a > b`, `a != b` (no number on either side) | `(a) - (b) < 0` (or `> 0`, `!= 0`) `and` `(a) != (b)`, both on computed features |
+| `a <= b`, `a >= b`, `a == b` (no number on either side) | `(a) - (b) <= 0` (or `>= 0`, `== 0`) `or` `(a) == (b)`, both on computed features |
 | `channel == "app"`, `channel != "app"` | a `string_match` on the name, wrapped in `not` for `!=` |
 | `flag` (a bare name) | `is_true` |
 
@@ -159,7 +160,9 @@ Run in fused mode:
 
 The last row shows the negation rule: a null `channel` is not `'phone'`, yet the expression is false, because a null makes any condition false.
 
-One rough edge is recorded in both the code and `flow-files.md`: `a OP b` with no constant side is compiled as `(a) - (b) OP 0` in float arithmetic, so exact equality of two large integers can be off by rounding.
+With no number on either side, the difference alone is not enough: two columns that are both infinite differ by `inf - inf`, which is NaN and so unknown. The second test, whether the sides are equal, decides that row. Where a side is NaN itself (`a - b >= c` with `a` and `b` both infinite), the condition stays unknown and is false, negated or not.
+
+One rough edge remains: `a OP b` with no constant side is compiled in float arithmetic, so exact equality of two large integers can be off by rounding.
 
 ```mermaid
 flowchart LR

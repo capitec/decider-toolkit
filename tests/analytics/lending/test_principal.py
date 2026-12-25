@@ -198,3 +198,13 @@ def test_a_decimal_or_int_column_gives_the_principal_of_its_numbers(dtype):
     assert principal(column, 0.12, 24).to_list() == expected
     lazy = pl.LazyFrame({"limit": column}).select(principal(pl.col("limit"), 0.12, 24))
     assert lazy.collect().to_series().to_list() == expected
+
+
+def test_float32_columns_give_the_principal_of_their_numbers():
+    limits = pl.DataFrame({"instalment": [1_000_000.0, 7633.5], "annual_rate": [0.245, 0.1275]}).cast(pl.Float32)
+    expected = [principal(**row, term=72) for row in limits.to_dicts()]
+
+    assert principal(**{c: limits[c] for c in limits.columns}, term=72).to_list() == expected
+    assert principal(**{c: limits[c].to_pandas() for c in limits.columns}, term=72).tolist() == expected
+    lazy = limits.lazy().select(principal(**{c: pl.col(c) for c in limits.columns}, term=72)).collect()
+    assert lazy["instalment"].to_list() == expected

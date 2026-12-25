@@ -8,7 +8,7 @@ import numpy as np
 import polars as pl
 
 from decikit.pipeline._engine.boundary.dtypes import decimal_mantissa
-from decikit.pipeline._engine.boundary.whole import check_series, int64_array, refuse_text
+from decikit.pipeline._engine.boundary.whole import int64_array, int64_series, refuse_text
 from decikit.exceptions import MissingInputError
 from decikit.pipeline._engine.compile.declared import check_output
 from decikit.pipeline._engine.compile.rows import build_rows, rows_needs_no_fill
@@ -16,7 +16,7 @@ from decikit.pipeline._engine.compile.structs import check_fields
 from decikit.pipeline._engine.ir.decls import Input, NullPolicy, base_annotation, stored_fill
 from decikit.pipeline._engine.params.validate import _local_view
 from decikit.pipeline._engine.run.params import RunParams
-from decikit.pipeline._engine.run.representations import span_objects
+from decikit.pipeline._engine.run.representations import span_objects, stored_as
 from decikit.pipeline._engine.run.runners.base import Checkpoint
 from decikit.pipeline._engine.run.state import State, all_set, dtype_of, fill_missing, from_series, record_value
 from decikit.pipeline._engine.trace.envelope import Kind
@@ -218,14 +218,14 @@ class InterpretedRunner:
         for merge in branch.merges:
             for k, rows in taken:
                 source = merge.arms[k] or merge.prior
-                values, valid = state.read(source, rows)
+                values, valid = stored_as(merge.version, source, *state.read(source, rows))
                 state.write(merge.version, values, rows, valid)
             scope.names[merge.version.name] = merge.version
 
     def _loop(self, loop: Loop, state: State, params: RunParams, scope: _Scope) -> Iterator[Checkpoint]:
         active = scope.child()
         for carry in loop.carries:
-            values, valid = state.read(carry.initial, scope.rows)
+            values, valid = stored_as(carry.version, carry.initial, *state.read(carry.initial, scope.rows))
             # Copies: later iterations write into the carried array and mask in place.
             state.write(carry.version, values.copy(), scope.rows, None if valid is None else valid.copy())
             active.names[carry.version.name] = carry.version
@@ -242,7 +242,7 @@ class InterpretedRunner:
             active = active.child(going)
             yield from self._node(loop.body, state, params, active)
             for carry in loop.carries:
-                values, valid = state.read(carry.last, active.rows)
+                values, valid = stored_as(carry.version, carry.last, *state.read(carry.last, active.rows))
                 state.write(carry.version, values, active.rows, valid)
         for carry in loop.carries:
             scope.names[carry.version.name] = carry.version
@@ -304,13 +304,14 @@ class InterpretedRunner:
         for (name, v) in sg.fields:
             scale = decimal_scale(v.annotation)
             column = exploded.get_column(name)
-            values, valid = from_series(column if scale is None else decimal_mantissa(column, scale))
             dtype = dtype_of(base_annotation(v.annotation))
+            if scale is None and dtype == np.int64 and column.dtype.is_numeric():
+                # Before numpy sees it: `astype` wraps what int64 cannot hold.
+                column = int64_series(column, f"item field '{name}' of {node.origin.path}")
+            values, valid = from_series(column if scale is None else decimal_mantissa(column, scale))
             if values.dtype != dtype:
                 if values.dtype == object:
                     refuse_text(values, dtype, lambda k: f"item field '{name}' of {node.origin.path}")
-                if dtype == np.int64 and (column.dtype.is_float() or column.dtype == pl.Decimal):
-                    check_series(column)
                 values = values.astype(dtype)
             elem_state.write(v, values, valid=valid)
         elem_scope = _item_scope(scope, elem_state, sg.fields, exploded.get_column(_PID).to_numpy())

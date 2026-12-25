@@ -371,6 +371,80 @@ def test_a_loop_body_writing_its_carry_at_another_decimal_scale_than_its_seed_is
         resolve(flow(seed_two_dp, grow))
 
 
+def test_an_undeclared_value_beside_a_decimal_takes_its_type():
+    @step(output="amt")
+    def bare(x):
+        return x
+
+    def more(n: int) -> bool:
+        return n < 3
+
+    merged = resolve(flow(branch(small, bare, two_dp, modifies=["amt"], name="by_flag")))
+    assert merged.outputs["amt"].annotation == Decimal[18, 2]
+    # The body's own scale, not a later writer's.
+    carried = resolve(flow(bare, loop(more, two_dp, carries=["amt"], max_iterations=3, name="l"), four_dp).emit("amt@l"))
+    assert carried.outputs["amt@l"].annotation == Decimal[18, 2]
+    assert carried.outputs["amt"].annotation == Decimal[18, 4]
+
+
+def test_an_input_column_is_the_decimal_its_reader_declares_whatever_reads_it_first():
+    @step(output="seen")
+    def see(amt):
+        return amt
+
+    @step(output="amt")
+    def add(amt: Decimal[18, 2]) -> Decimal[18, 2]:
+        return amt + 1
+
+    for arms in ((see, add), (add, see)):
+        plan = resolve(flow(branch(small, *arms, modifies=["amt"], name="by_flag")))
+        (column,) = [v for v in plan.versions if v.producer is None and v.name == "amt"]
+        assert column.annotation == Decimal[18, 2] == plan.outputs["amt"].annotation
+        (undeclared,) = [c for c in plan.calls if c.node.origin.path == "by_flag/see"]
+        assert undeclared.node.inputs[0].annotation == Decimal[18, 2]
+
+
+def test_reading_a_column_a_branch_keeps_beside_a_decimal_at_another_type_is_an_error():
+    @step(output="note")
+    def skip() -> int:
+        return 1
+
+    @step(output="note")
+    def as_float(amt: float) -> int:
+        return 2
+
+    @step(output="note")
+    def as_four(amt: Decimal[18, 4]) -> int:
+        return 2
+
+    kept = flow(branch(small, skip, two_dp, modifies=["amt"], name="kept"), skip.named("after"), name="a")
+    for reader, text in ((as_float, "as_float reads it as float"), (as_four, "as_four reads it as Decimal at scale 4")):
+        with pytest.raises(WiringError, match=f"b/a/kept reads input column 'amt' as Decimal at scale 2, but b/{text}"):
+            resolve(flow(branch(small, kept, reader, modifies=["note"], name="b")))
+
+
+def test_a_loop_that_keeps_another_names_decimal_over_an_undeclared_start_is_an_error():
+    @step(output="amt")
+    def bare(x):
+        return x
+
+    @step(output="amt")
+    def bump(amt):
+        return amt + 1
+
+    @step(output="note")
+    def skip() -> int:
+        return 1
+
+    def more(n: int) -> bool:
+        return n < 3
+
+    pick = branch(small, bump, skip, modifies=["amt"], name="pick").relabel(reads={"amt": "base"})
+    grow = loop(more, pick, carries=["amt"], max_iterations=3, name="grow")
+    with pytest.raises(WiringError, match="loop grow: grow/pick writes 'amt' as a Decimal; annotate its starting value too"):
+        resolve(flow(two_dp.relabel(writes={"amt": "base"}), bare, grow))
+
+
 @pytest.mark.parametrize("engine", ["interpreted", "stepped", "fused", "polars"])
 def test_a_loop_body_writing_a_float_into_an_int_carry_is_an_error(engine):
     @step(output="n")

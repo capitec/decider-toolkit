@@ -9,6 +9,7 @@ from pydantic_core import from_json
 
 from decikit._tooling.serving._errors import InputParsingError
 from decikit.types.nested import struct_item
+from decikit.pipeline._engine.run.loose import rows_frame
 from decikit.pipeline._engine.run.zones import holds_datetime, mixes_zones
 from decikit.pipeline.ir import base_annotation, without_absent
 
@@ -21,16 +22,34 @@ def parse_application_json(data: bytes) -> t.Union[t.Dict[str, t.Any], pl.DataFr
         return value
     if not value:
         raise InputParsingError("request body is an empty array; send at least one record or a single object")
-    return pl.from_dicts(value, infer_schema_length=None)
+    return rows_frame(value)
+
+
+def _from_all_rows(scan: t.Callable[..., pl.LazyFrame], data: bytes) -> pl.DataFrame:
+    # By default polars takes the columns and types from the first 100 rows, and drops a JSONL key first sent later.
+    first = scan(data).collect_schema()
+    every = scan(data, infer_schema_length=None).collect_schema()
+    return scan(data, schema={name: _widen(first.get(name, dtype), dtype) for name, dtype in every.items()}).collect()
+
+
+def _widen(first: pl.DataType, every: pl.DataType) -> pl.DataType:
+    # Later rows add fields and widen numbers, but never turn numbers into text or text into numbers: one stray cell
+    # would make every `n == 1` false without an error, and a code "0071" after blank rows would become 71.
+    if isinstance(first, pl.List) and isinstance(every, pl.List):
+        return pl.List(_widen(first.inner, every.inner))
+    if isinstance(first, pl.Struct) and isinstance(every, pl.Struct):
+        fields = dict(first)
+        return pl.Struct({name: _widen(fields.get(name, dtype), dtype) for name, dtype in every})
+    return first if first != pl.Null and (first == pl.String) != (every == pl.String) else every
 
 
 DEFAULT_INPUT_HANDLERS = {
     "application/json": parse_application_json,
     "application/vnd.apache.arrow.stream": pl.read_ipc_stream,
     "application/vnd.apache.arrow.file": pl.read_ipc,
-    "application/jsonl": pl.read_ndjson,
+    "application/jsonl": functools.partial(_from_all_rows, pl.scan_ndjson),
     "application/x-parquet": pl.read_parquet,
-    "text/csv": pl.read_csv,
+    "text/csv": functools.partial(_from_all_rows, pl.scan_csv),
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": pl.read_excel,
     "application/vnd.ms-excel": pl.read_excel,
 }
@@ -139,7 +158,7 @@ def _coerce_nested(column: pl.Series, annotation: t.Any, zones: bool = True) -> 
 def typed_column(name: str, rows: list, zones: bool = True) -> pl.Series:
     # Not `pl.Series`, which takes the struct's keys and types from the first row alone.
     try:
-        typed = pl.from_dicts([{name: row} for row in rows], infer_schema_length=None).get_column(name)
+        typed = rows_frame([{name: row} for row in rows]).get_column(name)
     except (pl.exceptions.PolarsError, TypeError) as e:
         raise InputParsingError(f"{name!r} cannot be held in one column: {e}") from None
     # A polars column holds one zone and turns every offset into it; Python objects keep each value's own offset.

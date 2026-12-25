@@ -77,3 +77,21 @@ def check_series(series: pl.Series) -> None:
     if bad.any():
         row = bad.arg_true()[0]
         raise refuse(f"input '{series.name}'" + (f" (row {row})" if len(series) > 1 else ""), series[row])
+
+
+def int64_series(series: pl.Series, subject: str) -> pl.Series:
+    """A numeric column as Int64, refusing what `int64_array` refuses; `subject` names it in an overflow's message.
+
+    Examples
+    --------
+    ```python
+    int64_series(pl.Series("n", [7.0, None]), "item field 'n'")   # [7, None]
+    int64_series(pl.Series("n", [1e19]), "item field 'n'")        # OverflowError
+    ```
+    """
+    if series.dtype.is_float() or series.dtype == pl.Decimal:
+        check_series(series)
+    try:
+        return series.cast(pl.Int64, strict=True)
+    except pl.exceptions.InvalidOperationError as e:
+        raise OverflowError(f"{subject} is declared int but holds a value beyond int64: {e}") from None

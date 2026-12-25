@@ -224,10 +224,12 @@ WiringError: kyc/a reads input column 'age' as int, but kyc/b reads it as
 
 The column's `Input` in `plan.inputs` comes from its first typed reader, found before any version is made
 (`typed_inputs` in `plan.py`), so an untyped reader (a frame step, an argument with no annotation) that comes first
-neither hides a later step's `date` annotation nor reads the column at another type. A name some step writes, and an
-`each` body's reads, are not looked at there: a typed reader of those may read another value. A Decimal adds
-its scale: a reader and writer of one produced value must agree on Decimal-or-not and on the scale, or the reader
-would see the wrong digits. A step argument with no type takes the Decimal type of what it reads (`as_read` in
+neither hides a later step's `date` annotation nor reads the column at another type. Of a name some step also writes,
+only a Decimal reader that gets the column (nothing before it in its scope wrote the name) is looked at: the column
+is then loaded as int64s, which an untyped version would pass for amounts. An `each` body's reads are its item's
+fields, not columns. A Decimal adds its scale: a reader and writer of one produced value must agree on Decimal-or-not
+and on the scale, or the reader would see the wrong digits. So must a reader of an input column that a branch or loop
+keeps beside a Decimal. A step argument with no type takes the Decimal type of what it reads (`as_read` in
 `plan.py`), so it gets the amount, not the stored int64.
 
 ## Scopes: branches and loops
@@ -264,6 +266,17 @@ WiringError: loop repay: the starting value and the body disagree on the type
 Arms must agree on a modified name's type because one merged column holds rows from different arms. A loop's
 starting value and body must agree on a carry's type for the same reason: the body's value is copied into the
 carried column, which takes the starting value's type.
+
+A value nothing declares (a frame step's `writes=["fee"]`, a step with no return annotation) agrees with every type.
+Beside a Decimal, the merged or carried version is that Decimal and the runner converts the undeclared amounts
+(`stored_as`, see [Runners](runners.md)), because in an untyped column the Decimal's stored int64 would read as the
+amount. A carry is made before its body is wired, so `carried_type` in `plan.py` looks ahead for a Decimal the body
+leaves. One it can't see, such as a relabelled branch keeping another name's value, is an error:
+
+```text
+WiringError: loop repay: repay/month/pick writes 'fee' as a Decimal; annotate
+  its starting value too
+```
 
 The loop carry works like this on the repayment loop from the [runners](runners.md) page:
 
@@ -326,7 +339,9 @@ barrier may write what the branch modifies, and `final` asks the barrier for it.
 - every emitted value.
 
 `emit("name")` adds the latest version of a name, unless a branch inside already emits a later one (its arms'
-merged column), which it keeps: emitting a name twice outputs what emitting it once does. `emit("name@path")` adds one version by its producer, the path
+merged column), which it keeps: emitting a name twice outputs what emitting it once does. If a loop body emits a
+name the loop carries, the column is the version the loop hands on: the value it ended with, or the starting value on
+a row that never ran the body. `emit("name@path")` adds one version by its producer, the path
 relative to the flow that declares the emit or absolute, as `step_map` and run reports use it; the column is named
 as written. `emit("name@*")` adds every version, each as `name@<relative path>`. Emitting an input column nothing
 reads makes it required.

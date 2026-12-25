@@ -498,7 +498,7 @@ The parts of the encoding:
 - `Env.value(kind, v)` maps each distinct output value to a small integer, so equal outputs compare equal as integers. Floats go through `float(x) + 0.0` first, which folds `-0.0` into `0.0`, as Python equality does.
 - Tree conditions follow the Python walker's three-valued logic. `_Tests.holds` returns a pair `(holds, fails)`; on a null both are false, which is "unknown". `NOT` swaps the pair, `AND` and `OR` combine them, and a node takes its otherwise branch when the condition is unknown. `_select` folds each node's branches into nested `z3.If` terms, memoised per node id.
 - A tree in `first_match` mode gives one slot per output column. A tree in `all` mode gives one slot per rule, prefixed with the rule's name, as the step itself writes them. `path_output` adds a slot whose values are leaf ids, so two trees that answer from different leaves differ even when the answers are equal.
-- Computed features support `+`, `-`, `*`, unary minus and `abs` over float64 with round-to-nearest-even. Anything else in the expression is unencodable.
+- Computed features support `+`, `-`, `*`, unary minus and `abs` over float64 with round-to-nearest-even, and comparisons, which give 1.0 or 0.0. A null in any column the feature reads makes it null. Anything else in the expression is unencodable.
 - String matches support `exact`, `starts_with`, `ends_with` and `contains`, case-sensitive and untrimmed. A string match on a null is a plain true or false, set by `null_handling`.
 - A decision table needs inline rows. Its `between` bands come from the same `bounds` and `groups` helpers the table step uses, a null input never matches, and the first matching row wins, which is the fold of `z3.If` from the last row upwards.
 

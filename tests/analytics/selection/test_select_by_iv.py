@@ -73,6 +73,16 @@ def test_a_feature_with_no_score_is_dropped_unless_kept():
     assert select_by_iv(df, "bad", min_iv=0.0, keep=["empty"]).columns == ["x", "empty", "bad"]
 
 
+def test_nan_and_untyped_all_missing_features_are_dropped():
+    df = pl.DataFrame({"x": [1.0, 2, 3, 4, 5, 6], "nan": [float("nan")] * 6, "untyped": [None] * 6,
+                       "bad": [0, 0, 1, 0, 1, 1]})
+
+    assert select_by_iv(df, "bad", min_iv=0.0).columns == ["x", "bad"]
+    assert select_by_iv(df, "bad", min_iv=0.0, keep=["untyped"]).columns == ["x", "untyped", "bad"]
+    # Gini only judges numeric columns; one without a type passes through like a string column.
+    assert select_by_gini(df, "bad", min_gini=0.0).columns == ["x", "untyped", "bad"]
+
+
 def test_an_infinite_score_is_dropped():
     df = pl.DataFrame({"x": [1.0, 2, 3, 4], "bad": [0, 0, 0, 0]})
 
@@ -105,6 +115,14 @@ def test_categorical_features_are_scored_by_iv_and_pass_through_gini():
     assert select_by_iv(df, "bad", min_iv=0.1).columns == ["channel", "x", "bad"]
     assert select_by_gini(df, "bad", min_gini=0.0).columns == ["channel", "x", "bad"]
     assert select_by_iv(df, "bad", min_iv=100.0).columns == ["bad"]
+
+
+def test_a_decimal_feature_is_selected_by_its_score(credit):
+    money = credit.with_columns(pl.col("credit_score", "noise").cast(pl.Decimal(12, 2)))
+
+    expected = select_by_gini(credit, "default", min_gini=0.3).columns
+    assert expected == ["credit_score", "utilisation", "default"]
+    assert_frame_equal(select_by_gini(money, "default", min_gini=0.3), money.select(expected))
 
 
 def test_a_weight_column_is_not_scored_and_stays(credit):

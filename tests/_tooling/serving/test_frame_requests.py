@@ -2,13 +2,16 @@
 import datetime as dt
 import json
 
+import polars as pl
 import pytest
 from typing_extensions import NotRequired, TypedDict
 
-from decikit.pipeline.steps import flow
+from decikit.pipeline import missing_as
+from decikit.pipeline.steps import flow, frame_step
 from decikit.types import Columnar, Struct
 from decikit.pipeline.config import JsonFileStore
 from decikit._tooling.serving import RequestHandler
+from decikit._tooling.serving._errors import InputParsingError
 from decikit.exceptions import DecikitError
 from decikit.analytics.trees import TreeConfig
 
@@ -143,6 +146,45 @@ def test_an_optional_input_and_a_nullable_key_keep_their_null_in_an_array_as_in_
         _send(handler, body)["maybe"], _send(handler, {**body, "bonus": 2.0})["maybe"]]
 
 
+def income_spread(incomes: list[float]) -> float:
+    return float(max(incomes) - min(incomes))
+
+
+def balance_total(plain: list[Plain]) -> float:
+    return float(sum(a["balance"] for a in plain))
+
+
+@frame_step(reads=["score"], writes=["rank"])
+def rank(df):
+    return df.with_columns(rank=pl.col("score").rank())
+
+
+@PYTHON_PATH
+@pytest.mark.parametrize("engine", ["interpreted", "stepped", "fused"])
+@pytest.mark.parametrize("steps", [(income_spread, balance_total), (income_spread, balance_total, rank)],
+                         ids=["row steps", "frame step"])
+def test_a_list_mixing_whole_and_fractional_numbers_is_answered_in_every_body_and_reply(tmp_path, steps, engine):
+    # JSON writes 1.0 as 1. Staging scores the sample too, as a record and as a frame.
+    record = {"score": 640, "incomes": [1, 2.5], "plain": [{"balance": 1}, {"balance": 2.5, "limit": 3}]}
+    handler = _handler(tmp_path, *steps, sample=record, engine=engine)
+    array = _send(handler, [record, {**record, "incomes": [4], "plain": [{"balance": 2}]}])
+    assert [(r["income_spread"], r["balance_total"]) for r in array] == [(1.5, 3.5), (0.0, 2.0)]
+    body = json.dumps(record).encode()
+    for accept in ("application/json", "application/jsonl"):
+        reply = json.loads(handler.process_fn(body, accept, "application/json").content)
+        assert (reply["incomes"], reply["income_spread"], reply["balance_total"]) == ([1, 2.5], 1.5, 3.5)
+
+
+@PYTHON_PATH
+def test_a_reply_column_of_zoned_times_and_mixed_numbers_is_written(tmp_path):
+    def echo(ts: dt.datetime) -> dict:
+        return {"at": ts, "amounts": [1, 2.5]}
+
+    body = json.dumps([{"ts": "2026-01-15T10:00:00+02:00"}]).encode()
+    out = json.loads(_handler(tmp_path, echo).process_fn(body, "application/json", "application/json").content)
+    assert out["echo"]["amounts"] == [1.0, 2.5]
+
+
 class Signals(TypedDict):
     score: float
     velocity: NotRequired[float]
@@ -208,3 +250,81 @@ def test_an_array_mixing_timestamps_with_and_without_a_zone_is_a_parsing_error(t
     rows = [{"d": "2026-01-15", "ts": "2026-01-15T10:00:00"}, {"d": "2026-01-15", "ts": "2026-01-15T10:00:00Z"}]
     with pytest.raises(DecikitError, match="time zone"):
         _send(handler, rows)
+
+
+def exposure(loan: float, arrears: float = missing_as(0.0)) -> float:
+    return loan + arrears
+
+
+def _lines(rows, kind) -> bytes:
+    if kind == "text/csv":
+        return "\n".join([",".join(rows[0]), *(",".join(map(str, r.values())) for r in rows)]).encode()
+    return "\n".join(map(json.dumps, rows)).encode()
+
+
+@PYTHON_PATH
+@pytest.mark.parametrize("engine", ["interpreted", "stepped", "fused"])
+@pytest.mark.parametrize("kind, step, first, last", [
+    ("application/jsonl", exposure, {"loan": 1.0}, {"loan": 1.0, "arrears": 50.0}),
+    ("application/jsonl", shape_plain, {"plain": [{"balance": 1.0}]}, {"plain": [{"balance": 1.0, "limit": 5.0}]}),
+    ("application/jsonl", exposure, {"loan": 1.0, "arrears": None}, {"loan": 1.0, "arrears": 50.5}),
+    ("application/jsonl", exposure, {"loan": 1}, {"loan": 1.75}),
+    ("text/csv", exposure, {"loan": 1}, {"loan": 1.75}),
+], ids=["key", "nested-key", "value-after-nulls", "float-after-ints", "csv-float-after-ints"])
+def test_a_key_or_type_first_sent_far_into_a_jsonl_or_csv_body_scores_as_in_a_json_array(
+        tmp_path, kind, step, first, last, engine):
+    handler = _handler(tmp_path, step, engine=engine)
+    rows = [first] * 150 + [last]
+    got = json.loads(handler.process_fn(_lines(rows, kind), "application/json", kind).content)
+    assert got[-1][step.__name__] == _send(handler, last)[step.__name__]
+    assert got == _send(handler, rows)
+
+
+def amount(n: float) -> float:
+    return n
+
+
+def is_one(n) -> float:
+    return 1.0 if n == 1 else 0.0
+
+
+def ones(plain: list[Plain]) -> int:
+    return sum(item["balance"] == 1 for item in plain)
+
+
+def is_code(n: str | None) -> float:
+    return 1.0 if n == "0071" else 0.0
+
+
+def _csv(first, last) -> bytes:
+    return "\n".join(["n,k", *[f"{first},0"] * 150, f"{last},0"]).encode()
+
+
+@pytest.mark.parametrize("engine", ["interpreted", "stepped", "fused"])
+@pytest.mark.parametrize("first, last, want", [
+    ("1", " 2", 2.0), ("1", "+2", 2.0), ("1.0", " 2.5", 2.5), ("1.0", "nan", None), ("1.0", "Infinity", None)])
+def test_a_number_spelled_unusually_far_into_a_csv_body_leaves_the_column_numeric(tmp_path, first, last, want, engine):
+    handler = _handler(tmp_path, amount, is_one, engine=engine)
+    got = json.loads(handler.process_fn(_csv(first, last), "application/json", "text/csv").content)
+    assert [(r["amount"], r["is_one"]) for r in got] == [(1.0, 1.0)] * 150 + [(want, 0.0)]
+
+
+@PYTHON_PATH
+@pytest.mark.parametrize("engine", ["interpreted", "stepped", "fused"])
+@pytest.mark.parametrize("kind, step, body", [
+    ("text/csv", is_one, _csv("1", "x")),
+    ("application/jsonl", is_one, _lines([{"n": 1}] * 150 + [{"n": "x"}], "application/jsonl")),
+    ("application/jsonl", ones,
+     _lines([{"plain": [{"balance": 1}]}] * 150 + [{"plain": [{"balance": "x"}]}], "application/jsonl")),
+], ids=["csv", "jsonl", "jsonl-nested"])
+def test_text_far_into_a_number_column_is_a_parsing_error_not_a_text_column(tmp_path, kind, step, body, engine):
+    with pytest.raises(InputParsingError, match="parse .x."):
+        _handler(tmp_path, step, engine=engine).process_fn(body, "application/json", kind)
+
+
+@PYTHON_PATH
+@pytest.mark.parametrize("engine", ["interpreted", "stepped", "fused"])
+def test_a_csv_code_after_many_blank_rows_keeps_its_leading_zeros(tmp_path, engine):
+    handler = _handler(tmp_path, is_code, engine=engine)
+    got = json.loads(handler.process_fn(_csv("", "0071"), "application/json", "text/csv").content)
+    assert [r["is_code"] for r in got] == [0.0] * 150 + [1.0]

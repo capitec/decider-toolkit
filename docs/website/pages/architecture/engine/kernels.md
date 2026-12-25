@@ -18,14 +18,15 @@ overloads with `target="cpu"`, which outrank numba's generic builtins for the sa
 
 | Module | Registers |
 |---|---|
-| `types/_operators.py` | `int`, `math.floor`, `math.ceil`, `math.trunc` and one-argument `round` on a float, which raise where CPython does; `n ** k` and `n **= k` on two ints; it also defines `StepCompiler` (below) |
+| `types/_operators.py` | `int`, `math.floor`, `math.ceil`, `math.trunc` and one-argument `round` on a float, which raise where CPython does; `n ** k` and `n **= k` on two ints; the builtin `pow` and `math.pow` with an int exponent; it also defines `StepCompiler` (below) |
 | `types/decimal/_operators.py` | every operator, `abs`, `min`, `max`, `float`, `int`, `bool`, the `Decimal(...)` and `Currency(...)` constructors, `.raw`, and `decimal.round` on `DecimalType`; also `round(x, n)` and `x ** n` on a float |
 | `types/text/_operators.py` | `==`, `!=`, `len`, `in`, `startswith`, `endswith` and `[]` on `SpanType` |
+| `types/_optional.py` | `==`, `!=`, `is`, `is not`, `in`, `not` and `bool` on an `Optional`, and `-` on an optional bool ([below](#nulls-the-same-in-every-mode)); the decimal and text modules import it, because it has to be registered before them |
 
 `compile/njit.py` imports `decikit.types._numba` before it compiles anything, so the overloads are in place
 for the first step. They are global to the process: once `decikit.pipeline._engine.compile` is imported, a
 plain `@njit` function written outside any pipeline gets them too. Every overload is keyed on its
-own type (`DecimalType`, `SpanType`) or on float operands, so plain int arithmetic, tuples and
+own type (`DecimalType`, `SpanType`, `Optional`) or on float operands, so plain int arithmetic, tuples and
 arrays keep numba's own behaviour.
 
 `~` on a bool is CPython's int -2 or -1 but numba's negation, and an overload cannot refuse it without
@@ -48,6 +49,7 @@ code), then `_FILES`:
 decikit/types/__init__.py
 decikit/types/_numba.py
 decikit/types/_operators.py
+decikit/types/_optional.py
 decikit/types/_serde/__init__.py
 decikit/types/_serde/frame.py
 decikit/types/_serde/schema.py
@@ -115,7 +117,9 @@ standard library `decimal` on the exact double, for ties, random values and valu
 ### `x ** n`
 
 numba computes a float to an int power by repeated squaring, which drifts a few ULP from the libm
-`pow` CPython calls. The overload turns it into `x ** float(n)`, which is `pow`. Over 100,000 random
+`pow` CPython calls. The overload turns it into `x ** float(n)`, which is `pow`. The builtin `pow(x, n)` and
+`math.pow(x, n)` are separate numba functions with the same drift, so each has its own overload. Theirs raises
+`ZeroDivisionError` on zero with a negative `n`, as numba's do, where `**` gives `inf`. Over 100,000 random
 `(1 + rate) ** months` with `rate` in [0, 0.03] and `months` in [2, 360]:
 
 ```text
@@ -144,7 +148,7 @@ would turn a value some formulas rely on (`exp` overflowing in a logistic) into 
 ## Integers
 
 An `int` is an int64 in every mode, and a kernel wraps on overflow without an error, except in
-`n ** k`: an int power past int64 raises `OverflowError`, and a negative `k` raises `ValueError`. Interpreted
+`n ** k` and `pow(n, k)`: an int power past int64 raises `OverflowError`, and a negative `k` raises `ValueError`. Interpreted
 mode computes with a Python int and fails when it stores a result that does not fit:
 
 ```python
@@ -276,6 +280,8 @@ The overloads in `decikit/types/text/_operators.py`:
 - `startswith`, `endswith` and `in` match bytes against a literal or another span.
 - A null equals nothing, not even another null, and holds no prefix, suffix or part, as a NaN
   feature does.
+- `kept = name if known else None` makes `kept` an optional span. `==` and `!=` answer on it as in Python, and
+  a step that looks it up in several strings (`kept in ("GOV", "BANK")`) runs in Python.
 
 Outside a kernel the same column is a `SpanArray` (a numpy view with the `SPAN_DTYPE` record
 `(address, length)`), whose elements read back as `decikit.types.Text` objects. `Text` answers the same
@@ -343,6 +349,11 @@ Every input has a null policy, set by its declaration, and every runner applies 
 - `income: float = missing_as(0.0)` is MISSING_AS: the step sees the fill, written by the driver.
 - `bonus: float | None` is OPTIONAL: the step sees `None`, which in a kernel is a numba `Optional`
   built from a validity mask.
+
+Inside the step that `None` behaves as it does in Python: it equals only `None`, `flag is True` is false,
+`not flag` is true, `if flag:` takes the else arm, and `grade in (1, 2)` is false. `grade < 3` and `grade + 1`
+on it raise `TypeError`, as in Python. numba alone unwraps an optional for all of these, so a `None` raises
+in each, and makes `flag is True` a constant false; `types/_optional.py` holds the overloads that answer instead.
 
 A REQUIRED null gives the same error in `interpreted`, `stepped` and `fused` mode (checked on
 all three), naming the input, the step path and the row count:

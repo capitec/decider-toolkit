@@ -1,9 +1,57 @@
-"""A frame column of dicts and lists no type describes: keys as text, one kind of value per field."""
+"""Dicts and lists as polars columns: records whose lists mix ints and floats, and outputs no type describes."""
 from __future__ import annotations
 
-from typing import Any, Sequence
+from typing import Any, Mapping, Sequence
 
 import numpy as np
+import polars as pl
+
+# Narrowest first; numpy's own scalars count as the Python type beside them.
+_NUMBERS = ((bool, np.bool_), (int, np.integer), (float, np.floating))
+
+
+def rows_frame(rows: list, schema_overrides: Mapping[str, Any] | None = None) -> pl.DataFrame:
+    """Records as a frame; where a list or a nested field holds both ints and floats, its ints become floats.
+
+    Examples
+    --------
+    ```python
+    rows_frame([{"xs": [1, 2.5]}])["xs"].to_list()   # [[1.0, 2.5]]
+    ```
+    """
+    try:
+        return pl.from_dicts(rows, schema_overrides=schema_overrides, infer_schema_length=None)
+    except TypeError:
+        # Polars widens numbers between rows, but refuses two kinds of them inside one row.
+        rows = _widened(rows)
+    return pl.from_dicts(rows, schema_overrides=schema_overrides, infer_schema_length=None)
+
+
+def _widened(rows: list) -> list:
+    # Per field, so an int id beside a mixed amount stays an int. One that also holds text is left for polars to refuse.
+    kinds: dict[tuple, set[int]] = {}
+
+    def note(x: Any, path: tuple) -> None:
+        if isinstance(x, dict):
+            for k, v in x.items():
+                note(v, (*path, k))
+        elif isinstance(x, (list, tuple)):
+            for v in x:
+                note(v, (*path, None))
+        elif x is not None:
+            kinds.setdefault(path, set()).add(next((i for i, t in enumerate(_NUMBERS) if isinstance(x, t)), -1))
+
+    def widen(x: Any, path: tuple) -> Any:
+        if isinstance(x, dict):
+            return {k: widen(v, (*path, k)) for k, v in x.items()}
+        if isinstance(x, (list, tuple)):
+            return [widen(v, (*path, None)) for v in x]
+        # An int no float holds exactly is left too: refused, not rounded.
+        return wide if x is not None and path in to and (wide := to[path](x)) == x else x
+
+    note(rows, ())
+    to = {path: _NUMBERS[max(found)][0] for path, found in kinds.items() if len(found) > 1 and -1 not in found}
+    return widen(rows, ())
 
 
 def loosen(name: str, values: Sequence) -> list:

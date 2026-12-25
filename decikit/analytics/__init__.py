@@ -9,6 +9,7 @@ from .binning import (
     fit_bins,
 )
 from .featurisation import Ratio, WindowFeature, ratio_pairs, window_features
+from .lending import instalment, principal, tiered_fee
 from .metrics import gini, iv, psi, psi_table, roc_auc
 from .profiling import describe_categorical, describe_numeric
 from .sampling import filter_month_end
@@ -31,6 +32,8 @@ __all__ = [
     "BinningMethod", "ManualBinning", "OptimalBinning", "QuantileBinning", "apply_bins", "bin_table", "fit_bins",
     # scoring
     "apply_scorecard", "credit_score", "points", "probability_default", "scorecard",
+    # lending
+    "instalment", "principal", "tiered_fee",
     # metrics
     "gini", "iv", "psi", "psi_table", "roc_auc",
 ]
