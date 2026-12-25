@@ -19,9 +19,9 @@ def main() -> int:
         c = case(seed)
         found = failures(c, args.engines, tally)
         tally["failing"] += bool(found)
-        open_bugs.update({name for way in found for name in known(c.tree, way)})
+        open_bugs.update({name for way in found for name in known(c, way)})
         for way, wrong in found.items():
-            if not known(c.tree, way):
+            if not known(c, way):
                 seeds[kind(wrong)].add(seed)
                 new.setdefault(kind(wrong), (seed, c, way, wrong))
 

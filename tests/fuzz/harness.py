@@ -27,18 +27,21 @@ def failures(case: Case, engines: tuple[str, ...] = ENGINES, tally: Counter | No
     tally = Counter() if tally is None else tally
     want, found = expected(case.tree, case.data), {}
     for engine in engines:
-        try:
-            pipeline = eval(str(case.tree), NAMES).compile(engine)
-        except Exception as e:
-            found[f"{engine} build"] = f"{type(e).__name__}: {e}"
+        pipeline = attempt(lambda: build(case.tree, engine))
+        if isinstance(pipeline, str):
+            found[f"{engine} build"] = pipeline
             continue
         for way, got in answers(pipeline, case, want):
             wrong = got if isinstance(got, str) else differences(want, got, tally)
             if wrong:
                 found[f"{engine} {way}"] = wrong
-    refused = [w for w, wrong in found.items() if w.startswith("polars") and POLARS_REFUSES.search(wrong)]
-    tally["refused"] += bool(refused)
-    return {w: wrong for w, wrong in found.items() if w not in refused}
+    not_run = [w for w, wrong in found.items() if w.startswith("polars") and POLARS_REFUSES.search(wrong)]
+    tally["refused"] += bool(not_run)
+    return {w: wrong for w, wrong in found.items() if w not in not_run}
+
+
+def build(tree: Flow, engine: str) -> Any:
+    return eval(str(tree), NAMES).compile(engine)
 
 
 def answers(pipeline: Any, case: Case, want: list[dict | None]) -> Iterator[tuple[str, dict[int, dict] | str]]:

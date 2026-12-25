@@ -1,6 +1,6 @@
 """Open bugs. The random run does not fail on a pipeline that one of them matches, so keep `matches` narrow.
 
-One whose name starts with "polars" explains a failure of that engine only. Each has its smallest example, which must
+One whose name starts with "polars" explains a frame of that engine only. Each has its smallest example, which must
 fail: `test_a_known_bug_is_still_open` goes red when somebody fixes the bug. Then delete the entry.
 """
 from collections.abc import Callable
@@ -9,13 +9,14 @@ from typing import NamedTuple
 from decikit.types import Currency
 from tests.fuzz import pool
 from tests.fuzz.generate import Case
+from tests.fuzz.harness import attempt, build
 from tests.fuzz.nodes import Branch, Call, Each, Flow, Loop, everything, hands_on
 from tests.fuzz.reference import Wiring
 
 
 class Bug(NamedTuple):
     why: str
-    matches: Callable[[Flow], bool]
+    matches: Callable[[Case], bool]
     example: Case
 
     @property
@@ -23,10 +24,10 @@ class Bug(NamedTuple):
         return self.matches.__name__
 
 
-def known(tree: Flow, way: str) -> list[str]:
-    """The open bugs that may explain why this pipeline fails one way, such as "fused record"."""
-    return [bug.name for bug in KNOWN if (way.startswith("polars") or not bug.name.startswith("polars"))
-            and bug.matches(tree)]
+def known(case: Case, way: str) -> list[str]:
+    """The open bugs that may explain why this case fails one way, such as "fused record"."""
+    return [bug.name for bug in KNOWN
+            if (way == "polars frame" or not bug.name.startswith("polars")) and bug.matches(case)]
 
 
 def names(node: Flow, *roles: str) -> list[str]:
@@ -54,77 +55,82 @@ def flows(tree: Flow) -> list[Flow]:
     return [n for n in everything(tree, items=False) if isinstance(n, Flow)]
 
 
-def relabel_onto_a_used_name(tree: Flow) -> bool:
+def relabel_onto_a_used_name(case: Case) -> bool:
     return any({*f.reads.values()} & {*names(f, "write"), *f.writes.values()} or {*f.writes.values()} & {*names(f)}
-               for f in flows(tree))
+               for f in flows(case.tree))
 
 
-def relabel_misses_a_name(tree: Flow) -> bool:
-    kept = {name for f in flows(tree) for name in (*f.emits, *f.drops) if name not in hands_on(f)}
-    return any({*f.reads} - {*names(f, "read")} or {*f.reads, *f.writes} & kept for f in flows(tree))
+def relabel_misses_a_name(case: Case) -> bool:
+    kept = {name for f in flows(case.tree) for name in (*f.emits, *f.drops) if name not in hands_on(f)}
+    return any({*f.reads} - {*names(f, "read")} or {*f.reads, *f.writes} & kept for f in flows(case.tree))
 
 
-def inner_drop_deletes_a_later_value(tree: Flow) -> bool:
-    dropped = {name for f in flows(tree) for name in f.drops}
-    dropped |= {new for f in flows(tree) for old, new in (*f.reads.items(), *f.writes.items()) if old in dropped}
-    return not dropped.isdisjoint(Wiring(tree).outputs)
+def inner_drop_deletes_a_later_value(case: Case) -> bool:
+    dropped = {name for f in flows(case.tree) for name in f.drops}
+    dropped |= {new for f in flows(case.tree) for old, new in (*f.reads.items(), *f.writes.items()) if old in dropped}
+    return not dropped.isdisjoint(Wiring(case.tree).outputs)
 
 
-def polars_reads_what_a_flow_emits_or_drops(tree: Flow) -> bool:
-    nodes = everything(tree, items=False)
+def polars_reads_what_a_flow_emits_or_drops(case: Case) -> bool:
+    nodes = everything(case.tree, items=False)
     after = [(f, nodes[i + len(everything(f, items=False)):]) for i, f in enumerate(nodes) if isinstance(f, Flow)]
     return any({new for n in (*f.emits, *f.drops) for new in (f.reads.get(n, n), f.writes.get(n, n))}
-               & {*names(Flow("", tuple(rest)), "read")} for f, rest in after)
+               & {*names(Flow("", tuple(rest)), "read")} for f, rest in after) and len(segments(case.tree)) > 1
 
 
-def frame_step_reads_its_last_pass(tree: Flow) -> bool:
+def frame_step_reads_its_last_pass(case: Case) -> bool:
     return any(step.frame and {*step.reads.values()} & {*names(loop.body, "write")} - {*loop.carries}
-               for loop in everything(tree) if isinstance(loop, Loop)
+               for loop in everything(case.tree) if isinstance(loop, Loop)
                for step in everything(loop.body) if isinstance(step, Call))
 
 
-def tested_column_is_used_elsewhere(tree: Flow) -> bool:
-    eaches = [n.body for n in everything(tree) if isinstance(n, Each)]
-    everywhere = [name for part in (tree, *eaches) for name in names(Flow("", (part,)))]
-    return any(isinstance(n, Branch) and everywhere.count(n.condition) > 1 for n in everything(tree))
+def tested_column_is_used_elsewhere(case: Case) -> bool:
+    eaches = [n.body for n in everything(case.tree) if isinstance(n, Each)]
+    everywhere = [name for part in (case.tree, *eaches) for name in names(Flow("", (part,)))]
+    return any(isinstance(n, Branch) and everywhere.count(n.condition) > 1 for n in everything(case.tree))
 
 
-def item_field_hides_a_column(tree: Flow) -> bool:
-    fields = {name for n in everything(tree) if isinstance(n, (Branch, Loop))
+def item_field_hides_a_column(case: Case) -> bool:
+    fields = {name for n in everything(case.tree) if isinstance(n, (Branch, Loop))
               for each in everything(n) if isinstance(each, Each) for name in {*names(each.body)} - hands_on(each.body)}
-    return bool(fields & {*names(tree)})
+    return bool(fields & {*names(case.tree)})
 
 
-def arm_hides_the_name_it_changes(tree: Flow) -> bool:
+def arm_hides_the_name_it_changes(case: Case) -> bool:
     return any(isinstance(n, Call) and n.out in hands_on(arm) and n.out not in hands_on(inner)
-               for branch in everything(tree) if isinstance(branch, Branch)
+               for branch in everything(case.tree) if isinstance(branch, Branch)
                for arm in branch.arms for inner in everything(arm) if isinstance(inner, (Branch, Loop, Each))
                for n in everything(inner))
 
 
-def arms_emit_a_name_they_change(tree: Flow) -> bool:
+def arms_emit_a_name_they_change(case: Case) -> bool:
     return any(sum(name in names(arm, "emit") for arm in branch.arms) > 1 and name not in hands_on(outer)
-               for outer in everything(tree, items=False) if isinstance(outer, (Branch, Loop))
+               for outer in everything(case.tree, items=False) if isinstance(outer, (Branch, Loop))
                for branch in everything(outer, items=False) if isinstance(branch, Branch)
                for name in branch.modifies)
 
 
-def frame_step_after_a_renaming_each(tree: Flow) -> bool:
-    renames = any(isinstance(n, Each) and n.out != n.column for n in everything(tree))
-    return renames and has_frame_step(tree)
+def frame_step_after_a_renaming_each(case: Case) -> bool:
+    renames = any(isinstance(n, Each) and n.out != n.column for n in everything(case.tree))
+    return renames and has_frame_step(case.tree) and sum(len(row.get("items") or ()) for row in case.data) >= 1024
 
 
-def unread_amount_beside_a_frame_step(tree: Flow) -> bool:
-    amounts = {name for name in Wiring(tree).inputs if pool.ROW[name] is Currency}
-    return has_frame_step(tree) and not amounts <= {*names(tree, "read")}
+def unread_amount_beside_a_frame_step(case: Case) -> bool:
+    amounts = {name for name in Wiring(case.tree).inputs if pool.ROW[name] is Currency}
+    return has_frame_step(case.tree) and not amounts <= {*names(case.tree, "read")}
 
 
-def nothing_left_after_a_frame_step(tree: Flow) -> bool:
-    return not Wiring(tree).outputs and has_frame_step(tree)
+def nothing_left_after_a_frame_step(case: Case) -> bool:
+    return not Wiring(case.tree).outputs and has_frame_step(case.tree)
 
 
 def has_frame_step(tree: Flow) -> bool:
     return any(isinstance(n, Call) and n.frame for n in everything(tree))
+
+
+def segments(tree: Flow) -> tuple:
+    """The parts that the polars engine cuts a pipeline into; none if it refuses the pipeline."""
+    return getattr(attempt(lambda: build(tree, "polars")), "segments", ())
 
 
 def _flow(*nodes, name="p", **fields) -> Flow:
