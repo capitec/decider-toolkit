@@ -6,7 +6,9 @@ from typing import TypedDict
 import numpy as np
 import polars as pl
 import pytest
+from numba.core.runtime import _nrt_python as nrt, rtsys
 
+from decikit.exceptions import NotIntegralError
 from decikit.pipeline.steps import allow_fallback, branch, each, flow, step
 from decikit.types import Struct
 from decikit.types.decimal import Currency
@@ -106,6 +108,16 @@ def test_each_of_two_outputs_a_condition_and_an_item_too(engine):
     assert exe.run(pl.DataFrame([record])).to_dicts()[0].items() >= want.items()
 
 
+def fraction(x: float) -> int:
+    return np.where(x > 1, 7.5, 2.0)
+
+
+def maybe_fraction(x: float) -> int | None:
+    if x < 0:
+        return None
+    return np.where(x > 1, 7.5, 2.0)
+
+
 @allow_fallback
 def masked(x: float) -> float:
     return np.ma.array(0.5, mask=True)
@@ -118,10 +130,25 @@ def text(x: float) -> float:
 
 @every_engine
 @pytest.mark.parametrize("fn, error", [
-    (masked, TypeError), (text, TypeError),
+    (fraction, NotIntegralError), (maybe_fraction, NotIntegralError), (masked, TypeError), (text, TypeError),
 ], ids=lambda x: x.__name__)
 def test_the_value_is_held_to_the_declared_type(engine, fn, error):
     exe = flow(fn, name="p").compile(engine)
     for data in ({"x": 2.0}, FRAME):
         with pytest.raises(error, match=f"p/{fn.__name__}"):
             exe.run(data)
+
+
+@pytest.mark.parametrize("fn", [rate, small], ids=lambda f: f.__name__)
+def test_a_kernel_frees_the_array(fn):
+    exe = flow(fn, name="p").compile("fused")
+    exe.run(FRAME)
+    nrt.memsys_enable_stats()
+    try:
+        before = rtsys.get_allocation_stats()
+        exe.run(pl.DataFrame({"x": [0.5] * 1000}))
+        after = rtsys.get_allocation_stats()
+    finally:
+        nrt.memsys_disable_stats()
+    made = after.alloc - before.alloc
+    assert made >= 1000 and after.free - before.free == made
