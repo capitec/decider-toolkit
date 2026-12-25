@@ -68,7 +68,9 @@ def _violations(n, E, NE, D_rate, cfg):
                     if check_p and (adjacent or all_pairs):
                         bad = _p_value(E[i][r], NE[i][r], E[j][k], NE[j][k]) > cfg.max_p_value
                     if not bad and check_diff and adjacent:
-                        bad = abs(D_rate[i][r] - D_rate[j][k]) < cfg.min_event_rate_diff
+                        gap = abs(D_rate[i][r] - D_rate[j][k])
+                        # isclose: 0.6 - 0.5 is a hair under 0.1 in floats, and a gap of exactly the minimum is allowed.
+                        bad = gap < cfg.min_event_rate_diff and not math.isclose(gap, cfg.min_event_rate_diff)
                     if bad:
                         pairs.append(((i, r), (j, k)))
     return pairs
