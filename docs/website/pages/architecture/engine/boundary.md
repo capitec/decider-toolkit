@@ -113,7 +113,8 @@ engine runs.
 | anything else | Python object | the value as it is | nothing |
 
 A step that returns what `np.where` or `np.select` makes of one row's values, an array of no dimensions, returns the
-value in it. An array with a dimension is refused for a number.
+value in it. An array with a dimension is refused for a number when the step runs in Python; a kernel takes its first
+element (`design_decisions/known-limitations.md`).
 
 A value that is refused raises one of three errors, each naming what was declared and what arrived:
 
