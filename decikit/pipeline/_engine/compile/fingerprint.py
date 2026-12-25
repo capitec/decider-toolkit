@@ -22,7 +22,7 @@ from numba import types as numba_types
 from numba.core.dispatcher import Dispatcher
 from numba.extending import _Intrinsic
 
-from decikit.pipeline._engine.params.declare import MissingAs, ParamSpec
+from decikit.pipeline._engine.params.declare import InputRef, MissingAs, ParamSpec
 from decikit.pipeline.registry import import_path
 
 _OWN_CODE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(__file__)))) + os.sep
@@ -266,8 +266,9 @@ def _library_name(value: Any) -> str | None:
 def _unkeyed(w: _Walk, value: Any) -> None:
     from decikit.pipeline.steps._function import FunctionStep
 
-    if isinstance(value, FunctionStep):  # called as the function it wraps
+    if isinstance(value, FunctionStep):  # called as the function it wraps, with the values bound to it as defaults
         _function(w, value.fn)
+        _declared(w, tuple(sorted((k, v) for k, v in value.bound if not isinstance(v, InputRef))))
         return
     if (name := _library_name(value)) is not None:
         w.h.update(name.encode())

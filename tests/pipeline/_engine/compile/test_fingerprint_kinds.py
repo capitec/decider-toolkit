@@ -27,9 +27,11 @@ from decikit.exceptions import EngineError, FallbackWarning, HiddenStateWarning
 from decikit.pipeline._engine import Engine
 from decikit.pipeline._engine.compile import fingerprint
 from decikit.pipeline._engine.compile.fingerprint import _FAMILIES, _KINDS, NoContentKey
+from decikit.pipeline._engine.params import input as from_column
 from decikit.pipeline._engine.params import missing_as, param
 from decikit.pipeline._engine.params.declare import MissingAs, ParamSpec
 from decikit.pipeline.steps import allow_fallback, flow
+from decikit.pipeline.steps import step as as_step
 
 ENGINES = ["interpreted", "stepped", "fused", "polars"]
 SHORT, LONG = [("cap", "f8")], [("steps", "f8", (3000,))]
@@ -168,6 +170,14 @@ def _module(factor):
     return module
 
 
+def _capped(x: float, cap: float = param(1.0), on: bool = param(True)) -> float:
+    return min(x * 10.0, cap) if on else x
+
+
+def _bound(**values):
+    return as_step(_capped).with_defaults(**values)
+
+
 # (what the step computes, the global, the global after an edit)
 UNKNOWN = {
     "a float subclass": ("x * G", Rate(1.0), Rate(2.0)),
@@ -183,6 +193,8 @@ KNOWN = {
     "one row of a structured array": ("G['steps'][1500]", _row(1.0), _row(2.0)),
     "structured columns swapped": ("G['cap'][0]", np.array([(1.0, 2.0)], [("cap", "f8"), ("floor", "f8")]),
                                    np.array([(1.0, 2.0)], [("floor", "f8"), ("cap", "f8")])),
+    "a step bound to a value": ("G(x)", _bound(cap=2.0), _bound(cap=3.0)),
+    "a step bound to a param": ("G(x)", _bound(cap=param(2.0)), _bound(cap=param(3.0))),
 }
 
 
@@ -199,7 +211,23 @@ def test_a_step_never_answers_with_the_code_of_another(name, engine):
     body, before, after = {**UNKNOWN, **KNOWN}[name]
     for value in (before, after):
         step = _computes(body, value)
-        assert flow(step, name="p").compile(engine).run({"x": 1.0})["priced"] == step(1.0)
+        exe = flow(step, name="p").compile(engine)
+        assert exe.run({"x": 1.0})["priced"] == step(1.0)
+        assert exe.run(pl.DataFrame({"x": [1.0]}))["priced"].to_list() == [step(1.0)]
+
+
+def test_a_bound_step_is_keyed_by_the_values_a_call_of_it_uses():
+    def key(**values):
+        return fingerprint(_computes("G(x)", _bound(**values)))
+
+    assert key(cap=2.0) == key(cap=2.0) != key(cap=3.0)
+    assert key(cap=param(2.0)) != key(cap=param(3.0))
+    assert key(on=param(True)) != key(on=param(False)) != key()
+    assert key(cap=2.0, on=False) == key(on=False, cap=2.0)
+    # A direct call takes its inputs from the caller, not from the columns they are wired to.
+    assert key(x=from_column("income")) == key(x=from_column("debt")) == key()
+    with pytest.raises(NoContentKey, match="reads Rate `G`"):
+        key(cap=Rate(1.0))
 
 
 @pytest.mark.parametrize("name", UNKNOWN)

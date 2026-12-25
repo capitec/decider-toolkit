@@ -7,6 +7,7 @@ import polars as pl
 import pytest
 from numba.core import event
 
+from decikit.pipeline import param
 from decikit.pipeline.steps import each, flow, step
 from decikit.pipeline._engine.debug import Edited, Paused, ReloadFailed
 from decikit.pipeline._engine.debug.hot import ModuleWatcher
@@ -36,6 +37,10 @@ def ratio_rebuilt(disposable_income: float, instalment: float) -> float:
 
 def buffer(headroom: float) -> float:
     return headroom * 0.5
+
+
+def capped(amount: float, cap: float = param(100.0)) -> float:
+    return min(amount, cap)
 
 
 @pytest.mark.parametrize("mode", ("interpreted", "stepped", "fused"))
@@ -79,6 +84,23 @@ def test_a_rebuilt_each_reloads_only_the_step_changed_inside_it(mode):
     assert [e for e in s.events[n:] if isinstance(e, Edited)] == [Edited("replace", "items/item/doubled")]
     s.resume()
     assert s.output().equals(with_items(5.0).run(ITEMS))
+
+
+@pytest.mark.parametrize("mode", ("interpreted", "stepped", "fused"))
+def test_a_value_bound_to_a_step_another_step_calls_counts_as_a_change(mode):
+    def built(cap):
+        allowed = step(capped).with_defaults(cap=cap)
+
+        def limit(net_income: float) -> float:
+            return allowed(net_income)
+
+        return flow(limit, name="p")
+
+    s = built(500.0).session(FRAME, engine=mode)
+    s.resume()
+    s.reload(built(900.0))
+    s.resume()
+    assert s.output()["limit"].to_list() == [900.0, 900.0]
 
 
 def test_inserting_and_deleting_steps_are_add_and_delete_edits():
