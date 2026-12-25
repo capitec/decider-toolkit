@@ -53,6 +53,8 @@ TWO, FOUR = pl.Decimal(10, 2), pl.Decimal(38, 4)
     (Currency | None, pl.when(N == 1).then(pl.lit(D("2.5"), TWO)), [None, D("2.5")], FOUR),
     (Decimal[10, 2], pl.lit(D("1.50"), pl.Decimal(20, 6)), [D("1.5")] * 2, pl.Decimal(38, 2)),
     (list[float], pl.concat_list(N, N), [[0, 0], [1, 1]], None), (list, pl.lit([], pl.List(pl.Null)), [[], []], None),
+    (list[float], pl.lit([], pl.List(pl.Null)), [[], []], pl.List(pl.Float64)),
+    (list[Account], pl.lit([], pl.List(pl.Null)), [[], []], pl.List(pl.Struct({"opened": pl.Date}))),
 ], ids=str)
 def test_a_returned_column_is_stored_at_its_declared_type(engine, declared, value, want, dtype):
     out = outputs([returning(declared, value)], engine, [0, 1])

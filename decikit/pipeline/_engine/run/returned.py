@@ -9,7 +9,7 @@ import polars as pl
 from decikit.pipeline._engine.boundary.dtypes import decimal_mantissa
 from decikit.pipeline._engine.boundary.extract import extract_frame
 from decikit.pipeline._engine.ir.decls import Input, NullPolicy, base_annotation, is_typed
-from decikit.pipeline._engine.run.state import annotated_dtype, from_series
+from decikit.pipeline._engine.run.state import annotated_dtype, from_series, holds_no_type
 from decikit.pipeline._engine.types import decimal_scale, type_name
 from decikit.pipeline._engine.wiring.plan import Call, NodeVersion
 from decikit.pipeline._engine.wiring.typed import fits, kind
@@ -22,7 +22,7 @@ def returned(call: Call, out: pl.DataFrame) -> Iterator[tuple[NodeVersion, np.nd
                                else annotated_dtype(v.annotation), scale) for v in call.writes)
     for v, (dtype, scale) in zip(call.writes, call.expected):
         s = out[v.name]
-        if s.dtype == pl.Null and dtype is not None:
+        if holds_no_type(s.dtype) and dtype is not None:
             s = s.cast(dtype)
         if s.dtype != dtype:
             where = f"frame step {call.node.origin.path}"

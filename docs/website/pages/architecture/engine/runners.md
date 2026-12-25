@@ -198,7 +198,7 @@ pipeline.
 
 The function is free code, so `returned` (`run/returned.py`) holds each column to its declared type. A column of
 another dtype is read as an input column is: an Int64 column declared `bool` becomes bools, a whole float declared
-`int` an int, a Decimal takes its declared scale, and a column of only nulls has the declared dtype. What the type
+`int` an int, a Decimal takes its declared scale, and a column of only nulls or empty lists has the declared dtype. What the type
 cannot hold is an error with a note naming the step:
 
 ```text

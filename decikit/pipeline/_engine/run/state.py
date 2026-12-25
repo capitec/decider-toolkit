@@ -417,6 +417,11 @@ def fill_missing(values: np.ndarray, valid: np.ndarray, fill: Any) -> np.ndarray
     return out
 
 
+def holds_no_type(dtype: pl.DataType) -> bool:
+    # What polars gives a column of only nulls or only empty lists.
+    return dtype == pl.Null or isinstance(dtype, (pl.List, pl.Array)) and holds_no_type(dtype.inner)
+
+
 @annotation_cache
 def declared_dtype(annotation: Any) -> pl.DataType | None:
     """The polars dtype of `annotation` (`list[float]` -> `List(Float64)`), or `None` when polars can't say.

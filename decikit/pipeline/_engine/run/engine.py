@@ -22,7 +22,7 @@ from decikit.pipeline._engine.run.runners.stepped import SteppedRunner
 from decikit.pipeline._engine.ir.decls import ParamDecl, base_annotation
 from decikit.pipeline._engine.run.zones import row_steps_only
 from decikit.pipeline._engine.run.loose import rows_frame
-from decikit.pipeline._engine.run.state import State, declared_dtype, dtype_of, load_record, record_value
+from decikit.pipeline._engine.run.state import State, declared_dtype, dtype_of, holds_no_type, load_record, record_value
 from decikit.pipeline._engine.types import decimal_boxer, decimal_info, to_raw_input
 from decikit.pipeline._engine.wiring import Plan
 from decikit.pipeline._engine.wiring.plan import Call, NodeVersion, ScatterGather, walk
@@ -115,7 +115,7 @@ class Executable:
         """
         self._check_columns(df.columns)
         # A column that is all null, or all empty lists, infers a `Null` dtype; its declared type is the one it has.
-        fix = {c: d for c, t in df.schema.items() if _null(t) and (d := self._declared.get(c)) is not None}
+        fix = {c: d for c, t in df.schema.items() if holds_no_type(t) and (d := self._declared.get(c)) is not None}
         if fix:
             df = df.with_columns(pl.col(c).cast(t) for c, t in fix.items())
         state = State.from_frame(self.plan, df, n)
@@ -334,7 +334,3 @@ def _where(path: str, decl: ParamDecl) -> str:
     for part in reversed(path.split("/")):
         doc = {part: doc}
     return json.dumps(doc)
-
-
-def _null(dtype: pl.DataType) -> bool:
-    return dtype == pl.Null or isinstance(dtype, (pl.List, pl.Array)) and _null(dtype.inner)
