@@ -14,7 +14,7 @@ from decikit.pipeline._engine.params import NodeParams, ParamsCache, check_names
 from decikit.pipeline._engine.params.validate import warn_shadowed_tables
 from decikit.pipeline._engine.run.gathered import fitted, gathered_dtype
 from decikit.pipeline._engine.run.params import RunParams, RunReport
-from decikit.pipeline._engine.run.records import in_a_frame, input_groups, load_record, read_back, record_frame
+from decikit.pipeline._engine.run.records import amount_inputs, in_a_frame, input_groups, load_record, read_back, record_frame
 from decikit.pipeline._engine.run.runners.base import Runner
 from decikit.pipeline._engine.run.runners.interpreted import InterpretedRunner
 from decikit.pipeline._engine.run.runners.stepped import SteppedRunner
@@ -81,6 +81,7 @@ class Executable:
         self._annotations = {i.name: i.annotation for i in plan.inputs}
         self._declared = {k: declared_dtype(a) for k, a in self._annotations.items()}
         self._inputs = input_groups(plan)
+        self._amounts = amount_inputs(plan)
         # Each output and how its stored value is handed back in a record, `None` for a number, which is as stored.
         self._results = [(k, v, read_back(v.annotation)) for k, v in plan.outputs.items() if v.producer is not None]
         self._gathers = {sg.out.id: sg for sg in sgs}
@@ -103,12 +104,13 @@ class Executable:
         ```
         """
         self._check_columns(df.columns)
+        state = State.from_frame(self.plan, self._typed(df), n)
+        return state, self._params(params, state.n)
+
+    def _typed(self, df: pl.DataFrame) -> pl.DataFrame:
         # A column that is all null, or all empty lists, infers a `Null` dtype; its declared type is the one it has.
         fix = {c: d for c, t in df.schema.items() if holds_no_type(t) and (d := self._declared.get(c)) is not None}
-        if fix:
-            df = df.with_columns(pl.col(c).cast(t) for c, t in fix.items())
-        state = State.from_frame(self.plan, df, n)
-        return state, self._params(params, state.n)
+        return df.with_columns(pl.col(c).cast(t) for c, t in fix.items()) if fix else df
 
     def _check_columns(self, columns) -> None:
         if self._emitted and (missing := sorted(self._emitted.difference(columns))):
@@ -199,7 +201,7 @@ class Executable:
         for group in self._inputs:
             load_record(state, record, group)
         if not rows_only:
-            state.frame = record_frame(state, record)
+            state.frame = self._typed(record_frame(state, record, self._amounts))
         run = self._params(params, 1)
         self._iterate(state, run, trace)
         out = {k: x for k, x in record.items() if k not in self._hidden}

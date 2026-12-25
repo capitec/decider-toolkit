@@ -59,16 +59,22 @@ def zone_paths(value: Any, path: tuple = (), into: dict | None = None) -> dict[t
     return into
 
 
+_PLAIN = frozenset((float, int, str, bool, type(None)))
+
+
 def _kinds(value: Any, seen: set) -> set:
     if isinstance(value, dt.datetime):
         seen.add(value.tzinfo is None)
-    elif isinstance(value, dict):
-        for v in value.values():
-            _kinds(v, seen)
-    elif isinstance(value, (list, tuple)):
-        for v in value:
-            _kinds(v, seen)
+    elif isinstance(value, (dict, list, tuple)):
+        for v in value.values() if isinstance(value, dict) else value:
+            if type(v) not in _PLAIN:   # a record's list of items is mostly these, and a call each costs more
+                _kinds(v, seen)
     return seen
+
+
+def holds_zone(value: Any) -> bool:
+    """Whether `value` is a `datetime` with a time zone or has one anywhere inside it."""
+    return type(value) not in _PLAIN and False in _kinds(value, set())
 
 
 def mixes_zones(value: Any) -> bool:
