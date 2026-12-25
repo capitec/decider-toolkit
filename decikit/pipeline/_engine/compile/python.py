@@ -61,14 +61,12 @@ class PythonBody:
         for r, row in enumerate(zip(*cols) if cols else repeat((), n)):
             try:
                 result = fn(row, bundle, self.consts, *visit) if args is None else fn(**dict(zip(args, row)), **fixed)
+                if not single and len(result) != len(outs):
+                    raise ValueError(f"{path}: returned {len(result)} values per row, but declares {len(outs)} outputs")
             except Exception as e:
                 e.add_note(f"in step {path}, row {r if rows is None else int(rows[r])}")
                 raise
-            if single:
-                result = (result,)
-            elif len(result) != len(outs):
-                raise ValueError(f"{path}: returned {len(result)} values per row, but declares {len(outs)} outputs")
-            for (k, encode, plain, rule, null), x in zip(self.stores, result):
+            for (k, encode, plain, rule, null), x in zip(self.stores, (result,) if single else result):
                 try:
                     x = encode(x)
                     if x is None:

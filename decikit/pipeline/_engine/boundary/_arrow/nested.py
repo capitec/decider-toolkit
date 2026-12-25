@@ -52,11 +52,12 @@ def _plan(name: str) -> FramePlan:
 
 
 def _struct_fields(series: pl.Series) -> dict[str, int] | None:
-    # polars keeps the struct's field order on export, so the declared names map to child indices.
+    # polars keeps the struct's field order on export, so the declared names map to child indices. Without the dates
+    # and times, whose buffer holds a number.
     dtype = series.dtype
     if not isinstance(dtype, pl.List) or not isinstance(dtype.inner, pl.Struct):
         return None
-    return {f.name: k for k, f in enumerate(dtype.inner.fields)}
+    return {f.name: k for k, f in enumerate(dtype.inner.fields) if not f.dtype.is_temporal()}
 
 
 def read_nested(series: pl.Series, schema, dtypes, optional) -> Nested | None:
