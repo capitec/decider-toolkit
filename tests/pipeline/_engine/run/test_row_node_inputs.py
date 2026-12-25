@@ -8,6 +8,7 @@ from decikit.analytics.tables import DecisionTableConfig
 from decikit.analytics.trees import TreeConfig, expr_condition
 from decikit.exceptions import NotIntegralError, WiringError
 from decikit.pipeline import allow_fallback, branch, each, flow, frame_step, loop, step
+from decikit.pipeline._engine.boundary.errors import ArrowKindError
 
 pytestmark = pytest.mark.filterwarnings("ignore::decikit.exceptions.FallbackWarning")
 ALL = ("interpreted", "stepped", "fused", "polars")
@@ -30,6 +31,18 @@ IS_TRUE, IS_FALSE = tree({"op": "is_true", "feature": "x"}), tree({"op": "is_fal
 ABOVE_2 = tree({"op": ">", "feature": "x", "threshold": 2}, feature_types={"x": "int"})
 TEXT = {"tree": tree({"op": "string_match", "feature": "x", "patterns": ["5"]}), "table": table("String", "5"),
         "regex": tree({"op": "string_match", "feature": "x", "patterns": ["5"], "match_type": "regex"})}
+
+
+# "HIGH" when n is 3, else "LOW".
+WRITES_TEXT = {
+    "tree": tree({}, name="band", tree={
+        "type": "flat_rule",
+        "rule": {"rule": {"type": "unary", "condition": {"op": ">", "feature": "n", "threshold": 2},
+                          "then": {"type": "leaf", "result_idx": 0}}},
+        "output": {"data": [{"x": "HIGH"}], "default": {"x": "LOW"}, "dtypes": [["x", "String"]]}}),
+    "table": DecisionTableConfig.load({
+        "type": "decision_table", "name": "band", "columns": {"k": "Float64", "x": "String"}, "rows": [{"k": 3.0, "x": "HIGH"}],
+        "expression": {"type": "eq", "variable": "n", "value_column": "k"}, "outputs": ["x"], "default": ["LOW"]})}
 
 
 @step(output="x")
@@ -197,6 +210,78 @@ def test_a_value_the_node_cannot_read_on_rows_whose_arm_does_not_run(engine, nod
         pytest.skip("the polars engine checks a frame step's column as it checks an input column, for every row")
     pipeline = flow(unscored, writer, branch(never, node, modifies=["hit"], name="b"), name="p")
     assert hits(pipeline, engine, [1.5, 3.5]) == [-1, -1]
+
+
+def is_positive(n: float) -> bool:
+    return n > 0
+
+
+def inside(place: str, *body):
+    """A pipeline running `body` in a branch arm every row takes, or in a loop body that runs once."""
+    if place == "arm":
+        return flow(unscored, branch(is_positive, flow(*body, name="a"), modifies=["hit"], name="b"), name="p")
+
+    def zero(n: float) -> int:
+        return 0
+
+    def once(i: int) -> bool:
+        return i < 1
+
+    def tick(i: int) -> int:
+        return i + 1
+
+    search = loop(once, flow(*body, step(tick, output="i"), name="a"), carries=["hit", "i"], max_iterations=3, name="b")
+    return flow(unscored, step(zero, output="i"), search, name="p")
+
+
+@step(output="hit", name="node")
+def copied(x: int) -> int:
+    return x
+
+
+@pytest.mark.parametrize("engine", ALL)
+@pytest.mark.parametrize("place", ["arm", "loop"])
+@pytest.mark.parametrize("node, error, match", [
+    (tree({"op": ">=", "feature": "x", "threshold": 0}), ArrowKindError, "input 'x' of step 'p/b/a/node' is declared float64 but got str"),
+    (table("Float64", 1.0), ArrowKindError, "input 'x' of step 'p/b/a/node' is declared float64 but got str"),
+    (copied, ValueError, "invalid literal for int")], ids=["tree", "table", "function"])
+@pytest.mark.parametrize("writer", WRITES_TEXT.values(), ids=WRITES_TEXT)
+def test_text_a_tree_or_table_writes_is_no_number_beside_it(engine, place, writer, node, error, match):
+    exe = inside(place, writer, node).compile(engine)
+    for data in (pl.DataFrame({"n": [1.0, 3.0]}), {"n": 3.0}):
+        with pytest.raises(error, match=match):
+            exe.run(data)
+
+
+@pytest.mark.parametrize("engine", ALL)
+@pytest.mark.parametrize("place", ["arm", "loop"])
+@pytest.mark.parametrize("writer", WRITES_TEXT.values(), ids=WRITES_TEXT)
+def test_text_a_tree_or_table_writes_is_a_text_feature_beside_it(engine, place, writer):
+    high = tree({"op": "string_match", "feature": "x", "patterns": ["HIGH"]})
+    assert hits(inside(place, writer, high), engine, [1.0, 3.0]) == [0, 1]
+
+
+HUGE = {"compiled": step(lambda n: 1e300 if n < 2 else 4.0, output="x", name="load"),
+        "frame": writes_x(pl.when(pl.col("n") < 2).then(2**63 + 5).otherwise(4).cast(pl.UInt64))}
+
+
+@pytest.mark.parametrize("engine", ALL)
+@pytest.mark.parametrize("writer", HUGE.values(), ids=HUGE)
+def test_a_number_beyond_int64_is_no_int_feature(engine, writer):
+    exe = flow(writer, ABOVE_2, name="p").compile(engine)
+    for data in (pl.DataFrame({"n": [1.0, 3.0]}), {"n": 1.0}):
+        # The polars engine reads a frame step's column as an input column, whose error names the column.
+        with pytest.raises(ArrowKindError, match="(input 'x' of step 'p/node' is declared int|column 'x').*[iI]nt64"):
+            exe.run(data)
+
+
+@pytest.mark.parametrize("engine", ALL)
+@pytest.mark.parametrize("writer", HUGE.values(), ids=HUGE)
+def test_a_number_beyond_int64_on_rows_whose_arm_does_not_run(engine, writer):
+    pipeline = flow(unscored, writer, branch(is_big, ABOVE_2, modifies=["hit"], name="b"), name="p")
+    if engine == "polars" and writer is HUGE["frame"]:
+        pytest.skip("the polars engine checks a frame step's column as it checks an input column, for every row")
+    assert hits(pipeline, engine, [1.0, 3.0]) == [-1, 1]
 
 
 @pytest.mark.parametrize("engine", ALL)

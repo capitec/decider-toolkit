@@ -419,8 +419,9 @@ Python-driven path of stepped mode, which gives the same answers:
 - every call inside (condition, arms, body, nested branches and loops) is a scalar call that
   `compile_call` compiles, and none is in the runner's forced-Python set;
 - no call inside has a nullable or `Columnar[...]` output;
-- no tree or table inside reads as an `int`, `bool` or text what a call inside wrote as another type: only the
-  runner converts those;
+- no tree or table inside reads what a call inside wrote as another type, except a number or bool read as a
+  `float`: only the runner converts the rest;
+- nothing inside reads the text or list a tree or table inside wrote, which in a kernel is the index of its value;
 - every merged or carried name is `float`, `int`, `bool` or a `Struct[Item]`, with one dtype across
   the arms or the carry's versions, and is set on every path through its arm or body: a value an arm
   emits from a nested arm or loop body is not;
