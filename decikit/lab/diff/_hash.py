@@ -60,7 +60,7 @@ def _parts(node: IRNode) -> dict[str, str]:
     if not isinstance(node, CallNode):
         return {"other": _digest(_fields(node))}
     # A reference that carries packed arrays is the Python twin of the kernel those arrays drive, and
-    # closes over objects fingerprint can only key by identity, so the arrays stand for it.
+    # closes over objects fingerprint has no key for, so the arrays stand for it.
     # ponytail: trusts the twin to be built from the same arrays; drop the shortcut if one ever isn't.
     by_content = node.reference is not None and not getattr(node.reference, "arrays", None)
     code = (node.kind, node.nogil, _function(node.fn), _function(node.reference) if by_content else None)
