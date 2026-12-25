@@ -210,6 +210,10 @@ class Plan:
         names to leave out of the output, frame columns included.
     chains : dict[str, tuple[NodeVersion, ...]]
         every produced version of each name, in production order.
+    overtaken : frozenset[str]
+        emitted names of `outputs` that a later frame step of unknown outputs
+        may have rewritten: a column of that name in the frame it returned is
+        the output, and the version in `outputs` only when it returned none.
     emitted_inputs : tuple[str, ...]
         input columns no node reads that an emit names; the data must have them.
 
@@ -228,4 +232,5 @@ class Plan:
     outputs: dict[str, NodeVersion]
     drops: tuple[str, ...]
     chains: dict[str, tuple[NodeVersion, ...]]
+    overtaken: frozenset[str] = field(default=frozenset(), kw_only=True)
     emitted_inputs: tuple[str, ...] = ()

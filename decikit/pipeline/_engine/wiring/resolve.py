@@ -62,6 +62,7 @@ def resolve(ir: Any) -> Plan:
 class _Scope:
     names: dict[str, NodeVersion] = field(default_factory=dict)
     barrier: Call | None = None
+    overtaken: dict[str, NodeVersion] = field(init=False, default_factory=dict)  # bare emits older than the barrier
     # name -> path of the first node that read it as an input column
     leaf_readers: dict[str, str] = field(default_factory=dict)
 
@@ -134,6 +135,10 @@ class _Resolver:
         call = Call(len(self.calls), as_read(node, reads), reads, ())
         self.calls.append(call)
         if node.outputs is None:
+            # An emit gives way to a column this returns, as to a later write, unless a branch or loop hid its version.
+            seen = {v.name: v for v in scope.barrier.writes} | scope.names if scope.barrier else scope.names
+            scope.overtaken |= {n: v for n, v in self.emitted.items() if "@" not in n
+                                and (seen[n].id >= v.id if n in seen else scope.barrier is None)}
             # Unknown lineage: the frame may have rewritten anything, so every
             # later read that isn't produced after it comes from it.
             scope.names.clear()
@@ -201,14 +206,12 @@ class _Resolver:
                 raise WiringError(
                     f"{reader}: input {name!r} is not produced by any earlier step. Did you mean {near!r} "
                     f"(produced by {produced[near].producer!r})? Rename it, or "
-                    f"relabel(reads={{{name!r}: {near!r}}})."
-                )
+                    f"relabel(reads={{{name!r}: {near!r}}}).")
             elif _same_words(name, near):
                 warnings.warn(
                     f"{reader}: reading {name!r} as an input column. It looks like {near!r} (produced by "
                     f"{produced[near].producer!r}); if it's a typo, rename it or relabel(reads={{{name!r}: {near!r}}}).",
-                    stacklevel=2,
-                )
+                    stacklevel=2)
         if name not in self.leaves:
             # ponytail: the first typed reader describes the column (to an untyped one before it too); Calls keep theirs.
             decl = self.typed.get(name, decl) if base_annotation(annotation) in (None, Any) else decl
@@ -389,8 +392,7 @@ class _Resolver:
         if not mine:
             raise WiringError(
                 f"{label}: emit({spec!r}): no step {'under ' + label + ' ' if where else ''}produces {name!r}."
-                f"{hint(name, self.chains)}"
-            )
+                f"{hint(name, self.chains)}")
         relative = [v.producer[len(prefix):] for v in mine]
         if producer == "*":
             self.emitted.update((f"{name}@{r}", v) for r, v in zip(relative, mine))
@@ -402,16 +404,13 @@ class _Resolver:
                 return
         raise WiringError(
             f"{label}: emit({spec!r}): {name!r} is never produced by {producer!r}. "
-            f"Producers, in order: {relative}.{hint(producer, [*relative, *(v.producer for v in mine)])}"
-        )
+            f"Producers, in order: {relative}.{hint(producer, [*relative, *(v.producer for v in mine)])}")
 
     def finish(self, root: Resolved, scope: _Scope) -> Plan:
         # Input columns read only inside a branch or loop still pass through.
         outputs = dict(self.leaves)
-        outputs.update(
-            (name, v) for name, v in scope.names.items()
-            if name in self.leaves or v.id in self.passthrough or v.id not in self.read
-        )
+        outputs |= {name: v for name, v in scope.names.items()
+                    if name in self.leaves or v.id in self.passthrough or v.id not in self.read}
         for n, v in self.emitted.items():
             # A bare emit gives way to a later write of the name, not to an earlier one a branch or loop hid it from.
             final = None if "@" in n else scope.names.get(n)
@@ -434,6 +433,7 @@ class _Resolver:
             root, tuple(self.calls), tuple(self.versions), tuple(self.inputs.values()), outputs, drops,
             {name: tuple(chain) for name, chain in self.chains.items()},
             tuple(n for n, v in self.emitted.items() if v.producer is None and v.id not in self.read and n in outputs),
+            overtaken=frozenset(n for n, v in scope.overtaken.items() if outputs.get(n) is v),
         )
 
 
