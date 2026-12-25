@@ -174,6 +174,7 @@ numba does not check an index into one by default: past the end it reads or writ
 a `Columnar` field the next row's items. `jit(fn)` compiles a step or a `@helper` with `boundscheck=True`, so
 `items.price[0]` on an empty list raises `IndexError` in every mode. The kernel around the steps stays unchecked,
 as it only indexes its own columns by row. A user's own `@njit` function keeps the option it was given.
+A few forms stay unchecked, such as an index in a lambda given to `sorted`: see `design_decisions/known-limitations.md`.
 
 ## Decimal and Currency
 
