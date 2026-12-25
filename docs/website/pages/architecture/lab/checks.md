@@ -15,7 +15,7 @@ covers using them; this page covers how they work.
 | `decikit/lab/checks/_report.py` | `Severity`, `Suppression`, `Finding`, `SkippedCheck`, `Report` with `to_text` and `to_sarif` |
 | `decikit/lab/checks/_ast.py` | `Source`, `parse`, `source_file`: a step function's parsed source |
 | `decikit/lab/checks/_builtin/determinism.py` | DCD001 to DCD003 |
-| `decikit/lab/checks/_builtin/numeric/` | DCD101 to DCD110: `_scope.py` (type and bound inference), `money.py`, `floats.py` |
+| `decikit/lab/checks/_builtin/numeric/` | DCD101, DCD102, DCD104 to DCD110: `_scope.py` (type and bound inference), `money.py`, `floats.py` |
 | `decikit/lab/checks/_builtin/structure.py` | DCD201 to DCD208, including the z3 pass over trees and tables |
 | `decikit/lab/checks/_builtin/params.py` | DCD301 to DCD304 |
 | `decikit/lab/checks/_builtin/ids.py` | DCD401 to DCD403 |
@@ -40,8 +40,8 @@ path, lazy built-ins, a JSON Schema per check for editor forms, and validation o
 Checks are frozen pydantic models with `extra="forbid"`, so an option a check doesn't declare is a validation
 error naming the check.
 
-The 34 built-ins are registered lazily. `_base.py` calls `Check.lazy({...})` with every alias mapped to the module
-that defines it, so `checks.run(pipeline, ["bare_round"])` imports only `_builtin/numeric`. `registered()` is the
+The 33 built-ins are registered lazily. `_base.py` calls `Check.lazy({...})` with every alias mapped to the module
+that defines it, so `checks.run(pipeline, ["float_money"])` imports only `_builtin/numeric`. `registered()` is the
 full list: it loads every `decikit.checks` entry point (that is how an installed package ships checks), then
 resolves every name in `Check.json_schema()`. `catalogue()`, `decikit check --list` and `DCD403` use it.
 
@@ -49,13 +49,13 @@ resolves every name in `Check.json_schema()`. `catalogue()`, `decikit check --li
 a `Check` subclass with `type(...)`, a `Literal` alias (the function name by default) and `run` delegating to the
 function, and returns an instance ready for a `run` list.
 
-`standard` is a tuple of aliases (`STANDARD` in `_base.py`): the 26 checks that need no data and no execution.
+`standard` is a tuple of aliases (`STANDARD` in `_base.py`): the 24 checks that need no data and no execution.
 `table_overlap`, `table_gap`, `invalid_params_doc` and every `DCD5xx` check are opt-in.
 
 ## The check catalogue
 
 <div class="diagram" markdown>
-![The 34 built-in checks grouped by family, each with its code, alias and default severity: determinism DCD001 to DCD003, numeric DCD101 to DCD110, ids DCD401 to DCD403, structure DCD201 to DCD208, params DCD301 to DCD304, data DCD502 DCD503 DCD504 DCD506, runtime DCD501 and DCD505; opt-in checks are marked](../../../assets/diagrams/lab-check-catalogue.svg)
+![The 33 built-in checks grouped by family, each with its code, alias and default severity: determinism DCD001 to DCD003, numeric DCD101, DCD102 and DCD104 to DCD110, ids DCD401 to DCD403, structure DCD201 to DCD208, params DCD301 to DCD304, data DCD502 DCD503 DCD504 DCD506, runtime DCD501 and DCD505; opt-in checks are marked](../../../assets/diagrams/lab-check-catalogue.svg)
 
 *The family is the digit after `DCD`. The data and runtime files share the `DCD5xx` range.*
 </div>
@@ -324,8 +324,6 @@ risky.py:17: warning DCD001 wall_clock: loan/stamp reads time.time(); a wall-clo
     fix: pass the value in as an input column
 risky.py:21: warning DCD101 int64_overflow: loan/scaled: principal * factor is a product in int64, which wraps silently
     fix: bound the operands, or compute in float64 (exact to 2**53)
-risky.py:12: warning DCD103 bare_round: loan/instalment: round(principal * (1 + rate) / months, 2) rounds differently in Python and compiled modes on .xx5
-    fix: use decikit.types.decimal.round(x, n, Rounding.HALF_UP)
 risky.py:7: warning DCD104 division_by_variable: loan/affordability: debt / income divides by income, which may be zero
     fix: guard it (`if b != 0`), use max(b, eps), or bound the param with gt=0
 risky.py:12: warning DCD104 division_by_variable: loan/instalment: principal * (1 + rate) / months divides by months, which may be zero
@@ -346,7 +344,7 @@ warning DCD401 durable_ids: loan/scaled has no committed durable id
     fix: run `decikit ids`
 risky.py:16: info DCD204 unused_input: loan/stamp: argument 'income' is never used
     fix: remove the argument; if it only orders this step after its producer, keep it and suppress this check
-loan: 3 info, 9 warning, 0 error, 1 suppressed
+loan: 3 info, 8 warning, 0 error, 1 suppressed
 ```
 
 `report.ok` is `True` and `report.fail_on("warning")` is `True`. The order follows the check list, not the source.
@@ -393,7 +391,6 @@ The numeric checks need more than syntax: whether `cents` is an int, whether `mo
   `max(x, c)` with a positive constant.
 - `guarded(at, value)` is true when an enclosing `if`, conditional expression or `while` tests the same expression
   text, or an earlier `assert` or early-exit `if ...: return/raise` in an enclosing block mentions it.
-- `money_output()` is true when an output is a `Decimal` or `Currency`.
 
 ## Worked trace: `DCD104` from source to finding
 
@@ -502,13 +499,13 @@ All three default to `warning`. Reads of the environment, files or the network a
 
 ### Numeric (DCD1xx)
 
-All ten use the `Scope` above, so they know which names are ints, floats and decimals.
+All nine use the `Scope` above, so they know which names are ints, floats and decimals. `DCD103` is a retired code: it
+reported every `round`, which gives the same answer in Python and in a kernel.
 
 | Code | Alias | What it inspects | Severity |
 |---|---|---|---|
 | DCD101 | `int64_overflow` | `*`, `**` and `<<` (unless both sides are constants), and `+=` inside a `for` or `while`, when both operands are int, or a decimal is involved and no float is | warning; error when a decimal is involved and the instance kept the default severity |
 | DCD102 | `float_money` | `int(x * 100)` truncation, and a float-typed `return` from a step whose output is a `Decimal` or `Currency` | warning |
-| DCD103 | `bare_round` | The builtin `round` (unless the module rebinds `round`) and `np.round`, `np.around`, `numpy.round`, `numpy.around` | warning; error on a money output |
 | DCD104 | `division_by_variable` | `/`, `//`, `%` and their augmented forms whose divisor isn't `nonzero` and isn't `guarded` | warning |
 | DCD105 | `int_true_division` | `/` between two int-typed operands that aren't both constants | info |
 | DCD106 | `pow_exp_overflow` | `**` (DCD101 owns int to int powers), `exp`/`expm1`, and `pow`/`power`, when the exponent is neither a constant nor a `min`/`clip`/`minimum` call | warning |
@@ -517,7 +514,7 @@ All ten use the `Scope` above, so they know which names are ints, floats and dec
 | DCD109 | `accumulator_dtype` | Outputs of a loop body call that are loop carries, and outputs of an `each` accumulate call: `float32` always, int when the body's return grows by multiplication or by adding two non-constants (a counter `i + 1` doesn't count) | warning |
 | DCD110 | `unsafe_cast` | Narrowing casts named `int8`, `int16`, `int32`, `uint8`, `uint16`, `uint32`, `float16`, `float32`, and `float(x)` on a decimal | warning |
 
-The severity promotion in DCD101 and DCD103 passes `severity=Severity.ERROR` to `ctx.finding` only when the
+The severity promotion in DCD101 passes `severity=Severity.ERROR` to `ctx.finding` only when the
 instance's severity is still `warning`, so a config that sets `severity: info` on the check keeps it at info.
 
 ### Structure (DCD2xx)
@@ -659,7 +656,7 @@ The redesign replaced two packages (`decikit.check` and `decikit.checks`) that i
 each other; checks that were plain callables with no stable code, configuration, suppression or listing; three
 report shapes; an IR rebuilt by every check; findings with a weaker step reference that couldn't join to
 `describe()` nodes; a numeric check that was pure AST with no type knowledge, so it flagged `cents * rate / 12`
-and missed `a / b` and bare `round()`; and no CLI or gate, so CI had to write Python.
+and missed `a / b`; and no CLI or gate, so CI had to write Python.
 
 The redesign made a check a registry module so JSON, VS Code and MCP can name and configure it, built one shared
 context, gave every finding the contract `StepRef`, and made the numeric checks read types and bounds from the

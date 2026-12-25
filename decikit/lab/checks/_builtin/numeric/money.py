@@ -7,7 +7,7 @@ from decikit.lab.checks._base import Check, CheckContext
 from decikit.lab.checks._builtin.numeric._scope import DEC, FLOAT, INT, kind_of, scopes
 from decikit.lab.checks._report import Finding, Severity
 
-__all__ = ["BareRound", "DivisionByVariable", "FloatMoney", "Int64Overflow", "IntTrueDivision"]
+__all__ = ["DivisionByVariable", "FloatMoney", "Int64Overflow", "IntTrueDivision"]
 
 _DIVIDE = (ast.Div, ast.FloorDiv, ast.Mod)
 
@@ -80,31 +80,6 @@ class FloatMoney(Check):
                     yield ctx.finding(node, f"{path}: returns float {text} into a Decimal output",
                                       "return a Decimal: multiply a Decimal by the float, or build one with Currency(major, minor)",
                                       line=src.line(e), expression=text, kind="float_to_decimal")
-
-
-class BareRound(Check):
-    """`round(x, n)` and `np.round` differ between CPython and numba on .xx5 ties; an error on a Decimal output."""
-
-    type: Literal["bare_round"] = "bare_round"
-    code = "DCD103"
-
-    def run(self, ctx: CheckContext) -> Iterator[Finding]:
-        for node, src, scope in scopes(ctx):
-            money = scope.money_output()
-            builtin_round = getattr(node.fn, "__globals__", {}).get("round", round) is round
-            for e in scope.walk():
-                if not isinstance(e, ast.Call):
-                    continue
-                f = e.func
-                name = f.id if isinstance(f, ast.Name) and f.id == "round" and builtin_round else (
-                    f"{f.value.id}.{f.attr}" if isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name)
-                    and f.value.id in ("np", "numpy") and f.attr in ("round", "around") else None)
-                if name:
-                    text = ast.unparse(e)
-                    yield ctx.finding(node, f"{node.origin.path}: {text} rounds differently in Python and compiled modes on .xx5",
-                                      "use decikit.types.decimal.round(x, n, Rounding.HALF_UP)", line=src.line(e),
-                                      severity=Severity.ERROR if money and self.severity is Severity.WARNING else None,
-                                      expression=text, money_output=money)
 
 
 class DivisionByVariable(Check):

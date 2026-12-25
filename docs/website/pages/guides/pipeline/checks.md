@@ -4,7 +4,7 @@ icon: lucide/shield-check
 
 # Checks
 
-Checks read a pipeline and report what is risky about it before it ships: a division by an input that may be zero, a `round()` that differs between Python and a compiled kernel, a step that reads the clock, a param without bounds. Each finding has a stable code (`DCD104`), names the step, points at the file and line, and says in one line what to do instead.
+Checks read a pipeline and report what is risky about it before it ships: a division by an input that may be zero, an int product that can pass int64 and wrap, a step that reads the clock, a param without bounds. Each finding has a stable code (`DCD104`), names the step, points at the file and line, and says in one line what to do instead.
 
 The toolkit only reports. Whether a warning blocks a release is your policy.
 
@@ -38,8 +38,6 @@ print(report.ok, report.fail_on("warning"))
 ```text
 pipeline.py:16: warning DCD102 float_money: loan/fee: returns float round(amount * rate, 2) into a Decimal output (suppressed by float_money on loan/fee)
     fix: return a Decimal: multiply a Decimal by the float, or build one with Currency(major, minor)
-pipeline.py:16: error DCD103 bare_round: loan/fee: round(amount * rate, 2) rounds differently in Python and compiled modes on .xx5
-    fix: use decikit.types.decimal.round(x, n, Rounding.HALF_UP)
 pipeline.py:7: warning DCD104 division_by_variable: loan/ratio: debt / income divides by income, which may be zero
     fix: guard it (`if b != 0`), use max(b, eps), or bound the param with gt=0
 pipeline.py:11: info DCD108 nan_propagation: loan/approved: ratio is compared without a NaN guard; a NaN takes the false side silently
@@ -48,8 +46,8 @@ info DCD301 param_unconstrained: param 'limit' of loan/approved has no bounds
     fix: add `ge=`/`le=` so a bad params document is refused
 info DCD301 param_unconstrained: param 'rate' of loan/fee has no bounds
     fix: add `ge=`/`le=` so a bad params document is refused
-loan: 3 info, 1 warning, 1 error, 1 suppressed
-False True
+loan: 3 info, 1 warning, 0 error, 1 suppressed
+True True
 ```
 
 ## How it works
@@ -67,7 +65,7 @@ The third digit of a code is its family. `decikit check --list` prints every che
 | Codes | Family | Finds, for example |
 |---|---|---|
 | `DCD0xx` | Determinism | clock or random reads, shared state, in-place mutation |
-| `DCD1xx` | Numeric | int64 overflow, float money, bare `round`, division by a variable, NaN, float equality |
+| `DCD1xx` | Numeric | int64 overflow, float money, division by a variable, NaN, float equality |
 | `DCD2xx` | Structure | unreachable branches, dead outputs, shadowed writes, unbounded loops |
 | `DCD3xx` | Params | no bounds, default out of bounds, unused params, an invalid params document |
 | `DCD4xx` | Ids | missing or duplicate durable ids, unknown suppression names |

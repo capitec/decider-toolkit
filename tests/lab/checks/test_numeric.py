@@ -1,4 +1,4 @@
-"""DCD101-110: each numeric check fires on its defect and stays quiet on the safe form."""
+"""DCD101-102 and DCD104-110: each numeric check fires on its defect and stays quiet on the safe form."""
 from typing import Annotated
 
 import numpy as np
@@ -8,8 +8,7 @@ from decikit.pipeline.steps import flow, loop, step
 from decikit.pipeline._engine.params import param
 from decikit.lab import checks
 from decikit.lab.checks import Severity
-from decikit.types import decimal
-from decikit.types.decimal import Currency, Rounding
+from decikit.types.decimal import Currency
 
 
 def run(*fns, alias):
@@ -26,9 +25,9 @@ def quiet(fn, alias):
     assert run(fn, alias=alias) == []
 
 
-# The user story: one flow, three defects, no false positive.
+# The user story: one flow, two defects, no false positive.
 def inst(amount: Currency, rate: float = param(0.1)) -> Currency:
-    return round(amount * rate / 12, 2)
+    return amount * rate / 12
 
 
 def ratio(a: float, b: float) -> float:
@@ -39,11 +38,10 @@ def sq(cents: int) -> int:
     return cents ** 2
 
 
-def test_money_story_reports_round_division_and_overflow_without_a_false_positive():
+def test_money_story_reports_division_and_overflow_without_a_false_positive():
     report = checks.run(flow(inst, ratio, sq, name="t"))
     seen = {(f.code, f.step.path) for f in report.findings if f.code.startswith("DCD1")}
-    assert seen == {("DCD103", "t/inst"), ("DCD104", "t/ratio"), ("DCD101", "t/sq")}
-    assert next(f for f in report.findings if f.code == "DCD103").severity is Severity.ERROR
+    assert seen == {("DCD104", "t/ratio"), ("DCD101", "t/sq")}
 
 
 # DCD101
@@ -103,28 +101,6 @@ def test_a_float_returned_into_a_decimal_output_is_flagged_but_a_decimal_times_a
     assert fires(float_into_decimal, "float_money").detail["kind"] == "float_to_decimal"
     quiet(inst, "float_money")
     quiet(times_float, "float_money")
-
-
-# DCD103
-def rounded_plain(x: float) -> float:
-    return round(x, 2)
-
-
-def rounded_np(x: float) -> float:
-    return np.round(x, 2)
-
-
-def rounded_decimal(x: float) -> float:
-    return decimal.round(x, 2, Rounding.HALF_UP)
-
-
-def test_bare_round_is_a_warning_off_money_and_np_round_counts():
-    assert fires(rounded_plain, "bare_round").severity is Severity.WARNING
-    fires(rounded_np, "bare_round")
-
-
-def test_the_decimal_helper_is_quiet():
-    quiet(rounded_decimal, "bare_round")
 
 
 # DCD104
@@ -298,5 +274,5 @@ def test_casts_that_lose_value_fire_and_plain_int_ops_are_quiet():
 
 
 def test_numeric_checks_are_in_standard():
-    assert {f"DCD1{i:02d}" for i in range(1, 11)} <= {c["code"] for c in checks.catalogue()}
+    assert {f"DCD1{i:02d}" for i in range(1, 11) if i != 3} <= {c["code"] for c in checks.catalogue()}
     assert {"int64_overflow", "unsafe_cast"} <= set(checks.standard)
