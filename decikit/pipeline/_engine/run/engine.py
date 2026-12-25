@@ -25,7 +25,7 @@ from decikit.pipeline._engine.run.loose import rows_frame
 from decikit.pipeline._engine.run.state import State, declared_dtype, dtype_of, load_record, record_value
 from decikit.pipeline._engine.types import decimal_boxer, decimal_info, to_raw_input
 from decikit.pipeline._engine.wiring import Plan
-from decikit.pipeline._engine.wiring.plan import NodeVersion, ScatterGather, walk
+from decikit.pipeline._engine.wiring.plan import Call, NodeVersion, ScatterGather, walk
 from decikit.exceptions import EngineError, MissingInputError
 from decikit.types.nested import struct_item
 
@@ -71,7 +71,9 @@ class Executable:
         self.cache = ParamsCache()
         self._checked = Cache()
         self._latest = threading.local()
-        written = {o.name for c in plan.calls for o in c.node.outputs}
+        # What an item's steps write goes into the items, so a column of the same name is no clash.
+        items = {r.id for sg in sgs for r in walk(sg.body) if isinstance(r, Call)}
+        written = {o.name for c in plan.calls if c.id not in items for o in c.node.outputs}
         self._produced = written - {i.name for i in plan.inputs}
         self._params_at = {d.shared_key or d.name: _where(n.path, d) for n in self.nodes.values() for d in n.decls}
         for i in plan.inputs:

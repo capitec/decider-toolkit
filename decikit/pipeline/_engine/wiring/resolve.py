@@ -12,7 +12,7 @@ from decikit.pipeline._engine.ir.decls import base_annotation
 from decikit.types.nested import struct_item
 from decikit.pipeline._engine.types import columnar_item, item_schema
 from decikit.pipeline._engine.ir.nodes import (BranchNode, CallNode, IRNode, LoopNode, ScatterGatherNode, SequenceNode,
-                                     iter_nodes)
+                                     iter_nodes, read_first)
 from decikit.pipeline._engine.wiring.plan import (Branch, Call, Carry, Loop, Merge, Plan, Resolved, ScatterGather, Sequence,
                                         NodeVersion)
 from decikit.pipeline._engine.wiring.typed import check_types
@@ -63,9 +63,11 @@ class _Scope:
     names: dict[str, NodeVersion] = field(default_factory=dict)
     # name -> path of the first node that read it as an input column
     leaf_readers: dict[str, str] = field(default_factory=dict)
+    # Inside an `each`: its path, the item's fields read so far, and the names its body uses first by reading them
+    item: tuple[str, dict[str, NodeVersion], set[str]] | None = None
 
     def child(self) -> _Scope:
-        return _Scope(dict(self.names), dict(self.leaf_readers))
+        return _Scope(dict(self.names), dict(self.leaf_readers), self.item)
 
     def absorb(self, other: _Scope) -> None:
         for name, reader in other.leaf_readers.items():
@@ -75,6 +77,7 @@ class _Scope:
 class _Resolver:
     def __init__(self, declared: frozenset[str]) -> None:
         self.declared = declared
+        self.fields: set[int] = set()   # the versions that are an item's own field, which no step wrote
         self.versions: list[NodeVersion] = []
         self.calls: list[Call] = []
         self.leaves: dict[str, NodeVersion] = {}
@@ -131,14 +134,16 @@ class _Resolver:
         return v
 
     def unbound(self, name: str, scope: _Scope, reader: str, own: set[str]) -> NodeVersion:
-        hidden = self.hidden(name)
-        if hidden is not None:
+        # What a nested `each` reads and writes is in its own items, so this item still has its field of that name.
+        if (hidden := self.hidden(name, scope, by_each=scope.item is None)) is not None:
             v, owner = hidden
             raise WiringError(
                 f"{reader} reads {name!r}, but the only step writing it, {v.producer}, is inside {owner}, "
                 f"so {name!r} is not visible after it. List {name!r} there to pass it on, or rename one of "
                 f"them if {reader} means an input column."
             )
+        if scope.item is not None:
+            return self.item_field(name, *scope.item[:2])
         # A node's own outputs are no typo: `term_cap_a` may read `term_cap`.
         produced = {n: v for n, v in scope.names.items() if v.producer is not None and n not in own}
         near = None if name in self.declared else suggest(name, produced, TYPO_CUTOFF)
@@ -160,6 +165,15 @@ class _Resolver:
             self.passthrough.add(self.leaves[name].id)
         return self.leaves[name]
 
+    def item_field(self, name: str, path: str, fields: dict[str, NodeVersion]) -> NodeVersion:
+        if name not in fields:
+            v = fields[name] = self.new(name, path, None, chain=False)
+            self.fields.add(v.id)
+            # The item had it before any step of the body wrote the name.
+            chain = self.chains.setdefault(name, [])
+            chain.insert(sum(not w.producer.startswith(path + "/") for w in chain), v)
+        return fields[name]
+
     def write(self, name: str, annotation: Any, writer: str, scope: _Scope) -> NodeVersion:
         old = scope.names.get(name)
         reader = scope.leaf_readers.get(name)
@@ -172,13 +186,16 @@ class _Resolver:
         v = scope.names[name] = self.new(name, writer, annotation)
         return v
 
-    def hidden(self, name: str) -> tuple[NodeVersion, str] | None:
-        """The last version of `name`, if it was written inside a finished branch or loop, and that branch or loop."""
+    def hidden(self, name: str, scope: _Scope, by_each: bool = True) -> tuple[NodeVersion, str] | None:
+        """The last version of `name`, if it was written inside a finished branch, loop or `each`, and which one."""
+        if scope.item is not None and name in scope.item[2]:
+            return None   # the item's own value, read before any step wrote the name, is still in sight
         # Only the last: an earlier one may have been passed on, into a sibling arm's scope say.
-        for v in self.chains.get(name, ())[-1:]:
+        for v in reversed(self.chains.get(name, ())):
             owners = [p for p in self.closed if v.producer.startswith(p + "/")]
-            if owners:
-                return v, self.closed[max(owners, key=len)]
+            owner = self.closed[max(owners, key=len)] if owners else ""
+            if by_each or not (owner.startswith("each ") or v.id in self.fields):
+                return (v, owner) if owners else None
         return None
 
     def final(self, name: str, inner: _Scope, owner: str) -> NodeVersion | None:
@@ -253,38 +270,19 @@ class _Resolver:
     def scatter_gather(self, node: ScatterGatherNode, scope: _Scope) -> ScatterGather:
         path = node.origin.path
         column = self.lookup(node.column, scope, path, {node.output})
-        # The item's fields are the names the body reads but never writes; each is a synthetic version
-        # the runner fills from the element, so it is not a pipeline input and never leaves the node.
-        reads: dict[str, None] = {}
-        writes: set[str] = set()
-        # A nested `each` reads its list column and writes its output; its own child's names are
-        # that element's fields, not this one's. A name is a field when it is read before any write.
-        pending = [node.each]
-        while pending:
-            n = pending.pop(0)
-            if isinstance(n, ScatterGatherNode):
-                ins, outs = [n.column], (n.output,)
-            elif isinstance(n, CallNode):
-                ins, outs = [i.name for i in n.inputs], [o.name for o in n.outputs]
-            else:
-                pending[:0] = n.children()
-                continue
-            reads |= dict.fromkeys(name for name in ins if name not in writes)
-            writes.update(outs)
-        inner = scope.child()
-        fields: list[tuple[str, NodeVersion]] = []
-        for name in reads:
-            v = self.new(name, path, None)
-            fields.append((name, v))
-            inner.names[name] = v
-        outer, self.emitted = self.emitted, {}   # an item's emits are its fields, gathered anyway
-        body, self.emitted = self.walk(node.each, inner), outer
+        # The body is wired as a pipeline of its own, on one item: a name it has not written yet is a field, which the
+        # runner fills from the element. No pipeline input or outer step is in sight.
+        fields: dict[str, NodeVersion] = {}
+        inner = _Scope(item=(path, fields, read_first(node.each)))
+        outer, self.emitted, self.closed = (self.emitted, self.closed), {}, {}
+        body = self.walk(node.each, inner)
+        self.emitted, self.closed = outer
         new_fields = tuple(v for v in inner.names.values()
                            if v.producer is not None and v.producer.startswith(path + "/"))
         out = self.write(node.output, list[dict], path, scope)
         self.closed[path] = f"each {path}, which passes on only its gathered output"
         accumulate = self.call(node.accumulate, scope) if node.accumulate is not None else None
-        return ScatterGather(node, column, body, tuple(fields), new_fields, out, accumulate)
+        return ScatterGather(node, column, body, tuple(fields.items()), new_fields, out, accumulate)
 
     def emit(self, where: str, spec: str, scope: _Scope) -> None:
         label = where or "<root>"
@@ -292,16 +290,18 @@ class _Resolver:
         if not at:
             v = scope.names.get(name)
             if v is None:
-                if (hidden := self.hidden(name)) is not None:
+                if (hidden := self.hidden(name, scope)) is not None:
                     raise WiringError(
                         f"{label}: emit({spec!r}): {name!r} is only written inside {hidden[1]}. "
                         f"Emit that version as '{name}@{hidden[0].producer}', or list {name!r} there to pass it on."
                     )
-                if near := hint(name, [*scope.names, *self.chains]):
+                if not (scope.item and name in self.chains) and (near := hint(name, [*scope.names, *self.chains])):
                     raise WiringError(
                         f"{label}: emit({spec!r}): no step produces {name!r}.{near} (Input columns pass through "
                         "to the output without an emit.)"
                     )
+                if scope.item:
+                    return   # the gathered item keeps its own fields
                 # An input column nothing reads: it passes through, and emitting it makes it required.
                 v = self.unbound(name, scope, label, frozenset())
             # A name an arm emitted after `v` keeps that version, as `finish` gives a later write precedence.

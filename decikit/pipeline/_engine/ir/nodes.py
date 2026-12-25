@@ -181,6 +181,18 @@ class ScatterGatherNode(IRNode):
         return {self.column}, {self.output}
 
 
+def read_first(node: IRNode) -> set[str]:
+    """The names some step of `node` reads before any of its steps writes them, whatever branch or loop the two are in."""
+    def steps(n: IRNode) -> Iterator[IRNode]:
+        if isinstance(n, (CallNode, ScatterGatherNode)):
+            yield n
+        # The names in the body of an `each`, its first child, are its items' own.
+        for child in n.children()[isinstance(n, ScatterGatherNode):]:
+            yield from steps(child)
+
+    return _in_order(tuple(steps(node)))[0]
+
+
 def iter_nodes(node: IRNode) -> Iterator[IRNode]:
     """Every node of an IR tree, parents before children.
 
