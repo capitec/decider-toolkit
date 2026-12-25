@@ -220,7 +220,7 @@ sequenceDiagram
 
 1. `prepare` first checks the frame's columns against `_watched`. A column the pipeline also produces raises
    `EngineError`; a column named like a param warns. It then casts any column whose dtype is `Null` (all null, or
-   all empty lists) to the declared type or to `String`, because the Arrow import rejects `Null`.
+   all empty lists) to the type its readers declare; a column no step reads keeps its dtype.
 2. `State.from_frame` reads every input column. Typed ones (`float`, `int`, `bool`, Decimal) go through
    `boundary.extract_frame`, which returns a numpy array and a validity mask per column. Other columns become
    object arrays through `from_series`. The [boundary](boundary.md) page covers the extraction.

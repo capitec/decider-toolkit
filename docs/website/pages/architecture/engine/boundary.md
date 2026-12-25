@@ -37,7 +37,7 @@ semantics](kernels.md).
 </div>
 
 `Executable.prepare(df)` first casts any column of polars' `Null` dtype (an all-null column, or a
-list of all-empty lists) to a concrete type, since the Arrow import rejects `Null`. Then
+list of all-empty lists) to the type its readers declare. A column no step reads keeps its dtype. Then
 `State.from_frame` calls `extract_frame` for the plan's typed inputs (`float`, `int`, `bool` and
 `Decimal`), all read as OPTIONAL so that nulls survive as a mask. Each reading step applies its own
 policy later, in the runner. Every other input column (a `str`, a list, a struct, a date) is kept as
