@@ -78,7 +78,7 @@ def score_frame(
         row: dict[str, float | None] = dict.fromkeys(SCORE_COLUMNS)
         if "missing_share" in metrics:
             row["missing_share"] = _missing_share(feature, weight)
-        if target is not None and "iv" in metrics and _scorable(feature):
+        if target is not None and "iv" in metrics and _scorable(feature, weight):
             row["iv"] = _finite(iv(feature, target, fit_bins(feature, target, method, special_values, weight),
                                    weight))
         if target is not None and "gini" in metrics and feature.dtype.is_numeric():
@@ -96,7 +96,8 @@ def score_frame(
 def unscored(frame: pl.DataFrame, columns: Sequence[str], metric: str) -> set[str]:
     """The `columns` whose dtype `metric` cannot score; a selection passes them through."""
     def scoreable(dtype: pl.DataType) -> bool:
-        return dtype.is_numeric() if metric == "gini" else dtype.is_numeric() or dtype in _CATEGORICAL
+        # A Null column is all missing, not of a type that cannot be binned, so its null score drops it.
+        return dtype.is_numeric() if metric == "gini" else dtype.is_numeric() or dtype in (*_CATEGORICAL, pl.Null)
     return {c for c in columns if not scoreable(frame.schema[c])}
 
 
@@ -126,11 +127,12 @@ def scores(
     )
 
 
-def _scorable(feature: pl.Series) -> bool:
-    """Whether `fit_bins` can bin the feature and it has a value to bin."""
+def _scorable(feature: pl.Series, weight: pl.Series | None) -> bool:
+    """Whether `fit_bins` can bin the feature and it has a value to bin in a row that counts."""
     if not (feature.dtype.is_numeric() or feature.dtype in _CATEGORICAL):
         return False
-    return feature.len() - feature.null_count() > 0
+    missing = _missing(feature)
+    return not (missing if weight is None else missing | (weight == 0)).all()
 
 
 def _psi(
@@ -141,16 +143,20 @@ def _psi(
     baseline_weight: pl.Series | None,
     current_weight: pl.Series | None,
 ) -> float | None:
-    if not _scorable(baseline) or current.len() == 0:
+    if not _scorable(baseline, baseline_weight) or current.len() == 0:
         return None
     bins = fit_bins(baseline, None, method, special_values, baseline_weight)
     return _finite(psi(baseline.alias("baseline"), current.alias("current"), bins, baseline_weight, current_weight))
 
 
-def _missing_share(feature: pl.Series, weight: pl.Series | None) -> float | None:
+def _missing(feature: pl.Series) -> pl.Series:
+    """Whether each value is null or NaN."""
     missing = feature.is_null()
-    if feature.dtype.is_float():
-        missing = missing | feature.is_nan()
+    return missing | feature.is_nan() if feature.dtype.is_float() else missing
+
+
+def _missing_share(feature: pl.Series, weight: pl.Series | None) -> float | None:
+    missing = _missing(feature)
     total = float(feature.len() if weight is None else weight.sum())
     if not total:
         return None

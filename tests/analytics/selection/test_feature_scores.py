@@ -113,10 +113,21 @@ def test_missing_share_counts_null_and_nan():
     assert feature_scores(df, "bad")["missing_share"].to_list() == [0.5]
 
 
-def test_an_all_missing_feature_scores_null_except_for_its_missing_share():
-    df = pl.DataFrame({"x": pl.Series([None] * 6, dtype=pl.Float64), "bad": [0, 1, 0, 1, 0, 1]})
+@pytest.mark.parametrize("missing", [
+    pl.Series([None] * 6, dtype=pl.Float64), pl.Series([float("nan")] * 6), pl.Series([float("nan"), None] * 3),
+    pl.Series([float("nan")] * 6, dtype=pl.Float32), pl.Series([None] * 6)],
+    ids=["null", "nan", "mixed", "nan32", "untyped"])
+def test_an_all_missing_feature_scores_null_except_for_its_missing_share(missing):
+    df = pl.DataFrame({"x": missing, "bad": [0, 1, 0, 1, 0, 1]})
 
-    assert feature_scores(df, "bad").row(0) == ("x", None, None, None, 1.0)
+    assert feature_scores(df, "bad", current=df).row(0) == ("x", None, None, None, 1.0)
+
+
+@pytest.mark.parametrize("missing", [None, float("nan")])
+def test_a_feature_with_values_only_in_rows_of_weight_zero_is_all_missing(missing):
+    df = pl.DataFrame({"x": [missing, missing, 1.0, 2.0], "w": [1, 1, 0, 0], "bad": [0, 1, 0, 1]})
+
+    assert feature_scores(df, "bad", weight="w").row(0) == ("x", None, None, None, 1.0)
 
 
 def test_a_single_class_target_gives_no_scores_instead_of_failing():
