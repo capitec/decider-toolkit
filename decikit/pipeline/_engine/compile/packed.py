@@ -4,7 +4,7 @@ from typing import Collection, Iterator
 
 from decikit.pipeline._engine.compile.kernel import Fork, Repeat, SrcKind, fused_kernel
 from decikit.pipeline._engine.compile.njit import compile_call
-from decikit.pipeline._engine.compile.outputs import output_dtype
+from decikit.pipeline._engine.compile.outputs import coded_values, output_dtype
 from decikit.pipeline._engine.compile.units import Kernel, Layout
 from decikit.pipeline._engine.ir.decls import NullPolicy, base_annotation, is_typed, nullable
 from decikit.pipeline._engine.types import columnar_item
@@ -149,6 +149,9 @@ def _pack(top: Branch | Loop, outputs: set[int], lazy: bool, python: Collection[
     # `done`: the versions every path to this point has set.
     def block(r: Resolved, done: set[int]) -> list:
         if isinstance(r, Call):
+            # In a kernel, a tree's or table's text or list is the index of its value.
+            if any(v.id in lay.produced and coded_values(v.annotation) is not None for v in r.reads):
+                raise _Unpackable
             refs.append(r.id + 1)
             done.update(v.id for v in r.writes)
             return [lay.spec(r, *compiled[r.id])]
