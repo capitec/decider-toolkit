@@ -6,18 +6,11 @@
 # k (a float in CPython) raises instead, and a result beyond int64 raises OverflowError (CPython gives a big int).
 # The builtin `pow` and `math.pow` are numba functions of their own, so they are registered too. With an int exponent
 # numba squares a float repeatedly, which drifts a few ulps from the libm `pow` CPython calls.
-#
-# `~flag` on a bool is the int -2 or -1 in CPython and the negation in numba. `StepCompiler`, the pipeline decikit
-# compiles a step or a helper with, refuses it, so the step runs in Python, with the reason in its FallbackWarning.
-# It is not an overload: a user's own @njit function keeps numba's `~`.
 import math
 import operator
 
 import numpy as np
 from numba.core import types
-from numba.core.compiler import CompilerBase, DefaultPassBuilder
-from numba.core.compiler_machinery import AnalysisPass, register_pass
-from numba.core.typed_passes import NopythonTypeInference
 from numba.extending import overload, register_jitable
 
 _LIMIT = 9223372036854775808.0
@@ -109,29 +102,3 @@ def _math_pow(x, n):
 def _builtin_pow(x, n):
     if isinstance(x, types.Float) and isinstance(n, types.Integer):
         return lambda x, n: math.pow(x, n)
-
-
-@register_pass(mutates_CFG=False, analysis_only=True)
-class _RefuseBoolInvert(AnalysisPass):
-    _name = "decikit_refuse_bool_invert"
-
-    def __init__(self):
-        AnalysisPass.__init__(self)
-
-    def run_pass(self, state):
-        for block in state.func_ir.blocks.values():
-            for expr in block.find_exprs("unary"):
-                t = state.typemap[expr.value.name]
-                t = t.type if isinstance(t, types.Optional) else t
-                if expr.fn is operator.invert and isinstance(t, types.Boolean):
-                    # A TypeError, so the step falls back to Python rather than failing the bind.
-                    raise TypeError("`~` on a bool is the int -2 or -1 in Python, not its negation: write `not x`")
-        return False
-
-
-class StepCompiler(CompilerBase):
-    def define_pipelines(self):
-        pm = DefaultPassBuilder.define_nopython_pipeline(self.state)
-        pm.add_pass_after(_RefuseBoolInvert, NopythonTypeInference)
-        pm.finalize()
-        return [pm]
