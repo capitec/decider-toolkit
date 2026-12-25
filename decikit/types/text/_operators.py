@@ -11,6 +11,7 @@ from numba.core import types
 from numba.core.errors import TypingError
 from numba.extending import intrinsic, overload, overload_method, register_jitable
 
+from decikit.types import _optional  # noqa: F401  (registers `==` on an optional before the one below)
 from decikit.types.numba_intrinsics import load_u8
 from decikit.types.text._numba import SpanType
 
