@@ -267,10 +267,35 @@ def narrowed(x: float) -> float:
     return np.int32(x)
 
 
+def months(x: float) -> int:
+    return np.int64(x / 2)
+
+
+def months_unsigned(x: float) -> int:
+    return np.uint64(x)
+
+
+def already_int(n: int) -> int:
+    return np.int64(n)
+
+
+def raises_on_nan(x: float) -> int:
+    return int(x)
+
+
 def test_casts_that_lose_value_fire_and_plain_int_ops_are_quiet():
     fires(widen, "unsafe_cast")
     fires(narrowed, "unsafe_cast")
     quiet(sq, "unsafe_cast")
+
+
+def test_a_float_cast_to_a_64_bit_numpy_int_fires_because_a_kernel_does_not_raise_on_nan():
+    assert flow(months, name="t").compile("fused").run({"x": float("nan")})["months"] < 0
+    finding = fires(months, "unsafe_cast")
+    assert "np.int64(x / 2): a compiled step turns NaN" in finding.message and "write int(x)" in finding.fix
+    fires(months_unsigned, "unsafe_cast")
+    for fn in (already_int, raises_on_nan):
+        quiet(fn, "unsafe_cast")
 
 
 def test_numeric_checks_are_in_standard():

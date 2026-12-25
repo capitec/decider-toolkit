@@ -165,7 +165,7 @@ def _grows(scope) -> bool:
 
 
 class UnsafeCast(Check):
-    """`float(decimal)` past 2**53 of its int64 and narrowing casts such as `np.int32` can lose value."""
+    """`float(decimal)` past 2**53 of its int64, narrowing casts such as `np.int32`, and `np.int64` of a float can lose value."""
 
     type: Literal["unsafe_cast"] = "unsafe_cast"
     code = "DCD110"
@@ -178,6 +178,8 @@ class UnsafeCast(Check):
                 name, arg = _name(e), e.args[0]
                 if name in _NARROW:
                     why, fix = f"{name} is a narrowing cast", "keep int64 / float64"
+                elif name in ("int64", "uint64") and scope.type_of(arg) == FLOAT:
+                    why, fix = "a compiled step turns NaN or a value beyond int64 into a wrong int", "write int(x), which raises"
                 elif name == "float" and scope.type_of(arg) == DEC:
                     why, fix = ("float(decimal) is inexact once its int64 passes 2**53 (about 900 billion at four places)",
                                 "keep the amount a Decimal, and compare or divide it as one")

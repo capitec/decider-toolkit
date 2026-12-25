@@ -513,7 +513,7 @@ reported every `round`, which gives the same answer in Python and in a kernel.
 | DCD107 | `float_equality` | `==` or `!=` with a float constant on either side, or between two float-typed names; one finding per comparison | warning |
 | DCD108 | `nan_propagation` | An ordering comparison on a float input when no `isnan`/`isfinite`/`isinf` call in the body mentions it (once per name), and `sqrt`, `log`, `log2`, `log10`, `log1p` of an argument that isn't provably in domain | info |
 | DCD109 | `accumulator_dtype` | Outputs of a loop body call that are loop carries, and outputs of an `each` accumulate call: `float32` always, int when the body's return grows by multiplication or by adding two non-constants (a counter `i + 1` doesn't count) | warning |
-| DCD110 | `unsafe_cast` | Narrowing casts named `int8`, `int16`, `int32`, `uint8`, `uint16`, `uint32`, `float16`, `float32`, and `float(x)` on a decimal | warning |
+| DCD110 | `unsafe_cast` | Narrowing casts named `int8`, `int16`, `int32`, `uint8`, `uint16`, `uint32`, `float16`, `float32`, `int64` or `uint64` of a float (a kernel gives a wrong int for NaN, where Python raises), and `float(x)` on a decimal | warning |
 
 The severity promotion in DCD101 passes `severity=Severity.ERROR` to `ctx.finding` only when the
 instance's severity is still `warning`, so a config that sets `severity: info` on the check keeps it at info.
