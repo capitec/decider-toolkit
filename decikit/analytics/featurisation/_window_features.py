@@ -79,6 +79,8 @@ def window_features(
     is always covered. Periods are observation rows, which are months on month-end data.
     A ratio is null where its denominator is zero or null. A ``sum`` is calculated in 64 bits:
     it is ``Int64`` over an ``Int32`` or ``UInt32`` column and ``Float64`` over a ``Float32`` one.
+    A ``sum`` or ``mean`` of floats that cancel, such as a payment and its reversal, can be a rounding
+    error away from zero, and a ratio over it is then very large.
 
     Only the ``sum``, ``mean``, ``max``, ``min``, ``first`` and ``last`` operations are
     available; the remaining operations of the specification raise ``NotImplementedError``
@@ -188,7 +190,11 @@ def _window(feature: WindowFeature, schema: pl.Schema, observation_date: str, ac
     sum_dtype = _SUM_DTYPES.get(schema.get(feature.feature))
     if feature.operation == "sum" and sum_dtype is not None:
         values = values.cast(sum_dtype)
+    dtype = schema.get(feature.feature, pl.Null())
     operation = _OPERATIONS[feature.operation](values)
+    if (feature.operation == "sum" and dtype.is_float()) or (feature.operation == "mean" and dtype.is_numeric()):
+        # Polars rolls these by adding and subtracting floats, so values that left a window of zeros leave a residue.
+        operation = pl.when((values != 0).sum() == 0, operation.is_not_null()).then(0.0).otherwise(operation)
     value = operation.rolling(date, period=feature.window or ALL_HISTORY)
     if feature.window is not None and in_months(feature.window):
         # From a month-end, roll from the next day so the window starts at a month-end too.
