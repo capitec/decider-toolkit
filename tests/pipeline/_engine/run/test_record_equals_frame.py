@@ -1,7 +1,7 @@
 """A record answers what the same row of a frame answers, whether or not a frame step runs beside it."""
 import datetime as dt
 from decimal import Decimal as D
-from typing import Any, NotRequired, TypedDict
+from typing import Any, NamedTuple, NotRequired, TypedDict
 
 import polars as pl
 import pytest
@@ -101,6 +101,11 @@ class Loan(TypedDict):
     term: int
 
 
+class Pay(NamedTuple):
+    month: int
+    due: float
+
+
 def seen(declared: Any) -> Any:
     """A frame step that answers with the column it is shown: its dtype and its values."""
     return frame_step(lambda df: df.with_columns(seen=pl.lit(f"{df['x'].dtype} {df['x'].to_list()}")), name="look",
@@ -113,6 +118,7 @@ def seen(declared: Any) -> Any:
     (list[Loan], [{"amount": 1, "term": 2.5, "code": "z"}]), (list[Loan], [{"amount": "1.5"}]), (list[Loan], []),
     (list[Loan], None), (list[Loan], 5), (list[Loan], "ab"), (list[Loan], {"amount": 1}),
     (Struct[Loan], {"amount": 1, "term": 2.0}), (Struct[Loan], 5), (Struct[Loan], [1]), (Struct[Loan], None),
+    (list, [Pay(1, 1.5)]), (list[Pay], [Pay(1, 1.5)]), (list, [(1, 2)]), (dict, {"first": Pay(1, 1.5)}),
 ], ids=repr)
 def test_a_frame_step_sees_of_a_record_what_it_sees_of_its_one_row_frame(engine, declared, value):
     exe = flow(seen(declared), name="p").compile(engine)

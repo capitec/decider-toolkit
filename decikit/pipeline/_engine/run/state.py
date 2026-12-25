@@ -339,14 +339,14 @@ def series(name: str, values: np.ndarray, valid: np.ndarray | None, annotation: 
 def _from_values(name: str, values: list, annotation: Any, widen: bool = True) -> pl.Series:
     # Polars infers a list's element type from its first row: `[[1, 2], [1.5]]` would become ints,
     # and an all-null `Literal` column `Null`.
+    if is_untyped_container(annotation):
+        return pl.Series(name, loosen(name, values), strict=False)
     if may_hold(annotation, kind=Decimal):
         values = [amounts(x) for x in values]
     dtype = declared_dtype(annotation)
     keep = isinstance(dtype, (pl.List, pl.Struct, pl.Array)) or coded_values(base_annotation(annotation))
     if keep:
         return pl.Series(name, values, dtype=dtype)
-    if is_untyped_container(annotation):
-        return pl.Series(name, loosen(name, values), strict=False)
     if schema_of(annotation) is not None:
         # The step's values were checked against the declaration, so what polars widens (an int
         # beside a float) is the same number; its strict inference would truncate a later float.
