@@ -8,7 +8,7 @@ import numpy as np
 import polars as pl
 
 from decikit.pipeline._engine.boundary.dtypes import decimal_mantissa
-from decikit.pipeline._engine.boundary.whole import check_series, int64_array, refuse_text
+from decikit.pipeline._engine.boundary.whole import int64_array, int64_series, refuse_text
 from decikit.exceptions import MissingInputError
 from decikit.pipeline._engine.compile.declared import check_output
 from decikit.pipeline._engine.compile.rows import build_rows, rows_needs_no_fill
@@ -304,13 +304,14 @@ class InterpretedRunner:
         for (name, v) in sg.fields:
             scale = decimal_scale(v.annotation)
             column = exploded.get_column(name)
-            values, valid = from_series(column if scale is None else decimal_mantissa(column, scale))
             dtype = dtype_of(base_annotation(v.annotation))
+            if scale is None and dtype == np.int64 and column.dtype.is_numeric():
+                # Before numpy sees it: `astype` wraps what int64 cannot hold.
+                column = int64_series(column, f"item field '{name}' of {node.origin.path}")
+            values, valid = from_series(column if scale is None else decimal_mantissa(column, scale))
             if values.dtype != dtype:
                 if values.dtype == object:
                     refuse_text(values, dtype, lambda k: f"item field '{name}' of {node.origin.path}")
-                if dtype == np.int64 and (column.dtype.is_float() or column.dtype == pl.Decimal):
-                    check_series(column)
                 values = values.astype(dtype)
             elem_state.write(v, values, valid=valid)
         elem_scope = _item_scope(scope, elem_state, sg.fields, exploded.get_column(_PID).to_numpy())
