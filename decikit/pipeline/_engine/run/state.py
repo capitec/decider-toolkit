@@ -260,15 +260,24 @@ class State:
         return base.with_columns(cols) if cols else base
 
 
+def level_inputs(plan: Plan) -> set[int]:
+    """The versions a scorecard's text levels read, by id: they also match a bool (as "true"), a NaN and a special code."""
+    return _read_as_str(plan, True)
+
+
+def _read_as_str(plan: Plan, row: bool) -> set[int]:
+    return {v.id for c in plan.calls if (c.node.kind == "row") == row for i, v in zip(c.node.inputs, c.reads)
+            if rule_for(i.annotation).takes == (str,)}
+
+
 # Both keyed by the plan's identity; a fill value may not be hashable.
 @lru_cache(maxsize=64)
 def input_rules(plan: Plan) -> dict[int, Rule]:
     """The rule of each value a caller hands in, by version id: an input column, a field of an `each` item."""
-    # A scorecard's text level also matches a number or a bool, so a column only scorecards read is taken as it comes.
-    levels = {v.id for c in plan.calls if c.node.kind == "row" for i, v in zip(c.node.inputs, c.reads)
-              if rule_for(i.annotation).takes == (str,)}
-    levels -= {v.id for c in plan.calls if c.node.kind != "row" for v in c.reads}
-    return {v.id: rule_for(None if v.id in levels else v.annotation) for v in plan.versions}
+    # One that a `str` and a `bytes` step read is text, and one that only scorecards read is taken as it comes.
+    levels = level_inputs(plan) - {v.id for c in plan.calls if c.node.kind != "row" for v in c.reads}
+    text = _read_as_str(plan, False)
+    return {v.id: rule_for(None if v.id in levels else str if v.id in text else v.annotation) for v in plan.versions}
 
 
 @lru_cache(maxsize=64)

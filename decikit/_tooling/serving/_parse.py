@@ -1,4 +1,5 @@
 import datetime as dt
+import enum
 import functools
 import typing as t
 
@@ -25,11 +26,13 @@ def parse_application_json(data: bytes) -> t.Union[t.Dict[str, t.Any], pl.DataFr
     return rows_frame(value)
 
 
-def _from_all_rows(scan: t.Callable[..., pl.LazyFrame], data: bytes) -> pl.DataFrame:
+def _from_all_rows(scan: t.Callable[..., pl.LazyFrame], data: bytes, text: t.Collection[str] = ()) -> pl.DataFrame:
     # By default polars takes the columns and types from the first 100 rows, and drops a JSONL key first sent later.
+    # The columns of `text` are read as text, not inferred.
     first = scan(data).collect_schema()
     every = scan(data, infer_schema_length=None).collect_schema()
-    return scan(data, schema={name: _widen(first.get(name, dtype), dtype) for name, dtype in every.items()}).collect()
+    return scan(data, schema={name: pl.String if name in text else _widen(first.get(name, dtype), dtype)
+                              for name, dtype in every.items()}).collect()
 
 
 def _widen(first: pl.DataType, every: pl.DataType) -> pl.DataType:
@@ -209,7 +212,7 @@ def _iso_column(column: pl.Series, annotation: t.Any, base: t.Any, zones: bool =
 
 
 _DUMMY = {bool: False, int: 1, str: "", bytes: "", dt.date: dt.date(2000, 1, 1),
-          dt.datetime: dt.datetime(2000, 1, 1)}
+          dt.datetime: dt.datetime(2000, 1, 1), dt.time: dt.time(), dt.timedelta: dt.timedelta()}
 
 
 def dummy(annotation: t.Any, _within: tuple = ()) -> t.Any:
@@ -227,4 +230,8 @@ def dummy(annotation: t.Any, _within: tuple = ()) -> t.Any:
         return {k: dummy(h, (*_within, a)) for k, h in te.get_type_hints(a).items()}
     if origin is dict:
         return {}
+    if origin is t.Literal:
+        return next((x for x in t.get_args(a) if x is not None), 1.0)
+    if isinstance(origin, type) and issubclass(origin, str):
+        return next(iter(origin)).value if issubclass(origin, enum.Enum) else ""
     return _DUMMY.get(origin, 1.0)
