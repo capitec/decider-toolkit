@@ -47,24 +47,45 @@ def codec_for(annotation: Any) -> Codec:
             return None if x is None else to_raw(plain(x), scale)
     elif (dicts := to_dicts(annotation)) is not None:
         def encode(x: Any) -> Any:
-            return None if x is None else dicts(plain(x))
+            return None if x is None else dicts(x)
     return Codec(decode, encode)
 
 
-_PLAIN = frozenset((str, float, int, bool, type(None)))
+# Read by a caller, and by polars, as they are.
+PLAIN_TYPES = frozenset((str, float, int, bool, type(None)))
+_all_plain = PLAIN_TYPES.issuperset
 
 
 def plain(x: Any) -> Any:
-    """`x` as a caller reads it, at any depth: a `Text` is its `str | None`, a numpy number its Python one."""
-    if type(x) in _PLAIN:
+    """`x` as a caller reads it: a `Text` is its `str | None`, a numpy number its Python one."""
+    if type(x) in PLAIN_TYPES:
         return x
     if isinstance(x, Text):
         return x.text
-    if isinstance(x, np.generic) and x.dtype.kind in "biuf":
-        return x.item()
+    return x.item() if isinstance(x, np.generic) and x.dtype.kind in "biuf" else x
+
+
+def throughout(f: Callable[[Any], Any], x: Any) -> Any:
+    """`x` with `f` applied to every value in it that is not plain, at any depth; a NamedTuple stays one.
+
+    A dict or a list of only plain values is not copied.
+
+    Examples
+    --------
+    ```python
+    throughout(plain, {"names": [Text("Ann")]})   # {"names": ["Ann"]}
+    ```
+    """
+    if type(x) in PLAIN_TYPES:
+        return x
     if isinstance(x, dict):
-        return {k: plain(v) for k, v in x.items()}
-    return type(x)(map(plain, x)) if type(x) in (list, tuple) else x
+        return x if _all_plain(map(type, x.values())) else {k: throughout(f, v) for k, v in x.items()}
+    if isinstance(x, list):
+        return x if _all_plain(map(type, x)) else [throughout(f, v) for v in x]
+    if isinstance(x, tuple):
+        parts = [throughout(f, v) for v in x]
+        return x._make(parts) if hasattr(x, "_make") else tuple(parts)
+    return f(x)
 
 
 @annotation_cache

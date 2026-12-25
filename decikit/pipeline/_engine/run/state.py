@@ -11,11 +11,11 @@ import polars as pl
 import typing_extensions
 
 from decikit.pipeline._engine.boundary.convert import Rule, from_series, in_rows, rule_for, store_override, store_series
-from decikit.pipeline._engine.compile.declared import is_untyped_container, schema_of
+from decikit.pipeline._engine.compile.declared import is_untyped_container, may_hold, schema_of
 from decikit.pipeline._engine.compile.outputs import Coded, coded_values
 from decikit.pipeline._engine.ir.decls import Input, NullPolicy, base_annotation, is_typed
 from decikit.pipeline._engine.run.loose import amounts, loosen
-from decikit.pipeline._engine.run.zones import has_datetime_dtype, may_hold, row_steps_only, zoned_series
+from decikit.pipeline._engine.run.zones import has_datetime_dtype, row_steps_only, zoned_series
 from decikit.pipeline._engine.wiring.plan import Call, NodeVersion, Plan
 from decikit.types.decimal import Decimal
 from decikit.types.nested import struct_item

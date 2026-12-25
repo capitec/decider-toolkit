@@ -8,10 +8,11 @@ import numpy as np
 import polars as pl
 
 from decikit.pipeline._engine.boundary.convert import Rule, array_of, stored
+from decikit.pipeline._engine.compile.declared import may_hold
 from decikit.pipeline._engine.ir.decls import base_annotation
 from decikit.pipeline._engine.run.loose import amounts, rows_frame
 from decikit.pipeline._engine.run.state import State, declared_dtype, input_rules, record_value, series
-from decikit.pipeline._engine.run.zones import holds_zone, may_hold
+from decikit.pipeline._engine.run.zones import holds_zone
 from decikit.pipeline._engine.types import decimal_boxer, decimal_info
 from decikit.pipeline._engine.wiring.plan import NodeVersion, Plan
 from decikit.types.decimal import Decimal

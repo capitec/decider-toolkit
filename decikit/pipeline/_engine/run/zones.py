@@ -2,18 +2,15 @@
 from __future__ import annotations
 
 import datetime as dt
-import typing
 from functools import lru_cache
 from typing import Any
 from zoneinfo import ZoneInfo
 
 import polars as pl
-import typing_extensions as te
 
 from decikit.exceptions import EngineError
 
-from decikit.pipeline._engine.ir.decls import base_annotation
-from decikit.pipeline._engine.types import annotation_cache
+from decikit.pipeline._engine.codec import PLAIN_TYPES
 from decikit.pipeline._engine.wiring.plan import Plan
 
 
@@ -22,24 +19,6 @@ from decikit.pipeline._engine.wiring.plan import Plan
 def row_steps_only(plan: Plan) -> bool:
     # No frame step, so a record runs without a polars frame.
     return not any(c.node.kind == "frame" for c in plan.calls)
-
-
-@annotation_cache
-def may_hold(annotation: Any, *, kind: type) -> bool:
-    """Whether a value declared `annotation` may be a `kind` or have one inside it, as a bare `dict` or `Any` may."""
-    seen, todo = set(), [annotation]
-    while todo:
-        x = todo.pop()
-        a = base_annotation(x)
-        if x is None or a in (Any, object, dict, list, tuple) or isinstance(a, type) and issubclass(a, kind):
-            return True
-        if te.is_typeddict(a):
-            if a not in seen:   # one that holds itself is looked at once
-                seen.add(a)
-                todo += te.get_type_hints(a).values()
-        elif typing.get_origin(a) is not typing.Literal:
-            todo += typing.get_args(a)
-    return False
 
 
 def zone_paths(value: Any, path: tuple = (), into: dict | None = None) -> dict[tuple, set]:
@@ -59,22 +38,19 @@ def zone_paths(value: Any, path: tuple = (), into: dict | None = None) -> dict[t
     return into
 
 
-_PLAIN = frozenset((float, int, str, bool, type(None)))
-
-
 def _kinds(value: Any, seen: set) -> set:
     if isinstance(value, dt.datetime):
         seen.add(value.tzinfo is None)
     elif isinstance(value, (dict, list, tuple)):
         for v in value.values() if isinstance(value, dict) else value:
-            if type(v) not in _PLAIN:   # a record's list of items is mostly these, and a call each costs more
+            if type(v) not in PLAIN_TYPES:   # a record's list of items is mostly these, and a call each costs more
                 _kinds(v, seen)
     return seen
 
 
 def holds_zone(value: Any) -> bool:
     """Whether `value` is a `datetime` with a time zone or has one anywhere inside it."""
-    return type(value) not in _PLAIN and False in _kinds(value, set())
+    return type(value) not in PLAIN_TYPES and False in _kinds(value, set())
 
 
 def mixes_zones(value: Any) -> bool:

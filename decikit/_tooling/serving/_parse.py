@@ -10,8 +10,9 @@ from pydantic_core import from_json
 
 from decikit._tooling.serving._errors import InputParsingError
 from decikit.types.nested import struct_item
+from decikit.pipeline._engine.compile.declared import may_hold
 from decikit.pipeline._engine.run.loose import rows_frame
-from decikit.pipeline._engine.run.zones import may_hold, mixes_zones
+from decikit.pipeline._engine.run.zones import mixes_zones
 from decikit.pipeline.ir import base_annotation, without_absent
 
 

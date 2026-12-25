@@ -96,6 +96,7 @@ PRIVATE_IMPORT: dict[str, str] = {  # {"importer -> imported": reason}
     "_tooling.serving._handler -> pipeline._engine.run.state": "which inputs are read as text has no public home",
     "_tooling.serving._handler -> pipeline._engine.run.zones": "row_steps_only has no public home",
     "_tooling.serving._handler -> pipeline._engine.run.loose": "rows_frame has no public home",
+    "_tooling.serving._parse -> pipeline._engine.compile.declared": "what a declared type may hold has no public home",
     "_tooling.serving._parse -> pipeline._engine.run.loose": "rows_frame has no public home",
     "_tooling.serving._parse -> pipeline._engine.run.zones": "request parsing applies the engine's time-zone rules, which have no public home",
 }

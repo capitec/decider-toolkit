@@ -15,8 +15,9 @@ import typing_extensions as te
 from numba.core import types
 from pydantic import PydanticSchemaGenerationError, PydanticUserError, TypeAdapter, ValidationError
 
+from decikit.pipeline._engine.codec import plain, throughout
 from decikit.pipeline._engine.ir.decls import Output, base_annotation
-from decikit.pipeline._engine.types import columnar_item, item_schema, type_name
+from decikit.pipeline._engine.types import annotation_cache, columnar_item, item_schema, type_name
 from decikit.types.nested import struct_item
 
 
@@ -46,6 +47,24 @@ def schema_of(annotation: Any) -> Any:
     return None
 
 
+@annotation_cache
+def may_hold(annotation: Any, *, kind: type) -> bool:
+    """Whether a value declared `annotation` may be a `kind` or have one inside it, as a bare `dict` or `Any` may."""
+    seen, todo = set(), [annotation]
+    while todo:
+        x = todo.pop()
+        a = base_annotation(x)
+        if x is None or a in (Any, object, dict, list, tuple) or isinstance(a, type) and issubclass(a, kind):
+            return True
+        if te.is_typeddict(a):
+            if a not in seen:   # one that holds itself is looked at once
+                seen.add(a)
+                todo += te.get_type_hints(a).values()
+        elif typing.get_origin(a) is not typing.Literal:
+            todo += typing.get_args(a)
+    return False
+
+
 def is_untyped_container(annotation: Any) -> bool:
     """Whether the output is a plain `dict` or `list[dict]`, with no shape declared."""
     t = base_annotation(annotation)
@@ -65,21 +84,29 @@ def _adapter(annotation: Any) -> TypeAdapter | None:
         return None  # a type pydantic has no schema for is left unchecked
 
 
-def check_output(step: str, output: Output, values: list, rows: np.ndarray | None = None) -> None:
+def check_output(step: str, output: Output, values: list, rows: np.ndarray | None = None) -> list | None:
     """Raise a `ValueError` naming `step`, the output, the row and field if a stored value isn't the declared type.
 
     Strict: an int is a valid float, a str or bool is not. A `None` is a
     null, left to the output's null policy. `rows` maps positions in `values`
-    to the frame rows a step ran on.
+    to the frame rows a step ran on. Returns the values to store instead when
+    they fit only with the numpy numbers in them as Python ones.
     """
     try:
         adapter = _adapter(output.annotation)
     except TypeError:
         adapter = _adapter.__wrapped__(output.annotation)
     if adapter is None:
-        return
+        return None
     try:
         adapter.validate_python(values, strict=True)
+        return None
+    except ValidationError:
+        pass
+    values = [throughout(plain, x) for x in values]
+    try:
+        adapter.validate_python(values, strict=True)
+        return values
     except ValidationError as e:
         err = e.errors(include_url=False)[0]
         row, *field = err["loc"]
