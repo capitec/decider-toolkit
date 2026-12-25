@@ -26,7 +26,7 @@ from [wiring](wiring.md), over the node classes described in [the IR](ir.md).
 | `compile/declared.py` | `check_output`: a Python step's dict, TypedDict, list, `Struct` or `Columnar` output held to its declared type |
 | `compile/outputs.py` | `output_dtype`, and the code tables (`CodeTable`, `Coded`) for `Literal` and `lookup(...)` outputs |
 | `compile/rows.py` | `Columnar[Item]` inputs: `build_rows`, `build_ragged`, `Ragged` |
-| `compile/structs.py` | `Struct[Item]` inputs: `struct_dtype`, `build_struct` |
+| `compile/structs.py` | `Struct[Item]` inputs: `struct_dtype`, `build_struct`, and `struct_rows` for a step that runs in Python |
 | `compile/sink.py` | `Sink`, the growable buffer a `Columnar[Item]` output drains into |
 
 The compiled forms of the value types (`SpanType` and `SpanArray` in `decikit/types/text/_numba.py`, `DecimalType`

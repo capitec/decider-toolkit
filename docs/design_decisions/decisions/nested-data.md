@@ -63,6 +63,7 @@ Read this before changing how lists of records, structs or strings inside record
 - Aligned `struct_dtype`, read as `applicant["income"]` in Python and kernel; fields `float`/`int`/`bool`; built via `Series.struct.unnest()` + `extract_frame` (1.9 us at any size).
 - Why: interleaving costs the kernel nothing (1.3 ns/row) and it beats the Python dict even on one record (52 vs 56 us); a namedtuple of scalars saves 2.7 ns for a new source kind.
 - Required only (no per-field validity); a null field raises even on a row the step skips; a null struct follows the null policy; readers share one `Item`.
+- A step that runs in Python reads each number field as its declared type too (`struct_rows`), so a `2` in a `bool` field is `True` on every engine; a null field is `None` there, where a kernel raises.
 - Not: a bare `TypedDict` as the opt-in (it means "Python path"; extra keys satisfy it).
 - See: [experiment](../experiments/struct-input-as-record-array.md), `compile/structs.py`
 

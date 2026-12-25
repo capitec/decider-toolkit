@@ -136,7 +136,8 @@ Three differences are intended:
 - A step's own result is held to more than data is: a step declared `-> Currency` returns a `Currency`, a `Decimal` or
   an int, and never a float or text, because its author can write `Currency(x)`.
 - A kernel's int arithmetic wraps at int64, where Python raises (`design_decisions/known-limitations.md`).
-- A scorecard's text level also matches a number or a bool, so a column that only scorecards read has no rule.
+- A scorecard's text level also matches a number or a bool, so a column that only scorecards read has no rule. A step, a tree or a table
+  that reads it as well is given text only.
 
 ### What the import reads natively
 
@@ -237,7 +238,9 @@ arrays from the Python values instead; [compilation](compile.md) covers the 256-
 which it always does.
 
 A `Struct[Item]` column is unnested (zero-copy: polars hands back the child Series) and each field
-goes through `extract_frame` as an ordinary column.
+goes through `extract_frame` as an ordinary column. A record's dict, or one a step made, is read field by field
+(`build_struct` in `compile/structs.py`). A step that runs in Python reads the dicts themselves, and `struct_rows` holds
+their number fields to the same rules, so it sees `3.0`, not `3`, in a `float` field.
 
 ### Calling the shim from numba
 
@@ -317,7 +320,7 @@ sequenceDiagram
     X->>S: load_record per dtype group
     Note over S: one read-only array per dtype,<br/>a one-row view per input,<br/>Decimals as int64 mantissas
     opt the pipeline has a frame step
-        X->>S: state.frame = record_frame(state, record)
+        X->>S: state.frame = record_frame(state, record, amounts)
     end
     X->>R: iterate(plan, state, params)
     R->>K: unit.run (spans for Text from<br/>each value's own bytes)
@@ -327,7 +330,10 @@ sequenceDiagram
 ```
 
 A record is loaded the same way whether or not the pipeline has a frame step; only a frame step makes
-`Executable` build a one-row polars frame, which holds the loaded values. `input_groups` groups the
+`Executable` build a one-row polars frame (`record_frame`). That frame holds the values as they were sent, not as they
+were loaded, so a frame step sees of a record what it sees of the record's one-row frame: `12` for a `float` input is an
+Int64 there. An amount is the exception, because a record may spell one as text: it is in a column of its declared
+scale. `input_groups` groups the
 plan's input versions by dtype once, at bind time, each with its rule. Per call, `load_record` holds the
 record's values to those rules and writes each group into one array, marks it read-only like a frame column (so one kernel
 specialisation serves both paths) and gives each input a one-row view of it; a `None` becomes a

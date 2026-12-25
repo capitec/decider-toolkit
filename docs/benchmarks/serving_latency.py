@@ -7,7 +7,7 @@ each term is reported: this box is shared, and the minimum is what the term
 costs when nothing preempts it. HTTP framing is measured over a socket in
 `benchmarks/serving_transports.py`.
 
-    uv run python benchmarks/serving_latency.py [flagship|tree|gated|all] [--reps 3]
+    uv run python benchmarks/serving_latency.py [flagship|struct|tree|gated|all] [--reps 3]
 """
 import gc
 import io
@@ -15,12 +15,14 @@ import json
 import sys
 import tempfile
 import time
+from typing import TypedDict
 
 import numpy as np
 import polars as pl
 from pydantic_core import from_json, to_json
 
 from decikit.pipeline import flow, param
+from decikit.types import Struct
 from decikit.pipeline.config import JsonFileStore
 from decikit.pipeline._engine.run.engine import _NO_FRAME
 from decikit.pipeline._engine.run.records import load_record as _load
@@ -55,11 +57,26 @@ FLAGSHIP_ROW = {"net_income": 4100.0, "expenses": 1500.0, "instalment": 800.0,
 TREE_ROW = {k: v for k, v in tree_walk.ROW.items() if k != "channel"}
 
 
+class Applicant(TypedDict):
+    income: float
+    expenses: float
+    age: int
+    dependants: int
+
+
+def afford(applicant: Struct[Applicant]) -> float:
+    return (applicant["income"] - applicant["expenses"]) / (1 + applicant["dependants"]) + applicant["age"]
+
+
+STRUCT_ROW = {"applicant": {"income": 4100.0, "expenses": 1500.0, "age": 41, "dependants": 2}}
+
+
 def cases():
     from decikit.pipeline import TreeConfig
 
     return {
         "flagship": (flow(disposable_income, affordability_ratio, cap_by_income_band), FLAGSHIP_ROW),
+        "struct": (flow(afford, name="struct"), STRUCT_ROW),
         "tree": (TreeConfig(name="campaign", tree=tree_walk.DOC, feature_types=tree_walk.TYPES), TREE_ROW),
         "gated": (TreeConfig(name="campaign", tree=tree_walk._gated(tree_walk.DOC),
                              feature_types=tree_walk.TYPES), tree_walk.ROW),

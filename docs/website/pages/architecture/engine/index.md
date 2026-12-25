@@ -113,6 +113,7 @@ call only does the rest. For the plan it was given it builds:
 - `_declared`: the polars dtype each input column is cast to when the frame holds an all-null column.
 - `_inputs`: the input versions grouped by numpy dtype, each group with the rules its values are held to, so
   `run(record)` fills one array per dtype.
+- `_amounts`: the Decimal inputs, which a frame step reads from a record in a column of their declared scale.
 - `_results`, `_hidden`: the output versions, each with how its stored value is read back for a record (a Decimal, a
   struct's dict), and which frame columns the output leaves out.
 - `_row_steps_only`: true when the plan has no frame steps, so `run(record)` can skip polars entirely.
@@ -242,7 +243,7 @@ frame, a `pl.DataFrame` takes the frame path, any other `Mapping` takes the reco
 0.06 µs, where the frame and `Mapping` checks would cost about 0.5 µs a record.
 
 `run(record, params=None, trace=None)` takes a dict and returns a dict. The record is loaded into one-row arrays
-whatever the plan holds; a polars frame is built only for a frame step to read:
+whatever the plan holds; a polars frame, of the record as it was sent, is built only for a frame step to read:
 
 ```mermaid
 flowchart TD
