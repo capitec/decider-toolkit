@@ -103,6 +103,7 @@ a synthetic version produced by the node, lists the versions the body writes (ga
 | `outputs` | output column name to version: input columns, values nothing reads, emitted values |
 | `drops` | names to leave out of the output, frame columns included |
 | `chains` | every produced version of each name, in production order |
+| `overtaken` | emitted names a later frame step of unknown outputs may have rewritten |
 
 Ids are positions: calls in walk order, versions in creation order. They depend on the IR's structure, never on
 path text, so renaming a step leaves every id unchanged (`test_ids_do_not_depend_on_names`). A
@@ -330,6 +331,12 @@ merged column), which it keeps: emitting a name twice outputs what emitting it o
 relative to the flow that declares the emit or absolute, as `step_map` and run reports use it; the column is named
 as written. `emit("name@*")` adds every version, each as `name@<relative path>`. Emitting an input column nothing
 reads makes it required.
+
+A frame step with unknown outputs that runs after an emit counts as a later write of the name if the frame it returns
+has that column. Only the run can tell, so `finish` lists the name in `overtaken`: the output is the frame step's
+column, or the emitted version when the frame has none. An arm or loop body that emits a name without passing it on
+keeps its version when the frame step was given another one, such as the input column, since that may be the column
+it returned.
 
 ```python
 @step(outputs=("limit", "reason"))

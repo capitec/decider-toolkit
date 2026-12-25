@@ -208,8 +208,11 @@ class Executable:
             self._iterate(state, run, trace)
             # A record keeps its items as built, not the declared shape a frame gives them.
             out = self._output(state, typed=False).row(0, named=True)
+            later = self._overtaken(state)
             for k, v in self._results:
-                if k in self._boxers and out[k] is not None:
+                if k in later:
+                    out[k] = self._boxed(k, v, out[k])
+                elif k in self._boxers and out[k] is not None:
                     out[k] = self._boxers[k](state.read(v)[0].tolist()[0])
             return out | {k: record[k] for k in money if k in out}
         # A pipeline without frame steps never needs a frame: the record goes
@@ -296,23 +299,39 @@ class Executable:
 
     def _output(self, state: State, typed: bool) -> pl.DataFrame:
         frame = state.frame
-        results = [self._column(state, k, v) if typed and k in self._gathered else state.column(k, v)
-                   for k, v in self._results]
+        later = self._overtaken(state)
+        results = []
+        for k, v in self._results:
+            s = frame.get_column(k) if k in later else state.column(k, v)
+            results.append(self._fitted(state, k, s, exact=k in later) if typed and k in self._gathered else s)
         names = frame.columns
         if names and self._hidden.isdisjoint(names):
             # Every frame column passes through: hstack is several times cheaper than a new frame.
             return frame.hstack(results)
         return pl.DataFrame([frame.get_column(c) for c in names if c not in self._hidden] + results)
 
+    def _overtaken(self, state: State) -> frozenset[str]:
+        # The emitted names that are columns a later frame step returned, whose value is the final one.
+        return self.plan.overtaken.intersection(state.frame.columns)
 
-    def _column(self, state: State, name: str, v: NodeVersion) -> pl.Series:
+    def _boxed(self, name: str, v: NodeVersion, value: Any) -> Any:
+        # An amount such a frame step left at its declared scale is a `Currency` or `Decimal` again, if it fits one.
+        box = self._boxers.get(name)
+        if box is None or not isinstance(value, decimal.Decimal):
+            return value
+        scale = _declared(v.annotation).scale
+        try:
+            return box(to_raw_input(value, scale)) if value.as_tuple().exponent == -scale else value
+        except OverflowError:
+            return value
+
+    def _fitted(self, state: State, name: str, s: pl.Series, exact: bool) -> pl.Series:
         # The gather builds its list from Python values, so the data alone would type it; the declarations fix it.
-        s = state.column(name, v)
         try:
             dtype = gathered_dtype(self._gathered[name], self._gathers, {}, state.frame.schema)
         except EngineError:
             return s
-        cast = fitted(s, dtype)
+        cast = fitted(s, dtype, exact)
         return s if cast is None else cast
 
 
