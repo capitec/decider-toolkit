@@ -106,7 +106,7 @@ Order follows dependencies: binning core → metrics → scoring → selection �
 | `QuantileBinning(n_bins=10)` | `q_binning` branch | Quantiles at `i/n_bins` with `interpolation="nearest"`, de-duplicated, ints kept for integer features. Weighted quantiles when `weight` is given. |
 | `ManualBinning(cuts, labels=None)` | `CPBinningConfig.user_splits_fixed` | Passes the cuts (or category groups) through. |
 | `OptimalBinning(...)` | `optimisation/_cp_binning.py` `CPBinningConfig` | Spec fields only: `show_logs`, `user_splits_fixed` and the `*_heuristic` trends are dropped. |
-| `_CPBinning` (private, `binning/_methods/_cp.py`) | `optimisation/_cp_binning.py` `CPBinning` | Ported as is, with ortools imported lazily via `wrap_import_errors`. Fixes for crashes the survey found: implement `max_p_value` (`find_pvalue_violation_indices` returns nothing; `test_proportions` has no `cls`) and `min_event_rate_diff` (the method it calls doesn't exist). `n_bins` is the number of pre-bins, set from the method rather than overloaded. Pure pre-bins are merged, not discarded. |
+| `_CPBinning` (private, `binning/_methods/_cp.py`) | `optimisation/_cp_binning.py` `CPBinning` | Ported as is, with ortools imported lazily via `wrap_import_errors`. Fixes for crashes the survey found: implement `max_p_value` (`find_pvalue_violation_indices` returns nothing; `test_proportions` has no `cls`) and `min_event_rate_diff` (the method it calls doesn't exist). `n_bins` is the number of pre-bins, set from the method rather than overloaded. Pure pre-bins stay candidate bins, not discarded. |
 
 ### 1b. Metrics (`analytics/metrics/`). Former Rust functions are Series only
 
@@ -271,7 +271,7 @@ Each function gets:
 - A censored `target_default` is null instead of 0, and an account already in default is null.
 - `roll_rate` no longer mutates its bands, and the top-band off-by-one is fixed.
 - `on_book_default(unit="days")` and `roll_rate(observation_start_date=...)` no longer crash.
-- The CP options `max_p_value` and `min_event_rate_diff` work, and pure pre-bins are merged instead of their records being dropped.
+- The CP options `max_p_value` and `min_event_rate_diff` work, and pure pre-bins stay candidate bins instead of their records being dropped.
 - `filter_month_end` keeps one row on ties.
 - `psi` accepts populations of different lengths and nulls.
 - `describe_*` returns a LazyFrame for LazyFrame input and reports shares from 0 to 1.

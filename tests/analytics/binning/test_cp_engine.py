@@ -7,7 +7,7 @@ import pytest
 
 pytest.importorskip("ortools")
 
-from decikit.analytics.binning._methods._cp import _CPBinning, _merge_pure  # noqa: E402
+from decikit.analytics.binning._methods._cp import _CPBinning  # noqa: E402
 from decikit.analytics.binning._methods._optimal import OptimalBinning  # noqa: E402
 
 
@@ -127,14 +127,43 @@ def test_weights_scale_size_constraints(data):
     assert 2 * n.min() >= 1200
 
 
-def test_pure_pre_bins_are_merged_without_losing_records():
-    splits, e, ne = _merge_pure(np.array([1.0, 2.0, 3.0, 4.0]), np.array([5, 0, 3, 4, 0]), np.array([0, 0, 2, 6, 7]))
-    assert e.sum() == 12 and ne.sum() == 15
-    assert len(splits) == len(e) - 1
-    assert (e > 0).all() and (ne > 0).all()
-    # all-one-class collapses to a single bin
-    splits, e, _ = _merge_pure(np.array([1.0]), np.array([3, 4]), np.array([0, 0]))
-    assert len(splits) == 0 and len(e) == 1
+SEPARATED = np.arange(1000.0), np.repeat([0.0, 1.0], 500)
+
+
+@pytest.mark.parametrize("w", [None, np.full(1000, 0.5)])
+def test_a_perfect_separator_is_cut_between_the_classes(w):
+    assert _cuts(SEPARATED, w=w) == [499.5]
+
+
+def test_ranges_of_one_class_can_be_split_to_meet_the_limits():
+    n, _, _ = _stats(SEPARATED, _cuts(SEPARATED, min_n_bins=5))
+    assert len(n) == 5
+    n, _, _ = _stats(SEPARATED, _cuts(SEPARATED, max_bin_size=300))
+    assert n.max() <= 300
+
+
+def test_a_range_of_one_class_keeps_its_cuts_beside_a_mixed_one():
+    x = np.arange(1000.0)
+    y = np.where(x < 300, 0, x % 2)
+    n, e, _ = _stats((x, y), _cuts((x, y)))
+    assert (n[0], e[0]) == (300, 0)
+
+
+def test_limits_of_one_good_and_one_bad_rule_out_bins_of_one_class(data):
+    x, y = data
+    y = np.where(x < np.quantile(x, 0.2), 1.0, y)
+    n, e, _ = _stats((x, y), _cuts((x, y), min_bin_n_event=1, min_bin_n_nonevent=1))
+    assert len(n) > 1
+    assert e.min() >= 1 and (n - e).min() >= 1
+
+
+def test_pre_bins_without_weight_are_skipped(data):
+    x, y = data
+    w = np.where((x > -1) & (x < 0) | (x > 1), 0.0, 1.0)
+    cuts = _cuts((x, y), w=w)
+    n = np.bincount(np.digitize(x, cuts, right=True), weights=w)
+    assert len(n) > 1 and n.min() > 0
+    assert _cuts((x, y), w=y) == []  # only the bads weigh anything
 
 
 def test_lowest_values_all_bad_still_bins_every_record(data):
