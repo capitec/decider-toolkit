@@ -215,8 +215,8 @@ def _floors(exe, state, run, row, result):
             ("floor: unit.run (+ per-call allocs)", via_run)]
 
     # Inputs written into the arrays the kernels already hold, outputs read out of theirs.
-    slots = [(v.name, own[v.id]) for _, versions in exe._inputs for v in versions if v.name in row and v.id in own]
-    result_slots = [(k, a) for k, v in exe._results for a in [own.get(v.id)] if a is not None]
+    slots = [(v.name, own[v.id]) for g in exe._inputs for v in g.versions if v.name in row and v.id in own]
+    result_slots = [(k, a) for k, v, _ in exe._results for a in [own.get(v.id)] if a is not None]
     if len(slots) != len(row):
         return rows
     if len(result_slots) != len(exe._results):
