@@ -264,7 +264,7 @@ income,debt,applied_on,approved
 1000,350,2026-01-28,false
 ```
 
-The answer echoes the request's fields and adds what the pipeline decided. In the batch reply the ints stay ints: `from_dicts` infers `Int64` for `1000`, whereas the single-record path converts to the declared `float`.
+The answer echoes the request's fields and adds what the pipeline decided. In the batch reply the ints stay ints: polars infers `Int64` for `1000`, whereas the single-record path converts to the declared `float`. A list or nested field that holds both `1` and `2.5` is a column of floats, so its `1` comes back as `1.0`; a number beside text in one row's list makes the batch a 400.
 
 ## Validation
 

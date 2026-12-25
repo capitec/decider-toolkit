@@ -9,6 +9,7 @@ from pydantic_core import from_json
 
 from decikit._tooling.serving._errors import InputParsingError
 from decikit.types.nested import struct_item
+from decikit.pipeline._engine.run.loose import rows_frame
 from decikit.pipeline._engine.run.zones import holds_datetime, mixes_zones
 from decikit.pipeline.ir import base_annotation, without_absent
 
@@ -21,7 +22,7 @@ def parse_application_json(data: bytes) -> t.Union[t.Dict[str, t.Any], pl.DataFr
         return value
     if not value:
         raise InputParsingError("request body is an empty array; send at least one record or a single object")
-    return pl.from_dicts(value, infer_schema_length=None)
+    return rows_frame(value)
 
 
 def _from_all_rows(scan: t.Callable[..., pl.LazyFrame], data: bytes) -> pl.DataFrame:
@@ -157,7 +158,7 @@ def _coerce_nested(column: pl.Series, annotation: t.Any, zones: bool = True) -> 
 def typed_column(name: str, rows: list, zones: bool = True) -> pl.Series:
     # Not `pl.Series`, which takes the struct's keys and types from the first row alone.
     try:
-        typed = pl.from_dicts([{name: row} for row in rows], infer_schema_length=None).get_column(name)
+        typed = rows_frame([{name: row} for row in rows]).get_column(name)
     except (pl.exceptions.PolarsError, TypeError) as e:
         raise InputParsingError(f"{name!r} cannot be held in one column: {e}") from None
     # A polars column holds one zone and turns every offset into it; Python objects keep each value's own offset.
