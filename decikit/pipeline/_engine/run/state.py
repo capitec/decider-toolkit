@@ -466,9 +466,7 @@ _POLARS_FIELD = {float: pl.Float64, int: pl.Int64, bool: pl.Boolean, str: pl.Str
 
 
 def _item_dtype(item: Any) -> pl.Struct:
-    fields = [pl.Field(name, _POLARS_FIELD.get(base_annotation(t), pl.Object()))
-              for name, t in item_schema(item)]
-    return pl.Struct(fields)
+    return pl.Struct([pl.Field(name, declared_dtype(t) or pl.Object()) for name, t in item_schema(item)])
 
 
 _DTYPES = {t: np.dtype(d) for t, d in {float: np.float64, int: np.int64, bool: np.bool_, object: object}.items()}

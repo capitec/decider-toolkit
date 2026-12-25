@@ -9,7 +9,7 @@ import pytest
 from decikit.exceptions import DecikitError, NotIntegralError
 from decikit.lab.testing import assert_equivalent
 from decikit.pipeline import branch, flow, frame_step, loop, step
-from decikit.types import Currency, Decimal
+from decikit.types import Currency, Decimal, Struct
 
 ENGINES = ("interpreted", "stepped", "fused", "polars")
 SCHEMA = {"n": pl.Int64}
@@ -147,6 +147,16 @@ def test_a_column_rebuilt_from_python_values_has_its_declared_type(engine, kind,
         return df.with_columns(code=pl.Series([fn(x) for x in df["code"]]))
 
     assert flow(rebuilt, name="p").run(pl.DataFrame({"code": codes}), engine=engine)["code"].to_list() == want
+
+
+@pytest.mark.parametrize("kind", [Account, Struct[Account]], ids=["TypedDict", "Struct"])
+def test_a_record_with_a_date_field_may_be_null_on_every_row(engine, kind):
+    def unopened(account: kind | None) -> bool:
+        return account is None
+
+    pipeline = flow(unopened, name="p")
+    assert pipeline.run({"account": None}, engine=engine)["unopened"] is True
+    assert pipeline.run(pl.DataFrame({"account": [None]}), engine=engine)["unopened"].to_list() == [True]
 
 
 @pytest.mark.parametrize("data", [{"n": 1}, pl.DataFrame({"n": [1, 2]})], ids=["record", "frame"])
