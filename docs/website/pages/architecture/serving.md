@@ -79,7 +79,7 @@ All three methods take `self._lock`, a `threading.Lock`. `stage(version=None)` d
 
 1. `store.latest_version()` when no version is given, or `RuntimeError("the config store has no versions to stage.")` for an empty store.
 2. `store.read(version)` for the documents.
-3. `self.engine.bind(self.pipeline_fn(config))`.
+3. `self.engine.bind(self.pipeline_fn(config))`, then `step.parameters().validate(params).check()` on the version's params document. A quoted number or `true` for a number is refused here, though `run(params=...)` reads it. An engine with `params_validation="lazy"` skips the check, because it promises never to look at a param no row reaches.
 4. `warm_fn(executable, params)`: one record through `run()` as a dict and the same record as a one-row frame through `run()`, so every kernel compiles (or loads from numba's disk cache) before a request needs it.
 5. A new `Live` in `_staged`.
 
@@ -117,7 +117,7 @@ A version that fails to build fails at `stage()`, and the active version keeps a
 
 ```text
 ParamsError
-invalid params (affects 1 row):
+invalid params:
 credit/limit: param 'multiple': Input should be greater than or equal to 0 (got -1.0)
 still active 0.0.0 ('application/json', '{"income":9000.0,"expenses":3000.0,"bureau_score":640.0,"limit":18000.0}')
 ```

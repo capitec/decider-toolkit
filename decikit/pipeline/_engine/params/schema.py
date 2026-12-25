@@ -112,7 +112,7 @@ class ParamsSchema(dict):
             check_namespaces(doc, nodes)
         except ParamsError as e:
             return Validation(None, (str(e),))
-        results = [validate_node(n, doc) for n in nodes.values()]
+        results = [validate_node(n, doc, stored=True) for n in nodes.values()]
         errors = tuple(e for r in results for e in r.errors)
         warnings = tuple(w for r in results for w in r.warnings)
         return Validation(None, errors, warnings)

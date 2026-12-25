@@ -110,6 +110,16 @@ Validation(bundle=None,
   should be less than or equal to 6 (got 9.0)",), warnings=())
 ```
 
+`validate` is for a document that is kept, so it is stricter than a run. Pydantic reads `"9.0"` and `true` as 9.0 and
+1.0 in a `float` param; `validate` refuses both, as does `RequestHandler.stage()` for the params of a config version:
+
+```text
+credit/by_employment/salaried_limit: param 'multiple': '3.0' is not a number; a value is never converted, so write it as one
+```
+
+`run(params=...)` still reads them as numbers. Comparing each value costs about 0.5 µs, which a request that brings
+its own document would pay on its latency.
+
 Each node sees only its own view of the document: the entry found by walking its path, plus the shared keys it
 declares, each under the param's own name.
 

@@ -143,7 +143,9 @@ def test_rollback_requires_a_previous_activation(handler):
 @pytest.mark.parametrize("params", [
     {"afford": {"capped": {"cap": "not a number"}}},
     {"not_a_step": {"x": 1}},
-], ids=["invalid value", "unknown namespace"])
+    {"afford": {"capped": {"cap": "3000"}}},
+    {"afford": {"capped": {"cap": True}}},
+], ids=["invalid value", "unknown namespace", "quoted number", "true for a number"])
 def test_a_failing_stage_raises_and_the_active_version_keeps_serving(handler, store, params):
     store.create_version({**V1, "params": params})
     with pytest.raises(ValueError):

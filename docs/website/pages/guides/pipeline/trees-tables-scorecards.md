@@ -8,7 +8,7 @@ Credit and fraud policy often arrives as a document that a business user owns: a
 
 ## Example
 
-Each document loads from a dict, a JSON string or a `.json` path. Save the JSON in each tab under the name its Python line loads.
+Each document loads from a dict, a JSON string or a `.json` path. Save the JSON in each tab under the name its Python line loads. A misspelt key, a quoted number or `true` for a number is refused when the document loads, with a message naming the place.
 
 === "Tree"
 

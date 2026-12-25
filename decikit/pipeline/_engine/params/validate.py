@@ -10,10 +10,12 @@ from warnings import warn
 
 from pydantic import ValidationError
 
+from decikit.pipeline._engine.ir.decls import ParamDecl
 from decikit.pipeline._engine.params.models import NodeParams
 from decikit.pipeline._engine.params.tables import rows_like
 from decikit.exceptions import ParamsError, ShadowedTableWarning
 from decikit.types import Decimal
+from decikit.types.exact import refuse_converted
 from decikit._utils.suggest import hint, suggest
 
 
@@ -52,10 +54,14 @@ def _local_view(doc: Mapping, path: str) -> Any:
     return view
 
 
+def _where(decl: ParamDecl) -> str:
+    return f"shared param '{decl.shared_key}'" if decl.shared_key else f"param '{decl.name}'"
+
+
 def _message(node: NodeParams, by_name: dict, err: dict) -> str:
     loc = err["loc"]
     decl = by_name[loc[0]]
-    where = f"shared param '{decl.shared_key}'" if decl.shared_key else f"param '{decl.name}'"
+    where = _where(decl)
     like = "" if decl.schema is None else rows_like(dict(decl.schema))
     if err["type"] == "missing" and len(loc) == 1:
         return f"{node.path}: {where} is required but missing" + (f"; {like}" if like else "")
@@ -87,7 +93,7 @@ def warn_shadowed_tables(nodes: Iterable[NodeParams], doc: Mapping | None) -> No
                     ShadowedTableWarning)
 
 
-def validate_node(node: NodeParams, doc: Mapping) -> Validation:
+def validate_node(node: NodeParams, doc: Mapping, stored: bool = False) -> Validation:
     """Validate one node's view of a params document.
 
     The view is the node's own entry (`doc["term"]["cap_by_income"]` for node
@@ -95,6 +101,9 @@ def validate_node(node: NodeParams, doc: Mapping) -> Validation:
     missing falls back to the node's own default. An invalid value is an error,
     or is replaced by its default when its param says `on_invalid="warn"` or
     `"default"`.
+
+    `stored` is for a document that is kept, not one passed to a run: there `"36"` or `true` for a number is an
+    error as well. A run reads them as 36.0 and 1.0, because comparing every value would slow a new document down.
 
     Examples
     --------
@@ -121,8 +130,9 @@ def validate_node(node: NodeParams, doc: Mapping) -> Validation:
 
     by_name = {d.name: d for d in node.decls}
     warnings = []
+    context = "stored" if stored else None
     try:
-        model = node.model.model_validate(values)
+        model = node.model.model_validate(values, context=context)
     except ValidationError as e:
         model = None
         for err in e.errors():
@@ -136,7 +146,14 @@ def validate_node(node: NodeParams, doc: Mapping) -> Validation:
     if errors:
         return Validation(None, tuple(errors), tuple(warnings))
     if model is None:
-        model = node.model.model_validate(values)
+        model = node.model.model_validate(values, context=context)
+    for name, given in values.items() if stored else ():
+        try:
+            refuse_converted(given, getattr(model, name))
+        except ValueError as e:
+            errors.append(f"{node.path}: {_where(by_name[name])}: {e}")
+    if errors:
+        return Validation(None, tuple(errors), tuple(warnings))
     return Validation(node.bundle(getattr(model, d.name) for d in node.decls), (), tuple(warnings))
 
 
