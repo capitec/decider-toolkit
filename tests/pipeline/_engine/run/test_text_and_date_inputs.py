@@ -6,6 +6,8 @@ from typing import Literal
 import polars as pl
 import pytest
 
+from decikit.analytics.tables import DecisionTableConfig
+from decikit.analytics.trees import TreeConfig
 from decikit.pipeline._engine import Engine
 from decikit.pipeline._engine.boundary.errors import ArrowKindError
 from decikit.pipeline.steps import each, flow, frame_step
@@ -163,3 +165,23 @@ def test_a_step_beside_a_scorecard_still_gets_only_text(bind):
     for steps in ((LEVELS, text), (text, LEVELS)):
         with pytest.raises(ArrowKindError, match="^input 'x'.* is declared str but got bool True"):
             bind(flow(*steps, name="p")).run(pl.DataFrame({"x": [True]}))
+
+
+TREE = TreeConfig(name="tree", tree={
+    "type": "flat_rule",
+    "rule": {"rule": {"type": "unary", "condition": {"op": "string_match", "feature": "x", "patterns": ["71"]},
+                      "then": {"type": "leaf", "result_idx": 0}}},
+    "output": {"data": [{"hit": 1}], "default": {"hit": 0}, "dtypes": [["hit", "Int64"]]}})
+TABLE = DecisionTableConfig(name="table", columns={"key": "String", "hit": "Int64"}, rows=[{"key": "71", "hit": 1}],
+                            expression={"type": "eq", "variable": "x", "value_column": "key"}, outputs=["hit"], default=[0])
+
+
+@pytest.mark.parametrize("beside", [TREE, TABLE], ids=["tree", "table"])
+def test_a_tree_or_table_beside_a_scorecard_still_gets_only_text(bind, beside):
+    for steps in ((beside, LEVELS), (LEVELS, beside)):
+        exe = bind(flow(*steps, name="p"))
+        assert exe.run(pl.DataFrame({"x": ["71", "a"]})).select("hit", "x_score").rows() == [(1, 7), (0, -1)]
+        assert exe.run({"x": "71"}) == {"x": "71", "hit": 1, "x_score": 7, "score": 7}
+        for data in (pl.DataFrame({"x": [71, 72]}), {"x": 71}):
+            with pytest.raises(ArrowKindError, match="^input 'x'.* is declared str but got int 71"):
+                exe.run(data)

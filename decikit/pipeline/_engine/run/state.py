@@ -16,7 +16,7 @@ from decikit.pipeline._engine.compile.outputs import Coded, coded_values
 from decikit.pipeline._engine.ir.decls import Input, NullPolicy, base_annotation, is_typed
 from decikit.pipeline._engine.run.loose import amounts, loosen
 from decikit.pipeline._engine.run.zones import has_datetime_dtype, may_hold, row_steps_only, zoned_series
-from decikit.pipeline._engine.wiring.plan import Plan, NodeVersion
+from decikit.pipeline._engine.wiring.plan import Call, NodeVersion, Plan
 from decikit.types.decimal import Decimal
 from decikit.types.nested import struct_item
 from decikit.pipeline._engine.types import annotation_cache, columnar_item, decimal_info, item_schema
@@ -262,22 +262,27 @@ class State:
 
 def level_inputs(plan: Plan) -> set[int]:
     """The versions a scorecard's text levels read, by id: they also match a bool (as "true"), a NaN and a special code."""
-    return _read_as_str(plan, True)
+    return {v.id for c in plan.calls for i, v in zip(c.node.inputs, c.reads) if _is_level(c, i)}
 
 
-def _read_as_str(plan: Plan, row: bool) -> set[int]:
-    return {v.id for c in plan.calls if (c.node.kind == "row") == row for i, v in zip(c.node.inputs, c.reads)
-            if rule_for(i.annotation).takes == (str,)}
+def _is_level(call: Call, decl: Input) -> bool:
+    # Trees and tables are row nodes too, but read text as `bytes`.
+    return call.node.kind == "row" and _is_str(decl)
+
+
+def _is_str(decl: Input) -> bool:
+    return rule_for(decl.annotation).takes == (str,)
 
 
 # Both keyed by the plan's identity; a fill value may not be hashable.
 @lru_cache(maxsize=64)
 def input_rules(plan: Plan) -> dict[int, Rule]:
     """The rule of each value a caller hands in, by version id: an input column, a field of an `each` item."""
-    # One that a `str` and a `bytes` step read is text, and one that only scorecards read is taken as it comes.
-    levels = level_inputs(plan) - {v.id for c in plan.calls if c.node.kind != "row" for v in c.reads}
-    text = _read_as_str(plan, False)
-    return {v.id: rule_for(None if v.id in levels else str if v.id in text else v.annotation) for v in plan.versions}
+    # One that only scorecards read is taken as it comes, and one that a `str` and a `bytes` step read is text.
+    reads = [(c, i, v.id) for c in plan.calls for i, v in zip(c.node.inputs, c.reads)]
+    free = level_inputs(plan) - {vid for c, i, vid in reads if not _is_level(c, i)}
+    text = {vid for _, i, vid in reads if _is_str(i)}
+    return {v.id: rule_for(None if v.id in free else str if v.id in text else v.annotation) for v in plan.versions}
 
 
 @lru_cache(maxsize=64)
