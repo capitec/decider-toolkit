@@ -8,10 +8,10 @@ from typing import NamedTuple
 
 from decikit.types import Currency
 from tests.fuzz import pool
-from tests.fuzz.generate import Case
+from tests.fuzz.generate import Case, refused
 from tests.fuzz.harness import attempt, build
 from tests.fuzz.nodes import Branch, Call, Each, Flow, Loop, everything, hands_on
-from tests.fuzz.reference import Wiring
+from tests.fuzz.reference import Wiring, read_first
 
 
 class Bug(NamedTuple):
@@ -26,7 +26,7 @@ class Bug(NamedTuple):
 
 def known(case: Case, way: str) -> list[str]:
     """The open bugs that may explain why this case fails one way, such as "fused record"."""
-    return [bug.name for bug in KNOWN
+    return [bug.name for bug in (ACCEPTED if refused(case.tree) else KNOWN)
             if (way == "polars frame" or not bug.name.startswith("polars")) and bug.matches(case)]
 
 
@@ -124,6 +124,17 @@ def nothing_left_after_a_frame_step(case: Case) -> bool:
     return not Wiring(case.tree).outputs and has_frame_step(case.tree)
 
 
+def arm_writes_the_column_its_branch_tests(case: Case) -> bool:
+    return any(n.condition in names(Flow("", n.arms), "write") for n in everything(case.tree) if isinstance(n, Branch))
+
+
+def each_reads_a_field_of_a_hidden_name(case: Case) -> bool:
+    nodes = everything(case.tree)
+    fields = {name for n in nodes if isinstance(n, Each) for name in read_first(n.body)}
+    return any(isinstance(n, Call) and n.out in fields - hands_on(inner)
+               for inner in nodes if isinstance(inner, (Branch, Loop, Each)) for n in everything(inner))
+
+
 def has_frame_step(tree: Flow) -> bool:
     return any(isinstance(n, Call) and n.frame for n in everything(tree))
 
@@ -188,4 +199,14 @@ KNOWN = [
     Bug("a record gives OutOfBoundsError when a frame step ran and every output is dropped",
         nothing_left_after_a_frame_step,
         Case(_flow(Call("d", pool.doubled, {"a": "y"}, "z"), drops=("y", "z")), [{"y": 8.0}])),
+]
+ACCEPTED = [    # pipelines that the wiring rules refuse and the engine runs
+    Bug("an arm may write the column that branch(\"flag\", ...) tests by name, though a condition step may not read it",
+        arm_writes_the_column_its_branch_tests,
+        Case(_flow(Branch("b", "f", (_flow(Call("o", pool.odd, {"n": "n"}, "f"), name="a"),), ("f",))), [])),
+    Bug("a name that stayed inside a branch, loop or each is read as an input column after an each with a field of "
+        "that name", each_reads_a_field_of_a_hidden_name,
+        Case(_flow(Branch("b", TEST, (_flow(ZERO, Call("i", pool.one, {}, "k"), name="a"),), ("z",)),
+                   Each("e", "items", _flow(Call("s", pool.shorten, {"n": "k"}, "x"), name="i"), "scored"),
+                   Call("o", pool.shorten, {"n": "k"}, "n")), [])),
 ]

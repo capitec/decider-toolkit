@@ -11,9 +11,9 @@ import polars as pl
 from decikit.pipeline import branch, each, flow, loop, step
 from decikit.types import Currency
 from tests.fuzz import pool
-from tests.fuzz.generate import Case
+from tests.fuzz.generate import Case, refused
 from tests.fuzz.nodes import Branch, Each, Flow, Loop
-from tests.fuzz.reference import Refused, Wiring, expected
+from tests.fuzz.reference import Wiring, expected
 
 ENGINES = ("interpreted", "stepped", "fused", "polars")
 NAMES = {**vars(pool), "flow": flow, "step": step, "branch": branch, "loop": loop, "each": each}
@@ -25,6 +25,9 @@ POLARS_REFUSES = re.compile(
 def failures(case: Case, engines: tuple[str, ...] = ENGINES, tally: Counter | None = None) -> dict[str, str]:
     """`{"fused record": what is wrong}` for each way of running the case that disagrees with the reference."""
     tally = Counter() if tally is None else tally
+    if refused(case.tree):
+        runs = [engine for engine in engines if not isinstance(attempt(lambda: build(case.tree, engine)), str)]
+        return {f"{engine} build": "accepts a pipeline it must refuse" for engine in runs}
     want, found = expected(case.tree, case.data), {}
     for engine in engines:
         pipeline = attempt(lambda: build(case.tree, engine))
@@ -86,17 +89,17 @@ def same(a: Any, b: Any) -> bool:
     return type(a) is type(b) and (a == b or a != a and b != b)
 
 
-def plain(row: dict) -> dict:
+def in_decimals(row: dict) -> dict:
     """The row with its amounts as Decimals."""
     return {n: Decimal(str(v)) if isinstance(v, Currency) else v for n, v in row.items()}
 
 
 def record(case: Case, row: int) -> dict:
-    return plain(case.data[row]) if case.inferred else case.data[row]
+    return in_decimals(case.data[row]) if case.inferred else case.data[row]
 
 
 def frame(case: Case, rows: list[int]) -> pl.DataFrame:
-    data = [plain(case.data[i]) for i in rows]
+    data = [in_decimals(case.data[i]) for i in rows]
     if case.inferred and data:
         return pl.DataFrame(data, infer_schema_length=None)
     return pl.DataFrame(data, schema=schema(case))
@@ -122,15 +125,14 @@ def shrink(case: Case, engine: str, wrong: str, tries: int = 150) -> Case:
 
 def cuts(case: Case) -> Iterator[Case]:
     if len(case.data) > 1:
-        yield from (case._replace(data=[row]) for row in case.data[:20])
+        yield from (case._replace(data=[row]) for row in case.data)
     if case.inferred:
         yield case._replace(inferred=False)
     before = Wiring(case.tree).inputs
     for tree in trees(case.tree):
-        try:
-            gone = before - Wiring(tree).inputs
-        except Refused:
+        if refused(tree):
             continue
+        gone = before - Wiring(tree).inputs
         yield case._replace(tree=tree, data=[{n: v for n, v in row.items() if n not in gone} for row in case.data])
 
 
@@ -193,7 +195,7 @@ def script(case: Case, engine: str, way: str) -> str:
     if way == "record":
         data = str(record(case, 0))
     else:
-        rows = [plain(row) for row in case.data]
+        rows = [in_decimals(row) for row in case.data]
         how = "infer_schema_length=None" if case.inferred and rows else f"schema={schema(case)}"
         data = f"pl.DataFrame({rows}, {how})"
     data = data.replace("Decimal('", "D('")

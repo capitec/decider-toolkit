@@ -40,13 +40,21 @@ def case(seed: int) -> Case:
 
 def pipeline(rng: random.Random) -> Flow:
     """A pipeline decikit must accept: one the reference refuses is thrown away."""
-    while True:
-        tree = Maker(rng).flow(ROW, 2, rng.randint(1, 5))
-        try:
-            Wiring(tree)
-            return tree
-        except Refused:
-            pass
+    while refused(tree := draft(rng)):
+        pass
+    return tree
+
+
+def draft(rng: random.Random) -> Flow:
+    return Maker(rng).flow(ROW, 2, rng.randint(1, 5))
+
+
+def refused(tree: Flow) -> bool:
+    try:
+        Wiring(tree)
+    except Refused:
+        return True
+    return False
 
 
 def rows(rng: random.Random, columns: set[str], count: int, items: int) -> list[dict]:

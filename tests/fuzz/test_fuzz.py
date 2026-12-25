@@ -1,10 +1,12 @@
+import random
+
 import pytest
 
 from decikit.pipeline import flow, step
 from tests.fuzz import pool
-from tests.fuzz.generate import case
+from tests.fuzz.generate import Case, case, draft, refused
 from tests.fuzz.harness import ENGINES, failures, report, same, script
-from tests.fuzz.known import KNOWN, known
+from tests.fuzz.known import ACCEPTED, KNOWN, known, relabel_onto_a_used_name
 from tests.fuzz.reference import expected
 
 CHUNKS = [(ENGINES, start, 30) for start in range(0, 300, 30)]
@@ -22,12 +24,22 @@ def test_engines_agree_with_the_reference(engines, start, count):
                 pytest.fail(report(seed, c, way, wrong), pytrace=False)
 
 
+def test_the_engine_refuses_what_the_reference_refuses():
+    """The runs above throw such a pipeline away, so nothing else shows that the reference refuses too much."""
+    for seed in range(2000):
+        c = Case(draft(random.Random(seed)), [])
+        if not refused(c.tree) or relabel_onto_a_used_name(c):      # an open bug: the engine takes two names for one
+            continue
+        if failures(c, ("interpreted",)) and not known(c, "interpreted"):
+            pytest.fail(f"seed {seed}: the engine accepts a pipeline the reference refuses: {c.tree}", pytrace=False)
+
+
 def bugs(*marks):
-    every = [pytest.param(b, id=b.name, marks=[m(b) for m in marks]) for b in KNOWN]
+    every = [pytest.param(b, id=b.name, marks=[m(b) for m in marks]) for b in KNOWN + ACCEPTED]
     return pytest.mark.parametrize("bug", every)
 
 
-@bugs(lambda b: pytest.mark.xfail(strict=True, raises=AssertionError, reason=f"{b.why}. Fixed? Delete it from KNOWN"))
+@bugs(lambda b: pytest.mark.xfail(strict=True, raises=AssertionError, reason=f"{b.why}. Fixed? Delete it"))
 def test_a_known_bug_is_still_open(bug):
     assert not failures(bug.example)
 
