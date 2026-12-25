@@ -310,6 +310,10 @@ def test_the_params_document_reaches_the_step_and_its_values_make_records(fn, pa
     assert flow(fn, other, name="p").compile("fused").run(record, params)[fn.__name__] == record["k"] != 1
 
 
+def test_a_plain_function_takes_params_too():
+    assert len(checks.run(gated, ["mode_divergence"], params={"gated": {"on": 1}}).findings) == 1
+
+
 def test_a_step_inside_an_each_takes_its_params_from_the_entry_of_the_each():
     def plain(k: int, z: int = param(1)) -> int:
         return k * z

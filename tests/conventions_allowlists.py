@@ -65,6 +65,7 @@ PRIVATE_IMPORT: dict[str, str] = {  # {"importer -> imported": reason}
     "lab.checks._base -> pipeline._engine.wiring.resolve": "ctx.plan is the resolved plan, which is internal",
     "lab.checks._builtin._agreement -> pipeline._engine.compile": "compile_call says whether a step compiles, which has no public home",
     "lab.checks._builtin._agreement -> pipeline._engine.types": "item_schema, the fields of a Columnar or Struct, has no public home",
+    "lab.checks._builtin.runtime -> pipeline._engine.params.schema": "the params of an IR; only a step has the public `parameters()`, not a plain function",
     "lab.checks._builtin.structure -> pipeline._engine.wiring.plan": "the structure checks walk the resolved plan, which is internal",
     "lab.experiments._cost -> pipeline._engine.wiring.resolve": "the cost estimate counts the resolved plan's calls, which is internal",
     "lab.testing._corpus -> pipeline._engine.wiring.resolve": "resolve is internal",

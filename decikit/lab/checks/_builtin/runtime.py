@@ -5,6 +5,7 @@ from functools import reduce
 from typing import Any, Iterator, Literal
 
 from decikit.pipeline import InterpretedEngine
+from decikit.pipeline._engine.params.schema import parameters
 from decikit.pipeline.ir import CallNode, ScatterGatherNode
 from decikit.lab.checks._base import Check, CheckContext
 from decikit.lab.checks._builtin._agreement import first_difference
@@ -75,7 +76,7 @@ class ModeDivergence(Check):
     severity: Severity = Severity.ERROR
 
     def run(self, ctx: CheckContext) -> Iterator[Finding]:
-        if ctx.params and (refused := ctx.pipeline.parameters().validate(ctx.params).errors):
+        if ctx.params and (refused := parameters(ctx.ir).validate(ctx.params).errors):
             ctx.skipped.append(SkippedCheck(check=self.type, code=self.code,
                                             reason=f"the pipeline refuses the params document: {'; '.join(refused)}"))
             return
