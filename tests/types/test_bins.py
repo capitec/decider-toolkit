@@ -3,7 +3,7 @@ import math
 
 import pytest
 
-from decikit.types.bins import Bins
+from decikit.types.bins import Bin, Bins
 from decikit.types.variables import MISSING_VALUE, SpecialValue
 
 
@@ -64,6 +64,48 @@ def test_category_groups_make_one_bin_each():
 def test_the_null_bin_gives_way_to_a_label_already_called_missing():
     assert Bins.from_cuts([0], special_values=["missing"]).labels[2:] == ("missing", "missing (null)")
     assert Bins.from_categories(["missing", "gold"]).labels == ("missing", "gold", "missing (null)")
+
+
+def test_a_number_and_a_text_that_read_alike_get_labels_that_tell_them_apart():
+    assert Bins.from_cuts([0], special_values=[-999, "-999"]).labels[2:] == ("-999", "-999 (text)", "missing")
+    assert Bins.from_cuts([0], special_values=["-999", -999]).labels[2:] == ("-999", "-999 (number)", "missing")
+    assert Bins.from_categories(["-999", "a"], special_values=[-999]).labels == ("-999", "a", "-999 (number)", "missing")
+    assert Bins.from_categories([1, "1"]).labels == ("1", "1 (text)", "missing")
+
+
+@pytest.mark.parametrize("groups, labels", [
+    ([["a", "b"], "a, b"], ("a, b (group)", "a, b")),
+    ([["a", "b"], "a, b", "a, b (group)"], ("a, b (group) (group)", "a, b", "a, b (group)")),
+    ([["a, b", "c"], ["a", "b, c"]], ("a, b, c", "a, b, c (group)")),
+])
+def test_a_group_that_reads_like_another_bin_gives_way_to_it(groups, labels):
+    assert Bins.from_categories(groups).labels == (*labels, "missing")
+
+
+def test_a_label_the_user_chose_is_kept_and_the_automatic_one_gives_way():
+    no_hit = SpecialValue(name="no_hit", code=-999)
+
+    assert Bins.from_cuts([0], [-1], labels=["-1", "above"]).labels == ("-1", "above", "-1 (number)", "missing")
+    assert Bins.from_categories(["no_hit", "x"], [no_hit]).labels == ("no_hit (text)", "x", "no_hit", "missing")
+    assert Bins.from_categories(["missing", "x"], [MISSING_VALUE]).labels == ("missing (text)", "x", "missing")
+
+
+def test_two_bins_the_user_gave_one_label_are_refused():
+    with pytest.raises(ValueError, match="label 'n' is on more than one bin"):
+        Bins.from_cuts([0], labels=["n", "n"])
+    with pytest.raises(ValueError, match="label 'n' is on more than one bin"):
+        Bins.from_cuts([0], [SpecialValue(name="n", code=1), SpecialValue(name="n", code=2)])
+
+
+def test_a_special_value_given_twice_is_refused():
+    with pytest.raises(ValueError, match="-999.* is in more than one bin"):
+        Bins.from_cuts([0], [-999, -999.0])
+
+
+def test_bins_built_without_labels_get_different_ones():
+    assert Bins(bins=[Bin(categories=("a", "b")), Bin(categories=("a, b",))]).labels == ("a, b (group)", "a, b")
+    assert Bins(bins=[Bin(categories=("missing",)), Bin(special=MISSING_VALUE)]).labels == ("missing", "missing (null)")
+    assert Bins(bins=[Bin(), Bin(label="(-inf, inf]", special=MISSING_VALUE)]).labels == ("(-inf, inf] (interval)", "(-inf, inf]")
 
 
 def test_a_level_in_two_groups_is_refused():

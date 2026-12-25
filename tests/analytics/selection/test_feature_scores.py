@@ -7,7 +7,7 @@ from polars.testing import assert_frame_equal
 
 from decikit.analytics.binning import QuantileBinning, fit_bins
 from decikit.analytics.metrics import gini, iv
-from decikit.analytics.selection import feature_scores
+from decikit.analytics.selection import feature_scores, select_by_iv, select_by_psi
 
 
 def test_scores_one_row_per_feature_in_column_order_without_the_named_target(credit):
@@ -159,6 +159,21 @@ def test_special_values_get_their_own_bin():
     special = feature_scores(df, "bad", n_bins=3, special_values=[-1]).filter(feature="x")["iv"].item()
 
     assert special != pytest.approx(plain)
+
+
+@pytest.mark.parametrize("special_values", [[-999], [-999, "-999"]])
+def test_a_special_value_that_another_column_holds_as_text_does_not_stop_the_scoring(special_values):
+    df = pl.DataFrame({"score": [-999, 610, 640, 700, 720, -999, 655, 690] * 5,
+                       "segment": ["-999", "A", "B", "A", "B", "A", "B", "-999"] * 5,
+                       "bad": [1, 1, 0, 0, 0, 1, 0, 1] * 5})
+
+    got = feature_scores(df, "bad", current=df[:21], special_values=special_values)
+
+    alone = [feature_scores(df.select(name, "bad"), "bad", current=df[:21], special_values=codes)
+             for name, codes in (("score", [-999]), ("segment", None))]
+    assert_frame_equal(got, pl.concat(alone))
+    assert select_by_iv(df, "bad", 0.01, special_values=special_values).columns == df.columns
+    assert select_by_psi(df, df, special_values=special_values).columns == df.columns
 
 
 def test_psi_is_filled_only_when_current_is_given_and_defaults_the_baseline_to_data(credit, later_credit):

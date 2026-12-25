@@ -75,6 +75,33 @@ def test_a_level_or_special_value_named_missing_keeps_the_null_bin_apart(special
     assert apply_bins(feature, bins, to="bin").to_list() == ["salaried", "missing", "self-employed", "missing (null)"]
 
 
+@pytest.mark.parametrize("feature, special_values, counts", [
+    (["-999", "a", "a", "-999"], [-999], {"-999": 2, "a": 2, "-999 (number)": 0, "missing": 0}),
+    (["-999", "a", "a", "-999"], [-999, "-999"], {"a": 2, "-999": 0, "-999 (text)": 2, "missing": 0}),
+    ([-999, 1, 1, -999], [-999, "-999"], {"(-inf, inf]": 2, "-999": 2, "-999 (text)": 0, "missing": 0}),
+])
+def test_a_number_code_and_a_text_that_reads_like_it_each_count_their_own_rows(feature, special_values, counts):
+    feature, bad = pl.Series("x", feature), pl.Series("bad", [1, 0, 1, 1])
+
+    bins = fit_bins(feature, bad, QuantileBinning(1), special_values)
+
+    table = bin_table(feature, bad, bins)
+    assert dict(zip(table["bin"], table["count"])) == counts
+    assert apply_bins(feature, bins, to="bin").value_counts().height == 2
+
+
+@pytest.mark.parametrize("method", [OptimalBinning(max_n_bins=2), ManualBinning([["a", "b"], "a, b"])])
+def test_a_level_that_reads_like_a_group_of_levels_keeps_its_name(method):
+    level = pl.Series("s", ["a, b"] * 200 + ["a"] * 200 + ["b"] * 200)
+    bad = pl.Series("bad", [1] * 160 + [0] * 40 + ([1] * 20 + [0] * 180) * 2)
+
+    bins = fit_bins(level, bad, method)
+
+    assert bins.labels == ("a, b (group)", "a, b", "missing")
+    assert bin_table(level, bad, bins)["count"].to_list() == [400, 200, 0]
+    assert apply_bins("a", bins, to="bin") == "a, b (group)" and apply_bins("a, b", bins, to="bin") == "a, b"
+
+
 def test_a_weighted_quantile_follows_the_weights():
     bins = fit_bins(pl.Series("x", [1, 2, 3, 4]), method=QuantileBinning(2), weight=pl.Series([10.0, 1.0, 1.0, 1.0]))
 

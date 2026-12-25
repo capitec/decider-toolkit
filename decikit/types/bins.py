@@ -167,8 +167,9 @@ class Bins(_Document):
 
         Interval labels read as Polars `cut` writes them, `(-inf, 600]` for `closed="right"`.
         A special value is matched exactly, before any interval, so `-999` never shares a
-        bin with real values. The `missing` bin holds nulls. The cuts are sorted and
-        de-duplicated; the list passed in is not changed.
+        bin with real values. The codes `-999` and `"-999"` can be given together, for a column
+        of either kind; the second is labelled `-999 (text)`. The `missing` bin holds nulls. The
+        cuts are sorted and de-duplicated; the list passed in is not changed.
 
         Examples
         --------
@@ -181,12 +182,9 @@ class Bins(_Document):
         if labels is not None and len(labels) != len(edges) + 1:
             raise ValueError(f"{len(edges)} cuts make {len(edges) + 1} interval bins, but {len(labels)} labels were given")
         bounds = [None, *edges, None]
-        intervals = [
-            Bin(label=labels[i] if labels is not None else _interval_label(lo, hi, closed), lower_bound=lo, upper_bound=hi)
-            for i, (lo, hi) in enumerate(zip(bounds, bounds[1:]))
-        ]
-        return cls(feature=feature, closed=closed,
-                   bins=(*intervals, *_special_bins(special_values, [b.label for b in intervals])))
+        intervals = [Bin(label=None if labels is None else labels[i], lower_bound=lo, upper_bound=hi)
+                     for i, (lo, hi) in enumerate(zip(bounds, bounds[1:]))]
+        return cls(feature=feature, closed=closed, bins=_labelled([*intervals, *_special_bins(special_values)], closed))
 
     @classmethod
     def from_categories(cls, groups: Sequence[Category | Sequence[Category]],
@@ -194,8 +192,11 @@ class Bins(_Document):
                         labels: Sequence[str] | None = None, feature: str | None = None) -> Bins:
         """The bins of a categorical feature: one bin per group of levels, one per special value, and `missing`.
 
-        A group is one level or a list of levels; its label is the levels joined by `, `. The null bin is
-        `missing (null)` when a level or special value is already labelled `missing`.
+        A group is one level or a list of levels; its label is the levels joined by `, `. When another bin
+        already has a label, what the bin holds is added to it: the null bin is `missing (null)` beside a
+        level `missing`, the special value `-999` is `-999 (number)` beside a level `"-999"`, and the group
+        of `a` and `b` is `a, b (group)` beside a level `a, b`. A label you chose (`labels`, or the name of
+        a `SpecialValue`) is never changed.
 
         Examples
         --------
@@ -207,14 +208,13 @@ class Bins(_Document):
         groups = [(g,) if isinstance(g, (str, int, float)) else tuple(g) for g in groups]
         if labels is not None and len(labels) != len(groups):
             raise ValueError(f"{len(groups)} groups but {len(labels)} labels were given")
-        bins = [Bin(label=labels[i] if labels is not None else ", ".join(map(str, g)), categories=g)
-                for i, g in enumerate(groups)]
-        return cls(feature=feature, bins=(*bins, *_special_bins(special_values, [b.label for b in bins])))
+        bins = [Bin(label=None if labels is None else labels[i], categories=g) for i, g in enumerate(groups)]
+        return cls(feature=feature, bins=_labelled([*bins, *_special_bins(special_values)], "right"))
 
     @property
     def labels(self) -> tuple[str, ...]:
-        """The label of every bin, in order; a bin without one is labelled as `from_cuts` would."""
-        return tuple(_label(b, self.closed) for b in self.bins)
+        """The label of every bin, in order; a bin without one is labelled as `from_cuts` and `from_categories` do."""
+        return tuple(_labels(self.bins, self.closed))
 
     def with_woe(self, woe: Sequence[float]) -> Bins:
         """A copy with each bin's WOE set, in bin order.
@@ -262,8 +262,6 @@ def _interval_label(lo: float | None, hi: float | None, closed: Literal["right",
 
 
 def _label(b: Bin, closed: Literal["right", "left"]) -> str:
-    if b.label is not None:
-        return b.label
     if b.special is not None:
         return b.special.name
     if b.categories:
@@ -271,17 +269,43 @@ def _label(b: Bin, closed: Literal["right", "left"]) -> str:
     return _interval_label(b.lower_bound, b.upper_bound, closed)
 
 
-def _special_bins(special_values: Sequence[SpecialCode] | None, taken: Sequence[str | None]) -> list[Bin]:
-    specials = [v if isinstance(v, SpecialValue) else SpecialValue(name=_edge(v, "upper") if isinstance(v, (int, float))
-                                                                   else str(v), code=v)
-                for v in special_values or ()]
-    bins = [Bin(label=v.name, special=v) for v in specials]
-    if not any(v.code is None for v in specials):
-        # A level or special value may already be called "missing"; the null bin's label gives way.
-        label, used = MISSING_VALUE.name, {*taken, *(v.name for v in specials)}
-        while label in used:
-            label += " (null)"
-        bins.append(Bin(label=label, special=MISSING_VALUE))
+def _holds(b: Bin) -> str:
+    if b.kind == "interval":
+        return "interval"
+    if b.categories and len(b.categories) > 1:
+        return "group"
+    value = b.categories[0] if b.categories else b.special.code
+    return "null" if value is None else "text" if isinstance(value, str) else "number"
+
+
+def _labels(bins: Sequence[Bin], closed: Literal["right", "left"]) -> list[str]:
+    """The label of every bin; a bin without one gets its default, marked with what it holds if that is taken."""
+    labels = [b.label for b in bins]
+    used = set(labels)
+    if None not in used:
+        return labels
+    # Groups come last, so a level is labelled with its own name.
+    for i in sorted(range(len(bins)), key=lambda i: len(bins[i].categories or ()) > 1):
+        if labels[i] is None:
+            label = _label(bins[i], closed)
+            while label in used:
+                label += f" ({_holds(bins[i])})"
+            used.add(label)
+            labels[i] = label
+    return labels
+
+
+def _labelled(bins: Sequence[Bin], closed: Literal["right", "left"]) -> list[Bin]:
+    return [b.model_copy(update={"label": label}) for b, label in zip(bins, _labels(bins, closed))]
+
+
+def _special_bins(special_values: Sequence[SpecialCode] | None) -> list[Bin]:
+    """One bin per special value, and the null bin; only a `SpecialValue` the user named has its label set."""
+    bins = [Bin(label=v.name, special=v) if isinstance(v, SpecialValue) else
+            Bin(special=SpecialValue(name=_edge(v, "upper") if isinstance(v, (int, float)) else str(v), code=v))
+            for v in special_values or ()]
+    if not any(b.special.code is None for b in bins):
+        bins.append(Bin(special=MISSING_VALUE))
     return bins
 
 
