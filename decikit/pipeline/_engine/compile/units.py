@@ -136,7 +136,7 @@ class Fallback:
     Same `run` and `writes` as `Kernel`; it stores every version it writes.
     """
 
-    __slots__ = ("calls", "fn", "reason", "declared", "writes", "python", "_body", "_tables")
+    __slots__ = ("calls", "fn", "reason", "declared", "writes", "python", "_body", "_keys", "_tables")
 
     def __init__(self, call: Call, fn, reason: str, declared: bool = False):
         self.calls = (call,)
@@ -153,6 +153,7 @@ class Fallback:
         # Whether `fn` runs in Python, not compiled one row at a time.
         self.python = not isinstance(fn, Dispatcher)
         self._body = PythonBody(call, fn, [dtype for _, dtype in self.writes])
+        self._keys = [read_key(v, i) for i, v in zip(node.inputs, call.reads)]
         self._tables = tuple(CodeTable(*c) if node.kind == "row" and (c := coded_values(o.annotation)) is not None
                              else None for o in node.outputs)
 
@@ -161,8 +162,8 @@ class Fallback:
         call = self.calls[0]
         node = call.node
         cols = []
-        for i, v in zip(node.inputs, call.reads):
-            col = _per_row(values[k if (k := read_key(v, i)) in values else v.id], self.python)
+        for i, v, k in zip(node.inputs, call.reads, self._keys):
+            col = _per_row(values[k if k in values else v.id], self.python)
             # A null `Text` is `Text(None)`, as a kernel's span of length -1 is, so only other inputs take a mask.
             if (i.null_policy is NullPolicy.OPTIONAL and (mask := valid.get(v.id)) is not None
                     and base_annotation(i.annotation) is not bytes):

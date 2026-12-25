@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import Mapping   # `isinstance` with typing's takes twice as long, on every record
 from dataclasses import dataclass, field
-from typing import Any, Mapping
+from typing import Any
 
 from decikit.pipeline._engine.params import NodeParams, ParamsCache, bundle_class, document_key
 

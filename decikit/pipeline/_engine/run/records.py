@@ -32,8 +32,7 @@ def input_groups(plan: Plan) -> list[InputGroup]:
     out = []
     for dtype, versions in groups.items():
         own = [(r.exact or frozenset(), r) for r in (rules[v.id] for v in versions)]
-        plain = all(r.scale is None and r.takes is None and r.optional is None for _, r in own)
-        out.append(InputGroup(dtype, versions, None if plain else own))
+        out.append(InputGroup(dtype, versions, None if all(r.plain for _, r in own) else own))
     return out
 
 

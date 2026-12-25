@@ -17,7 +17,7 @@ import numpy as np
 import polars as pl
 
 from decikit.types.text._numba import SPAN_DTYPE, span_array, spans_of
-from decikit.pipeline._engine.boundary.convert import rule_for, store
+from decikit.pipeline._engine.boundary.convert import Rule, rule_for, store
 from decikit.pipeline._engine.concurrency import Cache, once
 from decikit.pipeline._engine.compile.structs import Schema
 from decikit.pipeline._engine.ir.decls import NullPolicy, base_annotation
@@ -34,6 +34,7 @@ class _Layout(NamedTuple):
     nt: type
     dtypes: tuple[np.dtype, ...]
     optional: tuple[bool, ...]
+    rules: tuple[Rule, ...]
 
 
 _LAYOUTS = Cache()
@@ -49,7 +50,8 @@ def _make_layout(schema: Schema) -> _Layout:
         raise TypeError("Columnar[Item] needs an Item with at least one field")
     fields = [_field(name, t) for name, t in schema]
     nt = namedtuple("Item_" + "_".join(n for n, _ in schema), [n for n, _ in schema])
-    return _Layout(nt, tuple(d for d, _ in fields), tuple(o for _, o in fields))
+    return _Layout(nt, tuple(d for d, _ in fields), tuple(o for _, o in fields),
+                   tuple(rule_for(t) for _, t in schema))
 
 
 def _field(name: str, annotation: Any) -> tuple[np.dtype, bool]:
@@ -81,7 +83,7 @@ def rows_probe(schema: Schema) -> Any:
     typeof(rows_probe((("price", float),)))
     ```
     """
-    nt, dtypes, _ = _layout(schema)
+    nt, dtypes, _, _ = _layout(schema)
     return nt(*(span_array(np.empty((0, 2), np.int64)) if dtype == SPAN_DTYPE else np.empty(0, dtype)
                 for dtype in dtypes))
 
@@ -103,12 +105,12 @@ def build_rows(values: np.ndarray, schema: Schema, source: pl.Series | None = No
     build_rows(np.array([[{"price": 2.0}], None], object), (("price", float),))
     ```
     """
-    nt, dtypes, optional = _layout(schema)
+    nt, dtypes, optional, rules = _layout(schema)
     nested = _from_arrow(values, schema, dtypes, optional, source, alive)
     if nested is not None:
         fields, starts, stops = nested.fields, nested.starts, nested.stops
     else:
-        fields = [_flat(values, name, t, opt) for (name, t), opt in zip(schema, optional)]
+        fields = [_flat(values, name, rule, opt) for (name, _), rule, opt in zip(schema, rules, optional)]
         if len(values) == 1:
             # A record's run's shape: the one row owns every item, so there is nothing to slice.
             out = np.empty(1, object)
@@ -162,12 +164,12 @@ def build_ragged(values: np.ndarray, schema: Schema, source: pl.Series | None = 
     Same nulls and same Arrow read as `build_rows`; it just stops before
     assembling one namedtuple per row.
     """
-    nt, dtypes, optional = _layout(schema)
+    nt, dtypes, optional, rules = _layout(schema)
     nested = _from_arrow(values, schema, dtypes, optional, source, alive)
     if nested is not None:
         return Ragged(np.asarray(nested.starts, np.int64), np.asarray(nested.stops, np.int64),
                       tuple(nested.fields), nt)
-    fields = tuple(_flat(values, name, t, opt) for (name, t), opt in zip(schema, optional))
+    fields = tuple(_flat(values, name, rule, opt) for (name, _), rule, opt in zip(schema, rules, optional))
     starts = np.asarray(item_starts(values), np.int64)
     return Ragged(starts[:-1], starts[1:], fields, nt)
 
@@ -212,7 +214,7 @@ def null_item(name: str, at: int, starts, optional: str = NULL_FLOAT) -> ValueEr
         f"null. Declare it {optional}, or fill the column in the frame.")
 
 
-def _flat(values: np.ndarray, name: str, annotation: Any, optional: bool) -> np.ndarray:
+def _flat(values: np.ndarray, name: str, rule: Rule, optional: bool) -> np.ndarray:
     try:
         items = [item[name] for row in values if row for item in row]
     except TypeError:
@@ -220,7 +222,6 @@ def _flat(values: np.ndarray, name: str, annotation: Any, optional: bool) -> np.
                          f"'{name}' field") from None
     except KeyError:
         raise ValueError(f"a Columnar[Item] item has no '{name}' field") from None
-    rule = rule_for(annotation)
     out, valid = store(items, rule, lambda k: f"field '{name}' in {item_at(k, item_starts(values))}")
     if valid is not None and not optional:
         raise null_item(name, items.index(None), item_starts(values), NULL_FLOAT if rule.takes is None else NULL_STR)

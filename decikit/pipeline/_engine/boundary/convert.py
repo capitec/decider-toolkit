@@ -60,6 +60,11 @@ class Rule(NamedTuple):
     columns: tuple = ()
     optional: Any = None   # the annotation, when it holds a `NotRequired` key
 
+    @property
+    def plain(self) -> bool:
+        """Whether `array_of` alone says what is taken, so that nothing is asked of each value first."""
+        return self.scale is None and self.takes is None and self.optional is None
+
 
 _NUMERIC = {t: Rule(t.__name__, np.dtype(t)) for t in (float, int, bool)}
 _BY_KIND = {rule.dtype.kind: rule for rule in _NUMERIC.values()}
@@ -179,7 +184,7 @@ def array_of(values: Sequence, dtype: np.dtype, subject: Subject) -> tuple[np.nd
 
 def store(values: Sequence, rule: Rule, subject: Subject) -> tuple[np.ndarray, np.ndarray | None]:
     """Values a caller handed in, as `(array, valid)`."""
-    if rule.exact is None or not rule.exact.issuperset(map(type, values)):
+    if not rule.plain and not (rule.exact and rule.exact.issuperset(map(type, values))):
         values = [stored(x, rule, subject, i) for i, x in enumerate(values)]
     return array_of(values, rule.dtype, subject)
 
