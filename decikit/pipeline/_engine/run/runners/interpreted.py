@@ -1,29 +1,28 @@
 from __future__ import annotations
 
 import copy
-from itertools import repeat
 from typing import Any, Callable, Iterator, Mapping
 
 import numpy as np
 import polars as pl
 
-from decikit.pipeline._engine.boundary.dtypes import decimal_mantissa
-from decikit.pipeline._engine.boundary.whole import int64_array, int64_series, refuse_text
+from decikit.pipeline._engine.boundary.convert import from_series, rule_for, store, store_series
 from decikit.exceptions import MissingInputError
-from decikit.pipeline._engine.compile.declared import check_output
+from decikit.pipeline._engine.compile.python import PythonBody
 from decikit.pipeline._engine.compile.rows import build_rows, rows_needs_no_fill
 from decikit.pipeline._engine.compile.structs import check_fields
 from decikit.pipeline._engine.ir.decls import Input, NullPolicy, base_annotation, stored_fill
+from decikit.pipeline._engine.ir.nodes import ScatterGatherNode
 from decikit.pipeline._engine.params.validate import _local_view
 from decikit.pipeline._engine.run.params import RunParams
+from decikit.pipeline._engine.run.records import read_back
 from decikit.pipeline._engine.run.representations import span_objects
 from decikit.pipeline._engine.run.returned import returned
 from decikit.pipeline._engine.run.runners.base import Checkpoint
-from decikit.pipeline._engine.run.state import State, all_set, dtype_of, fill_missing, from_series, record_value
+from decikit.pipeline._engine.run.state import State, all_set, fill_missing, input_rules
 from decikit.pipeline._engine.trace.envelope import Kind
 from decikit.pipeline._engine.trace.sink import ByRecord
-from decikit.pipeline._engine.types import (Representation, columnar_item, decimal_boxer, decimal_scale, item_schema,
-                                   raw_values, representation_for)
+from decikit.pipeline._engine.types import Representation, columnar_item, item_schema, representation_for
 from decikit.pipeline._engine.wiring.plan import Branch, Call, Loop, Plan, Resolved, ScatterGather, Sequence, NodeVersion
 from decikit.types.nested import struct_item
 
@@ -144,49 +143,11 @@ class InterpretedRunner:
         # Plain Python scalars, not numpy ones: `x / 0.0` must raise here as it does in a kernel.
         cols = [_argument(state, v, i, scope.rows, node.origin.path, node.kind).tolist()
                 for i, v in zip(node.inputs, call.reads)]
-        in_codecs, param_codecs, out_codecs = call.codecs
-        boxes = [c.decode for c in in_codecs]
-        param_boxes = [c.decode for c in param_codecs]
-        if node.kind == "scalar" and (any(boxes) or any(param_boxes)):
-            # A Decimal input or param reaches the step as a Decimal, not its int64.
-            cols = [list(map(box, col)) if box else col for box, col in zip(boxes, cols)]
-            bundle = tuple(box(b) if box else b for box, b in zip(param_boxes, bundle))
-        rows = zip(*cols) if cols else repeat((), m)
-        results: list = []
-        append = results.append
-        try:
-            if node.kind == "scalar":
-                args = [i.arg for i in node.inputs]
-                fixed = {**dict(node.consts), **{d.arg: b for d, b in zip(node.params, bundle)}}
-                for row in rows:
-                    append(node.fn(**dict(zip(args, row)), **fixed))
-            else:
-                consts = tuple(v for _, v in node.consts)
-                if node.reference is not None:
-                    for row in rows:
-                        append(node.reference(row, bundle, consts, self.visit))
-                else:
-                    for row in rows:
-                        append(node.fn(row, bundle, consts))
-        except Exception as e:
-            k = len(results)
-            e.add_note(f"in step {node.origin.path}, row {k if scope.rows is None else int(scope.rows[k])}")
-            raise
-        if node.kind == "scalar" and len(node.outputs) == 1:
-            results = [(r,) for r in results]
-        columns = list(zip(*results)) if results else [()] * len(node.outputs)
-        if len(columns) != len(node.outputs):
-            raise ValueError(f"{node.origin.path}: returned {len(columns)} values per row, "
-                             f"but declares {len(node.outputs)} outputs")
-        for v, out, codec, values in zip(call.writes, node.outputs, out_codecs, columns):
-            if node.kind == "scalar":
-                check_output(node.origin.path, out, values, scope.rows)
-            values = tuple(map(codec.encode, values))
-            row = scope.rows
-            array, valid = _array(values, dtype_of(base_annotation(out.annotation)),
-                                  lambda k: f"step '{node.origin.path}' output '{v.name}'"
-                                  + (f" (row {k if row is None else int(row[k])})" if m > 1 else ""))
-            state.write(v, array, scope.rows, valid)
+        if call.body is None:   # once per plan
+            call.body = PythonBody(call, node.reference or node.fn, [rule_for(o.annotation).dtype for o in node.outputs])
+        visit = () if node.reference is None else (self.visit,)
+        for v, (values, valid) in zip(call.writes, call.body.run(cols, bundle, m, scope.rows, *visit)):
+            state.write(v, values, scope.rows, valid)
             scope.names[v.name] = v
         _emit_rows(Kind.STEP, node.origin, scope, m, step=call.id + 1)
 
@@ -271,15 +232,12 @@ class InterpretedRunner:
                     flat[name].append(item.get(name))
             offsets.append(offsets[-1] + len(items))
         elem_state = State(state.plan, pl.DataFrame(), offsets[-1])
-        for (name, v) in sg.fields:
-            values, dtype = tuple(raw_values(v.annotation, flat[name])), dtype_of(base_annotation(v.annotation))
-            subject = lambda k: f"item field '{name}' of {node.origin.path}"
-            if dtype != object:
-                refuse_text(values, dtype, subject)
-            values, valid = _array(values, dtype, subject)
+        parents = np.repeat(np.arange(state.n) if scope.rows is None else scope.rows, np.diff(offsets))
+        rules = input_rules(state.plan)
+        for name, v in sg.fields:
+            values, valid = store(flat[name], rules[v.id], _item_field(node, name, parents))
             elem_state.write(v, values, valid=valid)
-        parents = np.arange(state.n) if scope.rows is None else scope.rows
-        elem_scope = _item_scope(scope, elem_state, sg.fields, np.repeat(parents, np.diff(offsets)))
+        elem_scope = _item_scope(scope, elem_state, sg.fields, parents)
         # A child doc forwards the hoisted params from this node's path into the body's nested paths.
         child_params = _forward_params(params, node.origin.path, node.hoist) if node.params else params
         yield from self._node(sg.body, elem_state, child_params, elem_scope)
@@ -302,22 +260,12 @@ class InterpretedRunner:
         exploded = (idx.filter(pl.col(col).list.len().fill_null(0) > 0)
                     .explode(col).unnest(col))
         elem_state = State(state.plan, pl.DataFrame(), exploded.height)
-        for (name, v) in sg.fields:
-            if exploded.schema.get(name, pl.Null) == pl.Null:
-                continue   # a field no item has, or null in every one, is never written, so it reads as null
-            scale = decimal_scale(v.annotation)
-            column = exploded.get_column(name)
-            dtype = dtype_of(base_annotation(v.annotation))
-            if scale is None and dtype == np.int64 and column.dtype.is_numeric():
-                # Before numpy sees it: `astype` wraps what int64 cannot hold.
-                column = int64_series(column, f"item field '{name}' of {node.origin.path}")
-            values, valid = from_series(column if scale is None else decimal_mantissa(column, scale))
-            if values.dtype != dtype:
-                if values.dtype == object:
-                    refuse_text(values, dtype, lambda k: f"item field '{name}' of {node.origin.path}")
-                values = values.astype(dtype)
-            elem_state.write(v, values, valid=valid)
-        elem_scope = _item_scope(scope, elem_state, sg.fields, exploded.get_column(_PID).to_numpy())
+        parents, rules = exploded.get_column(_PID).to_numpy(), input_rules(state.plan)
+        for name, v in sg.fields:
+            if name in exploded.columns:   # one no item has is never written, so it reads as null
+                values, valid = store_series(exploded.get_column(name), rules[v.id], _item_field(node, name, parents))
+                elem_state.write(v, values, valid=valid)
+        elem_scope = _item_scope(scope, elem_state, sg.fields, parents)
         child_params = _forward_params(params, node.origin.path, node.hoist) if node.params else params
         yield from self._node(sg.body, elem_state, child_params, elem_scope)
         # Gather: one enriched struct per element, grouped back into a list per parent row.
@@ -339,11 +287,17 @@ def _ignore(locator: str) -> None:
     pass
 
 
+def _item_field(node: ScatterGatherNode, name: str, parents: np.ndarray) -> Callable[[int], str]:
+    # Named by the row its list is in, whichever way the items were read.
+    return lambda k: f"item field '{name}' of {node.origin.path} (row {parents[k]})"
+
+
 def _item_values(state: State, v: NodeVersion) -> list:
     # Each item's value of `v` as a step returns it: None where null, a Decimal boxed, a record a dict.
     values, valid = state.read(v)
-    box = decimal_boxer(v.annotation) or (lambda x: record_value(x, v.annotation))
-    return [None if valid is not None and not valid[k] else box(x) for k, x in enumerate(values.tolist())]
+    back = read_back(v.annotation)
+    return [None if valid is not None and not valid[k] else x if back is None or x is None else back(x)
+            for k, x in enumerate(values.tolist())]
 
 
 def _forward_params(params: RunParams, node_path: str, hoist: tuple[tuple[str, str], ...]) -> RunParams:
@@ -427,21 +381,6 @@ def _encoded(values: np.ndarray) -> np.ndarray:
 def _absent(state: State, version: NodeVersion) -> bool:
     # A state stores every input column it was given, so one never written was absent.
     return version.producer is None and version.id not in state.values
-
-
-def _array(values: tuple, dtype: np.dtype, subject: Callable[[int], str]) -> tuple[np.ndarray, np.ndarray | None]:
-    # A step returning None writes a null, which later readers see through their null policy.
-    valid = np.array([x is not None for x in values], bool)
-    if all_set(valid):
-        valid = None
-    elif dtype != object:
-        values = tuple(0 if x is None else x for x in values)
-    if dtype == np.int64:
-        return int64_array(list(values), subject), valid
-    if dtype != object:
-        return np.array(values, dtype), valid
-    # Element by element, so a tuple or list value stays one element.
-    return np.fromiter(values, object, len(values)), valid
 
 
 def _emit_rows(kind: Kind, origin, scope: _Scope, m: int, *, step: int = 0) -> None:

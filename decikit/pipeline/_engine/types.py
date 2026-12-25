@@ -7,7 +7,6 @@ from types import NoneType, UnionType
 from typing import (Annotated, Any, Literal, NamedTuple, NewType, TypeAliasType, Union, get_args, get_origin,
                     get_type_hints)
 
-import numpy as np
 import polars as pl
 
 from decikit.types.measures import DecimalSpec
@@ -153,22 +152,6 @@ def representation_for(annotation: Any, *, row: bool = False) -> Representation:
     raise TypeError(f"no representation for {annotation!r}")
 
 
-def cast_values(name: str, value: Any, dtype: np.dtype, n: int) -> tuple[np.ndarray, np.ndarray | None]:
-    raw = np.empty(n, object)
-    try:
-        raw[:] = value
-    except ValueError:
-        raise ValueError(f"can't set {name!r}: give one value or {n} values, not {value!r}") from None
-    valid = np.array([v is not None for v in raw], bool)
-    if dtype != object:
-        try:
-            # same_kind: 1.5 into an int column or "abc" into a float one is an error, not a silent truncation.
-            raw = np.array([v if ok else 0 for v, ok in zip(raw, valid)]).astype(dtype, casting="same_kind")
-        except (TypeError, ValueError):
-            raise ValueError(f"can't set {name!r} to {value!r}: it doesn't cast to {dtype}") from None
-    return raw, None if valid.all() else valid
-
-
 class _NoDecimal:
     """Stands for Decimal until `decikit.types.decimal` is imported, so nothing is one."""
 
@@ -288,14 +271,3 @@ def to_raw_input(value: Any, scale: int) -> int:
     """`to_raw` for what a caller hands in: also a float, a str or a `decimal.Decimal`, by the construction rules."""
     Decimal = _decimals()[0]
     return to_raw(value, scale) if isinstance(value, (int, Decimal)) else Decimal(value, scale).raw
-
-
-
-def raw_values(annotation: Any, value: Any) -> Any:
-    """`value` (one value or a list of them, `None` for null) as the int64s a Decimal annotation stores; others unchanged."""
-    scale = decimal_scale(annotation)
-    if scale is None:
-        return value
-    if isinstance(value, list):
-        return [None if x is None else to_raw_input(x, scale) for x in value]
-    return None if value is None else to_raw_input(value, scale)

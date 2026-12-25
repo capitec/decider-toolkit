@@ -8,11 +8,15 @@ from typing import NamedTuple, Sequence
 import numpy as np
 import polars as pl
 
-from decikit.pipeline._engine.boundary._arrow.plan import FramePlan
+from decikit.pipeline._engine.boundary._arrow.plan import BOOL, F64, I64, STR, FramePlan
 from decikit.pipeline._engine.boundary._arrow.view import FrameView
-from decikit.pipeline._engine.boundary.dtypes import ColumnPlan, cast_frame, plan_column
-from decikit.pipeline._engine.ir.decls import Input, feature_kind
-from decikit.pipeline._engine.types import decimal_scale
+from decikit.pipeline._engine.boundary.convert import Rule, in_rows, rule_for, series_of
+from decikit.pipeline._engine.ir.decls import Input
+
+# By the kind of the array a rule stores in: what the import reads a column as, and the dtypes it reads without a
+# conversion. UInt64 is not one: its values above 2**63 - 1 would wrap negative.
+_NATIVE = {"f": (F64, (pl.Float64, pl.Float32)), "b": (BOOL, (pl.Boolean,)), "O": (STR, (pl.String,)),
+           "i": (I64, (pl.Int8, pl.Int16, pl.Int32, pl.Int64, pl.UInt8, pl.UInt16, pl.UInt32))}
 
 
 # A NamedTuple: a frozen dataclass costs a microsecond more a column on a one-row call.
@@ -48,8 +52,8 @@ class ExtractedFrame:
 # ponytail: unbounded, bound it if schemas ever vary per request.
 @lru_cache(maxsize=None)
 def _schema_plan(inputs: tuple[Input, ...], columns: tuple[str, ...], dtypes: tuple[pl.DataType, ...]
-                 ) -> tuple[list[str] | None, tuple[tuple[int, ColumnPlan], ...], FramePlan]:
-    # The columns to export (`None` for the frame as it is), the casts as (position, plan), and the frame plan of
+                 ) -> tuple[list[str] | None, tuple[tuple[int, str, Rule], ...], FramePlan]:
+    # The columns to export (`None` for the frame as it is), the conversions as (position, name, rule), and the frame plan of
     # the declared columns.
     kept = None
     if any("Null" in str(t) for t in dtypes):
@@ -59,12 +63,23 @@ def _schema_plan(inputs: tuple[Input, ...], columns: tuple[str, ...], dtypes: tu
     position = {name: k for k, name in enumerate(columns)}
     casts, specs = [], []
     for decl in inputs:
-        kind = feature_kind(decl.annotation)
-        plan = plan_column(decl.name, dtypes[position[decl.name]], kind, decimal_scale(decl.annotation))
-        if plan.cast is not None:
-            casts.append((position[decl.name], plan))
+        rule, at = rule_for(decl.annotation), position[decl.name]
+        kind, native = _NATIVE[rule.dtype.kind]
+        # An integer column holds whole units of money, not the int64s a Decimal is stored as.
+        if rule.scale is not None or dtypes[at] not in native:
+            casts.append((at, decl.name, rule))
         specs.append((decl.name, kind))
     return kept, tuple(casts), FramePlan(specs, columns)
+
+
+def cast_frame(frame: pl.DataFrame, casts: Sequence[tuple[int, str, Rule]]) -> pl.DataFrame:
+    """A new frame with each `(position, name, rule)` column converted; the caller's frame is never re-typed."""
+    # clone + replace_column is ~10 us a column against ~40 us for with_columns' lazy planner.
+    out = frame.clone()
+    for at, name, rule in casts:
+        s = series_of(frame.get_column(name), rule, in_rows(f"input '{name}'", frame.height))
+        out.replace_column(at, s.cast(pl.String) if rule.takes else s)
+    return out
 
 
 # FrameViews hold row buffers, so they're pooled per thread: serving runs concurrent calls on one pipeline.
@@ -77,9 +92,10 @@ def extract_frame(frame: pl.DataFrame, inputs: Sequence[Input]) -> ExtractedFram
     Every input must be a column of `frame`, and reads as OPTIONAL whatever
     its null policy: a null keeps its kind's default value and clears its bit
     in the column's validity mask, which is `None` when the column has no
-    nulls. The caller applies the policy. A column its kind can't read raises
-    `ArrowKindError` (`NeedsKernelSplit` for nested columns) by name.
-    Exporting rechunks `frame` in place when no cast was needed.
+    nulls. The caller applies the policy. A column of another dtype is converted
+    first, by the rules of `boundary/convert.py`, and a value its type does not
+    take is refused by column and row. Exporting rechunks `frame` in place when
+    no cast was needed.
 
     Examples
     --------

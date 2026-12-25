@@ -6,7 +6,6 @@ from functools import partial
 from typing import Any, Iterable, Iterator, NamedTuple
 
 import numpy as np
-from numba.core.dispatcher import Dispatcher
 
 from decikit.exceptions import MissingInputError
 from decikit.pipeline._engine.compile import Fallback, Kernel, Packed, Unit, compile_plan, numpy_dtype
@@ -118,7 +117,7 @@ class SteppedRunner(InterpretedRunner):
         fallbacks: dict[str, str] = {}
         for unit in units:
             # A fallback backed by a dispatcher still runs compiled, just one call per row.
-            compiled = isinstance(unit.fn, Dispatcher)
+            compiled = not unit.python
             for c in unit.calls:
                 path = c.node.origin.path
                 fallbacks[path] = f"@allow_fallback: {unit.reason}" if unit.declared else unit.reason
@@ -163,7 +162,7 @@ class SteppedRunner(InterpretedRunner):
         # A genuinely interpreted fallback runs Python code, which takes Python values: real strings,
         # not codes. A fallback backed by a compiled dispatcher (`Columnar[Item]`) still wants
         # typed/representation values, same as a `Kernel`.
-        python = isinstance(unit, Fallback) and not isinstance(unit.fn, Dispatcher)
+        python = isinstance(unit, Fallback) and unit.python
         # Every call of a unit runs on every row the unit runs on, so validating
         # them all here is validating exactly the nodes that run.
         ctx = scope.ctx
@@ -212,8 +211,12 @@ class SteppedRunner(InterpretedRunner):
             # and a subset of rows would mislabel records from the buffer's
             # row-major offsets.
             top = scope.rows is None and scope.arm is None and scope.iteration is None
-            captured = (unit.run(values, valid, bundles, n, trace, ctx.table)
-                        if trace is not None and isinstance(unit, Kernel) and top else unit.run(values, valid, bundles, n))
+            if trace is not None and top and isinstance(unit, Kernel):
+                captured = unit.run(values, valid, bundles, n, trace, ctx.table)
+            elif rows is None or isinstance(unit, Kernel):
+                captured = unit.run(values, valid, bundles, n)
+            else:
+                captured = unit.run(values, valid, bundles, n, rows=rows)
         except Exception as e:
             paths = [c.node.origin.path for c in unit.calls]
             where = (f"step {paths[0]}" if len(paths) == 1 else
@@ -221,7 +224,8 @@ class SteppedRunner(InterpretedRunner):
             if isinstance(e, NotIntegralError) and e.message == NOT_WHOLE:
                 # The kernel is shared by content, so its message can't name the step.
                 raise NotIntegralError(f"in {where}: {e.message}") from None
-            e.add_note(f"in {where}")
+            if not isinstance(unit, Fallback):   # which has named the step and the row
+                e.add_note(f"in {where}")
             raise
         if captured is None and isinstance(unit, Kernel):
             # Split at this launch, with nothing run: its steps run as Python steps instead.
@@ -263,7 +267,7 @@ def _external(unit: Unit) -> tuple[tuple[Input, NodeVersion, str, np.dtype | Non
     kernel = not isinstance(unit, Fallback)
     # A genuinely interpreted fallback runs a Python body, which compares whole values, so it needs
     # `Text` objects; a compiled body reads the `(address, length)` pairs through span overloads.
-    python = isinstance(unit, Fallback) and not isinstance(unit.fn, Dispatcher)
+    python = isinstance(unit, Fallback) and unit.python
     return tuple((i, v, path, numpy_dtype(b) if is_typed(b := base_annotation(i.annotation)) else None,
                   *_boxed(i, row, path, kernel, python), _declared(i.annotation, row), read_key(v, i)) for i, v, path in reads)
 

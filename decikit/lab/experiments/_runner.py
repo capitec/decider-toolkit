@@ -31,9 +31,7 @@ from decikit.lab import checks
 from decikit.lab._load import LoadedData
 from decikit.pipeline import FusedEngine, SteppedEngine
 from decikit.pipeline._engine.params import merge
-from decikit.pipeline.ir import base_annotation
-from decikit.pipeline._engine.run.state import State, dtype_of
-from decikit.pipeline._engine.types import cast_values, raw_values
+from decikit.pipeline._engine.run.state import State
 from decikit.pipeline._engine.wiring.plan import Branch, walk
 from decikit.exceptions import DecikitError
 from decikit.lab.experiments.callbacks import (Batch, Callback, JobProgress, NodeBatch, Run, WriteOutputs, overrides,
@@ -323,9 +321,7 @@ def _set_values(plan, state: State, sc: Scenario, offset: int) -> None:
             current = state.column(name, targets[-1]).to_list()
             current[sc.row - offset] = value
             value = current
-        values, valid = cast_values(name, raw_values(targets[-1].annotation, value), dtype_of(base_annotation(targets[-1].annotation)), state.n)
-        for v in targets:
-            state.write(v, values.copy(), valid=None if valid is None else valid.copy())
+        state.override(name, targets, value)
 
 
 def _batches(frame: Frame, size: int) -> Iterator[tuple[int, pl.DataFrame]]:

@@ -87,9 +87,11 @@ def test_a_value_its_type_does_not_take_is_refused_in_the_same_words(annotation,
     (int | None, 7.5, "input 'x' is declared int but got float 7.5: a float must be a whole number (7.0), and is never "
                       "truncated; round it in a step, or declare the value float"),
     (int, 2**63, "input 'x' is declared int but got int 9223372036854775808, which does not fit an int64"),
-    (float, 10**400, "input 'x' is declared float but got int 1" + "0" * 79 + ", which does not fit a float64"),
+    (float, 10**400, "input 'x' is declared float but got int 1" + "0" * 95 + ", which does not fit a float64"),
     (Currency | None, 1e15, "input 'x' is declared Currency but got float 1000000000000000.0, which does not fit an int64"),
     (Decimal[10, 2], True, "input 'x' is declared Decimal[10, 2] but got bool True; convert it, or declare the type the data has"),
+    (dt.date, NINE, "input 'x' is declared date but got datetime.datetime(2024, 1, 1, 9, 0); convert it, or declare the type the "
+                    "data has"),
     (Text, 71, "input 'x' is declared str but got int 71; convert it, or declare the type the data has"),
 ])
 def test_a_refusal_says_what_was_declared_and_what_came(annotation, value, said):

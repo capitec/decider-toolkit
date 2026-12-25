@@ -162,7 +162,7 @@ def test_a_column_of_another_scale_is_rescaled_half_even_and_an_integer_column_i
 
 def test_a_decimal_column_too_wide_for_int64_is_an_error_naming_the_column():
     frame = pl.DataFrame({"x": [D("9" * 30)]}, schema={"x": pl.Decimal(38, 0)})
-    with pytest.raises(Exception, match=r"column 'x'.*does not fit a Decimal at scale 2"):
+    with pytest.raises(OverflowError, match=r"^input 'x' is declared Decimal\[10, 2\] but got Decimal\('9+'\), which does not fit an int64$"):
         FusedEngine().bind(flow(passthrough)).run(frame)
 
 
@@ -171,7 +171,7 @@ def test_a_decimal_column_too_wide_for_int64_is_an_error_naming_the_column():
 def test_a_128_bit_integer_column_is_whole_units_and_one_past_int64_is_refused_naming_it(mode, dtype):
     exe = flow(passthrough).compile(mode)
     assert exe.run(pl.DataFrame({"x": pl.Series([3, 4], dtype=dtype)}))["passthrough"].to_list() == [D("3.00"), D("4.00")]
-    with pytest.raises(Exception, match=r"column 'x'.*does not fit a Decimal at scale 2"):
+    with pytest.raises(OverflowError, match=r"^input 'x' is declared Decimal\[10, 2\] but got int \d+, which does not fit an int64$"):
         exe.run(pl.DataFrame({"x": pl.Series([2 ** 70], dtype=dtype)}))
 
 
@@ -232,7 +232,7 @@ def test_a_float_returned_for_a_decimal_output_is_a_type_error_in_every_mode(mod
     def bad(a: Currency) -> Currency:
         return float(a) * 0.5
 
-    with pytest.raises(TypeError, match="Decimal"):
+    with pytest.raises(TypeError, match="^step 'bad' output 'bad' is declared Currency but got float 0.5; convert it"):
         Engine.resolve(mode)().bind(flow(bad)).run({"a": 1})
 
 

@@ -143,12 +143,11 @@ def test_a_loaded_amount_beside_rows_no_arm_wrote_is_the_amount(engine, expr):
 
 
 @pytest.mark.parametrize("engine", ENGINES)
-@pytest.mark.parametrize("expr, dtype", [(pl.lit("n/a"), "String"), (pl.lit(3.5), "Float64")], ids=["text", "float"])
-def test_a_loaded_column_no_amount_is_read_from_is_an_error_naming_the_step(engine, expr, dtype):
+@pytest.mark.parametrize("expr, got", [(pl.lit("n/a"), "str 'n/a'"), (pl.lit(3.5), "float 3.5")], ids=["text", "float"])
+def test_a_loaded_column_no_amount_is_read_from_is_an_error_naming_the_step(engine, expr, got):
     p = flow(loading(expr), branch(arm, skip, pass_over, fee, modifies=["fee"], name="b"), name="p")
-    with pytest.raises(TypeError, match="column 'fee'") as error:
+    with pytest.raises(TypeError, match=rf"^frame step p/load column 'fee' \(row 0\) is declared Currency but got {got};"):
         p.compile(engine).run(FRAME)
-    assert error.value.__notes__ == [f"frame step p/load declares 'fee' as Currency but returned {dtype}"]
 
 
 @step(output="fee")

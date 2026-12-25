@@ -40,6 +40,9 @@ _TEXT = (pl.String, pl.Categorical, pl.Enum)
 _COLUMNS = {str: _TEXT, bytes: (*_TEXT, pl.Binary), dt.date: (pl.Date,), dt.datetime: (pl.Datetime,), dt.time: (pl.Time,),
             dt.timedelta: (pl.Duration,)}
 _BIG_INTEGERS = (pl.UInt64, pl.Int128, pl.UInt128)
+# By dtype kind, the types an array of it takes as they are, one value at a time; one too large for it raises there.
+PLAIN = {"f": frozenset((float, int, bool, np.float64, np.int64)), "i": frozenset((int, bool, np.int64)),
+         "b": frozenset((bool, np.bool_, int, float))}
 # Names value `i` of a sequence in an error.
 Subject = Callable[[int], str]
 
@@ -98,19 +101,23 @@ def refuse(subject: str, rule: Rule, value: Any) -> Exception:
     kind = rule.dtype.kind
     if rule.scale is None and kind in "if" and isinstance(value, _NUMBERS):
         if kind == "f" or _whole(value):
-            return _beyond(subject, rule, value)
+            return beyond(subject, rule, value)
         return NotIntegralError(f"{_said(subject, rule, value)}: a float must be a whole number (7.0), and is never "
                                 "truncated; round it in a step, or declare the value float")
     return ArrowKindError(f"{_said(subject, rule, value)}; convert it, or declare the type the data has")
 
 
-def _beyond(subject: str, rule: Rule, value: Any) -> OutOfRangeError:
+def beyond(subject: str, rule: Rule, value: Any) -> OutOfRangeError:
+    """The error for a number too large for what `rule` stores it in."""
     return OutOfRangeError(f"{_said(subject, rule, value)}, which does not fit "
                            f"{'a float64' if rule.dtype.kind == 'f' else 'an int64'}")
 
 
 def _said(subject: str, rule: Rule, value: Any) -> str:
-    return f"{subject} is declared {rule.label} but got {type(value).__name__} {value!r:.80}"
+    name, shown = type(value).__name__, repr(value)
+    # A date's repr names its type already.
+    got = shown if shown.endswith(")") and f"{name}(" in shown else f"{name} {shown}"
+    return f"{subject} is declared {rule.label} but got {got:.100}"
 
 
 def _whole(x: Any) -> bool:
@@ -130,15 +137,16 @@ def array_of(values: Sequence, dtype: np.dtype, subject: Subject) -> tuple[np.nd
     array_of(["7"], np.dtype(np.int64), lambda i: "input 'n'")            # ArrowKindError
     ```
     """
-    kinds, kind = set(map(type, values)), dtype.kind   # one C-level pass answers both questions for plain values
+    kind = dtype.kind
+    if kind == "O":
+        there = [x is not None for x in values]
+        # Element by element, so a list or tuple value stays one element.
+        return np.fromiter(values, object, len(values)), np.array(there) if False in there else None
+    kinds = set(map(type, values))   # one C-level pass answers both questions for plain values
     valid = None
     if _NONE in kinds:
         valid = np.array([x is not None for x in values], bool)
-        if kind != "O":
-            values = [0 if x is None else x for x in values]
-    if kind == "O":
-        # Element by element, so a list or tuple value stays one element.
-        return np.fromiter(values, object, len(values)), valid
+        values = [0 if x is None else x for x in values]
     rule = _BY_KIND[kind]
     if not kinds <= _PLAIN:
         for i, x in enumerate(values):
@@ -185,7 +193,7 @@ def stored(x: Any, rule: Rule, subject: Subject, i: int) -> Any:
             if not isinstance(x, (bool, np.bool_)):
                 return to_raw_input(x, rule.scale)
         except OverflowError:
-            raise _beyond(subject(i), rule, x) from None
+            raise beyond(subject(i), rule, x) from None
         except (TypeError, ValueError, ArithmeticError):
             pass
         raise refuse(subject(i), rule, x)
@@ -201,7 +209,12 @@ def stored(x: Any, rule: Rule, subject: Subject, i: int) -> Any:
     raise refuse(subject(i), rule, x)
 
 
-def store_override(name: str, value: Any, annotation: Any, n: int) -> tuple[np.ndarray, np.ndarray | None]:
+def one(x: Any, rule: Rule, subject: Subject) -> Any:
+    """One value a step returned, as it is stored."""
+    return stored(x, rule, subject, 0) if rule.takes is not None else array_of([x], rule.dtype, subject)[0][0]
+
+
+def store_override(name: str, value: Any, rule: Rule, n: int) -> tuple[np.ndarray, np.ndarray | None]:
     """One value for every row, or `n` of them, as `(array, valid)`, for a debug session or an experiment."""
     raw = np.empty(n, object)
     try:
@@ -209,7 +222,7 @@ def store_override(name: str, value: Any, annotation: Any, n: int) -> tuple[np.n
     except ValueError:
         raise ValueError(f"can't set {name!r}: give one value or {n} values, not {value!r}") from None
     try:
-        return store(raw.tolist(), rule_for(annotation), lambda i: f"'{name}'")
+        return store(raw.tolist(), rule, in_rows(f"'{name}'", n))
     except (ArrowKindError, NotIntegralError) as e:
         raise ValueError(f"can't set {name!r} to {value!r}: {e}") from None
 
@@ -250,25 +263,25 @@ def series_of(s: pl.Series, rule: Rule, subject: Subject) -> pl.Series:
         return out if valid is None else out.scatter(np.flatnonzero(~valid), None)
     if bad.any():
         k = bad.arg_true()[0]
-        raise (refuse if rule.scale is None else _beyond)(subject(k), rule, s[k])
+        raise (refuse if rule.scale is None else beyond)(subject(k), rule, s[k])
     return cast
 
 
 def store_series(s: pl.Series, rule: Rule, subject: Subject) -> tuple[np.ndarray, np.ndarray | None]:
     """A polars column as `(array, valid)`."""
-    values, valid = from_series(series_of(s, rule, subject))
-    if rule.optional is not None:
-        for i, x in enumerate(values):
-            values[i] = without_absent(x, rule.optional)
-    return values, valid
+    return from_series(series_of(s, rule, subject), rule.optional)
 
 
-def from_series(s: pl.Series) -> tuple[np.ndarray, np.ndarray | None]:
-    """A polars Series as `(values, valid)`; nulls hold a zero (or `None` for objects) and are masked."""
+def from_series(s: pl.Series, optional: Any = None) -> tuple[np.ndarray, np.ndarray | None]:
+    """A polars Series as `(values, valid)`; nulls hold a zero (or `None` for objects) and are masked.
+
+    A key `optional`, an annotation, declares `NotRequired` is left out where the column holds a null for it.
+    """
     if s.dtype.is_nested() or s.dtype.is_temporal() or s.dtype == pl.Null:
         # numpy turns structs into float rows, dates into epoch ints, lists into arrays and nulls into NaN; keep
         # Python objects.
-        values = np.fromiter(s.to_list(), object, len(s))
+        rows = s.to_list() if optional is None else [without_absent(x, optional) for x in s.to_list()]
+        values = np.fromiter(rows, object, len(s))
         return values, (s.is_not_null().to_numpy() if s.null_count() else None)
     if not s.null_count():
         return s.to_numpy(), None

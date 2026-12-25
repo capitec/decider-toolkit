@@ -13,9 +13,6 @@ from decikit.pipeline._engine.ir.context import step_map
 from decikit.pipeline._engine.ir.nodes import CallNode, IRNode, SequenceNode, iter_nodes
 from decikit.pipeline._engine.ir.origin import Origin
 from decikit.pipeline._engine.run.runners.base import Checkpoint
-from decikit.pipeline._engine.ir.decls import base_annotation
-from decikit.pipeline._engine.types import cast_values, raw_values
-from decikit.pipeline._engine.run.state import dtype_of
 from decikit.pipeline._engine.wiring.plan import Loop, NodeVersion, walk
 
 if TYPE_CHECKING:
@@ -173,8 +170,8 @@ class Session(Edits):
         """Override `name`, an input column or a value produced so far, from here on.
 
         `value` is one value for every row or a list of one per row (`None` is
-        null), cast to the name's declared dtype; a failed cast raises
-        `ValueError`. Nodes that run later read the override, and it is
+        null), taken by the rules of the name's declared type, as a record's
+        is; one it does not take raises `ValueError`. Nodes that run later read the override, and it is
         recorded as a version produced by `override@<current path>`.
 
         Examples
@@ -185,15 +182,12 @@ class Session(Edits):
         ```
         """
         targets = self._targets(name)
-        dtype = dtype_of(base_annotation(targets[-1].annotation))
-        values, valid = cast_values(name, raw_values(targets[-1].annotation, value), dtype, self.state.n)
         previous = summarize(self.value(name))
         # Every version written so far, not only the latest: a loop or branch
         # may still read an earlier one (a carry, a branch's prior value).
         # ponytail: earlier producers' values are overwritten, not kept; keep copies if the audit needs them.
         # ponytail: frame steps read input columns from the frame, so they miss an input override; overlay inputs too if needed.
-        for v in targets:
-            self.state.write(v, values.copy(), valid=None if valid is None else valid.copy())
+        values, valid = self.state.override(name, targets, value)
         path = "" if self.current is None else self.current.origin.path
         record = self.state.record(name, f"override@{path}", values, valid, targets[-1].annotation)
         self.events.append(Overridden(name, record.producer, summarize(self.value(name)), previous))

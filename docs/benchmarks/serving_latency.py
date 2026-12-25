@@ -23,7 +23,8 @@ from pydantic_core import from_json, to_json
 from decikit.pipeline import flow, param
 from decikit.pipeline.config import JsonFileStore
 from decikit.pipeline._engine.run.engine import _NO_FRAME
-from decikit.pipeline._engine.run.state import State, load_record as _load
+from decikit.pipeline._engine.run.records import load_record as _load
+from decikit.pipeline._engine.run.state import State
 from decikit._tooling.serving._handler import RequestHandler
 from decikit._tooling.serving._parse import coerce_record, parse_application_json
 
@@ -116,8 +117,8 @@ def terms(pipeline, row):
 
     def build():
         state = State(plan, _NO_FRAME, 1)
-        for dtype, versions in exe._inputs:
-            _load(state, row, versions, dtype)
+        for group in exe._inputs:
+            _load(state, row, group)
         return state
 
     def prepared():
@@ -132,9 +133,10 @@ def terms(pipeline, row):
     def scored():
         state = ran()
         out = {k: x for k, x in row.items() if k not in exe._hidden}
-        for k, v in exe._results:
+        for k, v, back in exe._results:
             values, valid = state.read(v)
-            out[k] = None if valid is not None and not valid[0] else values.tolist()[0]
+            x = None if valid is not None and not valid[0] else values.tolist()[0]
+            out[k] = x if back is None or x is None else back(x)
         return out
 
     ipc = _ipc(pl.DataFrame([row]))
