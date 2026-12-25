@@ -1,6 +1,9 @@
 """The names an `each` body takes from its item: the body gives each item what it gives a record of its own."""
 from __future__ import annotations
 
+from datetime import date
+from decimal import Decimal
+
 import polars as pl
 import pytest
 
@@ -8,6 +11,7 @@ from decikit.exceptions import MissingInputError, WiringError
 from decikit.lab.testing import assert_equivalent
 from decikit.pipeline import branch, each, flow, frame_step, loop, missing_as, step
 from decikit.pipeline._engine.wiring import resolve
+from decikit.types import Currency
 
 pytestmark = pytest.mark.filterwarnings("ignore::decikit.exceptions.FallbackWarning")
 ENGINES = ("interpreted", "stepped", "fused", "polars")
@@ -123,6 +127,45 @@ def test_a_required_field_no_item_has_is_a_missing_input(engine, count):
     frame = pl.DataFrame({"items": [[{"is_promo": True}] * count, [{"is_promo": True}]]})
     with pytest.raises(MissingInputError, match="'months'"):
         on_items(settled).run(frame, engine=engine)
+
+
+FILLS = {"int": (int, 7), "float": (float, 7.5), "bool": (bool, True), "str": (str, "none"),
+         "Currency": (Currency, Decimal("7.5")), "date": (date, date(2026, 1, 31))}
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+@pytest.mark.parametrize("count", [2, 600], ids=["python-path", "vectorised-path"])
+@pytest.mark.parametrize("item", [{"k": 1, "q": None}, {"k": 1}], ids=["null", "absent"])
+@pytest.mark.parametrize("kind, fill", FILLS.values(), ids=FILLS)
+def test_a_field_no_item_has_a_value_for_is_null_filled_or_missing(kind, fill, item, count, engine):
+    def given(q) -> bool:
+        return q is not None
+
+    def filled(q=missing_as(fill)) -> bool:
+        return q == fill
+
+    def needed(q) -> bool:
+        return True
+
+    for f, annotation in ((given, kind | None), (filled, kind), (needed, kind)):
+        f.__annotations__["q"] = annotation
+    frame = pl.DataFrame({"items": [[item] * count] * 2})
+    out = on_items(flow(given, filled, name="b")).run(frame, engine=engine)["items"].to_list()
+    assert out == [[{**item, "given": False, "filled": True}] * count] * 2
+    with pytest.raises(MissingInputError, match="'q'"):
+        on_items(needed).run(frame, engine=engine)
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+@pytest.mark.parametrize("count", [2, 600], ids=["python-path", "vectorised-path"])
+def test_a_branch_keeps_a_field_that_is_null_in_every_item(count, engine):
+    def unknown(months: int | None) -> bool:
+        return months is None
+
+    body = flow(branch(promo, settle, modifies=["months", "status"], name="promo"), unknown, name="b")
+    item = {"is_promo": False, "months": None}
+    out = on_items(body).run(pl.DataFrame({"items": [[item] * count] * 2}), engine=engine)
+    assert out["items"].to_list() == [[{**item, "status": None, "unknown": True}] * count] * 2
 
 
 def test_a_nested_each_leaves_the_outer_items_field_alone():
