@@ -10,7 +10,7 @@ from pydantic_core import from_json
 from decikit._tooling.serving._errors import InputParsingError
 from decikit.types.nested import struct_item
 from decikit.pipeline._engine.run.loose import rows_frame
-from decikit.pipeline._engine.run.zones import holds_datetime, mixes_zones
+from decikit.pipeline._engine.run.zones import may_hold, mixes_zones
 from decikit.pipeline.ir import base_annotation, without_absent
 
 
@@ -79,7 +79,7 @@ def has_date(annotation: t.Any) -> bool:
 
 def has_nested_datetime(annotation: t.Any) -> bool:
     # A `datetime` below the top level is where one record can hold a naive and an aware time together.
-    return base_annotation(annotation) is not dt.datetime and holds_datetime(annotation)
+    return base_annotation(annotation) is not dt.datetime and may_hold(annotation, kind=dt.datetime)
 
 
 def _zone_mix(name: str) -> InputParsingError:

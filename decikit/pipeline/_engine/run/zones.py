@@ -25,23 +25,20 @@ def row_steps_only(plan: Plan) -> bool:
 
 
 @annotation_cache
-def holds_datetime(annotation: Any) -> bool:
-    # A bare `dict` or `Any` may hold one. A TypedDict that holds itself is looked at once.
+def may_hold(annotation: Any, *, kind: type) -> bool:
+    """Whether a value declared `annotation` may be a `kind` or have one inside it, as a bare `dict` or `Any` may."""
     seen, todo = set(), [annotation]
     while todo:
         x = todo.pop()
         a = base_annotation(x)
-        if a is dt.datetime or x is None or a in (Any, object):
+        if x is None or a in (Any, object, dict, list, tuple) or isinstance(a, type) and issubclass(a, kind):
             return True
         if te.is_typeddict(a):
-            if a not in seen:
+            if a not in seen:   # one that holds itself is looked at once
                 seen.add(a)
                 todo += te.get_type_hints(a).values()
         elif typing.get_origin(a) is not typing.Literal:
-            args = typing.get_args(a)
-            if not args and a in (dict, list, tuple):
-                return True
-            todo += args
+            todo += typing.get_args(a)
     return False
 
 

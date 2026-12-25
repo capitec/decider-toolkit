@@ -1,13 +1,25 @@
 """Dicts and lists as polars columns: records whose lists mix ints and floats, and outputs no type describes."""
 from __future__ import annotations
 
+import decimal
 from typing import Any, Mapping, Sequence
 
 import numpy as np
 import polars as pl
 
+from decikit.types.decimal import Decimal
+
 # Narrowest first; numpy's own scalars count as the Python type beside them.
 _NUMBERS = ((bool, np.bool_), (int, np.integer), (float, np.floating))
+
+
+def amounts(x: Any) -> Any:
+    """`x` with every `Decimal` of ours in it as Python's own, which polars reads exactly and not through a float."""
+    if isinstance(x, Decimal):
+        return decimal.Decimal(x.raw).scaleb(-x.scale)
+    if isinstance(x, dict):
+        return {k: amounts(v) for k, v in x.items()}
+    return [amounts(v) for v in x] if isinstance(x, (list, tuple)) else x
 
 
 def rows_frame(rows: list, schema_overrides: Mapping[str, Any] | None = None) -> pl.DataFrame:
@@ -73,6 +85,7 @@ def loosen(name: str, values: Sequence) -> list:
         if isinstance(x, list):
             kinds.setdefault(path, set()).add("list")
             return [walk(v, (*path, "[]")) for v in x]
+        x = amounts(x)
         kinds.setdefault(path, set()).add("number" if isinstance(x, (int, float, np.integer, np.floating))
                                           and not isinstance(x, bool) else type(x).__name__)
         return x

@@ -36,7 +36,7 @@ def codec_for(annotation: Any) -> Codec:
     ```
     """
     decode = None
-    encode: Callable[[Any], Any] = _unwrap
+    encode: Callable[[Any], Any] = plain
     if (info := decimal_info(annotation)) is not None:
         cls, scale, units, _ = info
 
@@ -44,16 +44,27 @@ def codec_for(annotation: Any) -> Codec:
             return None if raw is None else cls.from_raw(raw, scale, units)
 
         def encode(x: Any) -> Any:
-            return None if x is None else to_raw(_unwrap(x), scale)
+            return None if x is None else to_raw(plain(x), scale)
     elif (dicts := to_dicts(annotation)) is not None:
         def encode(x: Any) -> Any:
-            return None if x is None else dicts(x)
+            return None if x is None else dicts(plain(x))
     return Codec(decode, encode)
 
 
-def _unwrap(x: Any) -> Any:
-    # A `Text` a step hands on is the `str` it spans.
-    return x.text if isinstance(x, Text) else x
+_PLAIN = frozenset((str, float, int, bool, type(None)))
+
+
+def plain(x: Any) -> Any:
+    """`x` as a caller reads it, at any depth: a `Text` is its `str | None`, a numpy number its Python one."""
+    if type(x) in _PLAIN:
+        return x
+    if isinstance(x, Text):
+        return x.text
+    if isinstance(x, np.generic) and x.dtype.kind in "biuf":
+        return x.item()
+    if isinstance(x, dict):
+        return {k: plain(v) for k, v in x.items()}
+    return type(x)(map(plain, x)) if type(x) in (list, tuple) else x
 
 
 @annotation_cache

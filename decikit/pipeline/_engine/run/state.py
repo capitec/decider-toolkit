@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import datetime as dt
 import typing
 from functools import lru_cache
 from typing import Any, Hashable
@@ -13,10 +14,10 @@ from decikit.pipeline._engine.boundary.convert import Rule, from_series, in_rows
 from decikit.pipeline._engine.compile.declared import is_untyped_container, schema_of
 from decikit.pipeline._engine.compile.outputs import Coded, coded_values
 from decikit.pipeline._engine.ir.decls import Input, NullPolicy, base_annotation, is_typed
-from decikit.pipeline._engine.run.loose import loosen
-from decikit.pipeline._engine.run.representations import despan
-from decikit.pipeline._engine.run.zones import has_datetime_dtype, holds_datetime, row_steps_only, zoned_series
+from decikit.pipeline._engine.run.loose import amounts, loosen
+from decikit.pipeline._engine.run.zones import has_datetime_dtype, may_hold, row_steps_only, zoned_series
 from decikit.pipeline._engine.wiring.plan import Plan, NodeVersion
+from decikit.types.decimal import Decimal
 from decikit.types.nested import struct_item
 from decikit.pipeline._engine.types import annotation_cache, columnar_item, decimal_info, item_schema
 
@@ -289,8 +290,10 @@ def series(name: str, values: np.ndarray, valid: np.ndarray | None, annotation: 
         rows = (values if valid is None else np.where(valid, values, None))
         # A struct output read back into Python is a numpy record or a tuple; polars reads dicts (not
         # tuples) for a Struct with nulls, so spell it as the dict a step returns.
-        values = [record_value(x, annotation) for x in rows.tolist()]
-        if not holds_datetime(annotation):
+        values = rows.tolist()
+        if struct_item(base_annotation(annotation)) is not None:
+            values = [record_value(x, annotation) for x in values]
+        if not may_hold(annotation, kind=dt.datetime):
             return _from_values(name, values, annotation)
         # Built first, and walked for zones only when what polars made can hide one, or it refused to build without
         # widening: widened, an aware time becomes UTC text or a number.
@@ -322,6 +325,8 @@ def series(name: str, values: np.ndarray, valid: np.ndarray | None, annotation: 
 def _from_values(name: str, values: list, annotation: Any, widen: bool = True) -> pl.Series:
     # Polars infers a list's element type from its first row: `[[1, 2], [1.5]]` would become ints,
     # and an all-null `Literal` column `Null`.
+    if may_hold(annotation, kind=Decimal):
+        values = [amounts(x) for x in values]
     dtype = declared_dtype(annotation)
     keep = isinstance(dtype, (pl.List, pl.Struct, pl.Array)) or coded_values(base_annotation(annotation))
     if keep:
@@ -332,7 +337,7 @@ def _from_values(name: str, values: list, annotation: Any, widen: bool = True) -
         # The step's values were checked against the declaration, so what polars widens (an int
         # beside a float) is the same number; its strict inference would truncate a later float.
         # A part with no polars type (a date, a `dict[str, float]`) is left to polars to infer.
-        dtype = annotated_dtype(annotation, lambda t: _POLARS_FIELD.get(base_annotation(t)))
+        dtype = annotated_dtype(annotation, lambda t: declared_dtype(t) if decimal_info(t) else _POLARS_FIELD.get(base_annotation(t)))
         return pl.Series(name, values, dtype=dtype, strict=False)
     try:
         s = pl.Series(name, values)
@@ -367,7 +372,7 @@ def record_value(value: Any, annotation: Any = None) -> Any:
     if item is not None and value is not None and not isinstance(value, dict):
         return dict(zip((name for name, _ in item_schema(item)),
                         value.tolist() if isinstance(value, np.void) else value))
-    return despan(value)
+    return value
 
 
 def fill_missing(values: np.ndarray, valid: np.ndarray, fill: Any) -> np.ndarray:

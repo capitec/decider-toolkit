@@ -18,15 +18,6 @@ _address.restype = ctypes.c_void_p
 _address.argtypes = (ctypes.py_object,)
 
 
-def despan(x: Any) -> Any:
-    """Convert `Text` (or a list containing them) to `str | None` for user-facing output."""
-    if isinstance(x, Text):
-        return x.text
-    if isinstance(x, list):
-        return [v.text if isinstance(v, Text) else v for v in x]
-    return x
-
-
 def span_objects(values: np.ndarray, fill: str | None = None, missing: np.ndarray | None = None) -> np.ndarray:
     """`values` as `Text` objects, `fill` on the rows `missing` marks.
 

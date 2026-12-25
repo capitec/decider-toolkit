@@ -7,8 +7,7 @@ import numpy as np
 import polars as pl
 
 from decikit.pipeline._engine.boundary.convert import Rule, array_of, stored
-from decikit.pipeline._engine.ir.decls import TYPED, base_annotation
-from decikit.pipeline._engine.run.representations import despan
+from decikit.pipeline._engine.ir.decls import base_annotation
 from decikit.pipeline._engine.run.state import State, input_rules, record_value, series
 from decikit.pipeline._engine.run.zones import zone_paths
 from decikit.pipeline._engine.types import decimal_boxer
@@ -82,7 +81,4 @@ def read_back(annotation: Any) -> Callable[[Any], Any] | None:
     """How a stored value of `annotation` is handed back to a caller, or `None` when it is handed back as stored."""
     if (box := decimal_boxer(annotation)) is not None:
         return box
-    if base_annotation(annotation) in TYPED:
-        return None
-    # Only a struct's annotation shapes its record; any other would be hashed on every call.
-    return (lambda x: record_value(x, annotation)) if struct_item(base_annotation(annotation)) else despan
+    return (lambda x: record_value(x, annotation)) if struct_item(base_annotation(annotation)) else None
