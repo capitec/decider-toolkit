@@ -135,12 +135,13 @@ class _Resolver:
         call = Call(len(self.calls), as_read(node, reads), reads, ())
         self.calls.append(call)
         if node.outputs is None:
-            # An emit gives way to a column this returns, as to a later write, unless a branch or loop hid its version.
-            seen = {v.name: v for v in scope.barrier.writes} | scope.names if scope.barrier else scope.names
-            scope.overtaken |= {n: v for n, v in self.emitted.items() if "@" not in n
-                                and (seen[n].id >= v.id if n in seen else scope.barrier is None)}
-            # Unknown lineage: the frame may have rewritten anything, so every
-            # later read that isn't produced after it comes from it.
+            # An emit gives way to a column this returns, as to a later write, unless a branch or loop hid its version
+            # and this got an earlier one. A column no step wrote is earlier, though its id is that of its first read.
+            given = ({v.name: v for v in scope.barrier.writes} if scope.barrier else self.leaves) | scope.names
+            scope.overtaken |= {n: v for n, v in self.emitted.items() if "@" not in n and (
+                (g := given.get(n, None if scope.barrier else v)) is v
+                or g is not None and g.id > v.id and g.id not in self.passthrough)}
+            # Unknown lineage: the frame may have rewritten anything, so every later read not produced after it is its.
             scope.names.clear()
             scope.barrier = call
         else:
@@ -433,8 +434,7 @@ class _Resolver:
             root, tuple(self.calls), tuple(self.versions), tuple(self.inputs.values()), outputs, drops,
             {name: tuple(chain) for name, chain in self.chains.items()},
             tuple(n for n, v in self.emitted.items() if v.producer is None and v.id not in self.read and n in outputs),
-            overtaken=frozenset(n for n, v in scope.overtaken.items() if outputs.get(n) is v),
-        )
+            overtaken=frozenset(n for n, v in scope.overtaken.items() if outputs.get(n) is v))
 
 
 def _check_item_fields(node: CallNode, path: str) -> None:

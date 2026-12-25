@@ -335,7 +335,8 @@ reads makes it required.
 A frame step with unknown outputs that runs after an emit counts as a later write of the name if the frame it returns
 has that column. Only the run can tell, so `finish` lists the name in `overtaken`: the output is the frame step's
 column, or the emitted version when the frame has none. An arm or loop body that emits a name without passing it on
-keeps its version when the frame step was given another one, since that may be the column it returned.
+keeps its version when the frame step was given another one, such as the input column, since that may be the column
+it returned.
 
 ```python
 @step(outputs=("limit", "reason"))

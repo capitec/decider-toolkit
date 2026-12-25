@@ -5,7 +5,7 @@ import polars as pl
 import pytest
 
 from decikit.lab.testing import assert_equivalent
-from decikit.pipeline import branch, each, flow, frame_step, step
+from decikit.pipeline import branch, each, flow, frame_step, loop, step
 from decikit.types import Currency
 
 FRAME = pl.DataFrame({"income": [1000.0, 9000.0]})
@@ -64,6 +64,20 @@ def points(income: float) -> float:
     return income / 10
 
 
+@step(output="points")
+def limit_points(limit: float) -> float:
+    return limit / 10
+
+
+@step(output="points")
+def one_more(points: float) -> float:
+    return points + 1
+
+
+def few(points: float) -> bool:
+    return points < 102
+
+
 @pytest.mark.parametrize("steps, limits", [
     pytest.param([emitting(base_limit), cap], [2000.0, 5000.0], id="rewritten"),
     pytest.param([flow(emitting(base_limit), cap, name="inner"), points], [2000.0, 5000.0], id="in a nested flow"),
@@ -79,10 +93,28 @@ def points(income: float) -> float:
     pytest.param([base_limit, branch(rich, emitting(promo, points, name="a"), points, modifies=["points"], name="br"),
                   tag],
                  [None, 90000.0], id="emitted in an arm that keeps it"),
+    pytest.param([flat, branch(rich, emitting(promo, points, name="a"), limit_points, modifies=["points"], name="br"),
+                  tag],
+                 [None, 90000.0], id="emitted in an arm, and another arm reads the frame's"),
 ])
 def test_an_emitted_name_has_the_value_the_last_frame_step_returned(steps, limits):
     out = assert_equivalent(flow(*steps, name="app"), FRAME)
     assert out["limit"].to_list() == limits
+
+
+@pytest.mark.parametrize("steps, limits", [
+    pytest.param([branch(rich, emitting(fee, points, name="a"), points, modifies=["points"], name="br")],
+                 [None, 6900.0], id="arm"),
+    pytest.param([branch(rich, emitting(promo, points, name="a"), limit_points, modifies=["points"], name="br")],
+                 [None, 90000.0], id="arm beside one that reads the column"),
+    pytest.param([points, loop(few, emitting(fee, one_more, name="body"), carries=["points"], max_iterations=5,
+                               name="lp")],
+                 [200.0, None], id="loop body"),
+])
+def test_an_input_column_rewritten_and_emitted_only_inside_keeps_the_emitted_value(steps, limits):
+    frame = FRAME.with_columns(limit=pl.Series([300.0, 7000.0]))
+    for after in ([], [tag], [tag, tag.named("tag_again")]):
+        assert assert_equivalent(flow(*steps, *after, name="app"), frame)["limit"].to_list() == limits
 
 
 def test_a_name_only_an_arm_wrote_is_the_frame_steps_once_it_writes_it():
