@@ -259,9 +259,15 @@ class State:
 # Keyed by the plan's identity; a fill value may not be hashable.
 @lru_cache(maxsize=64)
 def _typed(plan: Plan) -> tuple[Input, ...]:
-    # The inputs the boundary reads into typed arrays, nulls kept as a mask.
-    return tuple(Input(i.name, i.annotation if decimal_info(i.annotation) else t, NullPolicy.OPTIONAL)
-                 for i in plan.inputs if is_typed(t := base_annotation(i.annotation)))
+    return tuple(t for i in plan.inputs if (t := typed_input(i.name, i.annotation)) is not None)
+
+
+def typed_input(name: str, annotation: Any) -> Input | None:
+    """How the boundary reads a column into a typed array, its nulls a mask; `None` for a type kept as Python objects."""
+    # Without its `| None`: the boundary knows `int`, and reads an `int | None` as a float. A Decimal keeps its scale.
+    if not is_typed(base := base_annotation(annotation)):
+        return None
+    return Input(name, annotation if decimal_info(annotation) else base, NullPolicy.OPTIONAL)
 
 
 def _series(name: str, values: np.ndarray, valid: np.ndarray | None, annotation: Any = None,

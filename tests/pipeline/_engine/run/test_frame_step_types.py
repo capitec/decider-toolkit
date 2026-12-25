@@ -1,14 +1,15 @@
 """A frame step's columns have the types it declares, on every engine: a frame and a record, with nulls and without."""
 import datetime as dt
 from decimal import Decimal as D
-from typing import TypedDict
+from typing import Annotated, TypedDict
 
+import numpy as np
 import polars as pl
 import pytest
 
 from decikit.exceptions import DecikitError, NotIntegralError
 from decikit.lab.testing import assert_equivalent
-from decikit.pipeline import branch, flow, frame_step, loop, step
+from decikit.pipeline import allow_fallback, branch, flow, frame_step, loop, step
 from decikit.types import Currency, Decimal, Struct
 
 ENGINES = ("interpreted", "stepped", "fused", "polars")
@@ -61,10 +62,39 @@ def test_a_returned_column_is_stored_at_its_declared_type(engine, declared, valu
     assert out.to_list() == want and dtype in (None, out.dtype)
 
 
+BIG = 2 ** 60 + 1   # a float64 has no such number
+
+
+@pytest.mark.parametrize("nulls", [False, True], ids=["no null", "null"])
+@pytest.mark.parametrize("returned, value", [(pl.Int8, 1), (pl.UInt32, 1), (pl.UInt64, BIG), (pl.Int128, BIG), (pl.Float64, 1.0),
+                                             (pl.Decimal(38, 0), BIG)], ids=str)
+@pytest.mark.parametrize("declared, base", [(int | None, int), (int, int), (bool | None, bool), (bool, bool),
+                                            (np.int32 | None, int), (Annotated[int | None, "a count"], int)], ids=str)
+def test_an_int_or_a_bool_that_may_be_null_does_not_become_a_float(engine, declared, base, returned, value, nulls):
+    @allow_fallback
+    def text(out: base | None) -> str:
+        return f"{out}"
+
+    want = 1 if base is bool else int(value)
+    column = pl.lit(want).cast(returned)
+    load = returning(declared, pl.when(N == 1).then(column) if nulls else column)
+    exe = flow(load, text, name="p").emit("out").compile(engine)
+    want = [None if nulls else base(want), base(want)]
+    out = exe.run(pl.DataFrame({"n": [0, 1]}))
+    records = [exe.run({"n": n}) for n in (0, 1)]
+    assert out["out"].dtype == (pl.Int64 if base is int else pl.Boolean)
+    # `1.0 == 1`, so the Python type is compared too.
+    for got in (out["out"].to_list(), [r["out"] for r in records]):
+        assert [(type(x), x) for x in got] == [(type(x), x) for x in want]
+    assert out["text"].to_list() == [r["text"] for r in records] == [str(x) for x in want]
+
+
 @pytest.mark.parametrize("declared, value, error, said", [
     (float, pl.lit("0071"), TypeError, "as float but returned String"),
     (int, pl.lit("7"), TypeError, "as int but returned String"),
     (int, pl.lit(7.9), NotIntegralError, "as int but returned Float64"),
+    (int | None, pl.lit(7.9), NotIntegralError, r"as int \| None but returned Float64"),
+    (int | None, pl.lit(float("nan")), NotIntegralError, r"as int \| None but returned Float64"),
     (Currency, pl.lit(1.5), TypeError, "as Currency but returned Float64"),
     (Currency, pl.lit("1.5"), TypeError, "as Currency but returned String"),
     (str, N, TypeError, "as str but returned Int64"),

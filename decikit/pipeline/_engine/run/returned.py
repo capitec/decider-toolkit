@@ -8,8 +8,7 @@ import polars as pl
 
 from decikit.pipeline._engine.boundary.dtypes import decimal_mantissa
 from decikit.pipeline._engine.boundary.extract import extract_frame
-from decikit.pipeline._engine.ir.decls import Input, NullPolicy, base_annotation, is_typed
-from decikit.pipeline._engine.run.state import annotated_dtype, from_series, holds_no_type
+from decikit.pipeline._engine.run.state import annotated_dtype, from_series, holds_no_type, typed_input
 from decikit.pipeline._engine.types import decimal_scale, type_name
 from decikit.pipeline._engine.wiring.plan import Call, NodeVersion
 from decikit.pipeline._engine.wiring.typed import fits, kind
@@ -26,10 +25,10 @@ def returned(call: Call, out: pl.DataFrame) -> Iterator[tuple[NodeVersion, np.nd
             wrong = f"frame step {call.node.origin.path} declares {v.name!r} as {type_name(v.annotation)} but returned {got}"
             if holds_no_type(got) and dtype is not None:
                 s = s.cast(dtype)
-            elif is_typed(base_annotation(v.annotation)):
+            elif (declared := typed_input(v.name, v.annotation)) is not None:
                 # A number is read as an input column's is, so it has the declared type or is refused.
                 try:
-                    column = extract_frame(s.to_frame(), [Input(v.name, v.annotation, NullPolicy.OPTIONAL)]).columns[v.name]
+                    column = extract_frame(s.to_frame(), [declared]).columns[v.name]
                 except Exception as e:
                     e.add_note(wrong)
                     raise
