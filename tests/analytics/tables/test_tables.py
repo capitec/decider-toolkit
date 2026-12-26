@@ -374,6 +374,16 @@ def test_a_row_and_a_default_refuse_the_same_values(dtype, value):
         table(None, value)
 
 
+def test_a_default_outside_an_enums_categories_says_to_write_one_of_them():
+    with pytest.raises(ValueError, match=re.escape(
+            "default for output 'out' is 'z', which is not a Enum(categories=['a', 'b']); write one of its categories")):
+        DecisionTableConfig.load({
+            "type": "decision_table", "name": "dt",
+            "columns": {"k": "Float64", "out": {"type": "Enum", "categories": ["a", "b"]}},
+            "rows": [{"k": 1.0, "out": "a"}], "outputs": ["out"], "default": ["z"],
+            "expression": {"type": "eq", "variable": "x", "value_column": "k"}})
+
+
 @pytest.mark.parametrize("dtype, value, held", [("Float32", 1.1, 1.100000023841858), ("Float64", 5, 5.0),
                                                 ("Boolean", 1, True), ("String", 7, "7")])
 @pytest.mark.parametrize("mode", ["interpreted", "fused"])

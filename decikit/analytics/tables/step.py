@@ -157,8 +157,9 @@ class DecisionTableConfig(ConfigurableStep):
             try:
                 held += [None if d is None else written([{output: d}], {output: types[output]})[0][output]]
             except ValueError:
-                raise ValueError(f"default for output {output!r} is {d!r}, which is not a {types[output]}; "
-                                 "a value is never converted, so write it as one") from None
+                fix = ("write one of its categories" if isinstance(types[output], pl.Enum)
+                       else "a value is never converted, so write it as one")
+                raise ValueError(f"default for output {output!r} is {d!r}, which is not a {types[output]}; {fix}") from None
         return held
 
     def to_ir(self, ctx: t.Any) -> CallNode:
