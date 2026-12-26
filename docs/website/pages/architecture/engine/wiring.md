@@ -244,7 +244,9 @@ A frame step's `reads=["client_id"]` gives no type, so another step, or the fram
 `kind` maps an annotation to what the value is, and `fits` compares two kinds. A read fits its writer when both are
 the same kind, or when an int is read as a float, also inside a list. `str`, `Text`, `bytes` and a `Literal` of text
 are one kind, being ways to read one string, and so are a TypedDict, a `Struct` and a `dict`. A Decimal's kind has its
-scale: `Currency` and `Decimal[18, 2]` are different types. Nothing is converted between a writer and a reader:
+scale: `Currency` and `Decimal[18, 2]` are different types. Nothing is converted between a writer and a reader. The one
+exception is a tree, table or scorecard, which may read a bool as the number 1 or 0: `flag == 1` is how a document
+says it, and it only does arithmetic on the number.
 
 ```text
 WiringError: risk/band reads 'score' as int, but risk/score writes it as
@@ -296,10 +298,27 @@ WiringError: loop repay: the starting value and the body disagree on the type
   of 'months': start writes int, repay/month/tick writes float
 ```
 
-Arms must agree on a modified name's type because one merged column holds rows from different arms. A loop's
-starting value and body must agree on a carry's type for the same reason: the body's value is copied into the
-carried column. `check_types` compares them. An input column that no step reads, which a branch only keeps, an arm only
-emits or a loop only starts from, takes the type written beside it.
+Arms must agree on a modified name's type because one merged column holds rows from different arms. A loop's starting
+value and body must agree on a carry's type for the same reason: the body's value is copied into the carried column.
+`check_types` compares them. The types must be the same, for their items too: of two TypedDicts the column would lose
+the fields only one of them has, of a `Sequence[int]` and a `Sequence[float]` the fractions, and of two polars
+`Datetime`s the time zone. Only another spelling of one type counts as that type:
+
+| Spelling | Counts as |
+|---|---|
+| a type alias or `NewType` of `T`, `T \| None`, `Annotated[T, ...]` | `T` |
+| a numpy number | the Python number |
+| a `Literal` | the type of its choices |
+| `Text`, but not inside another type | `str` |
+| `Struct[R]`, `Columnar[R]` | `R`, `list[R]` |
+| the dtypes `String`, `Binary`, `Boolean`, `Int64`, `Float64`, `Date`, `Time`, `Datetime("us")`, `Duration("us")`, and `List` of a type | the Python type |
+| a Decimal | its class and scale |
+
+`bytes` and `str` are two types here, though a step may read either as the other. An input column has the type its
+first reader declares, and a tree or table declares the text it reads as `bytes`. So when one arm emits a column that
+a tree reads, and another arm writes a `str` to that name, put a step before the tree that reads the column as `str`.
+An input column that no step reads, which a branch only keeps, an arm only emits or a loop only starts from, takes the
+type written beside it.
 
 The loop carry works like this on the repayment loop from the [runners](runners.md) page:
 

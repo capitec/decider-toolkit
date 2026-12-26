@@ -1,24 +1,27 @@
 """Every value of a plan has one declared type, checked here and nowhere else."""
 from __future__ import annotations
 
+import datetime as dt
+from itertools import pairwise
 from types import UnionType
-from typing import Any, Iterator, Literal, Sequence, Union, get_args, get_origin
+from typing import Annotated, Any, Iterator, Literal, Sequence, Union, get_args, get_origin
 
 import polars as pl
 from typing_extensions import is_typeddict
 
 from decikit.exceptions import WiringError
 from decikit.pipeline._engine.ir.decls import Input, base_annotation, nullable
-from decikit.pipeline._engine.types import decimal_info, type_name, unalias
+from decikit.pipeline._engine.types import decimal_info, text_as_str, type_name, unalias
 from decikit.pipeline._engine.wiring.plan import Branch, Call, Loop, NodeVersion, Resolved, ScatterGather, walk
 from decikit.types.nested import Columnar, Struct
+from decikit.types.text import Text
 
 
 def kind(annotation: Any) -> Any:
     """What a value declared `annotation` is, or `None` when that does not say one type.
 
-    A Decimal is `(class, scale)` and a list `(list, kind of its items)`; `Text`, `bytes` and a `Literal` of strings
-    are all `str`, and a TypedDict or `Struct` is a `dict`. A polars dtype is the Python type of its values.
+    A Decimal is `(class, scale)`, a list `(list, kind of its items)` and a record `(dict, its TypedDict)`; `Text`,
+    `bytes` and a `Literal` of strings are all `str`. A polars dtype is the Python type of its values.
 
     >>> kind(float | None), kind(list[int]), kind(Any)
     (<class 'float'>, (<class 'list'>, <class 'int'>), None)
@@ -33,7 +36,7 @@ def kind(annotation: Any) -> Any:
             return list, kind(dtype.inner)
         # Null, Object and a bare polars Decimal do not say what their values are.
         t = None if dtype in (pl.Null, pl.Object, pl.Decimal) else dtype.to_python()
-        return (list, None) if t is list else str if t is bytes else t
+        return (list, None) if t is list else (dict, dtype) if t is dict else str if t is bytes else t
     # A `Literal` is not looked up: each helper hashes its annotation, slow for a tree's thousands of choices.
     t = annotation if get_origin(annotation) is Literal else base_annotation(annotation)
     origin = get_origin(t) or t
@@ -46,23 +49,24 @@ def kind(annotation: Any) -> Any:
         return info.cls, info.scale
     if origin is list:
         return list, kind(get_args(t)[0]) if get_args(t) else None
-    if origin is Columnar:
-        return list, dict
-    if origin is Struct or is_typeddict(t):
-        return dict
+    if origin in (Columnar, Struct):
+        record = dict, get_args(t)[0] if get_args(t) else dict
+        return (list, record) if origin is Columnar else record
+    if origin is dict or is_typeddict(origin):
+        return dict, dict if origin is dict else t
     return str if t is bytes else origin
 
 
 def fits(have: Any, want: Any) -> bool:
-    """Whether a value of kind `have` may be read as `want`: the same kind, or an int read as a float.
+    """Whether a value of kind `have` may be read as `want`: the same kind, an int as a float, a record as another.
 
     >>> fits(kind(list[int]), kind(list[float])), fits(kind(float), kind(int))
     (True, False)
     """
     if have == want or (have, want) == (int, float):
         return True
-    if type(have) is type(want) is tuple and have[0] is want[0] is list:
-        return None in (have[1], want[1]) or fits(have[1], want[1])
+    if type(have) is type(want) is tuple and have[0] is want[0] in (list, dict):
+        return have[0] is dict or None in (have[1], want[1]) or fits(have[1], want[1])
     return False
 
 
@@ -74,6 +78,7 @@ def check_types(root: Resolved, versions: Sequence[NodeVersion]) -> tuple[Input,
     """
     nodes = [(r, r.node.origin.path) for r in walk(root)]
     reads: list[tuple[str, Input, NodeVersion]] = []
+    documents = {path for r, path in nodes if isinstance(r, Call) and r.node.kind == "row"}
     for r, path in nodes:
         if isinstance(r, Call):
             reads += [(path, i, v) for i, v in zip(r.node.inputs, r.reads)]
@@ -85,7 +90,7 @@ def check_types(root: Resolved, versions: Sequence[NodeVersion]) -> tuple[Input,
             v.annotation, first[v.id] = i.annotation, (path, i)
     joined = [p for r, path in nodes for p in _joined(r, path)]
     problems = [p for r, path in nodes if isinstance(r, Call) for p in _untyped(r, path)] + joined
-    problems += [p for path, i, v in reads for p in _misread(path, i, v, first.get(v.id))]
+    problems += [p for path, i, v in reads for p in _misread(path, i, v, first.get(v.id), path in documents)]
     if problems:
         lines = list(dict.fromkeys(problems))
         raise WiringError(lines[0] if len(lines) == 1 else
@@ -110,17 +115,53 @@ def _untyped(call: Call, path: str) -> Iterator[str]:
     versions = {i.arg: v for i, v in zip(node.inputs, call.reads)}
     for d in args:
         v = versions.get(d.arg)
-        fix = f"write its type, for example `{d.arg}: float`" if v is None or not v.producer or kind(v.annotation) is None \
-            else f"write `{d.arg}: {_shown(v.annotation)}`, as {v.producer} writes it"
+        fix = f"write its type, for example `{d.arg}: {_example(d.annotation)}`" \
+            if v is None or not v.producer or kind(v.annotation) is None else f"write `{d.arg}: {_shown(v.annotation)}`, as {v.producer} writes it"
         yield f"{path}: argument {d.arg!r} {_said(d.annotation)}; {fix}"
     for o in outputs:
-        like = f"Decimal[18, {o.annotation.scale}]" if isinstance(o.annotation, pl.Decimal) else "float"
+        like = _example(o.annotation)
         fix = f"writes={{{o.name!r}: {like}}}" if frame else f"-> {like}"
         yield f"{path}: output {o.name!r} {_said(o.annotation)}; write its type, for example `{fix}`"
     for v in versions.values() if frame else ():
         if v.annotation is None:
             yield (f"{path}: no step says what type the {_place(v)} {v.name!r} has; write its type, for example "
                    f"`reads={{{v.name!r}: str}}`")
+
+
+# The polars dtypes that hold the values of a Python type and nothing else: no other width, unit or time zone.
+_PYTHON = {pl.String: str, pl.Binary: bytes, pl.Boolean: bool, pl.Int64: int, pl.Float64: float, pl.Date: dt.date,
+           pl.Time: dt.time, pl.Datetime("us"): dt.datetime, pl.Duration("us"): dt.timedelta}
+
+
+def _joined_type(annotation: Any) -> Any:
+    """The type `annotation` names. A branch or loop joins two values only when this is equal for both.
+
+    One column holds a joined value, and polars changes or drops the values that are of another type. So these are all
+    the spellings that count as one type, for items too: an alias, `T | None` and `Annotated[T, ...]` are `T`, a numpy
+    number is the Python one, a `Literal` is the type of its choices, `Struct[R]` is `R`, `Columnar[R]` is `list[R]`,
+    a polars dtype is its type in `_PYTHON`, and a Decimal is its class and scale.
+    """
+    t = unalias(annotation)
+    origin, args = get_origin(t), get_args(t)
+    if origin in (Union, UnionType):
+        some = [a for a in args if a is not type(None)]
+        return _joined_type(some[0]) if len(some) == 1 else t
+    if origin is Literal:
+        kinds = {type(x) for x in args}
+        return kinds.pop() if len(kinds) == 1 else t
+    if (info := decimal_info(t)) is not None:
+        return info.cls, info.scale
+    if origin is Annotated or origin is Struct:
+        return _joined_type(args[0])
+    dtype = getattr(t, "dtype", t)   # the list output of a tree or table names its column's
+    if isinstance(dtype, pl.List):
+        return list, _joined_type(dtype.inner)
+    if isinstance(dtype, (pl.DataType, pl.datatypes.DataTypeClass)):
+        # Polars calls `Datetime` equal to one with a time zone, at any depth. Their text differs.
+        return _PYTHON.get(dtype, (str(dtype), dtype))
+    if args:
+        return (list if origin is Columnar else origin, *map(_joined_type, args))
+    return t if t is Text else base_annotation(origin or t)
 
 
 def _joined(r: Resolved, path: str) -> Iterator[str]:
@@ -139,14 +180,19 @@ def _joined(r: Resolved, path: str) -> Iterator[str]:
         for v in versions:
             if v.annotation is None:
                 v.annotation = next(iter(said.values()), None)
-        kinds = [k for a in said.values() if (k := kind(a)) is not None]
-        if not all(fits(a, b) for a in kinds for b in kinds):
+        # Not `fits`: one column holds them all, so the fields only one of two records has would be lost.
+        types = {p: _joined_type(text_as_str(a)) for p, a in said.items() if kind(a) is not None}
+        if any(t != u for t, u in pairwise(types.values())):
             yield f"{what} disagree on the type of {name!r}: " + ", ".join(
-                f"{p or 'the input column'} writes {_shown(a)}" for p, a in said.items())
+                f"{p or 'the input column'} writes {_shown(a) if types.get(p) is str else type_name(a)}"
+                for p, a in said.items())
 
 
-def _misread(path: str, decl: Input, v: NodeVersion, first: tuple[str, Input] | None) -> Iterator[str]:
-    """Why the step at `path` cannot read `v` as `decl`; `first` is the first typed reader of one no step wrote."""
+def _misread(path: str, decl: Input, v: NodeVersion, first: tuple[str, Input] | None, document: bool) -> Iterator[str]:
+    """Why the step at `path` cannot read `v` as `decl`; `first` is the first typed reader of one no step wrote.
+
+    A `document` is a tree, table or scorecard. It only does arithmetic on a number, so it may read a bool as 0 or 1.
+    """
     if v.annotation is decl.annotation:
         return
     have, want = kind(v.annotation), kind(decl.annotation)
@@ -157,9 +203,11 @@ def _misread(path: str, decl: Input, v: NodeVersion, first: tuple[str, Input] | 
             yield (f"{first[0]} reads {_place(v)} {v.name!r} as {_shown(v.annotation)}, but {path} reads it as "
                    f"{_shown(decl.annotation)}; an {_place(v)} has one type. Annotate both the same, and convert in "
                    "the step that needs the other type.")
-    elif not fits(have, want):
-        yield (f"{path} reads {v.name!r} as {_shown(decl.annotation)}, but {v.producer} writes it as "
-               f"{_shown(v.annotation)}. Annotate both the same, and convert in the step that needs the other.")
+    elif not fits(have, want) and not (document and have is bool and want in (int, float)):
+        want = _shown(decl.annotation)
+        fix = (f"Declare `{want.removesuffix(' | None')}` in {v.producer}, or add a step before {path} that converts it."
+               if document else "Annotate both the same, and convert in the step that needs the other.")
+        yield f"{path} reads {v.name!r} as {want}, but {v.producer} writes it as {_shown(v.annotation)}. {fix}"
 
 
 def _place(v: NodeVersion) -> str:
@@ -169,7 +217,7 @@ def _place(v: NodeVersion) -> str:
 def _column(annotation: Any) -> Any:
     # A column is read once for all its readers, so a nested one has the same fields for each of them.
     k = kind(annotation)
-    return base_annotation(annotation) if k is dict or isinstance(k, tuple) and k[0] is list else k
+    return base_annotation(annotation) if isinstance(k, tuple) and k[0] in (list, dict) else k
 
 
 def _shown(annotation: Any) -> str:
@@ -178,6 +226,17 @@ def _shown(annotation: Any) -> str:
     if kind(annotation) is str:
         return "str | None" if nullable(annotation) else "str"
     return type_name(annotation)
+
+
+def _example(annotation: Any) -> str:
+    """What to write in place of `annotation`, which does not say one type."""
+    if isinstance(annotation, pl.Decimal):
+        return f"Decimal[18, {annotation.scale}]"
+    if get_origin(annotation) is Literal and None in get_args(annotation):
+        choices = Literal[tuple(x for x in get_args(annotation) if x is not None)]
+        if kind(choices) is not None:
+            return type_name(choices | None)
+    return "float"
 
 
 def _said(annotation: Any) -> str:

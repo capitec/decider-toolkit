@@ -1,7 +1,8 @@
 """A frame step's columns have the types it declares, on every engine: a frame and a record, with nulls and without."""
 import datetime as dt
+import re
 from decimal import Decimal as D
-from typing import Annotated, TypedDict
+from typing import Annotated, Iterable, Sequence, TypedDict
 
 import numpy as np
 import polars as pl
@@ -123,6 +124,14 @@ def test_a_returned_column_of_another_shape_is_refused(engine, declared, value, 
 def test_a_midnight_and_a_number_a_frame_step_returns_have_the_declared_type(engine):
     assert outputs([returning(dt.date, pl.lit(dt.datetime(2026, 1, 1)))], engine, [0, 1]).to_list() == [dt.date(2026, 1, 1)] * 2
     assert outputs([returning(bool, N / 2)], engine, [0, 1]).to_list() == [False, True]
+
+
+@pytest.mark.parametrize("declared, write", [(Sequence[int], "list[int]"), (Iterable[int] | None, "list[int] | None"),
+                                             (tuple[Account, ...], "list[Account]"), (Sequence, "list")], ids=str)
+def test_a_list_declared_as_another_sequence_is_refused_with_the_type_to_write(engine, declared, write):
+    column = pl.concat_list(N) if "Account" not in write else pl.lit([], pl.List(pl.Struct({"opened": pl.Datetime})))
+    with pytest.raises(TypeError, match=rf"^frame step p/load declares 'out' as .* but returned List\(.*; write {re.escape(write)}$"):
+        outputs([returning(declared, column)], engine, [0, 1])
 
 
 @pytest.mark.parametrize("kept", [N.cast(pl.Float32), N], ids=["Float32", "Int64"])
