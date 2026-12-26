@@ -21,7 +21,7 @@ from [wiring](wiring.md), over the node classes described in [the IR](ir.md).
 | `compile/packed.py` | `compile_packed` and `Packed`: a whole branch or loop as one kernel |
 | `compile/kernel.py` | `fused_kernel`, the `Spec`/`Fork`/`Repeat` program items, `SrcKind`, and the intrinsic that emits each row's body as LLVM IR |
 | `compile/njit.py` | `compile_call` (compile one node, or say why not), `jit` (the shared dispatcher per content), signature probing, the numba type of a Decimal or `bytes` value, `@helper` wiring |
-| `compile/fingerprint.py` | `fingerprint` (the content hash of a function), `hidden_state` and `cpu_target` |
+| `compile/fingerprint.py` | `fingerprint` (the content hash of a function), `NoContentKey` (raised for a function it has no hash for), `hidden_state` and `cpu_target` |
 | `compile/declared.py` | `check_output`: a Python step's dict, TypedDict, list, `Struct` or `Columnar` output held to its declared type |
 | `compile/outputs.py` | `output_dtype`, and the code tables (`CodeTable`, `Coded`) for `Literal` and `lookup(...)` outputs |
 | `compile/rows.py` | `Columnar[Item]` inputs: `build_rows`, `build_ragged`, `Ragged` |

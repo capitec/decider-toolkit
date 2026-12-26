@@ -10,8 +10,8 @@ from decikit.pipeline.ir import CallNode, Output
 from decikit.pipeline.steps import ConfigurableStep
 from decikit.pipeline.steps._values import TableRef, TableValue
 from decikit.analytics.tables._impl import (
-    Shape, check_columns, check_int_rows, check_rows, output_choices, dtype_name, dtypes, exact, input_decl, kind,
-    kind_of, leaves, match, pack, program, reference, typed, variables,
+    Shape, check_columns, check_int_rows, check_rows, output_choices, dtype_name, dtypes, input_decl, kind,
+    kind_of, leaves, match, pack, program, reference, typed, variables, written,
 )
 from decikit.analytics.tables.schema import Expression
 
@@ -138,19 +138,29 @@ class DecisionTableConfig(ConfigurableStep):
         if self.default is not None and len(self.default) != len(self.outputs):
             raise ValueError(f"Default values length ({len(self.default)}) must match outputs "
                              f"length ({len(self.outputs)})")
-        for output, d in zip(self.outputs, self.default or ()):
-            if d is not None and types[output] in ("int", "bool"):
-                exact(d, types[output], self.columns[output], f"default for output {output!r} is")
+        self._defaults()
         check_columns(self.expression, types)
         kinds = variables(self.expression, types, self.variable_types)
         if not isinstance(self.rows, TableRef):
-            data = typed(self.rows.data, dtypes(self.columns))
+            data = written(self.rows.data, dtypes(self.columns))
             check_rows(self.expression, data)
             check_int_rows(self.expression, kinds, data)
         return self
 
     def _types(self) -> dict[str, str]:
         return {c: kind(d, c) for c, d in dtypes(self.columns).items()}
+
+    def _defaults(self) -> list:
+        # A default is held as a row's value in its column is.
+        types, held = dtypes(self.columns), []
+        for output, d in zip(self.outputs, self.default or [None] * len(self.outputs)):
+            try:
+                held += [None if d is None else written([{output: d}], {output: types[output]})[0][output]]
+            except ValueError:
+                fix = ("write one of its categories" if isinstance(types[output], pl.Enum)
+                       else "a value is never converted, so write it as one")
+                raise ValueError(f"default for output {output!r} is {d!r}, which is not a {types[output]}; {fix}") from None
+        return held
 
     def to_ir(self, ctx: t.Any) -> CallNode:
         dt, types = dtypes(self.columns), self._types()
@@ -160,20 +170,20 @@ class DecisionTableConfig(ConfigurableStep):
         inputs = tuple(input_decl(v, kinds[v]) for v in names)
         ref = self.rows if isinstance(self.rows, TableRef) else None
         data = None if ref else typed(self.rows.data, dt)
-        defaults = list(self.default or [None] * len(self.outputs))
+        defaults = self._defaults()
         outputs, specs, columns = [], [], []
         for k, (column, d) in enumerate(zip(self.outputs, defaults), len(list(leaves(self.expression)))):
             out = types[column]
             if out == "str":
                 choices = output_choices(column, dt[column], data, d, self.name)
                 outputs.append(Output(column, t.Literal[choices or ("",)]))
-                specs.append((k, -1 if d is None else choices.index(str(d))))
+                specs.append((k, -1 if d is None else choices.index(d)))
                 columns.append((column, out, choices))
                 continue
             py = _TYPES[out]
             nullable = ref is not None or d is None or any(r[column] is None for r in data)
             outputs.append(Output(column, py | None if nullable else py))
-            specs.append((k, py() if d is None else py(d), *((int(d is not None),) if nullable else ())))
+            specs.append((k, py() if d is None else d, *((int(d is not None),) if nullable else ())))
             columns.append((column, out, None))
         shape = Shape(self.expression, columns, dt, kinds)
         code, entry = program(self.expression, types, slots, kinds)
@@ -188,9 +198,7 @@ class DecisionTableConfig(ConfigurableStep):
             checked = Field()
             checked.metadata += [BeforeValidator(shape.given), AfterValidator(shape.arrive)]
             params = (replace(decl, field_info=checked),)
-        py_defaults = [None if d is None else str(d) if types[c] == "str" else _TYPES[types[c]](d)
-                       for c, d in zip(self.outputs, defaults)]
-        fn = reference(self.expression, names, self.outputs, py_defaults, ref.table if ref else None, rows)
+        fn = reference(self.expression, names, self.outputs, defaults, ref.table if ref else None, rows)
         # The node's consts are addresses into these arrays; the node holds its reference, which holds them.
         fn.arrays = [code, *(rows.arrays if rows else ())]
         return CallNode(ctx.origin(self), "row", match, inputs, tuple(outputs), params, reference=fn, consts=consts)

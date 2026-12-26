@@ -21,7 +21,7 @@ and check the CPU target. How a compiled kernel is assembled is on [compilation]
 | numba's disk cache, salted | signature, CPU target, bytecode, `SALT`, `fingerprint(fn)`, the `njit` options | `__pycache__/` beside the step's file | the machine code of each step signature |
 | fused kernels (`_KERNELS`) | the program's shape and its calls' content keys | the process | one njit kernel per distinct program |
 
-Two smaller ones sit beside them: `_REASONS` remembers why a `(content key, signature)` failed to
+Two smaller ones sit beside them: `_REASONS` remembers why a `(dispatcher, signature)` failed to
 compile, so a refused step is not retried, and the [Arrow shim](boundary.md) has its own
 content-keyed build cache. All in-process caches are filled through `once()` in
 `decikit/pipeline/_engine/concurrency.py`: reads take no lock, and a build runs once under the cache's lock
@@ -40,20 +40,23 @@ however many threads ask (see [concurrency](concurrency.md)).
 - the bytecode and its constants (a set constant is sorted first, so the hash does not move with
   the process's hash seed), and the argument layout;
 - the value of every closure cell;
-- every global the function reads: a function by its own content (recursively), a module by name
+- every global the function reads: a function by its own content (recursively), a step it calls by the function
+  it wraps and the values `with_defaults` bound to it, a function of `decikit.analytics` by every overload of it
+  and their annotations, a settings object of the decider toolkit such as `QuantileBinning(5)` by its class and
+  fields, a module by name
   plus the functions, submodules and data the code reaches through it (so editing `rates.rate`
   changes a caller of `rates.rate(x)`, and editing `rates.LIMIT` changes a caller of `rates.LIMIT`),
   a literal by value, a numpy array or polars frame by its data, a class by `module:qualname` plus
   its own methods (by bytecode) and constants (an enum also by its members), an enum member by class,
   name and value, a date, Decimal, regex or `lru_cache` wrapper (by the function it wraps) by value, a tuple,
-  list, dict or set by its contents (a namedtuple also by its class and field names), and anything
-  else by identity;
+  list, dict or set by its contents (a namedtuple also by its class and field names);
 - a function of the standard library or an installed package is keyed by module, qualname, the
   package version, its own bytecode and its closure values, not walked: its helpers and constants
   are not the step's data. Two lambdas of one module, or two closures from one factory, share a
   qualname, so the code and closure keep them apart. A wrapper such as a decorator still keys the
   function it closes over. The decider toolkit's own functions are walked, and so is the step function itself,
-  wherever it is installed.
+  wherever it is installed. A callable object a library module holds, such as `pl.col` or
+  `np.random.normal`, is keyed by that module, its name there and the version.
 
 It leaves out the function's name, file and line, and the node's origin path. Real output:
 
@@ -85,8 +88,31 @@ same dispatcher: True _SaltedCache
 get different keys: keying on the bytecode alone would compile `make_rule(2.0)` once and silently
 answer with its threshold for `make_rule(3.0)` too.
 
-`fingerprint(fn, strict=True)` raises `ValueError` instead of keying an object by identity, for
-callers that need a key stable across processes. `hidden_state(fn)` runs the same walk and lists
+### A kind the key does not know
+
+The kinds are a table in `compile/fingerprint.py`, `_KINDS`, from an exact type to the rule that hashes
+everything in such a value that can change an answer, plus `_FAMILIES` for the few whose every value has
+a class of its own (enums, classes, numpy scalars). The type must match exactly, because a subclass can
+hold more than its base does: a masked array is an `ndarray` with a mask.
+
+For anything else `fingerprint` raises `NoContentKey`. Compiled code cannot follow such an object when it
+changes, so the step is not compiled and not cached, in memory or on disk. It runs in Python, with the
+right answer and a warning:
+
+```text
+FallbackWarning: p/priced runs in Python, row by row: reads DUFunc `uplift` (module global in steps.py:12),
+which compiled code cannot follow when it changes; read a number, text, tuple or numpy array, or take it as
+a param()
+```
+
+`strict_compile=True` refuses the step and `@allow_fallback` accepts it, as for any other
+[fallback](#python-fallback). A `@vectorize` function, a masked array, a subclass of `float` or of `ndarray`
+and an instance of a class of one's own are such objects.
+
+A new kind goes in the table with a pair of values in `test_fingerprint_kinds.py` for each way two of
+them can differ; the test fails for a kind without one.
+
+`hidden_state(fn)` runs the same walk and lists
 those objects (and the `dict`, `list` and `set` globals the key does see by value but a step can
 edit in place), so `Engine.bind` can warn about them and the key cannot disagree with the warning. A captured polars frame is hashed row by row on
 every call (a `ponytail:` comment in the source puts it at about 0.5 ms for a small frame and 13 ms
@@ -105,7 +131,8 @@ editing one step recompiles only its kernel.
 
 ## The disk cache
 
-`jit(fn)` returns `(key, dispatcher)`. The first time a content key is seen it wraps
+`jit(fn)` returns `(key, dispatcher)`. A function its author compiled with `@njit` keeps its own dispatcher,
+because it reads the globals of its own module. For any other, the first time a content key is seen it wraps
 `njit(fn, pipeline_class=StepCompiler, boundscheck=True)` and
 attaches a `_SaltedCache`, a subclass of numba's `FunctionCache` whose index key appends `SALT`,
 `fingerprint(fn)` and the `njit` options to numba's own `(signature, CPU target, sha256 of co_code and closure)`.
@@ -189,7 +216,9 @@ per-record cost that measured below 3% (see the serving decisions).
 
 A step numba cannot compile runs in Python, row by row, as its own unit. The kernel splits around
 it, so the steps before and after it stay compiled (see the grouping rules on
-[compilation](compile.md)). Three rules keep this honest.
+[compilation](compile.md)). It runs its own function, never one shared by content, so whatever the
+content key leaves out, a step cannot answer for another. The `@helper` functions it calls stay compiled,
+unless a helper is the reason it falls back. Three rules keep this honest.
 
 ### Compile errors only
 
@@ -225,7 +254,7 @@ function it will run:
 
 ```mermaid
 flowchart TD
-    start["compile_call(node)"]:::engine --> helper{"calls an @allow_fallback<br/>function, or a helper<br/>that fails?"}:::engine
+    start["compile_call(node)"]:::engine --> helper{"calls an @allow_fallback<br/>function or a helper that<br/>fails, or has no content key?"}:::engine
     helper -->|"yes"| py["Fallback: Python, row by row"]:::error
     helper -->|"no"| types{"an input or output<br/>no kernel holds?<br/>(str, date, list, dict)"}:::engine
     types -->|"yes"| py
@@ -338,6 +367,7 @@ sequenceDiagram
 | every worker compiles at startup | the CPU target differs from the `decikit build` host, or `SALT` changed with a decider toolkit upgrade | run `decikit build` on the serving host type |
 | a step is recompiled after a harmless rename | the file moved: numba's disk cache is keyed by file path and line | expected once; the in-process cache still shares it |
 | a step never hits the disk cache | it has a closure, or it was defined without a file | move it to module level in a `.py` file |
+| a `FallbackWarning` says the step reads something `which compiled code cannot follow when it changes` | a global or closure variable of a kind the content key does not know | read a number, text, tuple or numpy array, or take it as a `param()` |
 | a `FallbackWarning` names numba's long candidate listing | a typing error, for example a `Decimal` mixed with a float | read the decider toolkit line in the middle of the listing ([kernel semantics](kernels.md)) |
 | a `ZeroDivisionError` with a note listing several steps | a runtime error in a fused kernel | rerun in `engine="stepped"` to see which step |
 

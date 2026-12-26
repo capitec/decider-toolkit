@@ -9,6 +9,7 @@ import sys
 from decimal import Decimal
 from fractions import Fraction
 
+import polars as pl
 import pytest
 
 from decikit.pipeline.steps import flow
@@ -55,7 +56,7 @@ import steps
 from decikit.pipeline._engine.compile import fingerprint
 
 names = ("rounded", "dated", "coded", "classed")
-print(json.dumps({n: fingerprint(getattr(steps, n), strict=True) for n in names}))
+print(json.dumps({n: fingerprint(getattr(steps, n)) for n in names}))
 """
 
 
@@ -143,7 +144,7 @@ def make(value):
 
 
 def key(value):
-    return fingerprint(make(value), strict=True)
+    return fingerprint(make(value))
 
 
 def test_a_date_constant_changes_the_key():
@@ -192,7 +193,7 @@ def test_an_enum_member_held_in_a_constant_is_keyed_by_its_value():
 
     assert key(gold(3)) == key(gold(3)) != key(gold(4))
     assert key((gold(3), "premium")) != key((gold(4), "premium"))
-    with pytest.raises(ValueError, match="no content key"):
+    with pytest.raises(ValueError, match="reads object `value`"):
         key(enum.Enum("Op", {"ADD": object()}).ADD)
 
 
@@ -226,20 +227,20 @@ def test_a_set_has_the_same_key_however_it_was_built():
 def test_a_container_that_holds_itself_does_not_loop():
     loop = []
     loop.append(loop)
-    with pytest.raises(ValueError, match="mutable or arbitrary"):
+    with pytest.raises(ValueError, match="reads list `value`"):
         key(loop)
 
 
-def test_an_arbitrary_object_is_refused_in_strict_mode_with_its_type_named():
+def test_an_arbitrary_object_has_no_key_and_is_named_with_its_type_and_place():
     class Register:
         pass
 
-    with pytest.raises(ValueError, match=r"Register object has no content key"):
+    with pytest.raises(ValueError, match=r"reads Register `value` \(closure variable of make\.<locals>\.rule, .*:\d+\)"):
         key(Register())
-    assert fingerprint(make(Register()))  # non-strict still keys it by identity
 
 
-def test_a_counter_global_keeps_its_key_as_it_fills():
+@pytest.mark.filterwarnings("ignore")
+def test_a_counter_global_has_no_key_and_the_step_still_fills_it():
     import collections
 
     calls = collections.Counter()
@@ -248,6 +249,7 @@ def test_a_counter_global_keeps_its_key_as_it_fills():
         calls["n"] += 1
         return x
 
-    first = fingerprint(rule)
-    rule(1.0)
-    assert fingerprint(rule) == first
+    with pytest.raises(ValueError, match="reads Counter `calls`"):
+        fingerprint(rule)
+    assert flow(rule, name="p").compile("fused").run(pl.DataFrame({"x": [1.0, 2.0]}))["rule"].to_list() == [1.0, 2.0]
+    assert calls["n"] == 2

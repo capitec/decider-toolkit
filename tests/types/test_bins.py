@@ -3,7 +3,7 @@ import math
 
 import pytest
 
-from decikit.types.bins import Bin, Bins
+from decikit.types.bins import Bin, Bins, ScoredBins
 from decikit.types.variables import MISSING_VALUE, SpecialValue
 
 
@@ -142,3 +142,23 @@ def test_a_file_saved_under_any_other_suffix_loads_back_as_saved(tmp_path, name)
 
     bins.save(tmp_path / name)
     assert Bins.load(tmp_path / name) == bins
+
+
+SCORED = {"bins": [{"upper_bound": 40.0, "woe": 0.1, "points": 5.0}, {"lower_bound": 40.0, "woe": 0.2, "points": 7.0}],
+          "pdo": 20.0, "base_score": 600.0, "base_odds": 50.0}
+
+
+@pytest.mark.parametrize("key", ["pdo", "base_score", "base_odds", "default_points", "woe", "points", "upper_bound"])
+@pytest.mark.parametrize("value", [True, "20"])
+def test_a_number_in_a_bins_document_is_never_read_from_text_or_a_bool(key, value):
+    first, second = SCORED["bins"]
+    doc = {**SCORED, key: value} if key not in first else {**SCORED, "bins": [{**first, key: value}, second]}
+
+    with pytest.raises(ValueError, match=f"{value!r} is not a number"):
+        ScoredBins.model_validate(doc)
+
+
+def test_a_category_keeps_the_kind_the_document_gave_it():
+    assert Bin(categories=("1", 1, 1.5)).categories == ("1", 1, 1.5)
+    with pytest.raises(ValueError, match="True is not a number"):
+        Bin(categories=(True,))

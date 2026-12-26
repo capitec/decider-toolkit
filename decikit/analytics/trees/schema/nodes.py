@@ -7,6 +7,7 @@ from pydantic import Discriminator, Tag, model_validator
 from decikit.analytics.trees.schema.conditions import (
     CompositeCondition,
     Feature,
+    Index,
     IsInCondition,
     RangeCondition,
     RangeEndLogic,
@@ -35,7 +36,7 @@ class LeafNode(SchemaModel):
 
     type: t.Literal["leaf"] = "leaf"
     id: t.Optional[str] = None
-    result_idx: int = -1
+    result_idx: Index = -1
 
 
 class UnaryNode(SchemaModel):
@@ -119,6 +120,31 @@ NodeData = t.Annotated[
     Discriminator(node_tag),
 ]
 """Any node kind, dispatched on `type` (and `op` for `cases`)."""
+
+
+_KINDS = {"leaf": LeafNode, "unary": UnaryNode, "composite": CompositeNode, "cases:ranges": CasesRanges,
+          "cases:string_match": CasesStringMatch, "cases:isin": CasesIsIn}
+_CASE = {"cases:ranges": RangeCondition, "cases:string_match": StringMatchCondition, "cases:isin": IsInCondition}
+
+
+def without_leftovers(data: t.Any, own: type[SchemaModel], kinds: t.Iterable[type[SchemaModel]]) -> t.Any:
+    """`data` without the keys only another of `kinds` reads: the editor merges a changed node over the old one."""
+    if not isinstance(data, dict):
+        return data
+    left = set().union(*(k.model_fields for k in kinds)) - own.model_fields.keys()
+    return {k: v for k, v in data.items() if k not in left}
+
+
+def canvas_node(data: t.Any) -> t.Any:
+    """A node's data as the canvas saves it, without what is left of the kinds the node was before."""
+    if not isinstance(data, dict) or (own := _KINDS.get(tag := node_tag(data))) is None:
+        return data
+    node = without_leftovers(data, own, _KINDS.values())
+    if node.get("branches") == []:  # written on every new cases node; the edges hold its branches
+        del node["branches"]
+    if tag in _CASE and isinstance(node.get("conditions"), list):
+        node["conditions"] = [without_leftovers(c, _CASE[tag], _CASE.values()) for c in node["conditions"]]
+    return node
 
 
 def arity(node: t.Any) -> int:

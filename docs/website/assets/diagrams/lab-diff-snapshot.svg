@@ -33,7 +33,7 @@
   <!-- parts: call -->
   <rect x="300" y="130" width="440" height="230" rx="9" fill="#ccfbf1" stroke="#0d9488" stroke-width="1.5"/>
   <text x="318" y="156" font-size="14" fill="#134e4a" font-weight="600">code</text>
-  <text x="380" y="156" font-size="13" fill="#134e4a">kind, nogil, fingerprint(fn, strict=True)</text>
+  <text x="380" y="156" font-size="13" fill="#134e4a">kind, nogil, fingerprint(fn)</text>
   <text x="380" y="174" font-size="13" fill="#134e4a">(+ the reference twin unless it carries arrays)</text>
   <text x="318" y="204" font-size="14" fill="#134e4a" font-weight="600">consts</text>
   <text x="380" y="204" font-size="13" fill="#134e4a">literal values; packed array addresses</text>

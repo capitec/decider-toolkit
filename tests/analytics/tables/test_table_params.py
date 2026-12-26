@@ -119,3 +119,12 @@ def test_a_shared_table_feeds_two_tables(run):
                 table(name="points", rows=grid, outputs=["pts"], default=[0]))
     out = run(both, FRAME, {"shared": {"grid": THREE}})
     assert out.select("band", "pts").rows() == [("low", 1), ("low", 1), ("mid", 2), ("high", 3), ("low", 0)]
+
+
+@pytest.mark.parametrize("change, message", [({"lo": "30"}, "row 1, column 'lo': '30' is not a number"),
+                                             ({"pts": True}, "row 1, column 'pts': True is not a number")])
+def test_stored_rows_may_not_hold_text_or_a_bool_for_a_number_and_a_runs_rows_may(change, message):
+    doc = rows([THREE[0], {**THREE[1], **change}, THREE[2]])
+    [error] = table().parameters().validate(doc).errors
+    assert error.startswith("bands: param 'rows': ") and message in error
+    assert table().run(FRAME, params=doc).height == FRAME.height

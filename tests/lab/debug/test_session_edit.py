@@ -4,11 +4,12 @@ from collections import Counter
 
 import polars as pl
 import pytest
+from polars import col
 
 from decikit.pipeline.steps import ConfigurableStep, Value, allow_fallback, branch, each, flow, frame_step, step
 from decikit.pipeline._engine.run import SteppedEngine
 from decikit.pipeline._engine.debug import EVENT, Edited, Paused
-from decikit.exceptions import WiringError
+from decikit.exceptions import EngineError, HiddenStateWarning, WiringError
 from decikit.lab.testing import no_recompile
 
 MODES = ("interpreted", "stepped", "fused")
@@ -353,3 +354,58 @@ def test_an_edit_inside_optimise_names_the_step_to_replace_and_replacing_it_work
     s.replace("order/best", optimise(bundles, last, max_candidates=8, name="best"))
     s.resume()
     assert s.output()["best_index"].to_list() == [3, 5]
+
+
+class Register:
+    rate = 2.0
+
+
+REGISTER = Register()
+
+
+@allow_fallback
+@step(output="headroom")
+def from_register(affordability_ratio: float) -> float:
+    return affordability_ratio * REGISTER.rate
+
+
+def test_a_strict_session_refuses_in_an_edit_what_compile_refuses():
+    engine = SteppedEngine(strict_compile=True)
+    kept = flow(affordability_ratio, headroom)
+    message = "headroom reads Register `REGISTER`"
+    with pytest.raises(EngineError, match=message):
+        flow(affordability_ratio, from_register.named("headroom")).compile(engine)
+    s = kept.compile(engine).session(pl.DataFrame({"disposable_income": [100.0], "instalment": [50.0]}))
+    s.resume()
+    with pytest.raises(EngineError, match=message):
+        s.replace("headroom", from_register)
+    assert s.output()["headroom"].to_list() == [1.0]
+
+
+def test_an_edit_warns_about_the_hidden_state_it_brings_in():
+    s = flow(affordability_ratio, headroom).session(pl.DataFrame({"disposable_income": [100.0], "instalment": [50.0]}))
+    s.resume()
+    with pytest.warns(HiddenStateWarning, match="headroom reads Register `REGISTER`"):
+        s.replace("headroom", from_register)
+    s.resume()
+    assert s.output()["headroom"].to_list() == [4.0]
+
+
+def test_reloading_keeps_a_frame_step_that_names_polars_col():
+    def built(bump):
+        @frame_step(reads=["income"], writes=["debt"])
+        def debt(df: pl.DataFrame) -> pl.DataFrame:
+            return df.with_columns((col("income") * 2.0).alias("debt"))
+
+        def after(debt: float) -> float:
+            return debt + bump
+
+        return flow(debt, after, name="p")
+
+    s = built(1.0).session(pl.DataFrame({"income": [10.0]}))
+    s.resume()
+    kept = s.state.read(s.state.versions("debt")[0])[0]
+    s.reload(built(2.0))
+    s.resume()
+    assert s.output()["after"].to_list() == [22.0]
+    assert s.state.read(s.state.versions("debt")[0])[0] is kept

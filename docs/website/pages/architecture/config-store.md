@@ -45,7 +45,7 @@ flowchart LR
 
 `VersionedConfig` pairs a version with its `config`, a plain `dict` from key to JSON document. Two keys have a meaning to the rest of the decider toolkit:
 
-- `"params"` is the params document, keyed by step path (`{"credit": {"limit": {"multiple": 3.0}}}`). `RequestHandler.stage()` runs every request of that version with it.
+- `"params"` is the params document, keyed by step path (`{"credit": {"limit": {"multiple": 3.0}}}`). `RequestHandler.stage()` checks it with `pipeline.parameters().validate(params)` and runs every request of that version with it.
 - Any other key whose name matches an argument of the pipeline's `build` function is a `ConfigurableStep` document (a tree, decision table or scorecard) that `build` receives loaded. In a flow file, `step: band` can name it too.
 
 Other keys are stored and returned like any document; nothing reads them unless your code does.

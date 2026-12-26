@@ -54,7 +54,7 @@ def aliased(third):
 
 
 def keys(make, first, second):
-    return [fingerprint(make(first, second, third), strict=True) for third in (first, second)]
+    return [fingerprint(make(first, second, third)) for third in (first, second)]
 
 
 @pytest.mark.parametrize("engine", ENGINES)

@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, Callable
 
 from pydantic import BaseModel
 
-from decikit.pipeline._engine.compile.fingerprint import fingerprint
+from decikit.pipeline._engine.compile.fingerprint import NoContentKey, fingerprint
 from decikit.pipeline._engine.debug.events import Edited, Paused, ReloadFailed
 from decikit.pipeline._engine.debug.hot import ModuleWatcher
 from decikit.pipeline._engine.ir.nodes import CallNode, iter_nodes
@@ -178,10 +178,12 @@ class Edits:
                new_keys: list | None = None) -> Checkpoint | None:
         from decikit.pipeline._engine import step_map
         from decikit.pipeline._engine.run.engine import Executable
+        from decikit.pipeline._engine.run.engines import warn_hidden_state
 
         before, old = self.executable, self.state
         _check_producers(plan, before.plan, label)
         exe = Executable(plan, before.runner, before.lazy, root, engine=before.engine)
+        warn_hidden_state(plan, strict=before.engine.strict_compile)
         state, params = exe.prepare(self.frame, self.params)
         # A copy, so a failure below leaves the running one as it was.
         runner = copy.copy(self._runner)
@@ -338,17 +340,24 @@ def same(a: Any, b: Any) -> bool:
         return False
 
 
+def _content(fn: Any) -> Any:
+    try:
+        return fingerprint(fn)
+    except NoContentKey:
+        return fn  # equal only to itself
+
+
 def _key(r: Any, step: Any) -> Any:
     node = r.node
     reads = isinstance(r, Call) and r.reads is not None and tuple((v.name, v.producer) for v in r.reads)
     if isinstance(step, BaseModel):
         # A config's IR holds addresses rebuilt on every load, so key it by its data and its class's code.
         cls = type(step)
-        code = tuple(fingerprint(f) for c in cls.__mro__[:cls.__mro__.index(BaseModel)]
+        code = tuple(_content(f) for c in cls.__mro__[:cls.__mro__.index(BaseModel)]
                      for f in vars(c).values() if isinstance(f, types.FunctionType))
         return cls.__qualname__, step.model_dump_json(), step.reads, step.writes, code, reads
     if isinstance(node, CallNode):
-        return (node.kind, fingerprint(node.fn), node.reference and fingerprint(node.reference), node.inputs,
+        return (node.kind, _content(node.fn), node.reference and _content(node.reference), node.inputs,
                 node.outputs, tuple((p, p.default) for p in node.params), node.consts, node.nogil, reads)
     return type(node).__name__, *(getattr(node, f.name) for f in dataclasses.fields(node) if f.name not in _CHILDREN)
 

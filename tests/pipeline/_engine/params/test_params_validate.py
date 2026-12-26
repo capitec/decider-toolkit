@@ -4,6 +4,7 @@ import sys
 import pytest
 
 from decikit.pipeline._engine.params import param
+from decikit.pipeline.steps import flow
 from decikit.pipeline._engine.ir.decls import ParamDecl
 from decikit.pipeline._engine.params import (
     NodeParams, ParamsCache, ParamsError, bundle_class, check_namespaces, document_key, harvest,
@@ -368,3 +369,32 @@ def test_a_decimal_param_beyond_int64_is_invalid_and_on_invalid_applies():
     with pytest.raises(ParamsError):
         error.check()
     assert validate_node(_amount_node("default"), big).bundle.amount == 100
+
+
+# --- a stored document is held to more than a run's -----------------------------
+
+
+def flagged(x: float, on: bool = param(True), cap: float = param(5.0, on_invalid="default"), band: int = param(1),
+            limits: list[float] = param([1.0, 2.0])) -> float:
+    return min(x, cap)
+
+
+@pytest.mark.parametrize("name, given, message", [
+    ("cap", "3", "param 'cap': '3' is not a number; a value is never converted, so write it as one"),
+    ("cap", True, "param 'cap': True is not a number"),
+    ("band", "2", "param 'band': '2' is not a number"),
+    ("on", "true", "param 'on': 'true' is not true or false"),
+    ("limits", [1.0, "2"], "param 'limits': '2' is not a number"),
+])
+def test_a_stored_document_may_not_hold_text_or_a_bool_for_a_number_and_a_run_may(name, given, message):
+    pipeline = flow(flagged, name="f")
+    doc = {"f": {"flagged": {name: given}}}
+    [error] = pipeline.parameters().validate(doc).errors
+    assert error.startswith(f"f/flagged: {message}")
+    assert pipeline.run({"x": 1.0}, params=doc)["flagged"] == 1.0
+
+
+def test_values_of_the_right_kind_stay_valid_in_a_stored_document():
+    pipeline = flow(flagged, name="f")
+    doc = {"f": {"flagged": {"cap": 3, "band": 2.0, "on": 0, "limits": [1, 2]}}}
+    assert pipeline.parameters().validate(doc).errors == ()

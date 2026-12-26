@@ -3,9 +3,10 @@ from __future__ import annotations
 
 import typing as t
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import Field, model_validator
 
 from decikit.analytics.trees.schema import RangeEndLogic
+from decikit.analytics.trees.schema.conditions import SchemaModel
 
 __all__ = [
     "AndExpression", "BetweenExpression", "BoundMode", "EqExpression", "Expression", "InExpression",
@@ -16,21 +17,21 @@ BoundMode = RangeEndLogic
 """`lower_inclusive` is `[lower, upper)`, `upper_inclusive` is `(lower, upper]`."""
 
 
-class AndExpression(BaseModel):
+class AndExpression(SchemaModel):
     """Every sub-expression holds for the row."""
 
     type: t.Literal["and"] = "and"
     expressions: t.List["Expression"]
 
 
-class OrExpression(BaseModel):
+class OrExpression(SchemaModel):
     """Some sub-expression holds for the row."""
 
     type: t.Literal["or"] = "or"
     expressions: t.List["Expression"]
 
 
-class BetweenExpression(BaseModel):
+class BetweenExpression(SchemaModel):
     """`variable` lies in the row's band.
 
     Rows that share their `eq` values (say every row of one grade)
@@ -60,7 +61,7 @@ class BetweenExpression(BaseModel):
         return self
 
 
-class InExpression(BaseModel):
+class InExpression(SchemaModel):
     """`variable` is one of the row's list in `values_column`."""
 
     type: t.Literal["in"] = "in"
@@ -68,14 +69,14 @@ class InExpression(BaseModel):
     values_column: str
 
 
-class IsTrueExpression(BaseModel):
+class IsTrueExpression(SchemaModel):
     """The boolean `variable` is true; it reads no column, so it holds for every row or none."""
 
     type: t.Literal["is_true"] = "is_true"
     variable: str
 
 
-class EqExpression(BaseModel):
+class EqExpression(SchemaModel):
     """`variable` equals the row's value in `value_column`.
 
     `{"type": "eq", "variable": "BureauKey", "value_column": "key"}`

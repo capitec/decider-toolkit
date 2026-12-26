@@ -42,11 +42,11 @@ def _between(rng, feats):
 
 
 def _and(*conds):
-    return {"type": "composite", "op": "and", "conditions": list(conds), "then": LEAF}
+    return {"type": "composite", "op": "and", "conditions": list(conds)}
 
 
 def _rule(root):
-    return root if root.get("type") == "composite" else {"type": "unary", "condition": root, "then": LEAF}
+    return {**root, "then": LEAF} if root.get("type") == "composite" else {"type": "unary", "condition": root, "then": LEAF}
 
 
 def _fraud(rng, feats):
@@ -64,16 +64,16 @@ def _fraud(rng, feats):
         return _rule(leaf())
     n = 3 if r < 0.48 else 2 if r < 0.83 else 5 if r > 0.95 else 0
     if n:
-        return _and(*[leaf() for _ in range(n)])
+        return _rule(_and(*[leaf() for _ in range(n)]))
     return {"type": "composite", "op": "or", "conditions": [leaf(), leaf()], "then": LEAF}
 
 
 # shape -> (feature count, rule builder); the features are floats unless the shape says string
 SHAPES = {
     "threshold": (12, lambda rng, f: _rule(_cmp(rng, f))),
-    "and3": (12, lambda rng, f: _and(_cmp(rng, f), _cmp(rng, f), _between(rng, f))),
-    "and3_f4": (4, lambda rng, f: _and(_cmp(rng, f), _cmp(rng, f), _between(rng, f))),
-    "and3_f40": (40, lambda rng, f: _and(_cmp(rng, f), _cmp(rng, f), _between(rng, f))),
+    "and3": (12, lambda rng, f: _rule(_and(_cmp(rng, f), _cmp(rng, f), _between(rng, f)))),
+    "and3_f4": (4, lambda rng, f: _rule(_and(_cmp(rng, f), _cmp(rng, f), _between(rng, f)))),
+    "and3_f40": (40, lambda rng, f: _rule(_and(_cmp(rng, f), _cmp(rng, f), _between(rng, f)))),
     "or": (12, lambda rng, f: {"type": "composite", "op": "or", "conditions": [
         _cmp(rng, f), _and(_cmp(rng, f), _cmp(rng, f)), _cmp(rng, f)], "then": LEAF}),
     "between": (12, lambda rng, f: _rule(_between(rng, f))),

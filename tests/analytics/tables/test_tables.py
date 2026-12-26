@@ -1,4 +1,6 @@
 """Decision tables: matching, defaults, bounds, strings, lists, nulls, validation and composition."""
+import re
+
 import polars as pl
 import pytest
 
@@ -353,3 +355,42 @@ def test_decimal_columns_compare_as_float64_in_every_mode(run):
         table = DecisionTableConfig(name="d", columns=columns, rows=rows, expression=expression, outputs=["pts"],
                                     default=[0])
         assert run(table, frame)["pts"].to_list() == want
+
+
+@pytest.mark.parametrize("dtype, value", [
+    ("Float64", "5"), ("Float64", True), ("Int64", 2.5), ("Int64", True), ("Boolean", "true"),
+    ("Int8", 300), ({"type": "Enum", "categories": ["b"]}, "a"),
+], ids=str)
+def test_a_row_and_a_default_refuse_the_same_values(dtype, value):
+    def table(cell, default):
+        return DecisionTableConfig.load({
+            "type": "decision_table", "name": "dt", "columns": {"k": "Float64", "out": dtype},
+            "rows": [{"k": 1.0, "out": cell}], "outputs": ["out"], "default": [default],
+            "expression": {"type": "eq", "variable": "x", "value_column": "k"}})
+
+    with pytest.raises(ValueError):
+        table(value, None)
+    with pytest.raises(ValueError, match=re.escape(f"default for output 'out' is {value!r}, which is not a ")):
+        table(None, value)
+
+
+def test_a_default_outside_an_enums_categories_says_to_write_one_of_them():
+    with pytest.raises(ValueError, match=re.escape(
+            "default for output 'out' is 'z', which is not a Enum(categories=['a', 'b']); write one of its categories")):
+        DecisionTableConfig.load({
+            "type": "decision_table", "name": "dt",
+            "columns": {"k": "Float64", "out": {"type": "Enum", "categories": ["a", "b"]}},
+            "rows": [{"k": 1.0, "out": "a"}], "outputs": ["out"], "default": ["z"],
+            "expression": {"type": "eq", "variable": "x", "value_column": "k"}})
+
+
+@pytest.mark.parametrize("dtype, value, held", [("Float32", 1.1, 1.100000023841858), ("Float64", 5, 5.0),
+                                                ("Boolean", 1, True), ("String", 7, "7")])
+@pytest.mark.parametrize("mode", ["interpreted", "fused"])
+def test_a_default_is_held_as_a_row_holds_the_same_value(mode, dtype, value, held):
+    table = DecisionTableConfig.load({
+        "type": "decision_table", "name": "dt", "columns": {"k": "Float64", "out": dtype},
+        "rows": [{"k": 1.0, "out": value}], "outputs": ["out"], "default": [value],
+        "expression": {"type": "eq", "variable": "x", "value_column": "k"}})
+    out = table.compile(mode).run(pl.DataFrame({"x": [1.0, 2.0]}))["out"].to_list()
+    assert out == [held, held] and type(out[0]) is type(held)

@@ -162,10 +162,12 @@ class RequestHandler:
                 if version is None:
                     raise RuntimeError("the config store has no versions to stage.")
             versioned = self.store.read(version)
-            exe = self.engine.bind(self.pipeline_fn(versioned.config))
+            step, params = self.pipeline_fn(versioned.config), versioned.config.get("params")
+            exe = self.engine.bind(step)
             # Builds the kernels now, so a strict refusal raises here and is not blamed on the warm-up sample.
             exe.fallbacks()
-            params = versioned.config.get("params")
+            if params is not None and not exe.lazy:  # lazy: a param no row reaches is never checked
+                step.parameters().validate(params).check()
             if get_settings().build.warn_shadowed_tables:
                 exe.warn_shadowed_tables(params)
             self.warm_fn(exe, params)

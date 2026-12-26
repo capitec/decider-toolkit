@@ -48,15 +48,21 @@ def test_an_object_class_attribute_is_named_with_the_class():
 
 
 @pytest.mark.parametrize("fn", [capped, nested])
-def test_an_object_class_attribute_is_refused_by_the_strict_key(fn):
-    with pytest.raises(ValueError, match="Register object has no content key"):
-        fingerprint(fn, strict=True)
+def test_an_object_class_attribute_has_no_key(fn):
+    with pytest.raises(ValueError, match=r"reads Register `(Holder|Outer\.Inner)\.reg`"):
+        fingerprint(fn)
 
 
-def test_the_default_key_of_an_object_class_attribute_does_not_depend_on_the_objects_identity():
-    first = fingerprint(capped)
-    Holder.reg = Register(5.0)
-    assert fingerprint(capped) == first
+def test_a_private_object_of_a_class_is_left_out_of_the_key(monkeypatch):
+    class Private:
+        _reg = Register(5.0)
+
+    def reads(x: float) -> float:
+        return x + (Private is None)
+
+    first = fingerprint(reads)
+    monkeypatch.setattr(Private, "_reg", Register(5.0))
+    assert fingerprint(reads) == first
 
 
 def test_binding_warns_and_strict_compile_raises_on_an_object_class_attribute():
@@ -138,4 +144,4 @@ def machinery(x: float) -> float:
 
 def test_class_machinery_is_not_hidden_state():
     assert hidden_state(machinery) == []
-    fingerprint(machinery, strict=True)
+    fingerprint(machinery)

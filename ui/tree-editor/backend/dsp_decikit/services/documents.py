@@ -1,6 +1,7 @@
 """Pure helpers for project documents (no DB): format checks, validation, defaults."""
 
 import json
+import re
 import typing as t
 
 from decikit.analytics.trees import TreeConfig
@@ -68,9 +69,10 @@ def validation_errors(data: t.Dict[str, t.Any]) -> t.List[t.Dict[str, t.Any]]:
     try:
         params = TreeConfig(name="tree", tree=data).parameters()
     except (ValueError, TypeError) as e:
-        return [{"loc": [], "msg": str(e), "type": "build_error"}]
-    # The editor lets a parameter's default be any type, but a run converts it to the type
-    # of the slot that references it (a threshold is a number), so check that conversion here.
+        # Only the build knows which type a parameter's default needs: the type of the slot that references it.
+        param = re.search(r"the default of param '(\w+)'", str(e))
+        return [{"loc": ["parameters", param[1]] if param else [], "msg": str(e),
+                 "type": "param_default" if param else "build_error"}]
     return [
         {"loc": ["parameters", name], "msg": f"parameter '{name}': default {d.default!r} is not a valid "
                                              f"{getattr(d.annotation, '__name__', d.annotation)}, which is how the tree uses it",

@@ -6,6 +6,7 @@ import typing as t
 from dataclasses import dataclass, field
 
 import numpy as np
+import polars as pl
 
 from decikit.pipeline._engine.compile.outputs import lookup
 from decikit.pipeline.ir import Input, NullPolicy, Output, ParamDecl
@@ -38,6 +39,7 @@ from decikit.analytics.trees._walker import (
     CMP_B, CMP_E, CMP_F, CMP_I, CONTAINS, EXACT, LEAF, MATCH, NULL_INT, PREFIX, SUFFIX, WIDTH,
 )
 from decikit.pipeline.steps import ParamRef
+from decikit.types.exact import refuse_converted
 
 KINDS = ("float", "int", "bool", "str")
 _MODES = {StringMatchType.exact: EXACT, StringMatchType.starts_with: PREFIX, StringMatchType.ends_with: SUFFIX,
@@ -202,6 +204,8 @@ class _Encoder:
         return self.add(kind, slot, op, thr, then, other, then if flip else other)
 
     def param(self, ref: ParamRef, kind: str, where: str) -> ParamDecl:
+        # A `parameters` block's default gets its type only here.
+        refuse_converted(ref.default, TYPES[kind](), f"{where}: the default of param {ref.param!r}: ")
         decl = self.value(ref, TYPES[kind])
         seen = self.params.setdefault(decl.name, decl)
         if seen.annotation is not decl.annotation:
@@ -379,6 +383,16 @@ def _output_values(tree: Tree, leaves: t.Iterable[str]) -> t.Iterator[tuple[str,
         yield column, kind, dtype, [row.get(column) for row in rows]
 
 
+def _fits(value: t.Any, kind: str, dtype: str, what: str) -> None:
+    if kind == "str" and not isinstance(value, str):
+        raise ValueError(f"{what}: {value!r} is not text; a value is never converted, so write it as one")
+    if kind in ("int", "bool"):
+        exact(value, kind, dtype, f"{what} holds")
+    refuse_converted(value, TYPES[kind](), f"{what}: ")
+    if kind == "int" and not (limits := np.iinfo(dtype.strip().lower())).min <= value <= limits.max:
+        raise ValueError(f"{what} holds {value!r}, which does not fit {dtype}")
+
+
 def _outputs(tree: Tree, leaves: t.Sequence[str], path: t.Optional[str], trace: t.Optional[str],
              order: t.Sequence[str]) -> tuple[list[Output], list[tuple], list[tuple]]:
     # Per output: its declaration, (rule slot, kind, values, validity or None), and what the reference returns.
@@ -395,10 +409,15 @@ def _outputs(tree: Tree, leaves: t.Sequence[str], path: t.Optional[str], trace: 
         for column, kind, dtype, row_values in _output_values(tree, leaves):
             name = prefix + column
             if kind == "list":
+                refuse_converted(row_values, pl.Series(row_values, dtype=dtype, strict=False).to_list(),
+                                 f"output column {column!r}: ")
                 outputs.append(Output(name, table := lookup(row_values, dtype)))
                 values.append((slot, "int", [-1 if v is None else k for k, v in enumerate(row_values)], None))
                 columns.append((slot, column, table))
                 continue
+            for v in row_values:
+                if v is not None:
+                    _fits(v, kind, dtype, f"output column {column!r}")
             if kind == "str":
                 texts = [None if v is None else str(v) for v in row_values]
                 choices = tuple(dict.fromkeys(v for v in texts if v is not None))
@@ -407,9 +426,6 @@ def _outputs(tree: Tree, leaves: t.Sequence[str], path: t.Optional[str], trace: 
                 values.append((slot, "int", [-1 if v is None else choices.index(v) for v in texts], None))
                 columns.append((slot, column, choices))
                 continue
-            if kind != "float":
-                row_values = [v if v is None else exact(v, kind, dtype, f"output column {column!r} holds")
-                              for v in row_values]
             valid = [int(v is not None) for v in row_values]
             outputs.append(Output(name, TYPES[kind] if all(valid) else TYPES[kind] | None))
             values.append((slot, kind, [0 if v is None else TYPES[kind](v) for v in row_values],

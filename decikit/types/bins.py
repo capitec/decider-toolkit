@@ -2,16 +2,18 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Literal, Mapping, Sequence, TypeVar
+from typing import Annotated, Any, Literal, Mapping, Sequence, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from decikit._utils.optional_imports import read_document, wrap_import_errors
+from decikit.types.exact import EXACT
 from decikit.types.variables import MISSING_VALUE, SpecialValue
 
 __all__ = ["Bin", "Bins", "Category", "NanHandling", "ScoredBin", "ScoredBins", "SpecialCode"]
 
-Category = str | int | float
+Category = Annotated[str | int | float, EXACT]
+_Number = Annotated[float, EXACT]
 SpecialCode = int | float | str | SpecialValue
 """A special value as `Bins.from_cuts` takes it: a raw code such as `-999`, or a `SpecialValue`."""
 NanHandling = Literal["missing", "error"]
@@ -75,11 +77,11 @@ class Bin(_Document):
     """
 
     label: str | None = None
-    lower_bound: float | None = None
-    upper_bound: float | None = None
+    lower_bound: _Number | None = None
+    upper_bound: _Number | None = None
     categories: tuple[Category, ...] | None = None
     special: SpecialValue | None = None
-    woe: float | None = None
+    woe: _Number | None = None
 
     @property
     def kind(self) -> Literal["interval", "categories", "special"]:
@@ -108,8 +110,8 @@ class ScoredBin(Bin):
     ```
     """
 
-    woe: float
-    points: float
+    woe: _Number
+    points: _Number
 
 
 class Bins(_Document):
@@ -321,7 +323,7 @@ class ScoredBins(Bins):
     """
 
     bins: tuple[ScoredBin, ...] = Field(min_length=1)
-    pdo: float = Field(gt=0)
-    base_score: float
-    base_odds: float = Field(gt=0)
-    default_points: float = 0.0
+    pdo: _Number = Field(gt=0)
+    base_score: _Number
+    base_odds: _Number = Field(gt=0)
+    default_points: _Number = 0.0

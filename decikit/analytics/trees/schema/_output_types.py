@@ -37,6 +37,12 @@ def resolve(dtypes: t.Any, data: list[dict], default: t.Optional[dict],
     if clash := sorted({n for n in names if names.count(n) > 1}):
         raise ValueError(f"output columns {clash} appear twice once structs are flattened; rename one")
 
+    declared = [src for _, _, src, _ in columns]
+    for where, r in [*((f"row {i}", r) for i, r in enumerate(data)), ("the default", default or {})]:
+        if unknown := sorted(set(r) - set(declared)):
+            raise ValueError(f"output {where} has column(s) {unknown} that dtypes does not declare; "
+                             f"it declares {list(dict.fromkeys(declared))}")
+
     def row(r: t.Optional[dict]) -> t.Optional[dict]:
         # A column a row leaves out stays out, so it is still null there.
         return None if r is None else {name: read(r[src]) for name, _, src, read in columns if src in r}
@@ -48,6 +54,8 @@ def _column(dtype: t.Any, type_defs: dict, where: str) -> tuple[t.Any, t.Callabl
     # A column that isn't a struct: its resolved type, and how a value of it is read.
     # A struct's field types come from `type_defs` as raw JSON.
     dtype = ExplicitType.model_validate(dtype) if isinstance(dtype, dict) and "type" in dtype else dtype
+    if isinstance(dtype, ExplicitType) and dtype.type.lower() == "enum" and "categories" in dtype.model_extra:
+        return dtype, lambda v, c=dtype.model_extra["categories"], w=where: _one_of(v, c, w)
     if not (isinstance(dtype, ExplicitType) and dtype.type.lower() in LISTS and "inner" in dtype.model_extra):
         return _plain(dtype, type_defs, where), lambda v: v
     item = _struct(dtype.model_extra["inner"], type_defs, f"{where} item")
@@ -59,6 +67,12 @@ def _column(dtype: t.Any, type_defs: dict, where: str) -> tuple[t.Any, t.Callabl
         read = (lambda v, n=[f for f, _ in fields], r=records, w=where: None if v is None else
                 [{k: get_field(_record(x, r, w), k) for k in n} for x in v])
     return ExplicitType.model_validate({**dtype.model_extra, "type": dtype.type, "inner": inner}), read
+
+
+def _one_of(value: t.Any, categories: list, where: str) -> t.Any:
+    if value is not None and value not in categories:
+        raise ValueError(f"{where} holds {value!r}, which is not one of its categories {categories}")
+    return value
 
 
 def _is_custom(dtype: t.Any) -> bool:

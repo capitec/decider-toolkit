@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import datetime as dt
-import dis
 import inspect
 import types as py_types
 from typing import Any, Callable, Literal, get_args, get_origin
@@ -20,7 +19,7 @@ from decikit.types._numba import StepCompiler
 from decikit.pipeline._engine.concurrency import Cache, once
 from decikit.pipeline._engine.compile.declared import tuple_mismatch
 from decikit.pipeline._engine.compile.disk_cache import attach_cache
-from decikit.pipeline._engine.compile.fingerprint import fingerprint
+from decikit.pipeline._engine.compile.fingerprint import NoContentKey, fingerprint, global_refs
 from decikit.pipeline._engine.compile.rows import rows_probe
 from decikit.types.text._numba import SPAN
 from decikit.pipeline._engine.compile.structs import bad_field, struct_dtype
@@ -68,6 +67,9 @@ def numpy_dtype(annotation: Any) -> np.dtype:
 def jit(fn: Callable) -> tuple[str, Dispatcher]:
     """The content key of `fn` and its njit dispatcher, shared by every function of the same content.
 
+    A function already compiled with `@njit` keeps its own dispatcher. Raises `NoContentKey` for a function
+    `fingerprint` has no key for.
+
     Examples
     --------
     ```python
@@ -76,7 +78,7 @@ def jit(fn: Callable) -> tuple[str, Dispatcher]:
     """
     key = fingerprint(fn)
     if isinstance(fn, Dispatcher):
-        return key, _DISPATCHERS.setdefault(key, fn)
+        return key, fn  # it reads its own module's globals, which a twin's may not match later
     # Unchecked, an index past the end of an array reads or writes other memory: another row's items, or the heap.
     dispatcher = once(_DISPATCHERS, key,
                       lambda: attach_cache(njit(fn, pipeline_class=StepCompiler, boundscheck=True), fn))
@@ -102,7 +104,7 @@ def compile_call(node: CallNode) -> tuple[str, Callable, str | None, bool]:
     """Compile one scalar or row node now: `(content key, callable, fallback reason, declared)`.
 
     The callable is the njit dispatcher, or the plain Python function when
-    numba can't compile it (then the reason says why). `declared` is true when
+    numba can't compile it or it has no content key (then the reason says why). `declared` is true when
     `@allow_fallback` says the author accepts the fallback. Only numba's
     compile-failure errors fall back; anything else raises.
 
@@ -112,35 +114,40 @@ def compile_call(node: CallNode) -> tuple[str, Callable, str | None, bool]:
     key, fn, reason, declared = compile_call(plan.calls[0].node)
     ```
     """
-    prepared, helper_reason, undeclared = (_prepare_function(node.fn) if node.kind == "scalar"
-                                           else (node.fn, None, ()))
-    declared = allows_fallback(node.fn) or (helper_reason or "").startswith(_DECLARED_CALLEE)
-    key, dispatcher = jit(node.fn if helper_reason is not None else prepared)
-    if helper_reason is not None:
-        return key, dispatcher.py_func, helper_reason, declared
-    star = next((p for p in inspect.signature(getattr(node.fn, "py_func", node.fn)).parameters.values()
+    python, declared = getattr(node.fn, "py_func", node.fn), allows_fallback(node.fn)
+    try:
+        prepared, helper_reason, undeclared = (_prepare_function(node.fn) if node.kind == "scalar"
+                                               else (node.fn, None, ()))
+        if helper_reason is not None:
+            return "", python, helper_reason, declared or helper_reason.startswith(_DECLARED_CALLEE)
+        # From here a fallback calls its helpers compiled. `dispatcher.py_func` is the first step's with this key, not ours.
+        python = getattr(prepared, "py_func", prepared)
+        key, dispatcher = jit(prepared)
+    except NoContentKey as e:
+        return "", python, str(e), declared
+    star = next((p for p in inspect.signature(python).parameters.values()
                  if node.kind == "scalar" and p.kind in (p.VAR_POSITIONAL, p.VAR_KEYWORD)), None)
     if star is not None:
-        return key, dispatcher.py_func, (f"declares '{'**' if star.kind is star.VAR_KEYWORD else '*'}{star.name}', "
-                                                    "which no kernel can bind columns to"), declared
+        return key, python, (f"declares '{'**' if star.kind is star.VAR_KEYWORD else '*'}{star.name}', "
+                             "which no kernel can bind columns to"), declared
     columnar_inputs = [i for i in node.inputs if columnar_item(i.annotation) is not None]
     struct_inputs = [i for i in node.inputs if struct_item(i.annotation) is not None]
     struct_reason = _struct_reason(node, struct_inputs)
     if struct_reason is not None:
-        return key, dispatcher.py_func, struct_reason, declared
+        return key, python, struct_reason, declared
     # numba would type a `date` or `list` input as the float64 it can't be converted to.
     odd = next((i for i in node.inputs if i not in columnar_inputs and i not in struct_inputs
                 and base_annotation(i.annotation) not in (float, int, bool, str, bytes, Any)
                 and (node.kind == "row" or decimal_scale(i.annotation) is None)), None)
     if odd is not None:
-        return key, dispatcher.py_func, f"reads '{odd.name}' as {odd.annotation}, which no kernel takes", declared
+        return key, python, f"reads '{odd.name}' as {odd.annotation}, which no kernel takes", declared
     # numba types a scalar `bytes` argument as an array, so `==` against a literal compares
     # elementwise rather than as a whole value; there's no kernel signature for that.
     semantic_bytes = next((i for i in node.inputs
                            if base_annotation(i.annotation) is bytes and not is_raw(i.annotation)), None)
     if semantic_bytes is not None and node.kind == "scalar":
-        return key, dispatcher.py_func, (f"reads '{semantic_bytes.name}' as bytes: numba can't type a scalar "
-                                         "bytes value, only a byte array, so no kernel can compare it whole"), declared
+        return key, python, (f"reads '{semantic_bytes.name}' as bytes: numba can't type a scalar "
+                             "bytes value, only a byte array, so no kernel can compare it whole"), declared
     # No array kernel can hold a variable-length string: numba's array of strings is fixed width, so its
     # element type would move with the longest value in the batch and recompile on every new one. Calling a
     # compiled dispatcher once per row instead costs more than the Python body it replaces, on a batch and
@@ -152,15 +159,15 @@ def compile_call(node: CallNode) -> tuple[str, Callable, str | None, bool]:
                  or next((f"reads '{i.name}' as str, which no kernel holds" for i in node.inputs
                           if base_annotation(i.annotation) is str), None))
     if no_kernel is not None:
-        return key, dispatcher.py_func, no_kernel, declared
+        return key, python, no_kernel, declared
     # A function step returning a dict, a TypedDict, a list, a tuple, a set or an array compiles alone, but no
     # kernel column stores it: inside a kernel it fails at launch and takes every other step of the kernel with it.
     unstored = next((_unstored(o.name, base_annotation(o.annotation)) for o in node.outputs
                      if node.kind == "scalar" and not _stored(base_annotation(o.annotation))), None)
     sig = _probe_signature(node)
     if sig is None:
-        return key, dispatcher if unstored is None else dispatcher.py_func, unstored, declared
-    reason = once(_REASONS, (key, sig), lambda: _refused(dispatcher.compile, sig))
+        return key, dispatcher if unstored is None else python, unstored, declared
+    reason = once(_REASONS, (dispatcher, sig), lambda: _refused(dispatcher.compile, sig))
     if reason is not None and undeclared:
         reason = f"calls '{undeclared[0]}' without @helper or @allow_fallback: {reason}"
     if unstored is not None:
@@ -210,7 +217,7 @@ def compile_call(node: CallNode) -> tuple[str, Callable, str | None, bool]:
     # reports back how many items that row added, an ordinary int64 scalar a kernel already stores.
     if reason is None and ragged_item is not None:
         return (*jit(_ragged_wrapper(dispatcher)), None, declared)
-    return key, (dispatcher if reason is None else dispatcher.py_func), reason, declared
+    return key, (dispatcher if reason is None else python), reason, declared
 
 
 def _stored(annotation: Any) -> bool:
@@ -316,7 +323,7 @@ def _prepare_function(fn: Callable, stack: tuple[int, ...] = ()) -> tuple[Callab
     globals_ = dict(fn.__globals__)
     changed = False
     undeclared: list[str] = []
-    for name, attr in sorted(_global_refs(fn.__code__), key=repr):
+    for name, attr in sorted(global_refs(fn.__code__), key=repr):
         owner = globals_.get(name)
         in_module = isinstance(owner, py_types.ModuleType)
         called = owner.__dict__.get(attr) if in_module else owner
@@ -350,21 +357,6 @@ def _prepare_function(fn: Callable, stack: tuple[int, ...] = ()) -> tuple[Callab
     if not changed:
         return fn, None, names
     return py_types.FunctionType(fn.__code__, globals_, fn.__name__, fn.__defaults__, fn.__closure__), None, names
-
-
-def _global_refs(code: py_types.CodeType) -> set[tuple[str, str | None]]:
-    # LOAD_GLOBAL only: `co_names` also holds attribute names, and `rates.rate` is not a call to `rate`.
-    # A global followed by an attribute is `(module, attribute)`: `caps.round_down(x)` reads a function off a module.
-    refs: set[tuple[str, str | None]] = set()
-    ins = list(dis.get_instructions(code))
-    for k, i in enumerate(ins):
-        if i.opname == "LOAD_GLOBAL":
-            nxt = ins[k + 1] if k + 1 < len(ins) else None
-            refs.add((i.argval, nxt.argval if nxt is not None and nxt.opname in ("LOAD_ATTR", "LOAD_METHOD") else None))
-    for const in code.co_consts:
-        if isinstance(const, py_types.CodeType):
-            refs |= _global_refs(const)
-    return refs
 
 
 def _compile_helper(fn: Callable, signatures: tuple[tuple[tuple[type, ...], type], ...]) -> tuple[str, Dispatcher]:

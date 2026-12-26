@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import inspect
+import types
 import typing as t
 from abc import abstractmethod
 
@@ -9,7 +10,11 @@ from decikit.pipeline.steps._values import ParamRef
 
 
 def _is_value(annotation: t.Any) -> bool:
-    return ParamRef in t.get_args(annotation)
+    # A field's annotation is `T | ParamRef`; in `Value[T] | None` that union is one level down.
+    if t.get_origin(annotation) is t.Annotated:
+        annotation = annotation.__origin__
+    return t.get_origin(annotation) in (t.Union, types.UnionType) and any(
+        a is ParamRef or _is_value(a) for a in t.get_args(annotation))
 
 
 class CustomFunction(ConfigurableStep):

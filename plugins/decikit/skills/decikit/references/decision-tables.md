@@ -125,7 +125,7 @@ A `String` output of a params table must be an `Enum` column so its values are k
 ## Pitfalls
 
 - Single-row edits that break contiguity are refused; combine them in `patch_config`.
-- Write numbers as JSON numbers. The loader accepts `"0.5"` in a `Float64` column, but the file then keeps the string.
+- Write numbers as JSON numbers. A file with `"0.5"` or `true` in a `Float64` column does not load: `'0.5' is not a number`.
 - `default` has one entry per output, in the same order.
 - The older `"parameters": {"data": ..., "dtypes": ...}` spelling loads but the row tools refuse it; rewrite it with `columns` and `rows` first.
 

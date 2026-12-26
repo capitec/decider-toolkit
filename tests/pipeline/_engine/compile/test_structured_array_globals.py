@@ -32,7 +32,7 @@ def step(value, body="T"):
 
 
 def key(value):
-    return fingerprint(step(value), strict=True)
+    return fingerprint(step(value))
 
 
 # (what the step reads, the global, the global after an edit): each pair holds the same bytes or prints the same
@@ -87,5 +87,5 @@ def test_a_table_with_a_column_of_python_objects_is_read_by_every_engine(engine,
         rows = np.zeros(1, [("steps", "f8", (3000,)), ("name", "O")])
         rows["steps"][0, 1500], rows["name"] = cap, "gold"
         assert flow(step(rows[row], body), name="p").compile(engine).run({"x": 1.0})["limit"] == 1.0 + cap
-        with pytest.raises(ValueError, match="no content key"):
+        with pytest.raises(ValueError, match="reads (ndarray|void) `T`"):
             key(rows[row])

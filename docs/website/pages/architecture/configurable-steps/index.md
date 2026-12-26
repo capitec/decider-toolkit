@@ -214,7 +214,7 @@ The measurements behind this: decider_old rebuilt a discriminated union over eve
 
 ## Values, params and tables inside a document
 
-A document field that the business may retune is typed `Value[T]`, which is `Union[T, ParamRef]`. A literal (`0.45`) is fixed in the document; a `ParamRef` (`{"param": "max_dti", "default": 0.45}`) is read from the params document at run time. `{"param": "base_rate", "shared": true}` reads `shared.base_rate`, so several steps share one knob. A param name must be a Python identifier that does not start with `_`, because it becomes a field of the step's params namedtuple; the validator suggests a fix (`'cf-0412'` becomes `'cf_0412'`).
+A document field that the business may retune is typed `Value[T]`, a `T` or a `ParamRef`. A literal (`0.45`) is fixed in the document; a `ParamRef` (`{"param": "max_dti", "default": 0.45}`) is read from the params document at run time. `{"param": "base_rate", "shared": true}` reads `shared.base_rate`, so several steps share one knob. A param name must be a Python identifier that does not start with `_`, because it becomes a field of the step's params namedtuple; the validator suggests a fix (`'cf-0412'` becomes `'cf_0412'`). Neither the literal nor the ref's `default` is ever converted: `"0.45"` or `true` for a `Value[float]` is refused.
 
 `IRContext.value(v, annotation, arg=...)` turns either form into what a node needs:
 

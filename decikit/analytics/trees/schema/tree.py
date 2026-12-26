@@ -21,7 +21,7 @@ __all__ = [
 ]
 
 
-class TreeOutput(BaseModel):
+class TreeOutput(SchemaModel):
     """The rows a tree's leaves select: `data[result_idx]`, or `default` for -1.
 
     `dtypes` names each output column and its type, e.g. `[("band", "String")]`.
@@ -62,7 +62,7 @@ class TreeOutput(BaseModel):
         return TreeOutput(data=data, default=default, dtypes=dtypes)
 
 
-class ParameterInfo(BaseModel):
+class ParameterInfo(SchemaModel):
     """A param declared in an older document's `parameters` block; its default fills matching refs."""
 
     type: t.Any = None
@@ -144,7 +144,7 @@ class Tree(SchemaModel):
         return self
 
 
-class BaseTreeDocument(BaseModel):
+class BaseTreeDocument(SchemaModel):
     """What every tree document format shares: its name, output table, legacy `parameters` block and `to_tree()`.
 
     `input_schema` (`[[column, dtype], ...]`) is what the tree editor saves for its own use. Its structure is
