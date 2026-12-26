@@ -1,7 +1,8 @@
 """A frame step's columns have the types it declares, on every engine: a frame and a record, with nulls and without."""
 import datetime as dt
+import re
 from decimal import Decimal as D
-from typing import Annotated, TypedDict
+from typing import Annotated, Iterable, Sequence, TypedDict
 
 import numpy as np
 import polars as pl
@@ -107,6 +108,14 @@ def test_a_returned_column_its_declared_type_cannot_hold_is_refused(engine, decl
     for data in (pl.DataFrame({"n": [1, 2]}), {"n": 1}):
         with pytest.raises((error, DecikitError), match=f"frame step p/load declares 'out' {said}"):
             exe.run(data)
+
+
+@pytest.mark.parametrize("declared, write", [(Sequence[int], "list[int]"), (Iterable[int] | None, "list[int] | None"),
+                                             (tuple[Account, ...], "list[Account]"), (Sequence, "list")], ids=str)
+def test_a_list_declared_as_another_sequence_is_refused_with_the_type_to_write(engine, declared, write):
+    column = pl.concat_list(N) if "Account" not in write else pl.lit([], pl.List(pl.Struct({"opened": pl.Datetime})))
+    with pytest.raises(TypeError, match=rf"^frame step p/load declares 'out' as .* but returned List\(.*; write {re.escape(write)}$"):
+        outputs([returning(declared, column)], engine, [0, 1])
 
 
 @pytest.mark.parametrize("kept", [N.cast(pl.Float32), N], ids=["Float32", "Int64"])

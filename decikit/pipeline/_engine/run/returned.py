@@ -1,13 +1,14 @@
 """Holding a frame step to the types it declares: its body is free code, so the columns it returns are checked."""
 from __future__ import annotations
 
-from typing import Iterator
+from typing import Any, Iterator, get_args, get_origin
 
 import numpy as np
 import polars as pl
 
 from decikit.pipeline._engine.boundary.dtypes import decimal_mantissa
 from decikit.pipeline._engine.boundary.extract import extract_frame
+from decikit.pipeline._engine.ir.decls import base_annotation, nullable
 from decikit.pipeline._engine.run.state import annotated_dtype, from_series, holds_no_type, typed_input
 from decikit.pipeline._engine.types import decimal_scale, type_name
 from decikit.pipeline._engine.wiring.plan import Call, NodeVersion
@@ -35,5 +36,16 @@ def returned(call: Call, out: pl.DataFrame) -> Iterator[tuple[NodeVersion, np.nd
                 yield v, *column, None
                 continue
             elif (k := kind(got)) is not None and not fits(k, kind(v.annotation)):
-                raise TypeError(wrong)
+                raise TypeError(wrong + _as_list(got, v.annotation))
         yield v, *from_series(s if scale is None else decimal_mantissa(s, scale)), s
+
+
+def _as_list(got: pl.DataType, annotation: Any) -> str:
+    # A list column declared as another sequence type, `Sequence[int]` say.
+    declared = base_annotation(annotation)
+    origin = get_origin(declared) or declared
+    if not (isinstance(got, (pl.List, pl.Array)) and isinstance(origin, type) and origin is not list
+            and (origin is tuple or issubclass(list, origin))):
+        return ""
+    args = get_args(declared)
+    return f"; write {type_name(list[args[0]] if args else list)}{' | None' if nullable(annotation) else ''}"

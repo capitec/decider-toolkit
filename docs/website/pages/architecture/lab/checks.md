@@ -40,7 +40,7 @@ path, lazy built-ins, a JSON Schema per check for editor forms, and validation o
 Checks are frozen pydantic models with `extra="forbid"`, so an option a check doesn't declare is a validation
 error naming the check.
 
-The 34 built-ins are registered lazily. `_base.py` calls `Check.lazy({...})` with every alias mapped to the module
+The 33 built-ins are registered lazily. `_base.py` calls `Check.lazy({...})` with every alias mapped to the module
 that defines it, so `checks.run(pipeline, ["bare_round"])` imports only `_builtin/numeric`. `registered()` is the
 full list: it loads every `decikit.checks` entry point (that is how an installed package ships checks), then
 resolves every name in `Check.json_schema()`. `catalogue()`, `decikit check --list` and `DCD403` use it.
@@ -55,7 +55,7 @@ function, and returns an instance ready for a `run` list.
 ## The check catalogue
 
 <div class="diagram" markdown>
-![The 34 built-in checks grouped by family, each with its code, alias and default severity: determinism DCD001 to DCD003, numeric DCD101 to DCD110, ids DCD401 to DCD403, structure DCD201 to DCD208, params DCD301 to DCD304, data DCD502 DCD503 DCD504 DCD506, runtime DCD501 and DCD505; opt-in checks are marked](../../../assets/diagrams/lab-check-catalogue.svg)
+![The 33 built-in checks grouped by family, each with its code, alias and default severity: determinism DCD001 to DCD003, numeric DCD101 to DCD110, ids DCD401 to DCD403, structure DCD201 to DCD208, params DCD301 to DCD304, data DCD502 DCD503 DCD504 DCD506, runtime DCD501 and DCD505; opt-in checks are marked](../../../assets/diagrams/lab-check-catalogue.svg)
 
 *The family is the digit after `DCD`. The data and runtime files share the `DCD5xx` range.*
 </div>

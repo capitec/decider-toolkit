@@ -134,9 +134,10 @@ step you reuse as it is, put a step in front that writes the column
 Every argument and every output needs a type, or the pipeline does not build: one `WiringError` lists each value
 with none and what to write. `Any`, `object`, `int | str` and a lambda give none; `T | None`, a `Literal`, a
 TypedDict, a bare `list` or `dict` and `param(5.0)` do. A step reads a value at the type its writer declares (an
-`int` may be read as a `float`), and an input column has one type for every step reading it. A `@frame_step` gives
-the type of each column it writes, and what it returns is held to it. A column only frame steps read needs its type
-in `reads={"client_id": int}`; `reads=["client_id"]` is enough where another step types it.
+`int` may be read as a `float`, and a tree, table or scorecard reads a `bool` as 1 or 0), and an input column has one
+type for every step reading it. A `@frame_step` gives the type of each column it writes, and what it returns is held
+to it. A column only frame steps read needs its type in `reads={"client_id": int}`; `reads=["client_id"]` is enough
+where another step types it.
 
 ```python
 from decikit.exceptions import WiringError
