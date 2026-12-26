@@ -17,8 +17,8 @@ from decikit.types.nested import Columnar, Struct
 def kind(annotation: Any) -> Any:
     """What a value declared `annotation` is, or `None` when that does not say one type.
 
-    A Decimal is `(class, scale)` and a list `(list, kind of its items)`; `Text`, `bytes` and a `Literal` of strings
-    are all `str`, and a TypedDict or `Struct` is a `dict`. A polars dtype is the Python type of its values.
+    A Decimal is `(class, scale)`, a list `(list, kind of its items)` and a record `(dict, its TypedDict)`; `Text`,
+    `bytes` and a `Literal` of strings are all `str`. A polars dtype is the Python type of its values.
 
     >>> kind(float | None), kind(list[int]), kind(Any)
     (<class 'float'>, (<class 'list'>, <class 'int'>), None)
@@ -33,7 +33,7 @@ def kind(annotation: Any) -> Any:
             return list, kind(dtype.inner)
         # Null, Object and a bare polars Decimal do not say what their values are.
         t = None if dtype in (pl.Null, pl.Object, pl.Decimal) else dtype.to_python()
-        return (list, None) if t is list else str if t is bytes else t
+        return (list, None) if t is list else (dict, dtype) if t is dict else str if t is bytes else t
     # A `Literal` is not looked up: each helper hashes its annotation, slow for a tree's thousands of choices.
     t = annotation if get_origin(annotation) is Literal else base_annotation(annotation)
     origin = get_origin(t) or t
@@ -46,23 +46,24 @@ def kind(annotation: Any) -> Any:
         return info.cls, info.scale
     if origin is list:
         return list, kind(get_args(t)[0]) if get_args(t) else None
-    if origin is Columnar:
-        return list, dict
-    if origin is Struct or is_typeddict(t):
-        return dict
+    if origin in (Columnar, Struct):
+        record = dict, get_args(t)[0] if get_args(t) else dict
+        return (list, record) if origin is Columnar else record
+    if origin is dict or is_typeddict(origin):
+        return dict, dict if origin is dict else t
     return str if t is bytes else origin
 
 
 def fits(have: Any, want: Any) -> bool:
-    """Whether a value of kind `have` may be read as `want`: the same kind, or an int read as a float.
+    """Whether a value of kind `have` may be read as `want`: the same kind, an int as a float, a record as another.
 
     >>> fits(kind(list[int]), kind(list[float])), fits(kind(float), kind(int))
     (True, False)
     """
     if have == want or (have, want) == (int, float):
         return True
-    if type(have) is type(want) is tuple and have[0] is want[0] is list:
-        return None in (have[1], want[1]) or fits(have[1], want[1])
+    if type(have) is type(want) is tuple and have[0] is want[0] in (list, dict):
+        return have[0] is dict or None in (have[1], want[1]) or fits(have[1], want[1])
     return False
 
 
@@ -140,7 +141,8 @@ def _joined(r: Resolved, path: str) -> Iterator[str]:
             if v.annotation is None:
                 v.annotation = next(iter(said.values()), None)
         kinds = [k for a in said.values() if (k := kind(a)) is not None]
-        if not all(fits(a, b) for a in kinds for b in kinds):
+        # Not `fits`: one column holds them all, so the fields only one of two records has would be lost.
+        if any(k != kinds[0] for k in kinds):
             yield f"{what} disagree on the type of {name!r}: " + ", ".join(
                 f"{p or 'the input column'} writes {_shown(a)}" for p, a in said.items())
 
@@ -169,7 +171,7 @@ def _place(v: NodeVersion) -> str:
 def _column(annotation: Any) -> Any:
     # A column is read once for all its readers, so a nested one has the same fields for each of them.
     k = kind(annotation)
-    return base_annotation(annotation) if k is dict or isinstance(k, tuple) and k[0] is list else k
+    return base_annotation(annotation) if isinstance(k, tuple) and k[0] in (list, dict) else k
 
 
 def _shown(annotation: Any) -> str:

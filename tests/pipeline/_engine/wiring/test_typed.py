@@ -24,7 +24,17 @@ class Other(TypedDict):
     price: int
 
 
+class Wide(TypedDict):
+    price: float
+    qty: int
+
+
+class Page[T](TypedDict):
+    rows: T
+
+
 type Rate = float
+type Goods = Item
 type MaybeRate = float | None
 Score = NewType("Score", int)
 
@@ -194,11 +204,21 @@ def pick(kind: int) -> int:
     return kind
 
 
-@pytest.mark.parametrize("arms", [(float, int), (Currency, Decimal[18, 2]), (str, float), (list[float], list[int])], ids=str)
+@pytest.mark.parametrize("arms", [(float, int), (Currency, Decimal[18, 2]), (str, float), (list[float], list[int]), (list, list[int]),
+                                  (Item, Wide), (Item, dict), (Struct[Item], Wide), (list[Item], list[Wide]),
+                                  (Columnar[Wide], list[Item]), (list[Item], list[dict]), (list[Item] | None, list),
+                                  (Page[int], Page[float])], ids=str)
 def test_the_arms_of_a_branch_write_one_type(arms):
     one, two = (writer(t).named(n) for t, n in zip(arms, "ab"))
     assert problem(branch(pick, one, two, modifies=["v"], name="b")).startswith(
         "branch p/b: the arms disagree on the type of 'v': p/b/a writes ")
+
+
+@pytest.mark.parametrize("arms", [(Item, Item | None), (Struct[Item], Item), (list[Item], Columnar[Item]), (list[Goods], list[Item]), (dict, dict[str, Any]),
+                                  (str, Literal["a"])], ids=str)
+def test_the_arms_of_a_branch_may_write_one_type_in_their_own_way(arms):
+    one, two = (writer(t).named(n) for t, n in zip(arms, "ab"))
+    resolve(flow(branch(pick, one, two, modifies=["v"], name="b"), name="p"))
 
 
 def test_a_value_an_arm_leaves_alone_and_an_input_column_have_the_arms_type():
@@ -221,6 +241,18 @@ def test_what_the_arms_emit_and_what_a_loop_starts_from_have_one_type():
     resolve(flow(writer(float), again, name="p"))
     assert problem(writer(int), again) == ("loop p/l: the starting value and the body disagree on the type of 'v': "
                                            "p/write_v writes int, p/l/again writes float")
+
+
+def test_a_record_kept_from_before_a_branch_or_a_loop_has_the_type_written_there():
+    def more(x: float) -> bool:
+        return x < 5.0
+
+    kept = branch(pick, writer(Item).named("a"), writer(int, "note"), modifies=["v"], name="b")
+    again = loop(more, writer(Item).named("a"), carries=["v"], max_iterations=3, name="l")
+    for step_ in (kept, again):
+        said = problem(writer(Wide), step_)
+        assert "disagree on the type of 'v': " in said and "p/write_v writes Wide" in said and "/a writes Item" in said
+        resolve(flow(writer(Item), step_, name="p"))
 
 
 def test_an_input_column_a_carry_or_an_items_field_an_arm_emits_has_the_type_another_arm_writes():
