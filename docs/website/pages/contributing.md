@@ -112,6 +112,16 @@ How `decikit/` is laid out inside, and which packages may import which, is in
 - ✅ **Do** write tests under `tests/` using `pytest`.
 - ✅ **Do** ensure all tests pass before submitting a Pull Request (`uv run pytest`).
 
+`tests/fuzz/` builds random small pipelines, runs each on every engine, and compares every cell with
+`tests/fuzz/reference.py`, a plain-Python model of the documented rules. Every seed gives the same case every time.
+
+- When it fails, it prints a short script to paste and run. `uv run python -m tests.fuzz --start 28 --count 1` runs
+  seed 28 again, and `--start 0 --count 1000` a thousand seeds.
+- To test a new kind of step, add a typed function to `tests/fuzz/pool.py` and to its `STEPS`. A new wiring rule goes in
+  `reference.py`, with an answer worked out by hand in `test_reference.py`.
+- A bug that stays open for now goes in `KNOWN` in `tests/fuzz/known.py`, with its smallest example. Its test fails
+  once the bug is fixed; delete the entry then.
+
 ## 5. Pull Requests
 
 - ✅ **Do** ensure your branch is up to date with `dev`.

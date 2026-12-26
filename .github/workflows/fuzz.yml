@@ -1,0 +1,30 @@
+name: Fuzz
+
+# Runs 10,000 new random pipelines on every engine each night and compares them with tests/fuzz/reference.py.
+# The summary page has the two numbers to watch, and a script for each new kind of failure, which fails the run.
+# GitHub starts a schedule only from the default branch; the code that is tested is always dev.
+on:
+  schedule:
+    - cron: "17 1 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: dev
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-uv
+
+      - name: Run new random pipelines
+        shell: bash # with pipefail, so that tee does not hide a failure
+        run: |
+          echo '```text' >> "$GITHUB_STEP_SUMMARY"
+          uv run python -m tests.fuzz --start $((GITHUB_RUN_NUMBER * 10000)) --count 10000 | tee -a "$GITHUB_STEP_SUMMARY"

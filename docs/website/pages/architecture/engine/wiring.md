@@ -25,6 +25,9 @@ Written order is execution order. The resolver walks the IR once, depth first, t
 - Branch arms, branch conditions and loop bodies are scopes: only `modifies` and `carries` leave them.
 - Every value has one declared type, and a read has its writer's type.
 
+`tests/fuzz/reference.py` states these rules, and those of `emit`, `drop` and `relabel`, as a small runnable model;
+random pipelines check that every engine agrees with it.
+
 ## The Plan, on the example
 
 For the credit pipeline from the [engine overview](index.md), `resolve(credit)` gives ten versions and five calls:
