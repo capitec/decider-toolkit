@@ -315,9 +315,10 @@ the fields only one of them has, of a `Sequence[int]` and a `Sequence[float]` th
 | a Decimal | its class and scale |
 
 `bytes` and `str` are two types here, though a step may read either as the other. An input column has the type its
-first reader declares, and a tree or table declares the text it reads as `bytes`. So when an arm writes a `str` to a
-column whose first reader is a tree, put a step before the tree that reads the column as `str`. An input column that no
-step reads, which a branch only keeps, an arm only emits or a loop only starts from, takes the type written beside it.
+first reader declares, and a tree or table declares the text it reads as `bytes`. So when one arm emits a column that
+a tree reads, and another arm writes a `str` to that name, put a step before the tree that reads the column as `str`.
+An input column that no step reads, which a branch only keeps, an arm only emits or a loop only starts from, takes the
+type written beside it.
 
 The loop carry works like this on the repayment loop from the [runners](runners.md) page:
 
