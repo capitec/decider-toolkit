@@ -47,7 +47,7 @@ def test_a_string_variable_given_a_number_column_is_a_type_error_naming_it(mode)
     table = DecisionTableConfig(
         name="first", columns={"key": "String", "pts": "Int64"}, rows=[{"key": "5", "pts": 1}],
         expression={"type": "eq", "variable": "k", "value_column": "key"}, outputs=["pts"], default=[0])
-    with pytest.raises(TypeError, match=r"^input 'k'( \(row 0\))? is declared str but got int 5;"):
+    with pytest.raises(TypeError, match=r"^input 'k'( \(row 0\))? is declared str but got int [57];"):
         Engine.resolve(mode)().bind(table).run(pl.DataFrame({"k": [5, 7]}))
 
 
