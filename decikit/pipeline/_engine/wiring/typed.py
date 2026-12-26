@@ -1,6 +1,7 @@
 """Every value of a plan has one declared type, checked here and nowhere else."""
 from __future__ import annotations
 
+from itertools import pairwise
 from types import UnionType
 from typing import Any, Iterator, Literal, Sequence, Union, get_args, get_origin
 
@@ -85,7 +86,7 @@ def check_types(root: Resolved, versions: Sequence[NodeVersion]) -> tuple[Input,
     for path, i, v in reads:
         if v.annotation is None and kind(i.annotation) is not None:
             v.annotation, first[v.id] = i.annotation, (path, i)
-    joined = [p for r, path in nodes for p in _joined(r, path)]
+    joined = [p for r, path in nodes for p in _joined(r, path, first)]
     problems = [p for r, path in nodes if isinstance(r, Call) for p in _untyped(r, path)] + joined
     problems += [p for path, i, v in reads for p in _misread(path, i, v, first.get(v.id), path in documents)]
     if problems:
@@ -125,26 +126,27 @@ def _untyped(call: Call, path: str) -> Iterator[str]:
                    f"`reads={{{v.name!r}: str}}`")
 
 
-def _joined_kind(annotation: Any, inferred: bool = False) -> Any:
-    """`kind`, with the item types it leaves out where a joined column would lose values without them.
+def _joined_kind(annotation: Any) -> Any:
+    """`kind`, with what it leaves out: the item types of every generic, and `bytes` apart from `str`.
 
-    A column of lists or dicts is widened to hold every value. That of any other generic, a `Sequence[int]` say, is
-    `inferred`: polars takes its type from the first value, whatever is inside, and cuts the later ones to it.
+    One column holds a joined value. Polars gives it one type, and changes or drops the values that are of another.
     """
     k = kind(annotation)
-    if k in (None, float, int, bool, str):
+    if k in (None, float, int, bool):
         return k
     t = base_annotation(annotation)
+    if k is str:
+        return bytes if t in (bytes, pl.Binary) else str
+    if isinstance(t, (pl.List, pl.Array)):
+        return list, _joined_kind(t.inner)
     origin, args = get_origin(t), get_args(t)
     if origin is list:
-        return list, _joined_kind(args[0], inferred)
-    if args and (k is origin or inferred and k == (dict, dict)):
-        return k, *(_joined_kind(a, True) for a in args)
-    return k
+        return list, _joined_kind(args[0])
+    return (k, *map(_joined_kind, args)) if args and (k is origin or origin is dict) else k
 
 
-def _joined(r: Resolved, path: str) -> Iterator[str]:
-    """The names whose value a branch or loop takes from versions of different types."""
+def _joined(r: Resolved, path: str, first: dict[int, tuple[str, Input]]) -> Iterator[str]:
+    """The names whose value a branch or loop takes from versions of different types; `first` as in `check_types`."""
     if isinstance(r, Branch):
         what, joins = f"branch {path}: the arms", [(m.version.name, (*m.arms, m.prior)) for m in r.merges]
     elif isinstance(r, Loop):
@@ -159,11 +161,16 @@ def _joined(r: Resolved, path: str) -> Iterator[str]:
         for v in versions:
             if v.annotation is None:
                 v.annotation = next(iter(said.values()), None)
-        kinds = [k for a in said.values() if (k := _joined_kind(a)) is not None]
+        kinds = {p: k for p, a in said.items() if (k := _joined_kind(a)) is not None}
+        # A tree reads all its text as `bytes`, so a column read so is text, unless an arm writes bytes beside it.
+        read = {v.producer for v in versions if v.id in first and kinds.get(v.producer) is bytes}
+        if bytes not in [k for p, k in kinds.items() if p not in read]:
+            kinds.update(dict.fromkeys(read, str))
         # Not `fits`: one column holds them all, so the fields only one of two records has would be lost.
-        if any(k != kinds[0] for k in kinds):
+        if any(k != j for k, j in pairwise(kinds.values())):
             yield f"{what} disagree on the type of {name!r}: " + ", ".join(
-                f"{p or 'the input column'} writes {_shown(a)}" for p, a in said.items())
+                f"{p or 'the input column'} writes {type_name(a) if kinds.get(p) is bytes else _shown(a)}"
+                for p, a in said.items())
 
 
 def _misread(path: str, decl: Input, v: NodeVersion, first: tuple[str, Input] | None, document: bool) -> Iterator[str]:
