@@ -1,9 +1,10 @@
 """Every value of a plan has one declared type, checked here and nowhere else."""
 from __future__ import annotations
 
+import datetime as dt
 from itertools import pairwise
 from types import UnionType
-from typing import Any, Iterator, Literal, Sequence, Union, get_args, get_origin
+from typing import Annotated, Any, Iterator, Literal, Sequence, Union, get_args, get_origin
 
 import polars as pl
 from typing_extensions import is_typeddict
@@ -13,6 +14,7 @@ from decikit.pipeline._engine.ir.decls import Input, base_annotation, nullable
 from decikit.pipeline._engine.types import decimal_info, text_as_str, type_name, unalias
 from decikit.pipeline._engine.wiring.plan import Branch, Call, Loop, NodeVersion, Resolved, ScatterGather, walk
 from decikit.types.nested import Columnar, Struct
+from decikit.types.text import Text
 
 
 def kind(annotation: Any) -> Any:
@@ -86,7 +88,7 @@ def check_types(root: Resolved, versions: Sequence[NodeVersion]) -> tuple[Input,
     for path, i, v in reads:
         if v.annotation is None and kind(i.annotation) is not None:
             v.annotation, first[v.id] = i.annotation, (path, i)
-    joined = [p for r, path in nodes for p in _joined(r, path, first)]
+    joined = [p for r, path in nodes for p in _joined(r, path)]
     problems = [p for r, path in nodes if isinstance(r, Call) for p in _untyped(r, path)] + joined
     problems += [p for path, i, v in reads for p in _misread(path, i, v, first.get(v.id), path in documents)]
     if problems:
@@ -126,27 +128,44 @@ def _untyped(call: Call, path: str) -> Iterator[str]:
                    f"`reads={{{v.name!r}: str}}`")
 
 
-def _joined_kind(annotation: Any) -> Any:
-    """`kind`, with what it leaves out: the item types of every generic, and `bytes` apart from `str`.
+# The polars dtypes that hold the values of a Python type and nothing else: no other width, unit or time zone.
+_PYTHON = {pl.String: str, pl.Binary: bytes, pl.Boolean: bool, pl.Int64: int, pl.Float64: float, pl.Date: dt.date,
+           pl.Time: dt.time, pl.Datetime("us"): dt.datetime, pl.Duration("us"): dt.timedelta}
 
-    One column holds a joined value. Polars gives it one type, and changes or drops the values that are of another.
+
+def _joined_type(annotation: Any) -> Any:
+    """The type `annotation` names. A branch or loop joins two values only when this is equal for both.
+
+    One column holds a joined value, and polars changes or drops the values that are of another type. So these are all
+    the spellings that count as one type, for items too: an alias, `T | None` and `Annotated[T, ...]` are `T`, a numpy
+    number is the Python one, a `Literal` is the type of its choices, `Struct[R]` is `R`, `Columnar[R]` is `list[R]`,
+    a polars dtype is its type in `_PYTHON`, and a Decimal is its class and scale.
     """
-    k = kind(annotation)
-    if k in (None, float, int, bool):
-        return k
-    t = base_annotation(text_as_str(annotation))
-    if k is str:
-        return bytes if t in (bytes, pl.Binary) else str
-    if isinstance(t, (pl.List, pl.Array)):
-        return list, _joined_kind(t.inner)
+    t = unalias(annotation)
     origin, args = get_origin(t), get_args(t)
-    if origin is list:
-        return list, _joined_kind(args[0])
-    return (k, *map(_joined_kind, args)) if args and (k is origin or origin is dict) else k
+    if origin in (Union, UnionType):
+        some = [a for a in args if a is not type(None)]
+        return _joined_type(some[0]) if len(some) == 1 else t
+    if origin is Literal:
+        kinds = {type(x) for x in args}
+        return kinds.pop() if len(kinds) == 1 else t
+    if (info := decimal_info(t)) is not None:
+        return info.cls, info.scale
+    if origin is Annotated or origin is Struct:
+        return _joined_type(args[0])
+    dtype = getattr(t, "dtype", t)   # the list output of a tree or table names its column's
+    if isinstance(dtype, pl.List):
+        return list, _joined_type(dtype.inner)
+    if isinstance(dtype, (pl.DataType, pl.datatypes.DataTypeClass)):
+        # Polars calls a dtype equal to its bare class, which leaves out the fields or the time zone.
+        return _PYTHON.get(dtype, (type(dtype), dtype))
+    if args:
+        return (list if origin is Columnar else origin, *map(_joined_type, args))
+    return t if t is Text else base_annotation(origin or t)
 
 
-def _joined(r: Resolved, path: str, first: dict[int, tuple[str, Input]]) -> Iterator[str]:
-    """The names whose value a branch or loop takes from versions of different types; `first` as in `check_types`."""
+def _joined(r: Resolved, path: str) -> Iterator[str]:
+    """The names whose value a branch or loop takes from versions of different types."""
     if isinstance(r, Branch):
         what, joins = f"branch {path}: the arms", [(m.version.name, (*m.arms, m.prior)) for m in r.merges]
     elif isinstance(r, Loop):
@@ -161,15 +180,11 @@ def _joined(r: Resolved, path: str, first: dict[int, tuple[str, Input]]) -> Iter
         for v in versions:
             if v.annotation is None:
                 v.annotation = next(iter(said.values()), None)
-        kinds = {p: k for p, a in said.items() if (k := _joined_kind(a)) is not None}
-        # A tree reads all its text as `bytes`, so a column read so is text, unless an arm writes bytes beside it.
-        read = {v.producer for v in versions if v.id in first and kinds.get(v.producer) is bytes}
-        if bytes not in [k for p, k in kinds.items() if p not in read]:
-            kinds.update(dict.fromkeys(read, str))
         # Not `fits`: one column holds them all, so the fields only one of two records has would be lost.
-        if any(k != j for k, j in pairwise(kinds.values())):
+        types = {p: _joined_type(text_as_str(a)) for p, a in said.items() if kind(a) is not None}
+        if any(t != u for t, u in pairwise(types.values())):
             yield f"{what} disagree on the type of {name!r}: " + ", ".join(
-                f"{p or 'the input column'} writes {type_name(a) if kinds.get(p) is bytes else _shown(a)}"
+                f"{p or 'the input column'} writes {_shown(a) if types.get(p) is str else type_name(a)}"
                 for p, a in said.items())
 
 

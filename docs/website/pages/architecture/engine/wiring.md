@@ -301,14 +301,27 @@ WiringError: loop repay: the starting value and the body disagree on the type
   of 'months': start writes int, repay/month/tick writes float
 ```
 
-Arms must agree on a modified name's type because one merged column holds rows from different arms. They must agree
-exactly: of two TypedDicts, or a TypedDict and a `dict`, the column would lose the fields only one of them has, of a
-`Sequence[int]` and a `Sequence[float]` the fractions, and of a `dict[str, int]` and a `dict[str, date]` the dates.
-`bytes` and `str` are two types here, though a step may read either as the other. An input column that is only read as
-`bytes`, as a tree reads all its text, may still join a `str`. A loop's starting value and body must agree on a carry's
-type for the same reason: the body's value is copied into the carried column. `check_types` compares them. An input
-column that no step reads, which a branch only keeps, an arm only emits or a loop only starts from, takes the type
-written beside it.
+Arms must agree on a modified name's type because one merged column holds rows from different arms. A loop's starting
+value and body must agree on a carry's type for the same reason: the body's value is copied into the carried column.
+`check_types` compares them. The types must be the same, for their items too: of two TypedDicts the column would lose
+the fields only one of them has, of a `Sequence[int]` and a `Sequence[float]` the fractions, and of two polars
+`Datetime`s the time zone. Only another spelling of one type counts as that type:
+
+| Spelling | Counts as |
+|---|---|
+| a type alias or `NewType` of `T`, `T \| None`, `Annotated[T, ...]` | `T` |
+| a numpy number | the Python number |
+| a `Literal` | the type of its choices |
+| `Text`, but not inside another type | `str` |
+| `Struct[R]`, `Columnar[R]` | `R`, `list[R]` |
+| the dtypes `String`, `Binary`, `Boolean`, `Int64`, `Float64`, `Date`, `Time`, `Datetime("us")`, `Duration("us")`, and `List` of a type | the Python type |
+| a Decimal | its class and scale |
+
+`bytes` and `str` are two types here, though a step may read either as the other. An input column has the type its
+first reader declares, and a tree or table declares the text it reads as `bytes`. So when one arm emits a column that
+a tree reads, and another arm writes a `str` to that name, put a step before the tree that reads the column as `str`.
+An input column that no step reads, which a branch only keeps, an arm only emits or a loop only starts from, takes the
+type written beside it.
 
 The loop carry works like this on the repayment loop from the [runners](runners.md) page:
 
