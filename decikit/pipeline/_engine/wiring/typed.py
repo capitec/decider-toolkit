@@ -125,6 +125,24 @@ def _untyped(call: Call, path: str) -> Iterator[str]:
                    f"`reads={{{v.name!r}: str}}`")
 
 
+def _joined_kind(annotation: Any, inferred: bool = False) -> Any:
+    """`kind`, with the item types it leaves out where a joined column would lose values without them.
+
+    A column of lists or dicts is widened to hold every value. That of any other generic, a `Sequence[int]` say, is
+    `inferred`: polars takes its type from the first value, whatever is inside, and cuts the later ones to it.
+    """
+    k = kind(annotation)
+    if k in (None, float, int, bool, str):
+        return k
+    t = base_annotation(annotation)
+    origin, args = get_origin(t), get_args(t)
+    if origin is list:
+        return list, _joined_kind(args[0], inferred)
+    if args and (k is origin or inferred and k == (dict, dict)):
+        return k, *(_joined_kind(a, True) for a in args)
+    return k
+
+
 def _joined(r: Resolved, path: str) -> Iterator[str]:
     """The names whose value a branch or loop takes from versions of different types."""
     if isinstance(r, Branch):
@@ -141,7 +159,7 @@ def _joined(r: Resolved, path: str) -> Iterator[str]:
         for v in versions:
             if v.annotation is None:
                 v.annotation = next(iter(said.values()), None)
-        kinds = [k for a in said.values() if (k := kind(a)) is not None]
+        kinds = [k for a in said.values() if (k := _joined_kind(a)) is not None]
         # Not `fits`: one column holds them all, so the fields only one of two records has would be lost.
         if any(k != kinds[0] for k in kinds):
             yield f"{what} disagree on the type of {name!r}: " + ", ".join(
