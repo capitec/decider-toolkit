@@ -75,6 +75,7 @@ def check_types(root: Resolved, versions: Sequence[NodeVersion]) -> tuple[Input,
     """
     nodes = [(r, r.node.origin.path) for r in walk(root)]
     reads: list[tuple[str, Input, NodeVersion]] = []
+    documents = {path for r, path in nodes if isinstance(r, Call) and r.node.kind == "row"}
     for r, path in nodes:
         if isinstance(r, Call):
             reads += [(path, i, v) for i, v in zip(r.node.inputs, r.reads)]
@@ -86,7 +87,7 @@ def check_types(root: Resolved, versions: Sequence[NodeVersion]) -> tuple[Input,
             v.annotation, first[v.id] = i.annotation, (path, i)
     joined = [p for r, path in nodes for p in _joined(r, path)]
     problems = [p for r, path in nodes if isinstance(r, Call) for p in _untyped(r, path)] + joined
-    problems += [p for path, i, v in reads for p in _misread(path, i, v, first.get(v.id))]
+    problems += [p for path, i, v in reads for p in _misread(path, i, v, first.get(v.id), path in documents)]
     if problems:
         lines = list(dict.fromkeys(problems))
         raise WiringError(lines[0] if len(lines) == 1 else
@@ -147,8 +148,11 @@ def _joined(r: Resolved, path: str) -> Iterator[str]:
                 f"{p or 'the input column'} writes {_shown(a)}" for p, a in said.items())
 
 
-def _misread(path: str, decl: Input, v: NodeVersion, first: tuple[str, Input] | None) -> Iterator[str]:
-    """Why the step at `path` cannot read `v` as `decl`; `first` is the first typed reader of one no step wrote."""
+def _misread(path: str, decl: Input, v: NodeVersion, first: tuple[str, Input] | None, document: bool) -> Iterator[str]:
+    """Why the step at `path` cannot read `v` as `decl`; `first` is the first typed reader of one no step wrote.
+
+    A `document` is a tree, table or scorecard. It only does arithmetic on a number, so it may read a bool as 0 or 1.
+    """
     if v.annotation is decl.annotation:
         return
     have, want = kind(v.annotation), kind(decl.annotation)
@@ -159,9 +163,10 @@ def _misread(path: str, decl: Input, v: NodeVersion, first: tuple[str, Input] | 
             yield (f"{first[0]} reads {_place(v)} {v.name!r} as {_shown(v.annotation)}, but {path} reads it as "
                    f"{_shown(decl.annotation)}; an {_place(v)} has one type. Annotate both the same, and convert in "
                    "the step that needs the other type.")
-    elif not fits(have, want):
-        yield (f"{path} reads {v.name!r} as {_shown(decl.annotation)}, but {v.producer} writes it as "
-               f"{_shown(v.annotation)}. Annotate both the same, and convert in the step that needs the other.")
+    elif not fits(have, want) and not (document and have is bool and want in (int, float)):
+        fix = f"Declare `{_shown(decl.annotation)}` in {v.producer}, or add a step before {path} that converts it." \
+            if document else "Annotate both the same, and convert in the step that needs the other."
+        yield f"{path} reads {v.name!r} as {_shown(decl.annotation)}, but {v.producer} writes it as {_shown(v.annotation)}. {fix}"
 
 
 def _place(v: NodeVersion) -> str:

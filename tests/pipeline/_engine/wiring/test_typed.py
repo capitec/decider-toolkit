@@ -301,7 +301,9 @@ def test_a_tree_reads_its_features_at_the_type_a_step_writes():
         "rows": [{"band": "a"}], "outputs": ["band"], "default": ["z"],
         "expression": {"type": "is_true", "variable": "new"}})
     resolve(flow(writer(bool, "new"), table, reader(str, "band"), name="p"))
-    assert "p/bands reads 'new' as bool | None, but p/write_new writes it as int" in problem(writer(int, "new"), table)
+    assert problem(writer(int, "new"), table) == (
+        "p/bands reads 'new' as bool | None, but p/write_new writes it as int. Declare `bool | None` in p/write_new, "
+        "or add a step before p/bands that converts it.")
     assert "p/read reads 'band' as float, but p/bands writes it as str" in problem(writer(bool, "new"), table, reader(float, "band"))
 
 

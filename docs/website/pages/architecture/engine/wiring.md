@@ -244,7 +244,9 @@ A frame step's `reads=["client_id"]` gives no type, so another step, or the fram
 `kind` maps an annotation to what the value is, and `fits` compares two kinds. A read fits its writer when both are
 the same kind, or when an int is read as a float, also inside a list. `str`, `Text`, `bytes` and a `Literal` of text
 are one kind, being ways to read one string, and so are a TypedDict, a `Struct` and a `dict`. A Decimal's kind has its
-scale: `Currency` and `Decimal[18, 2]` are different types. Nothing is converted between a writer and a reader.:
+scale: `Currency` and `Decimal[18, 2]` are different types. Nothing is converted between a writer and a reader. The one
+exception is a tree, table or scorecard, which may read a bool as the number 1 or 0: `flag == 1` is how a document
+says it, and it only does arithmetic on the number.
 
 ```text
 WiringError: risk/band reads 'score' as int, but risk/score writes it as
