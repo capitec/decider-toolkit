@@ -51,16 +51,17 @@ def schema_of(annotation: Any) -> Any:
 @annotation_cache
 def may_hold(annotation: Any, *, kind: type) -> bool:
     """Whether a value declared `annotation` may be a `kind` or have one inside it, as a bare `dict` or `Any` may."""
-    seen, todo = set(), [annotation]
+    seen, todo = [], [annotation]   # a list, as the `[int]` of `Callable[[int], str]` has no hash
     while todo:
         x = todo.pop()
         a = base_annotation(x)
         if x is None or a in (Any, object, dict, list, tuple) or isinstance(a, type) and issubclass(a, kind):
             return True
+        if a in seen:   # one that holds itself is looked at once
+            continue
+        seen.append(a)
         if te.is_typeddict(a):
-            if a not in seen:   # one that holds itself is looked at once
-                seen.add(a)
-                todo += (t for _, t in item_schema(a))
+            todo += (t for _, t in item_schema(a))
         elif typing.get_origin(a) is not typing.Literal:
             todo += typing.get_args(a)
     return False

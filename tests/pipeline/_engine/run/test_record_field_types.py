@@ -2,7 +2,7 @@
 import datetime as dt
 import decimal
 import types
-from typing import Annotated, Any, Literal, NotRequired, ReadOnly, TypedDict
+from typing import Annotated, Any, Callable, Literal, NotRequired, ReadOnly, TypedDict
 
 import polars as pl
 import pydantic
@@ -11,6 +11,7 @@ import pytest
 from decikit._tooling.serving import RequestHandler
 from decikit.exceptions import IRError
 from decikit.pipeline import param
+from decikit.pipeline._engine.compile.declared import may_hold
 from decikit.pipeline._engine.types import unalias
 from decikit.pipeline.config import JsonFileStore
 from decikit.pipeline.steps import allow_fallback, each, flow, step
@@ -29,6 +30,8 @@ type Same[T] = T
 type Listed[T] = list[T]
 type Swapped[K, V] = dict[V, K]
 type Several[*Ts] = tuple[*Ts]
+type Json = dict[str, Json] | list[Json] | str | int | float | bool | None
+type Tree[T] = dict[str, Tree[T]] | T
 
 
 class Quote(TypedDict):
@@ -195,6 +198,39 @@ def test_a_type_imported_only_for_a_type_checker_is_named_with_its_record(engine
 ], ids=str)
 def test_a_generic_alias_is_the_type_it_names_with_its_arguments_in_place(alias, named):
     assert unalias(alias) == named
+
+
+class Message(TypedDict):
+    body: Json
+    n: int
+
+
+class Nested(TypedDict):
+    body: Tree[int]
+    n: int
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+@pytest.mark.parametrize("declared", [Message, Nested])
+def test_a_field_whose_alias_names_itself_is_read_and_returned(engine, declared):
+    def n(message) -> int:
+        return message["n"]
+
+    n.__annotations__["message"] = declared
+    value = {"body": {"a": 1}, "n": 1}
+    assert flow(allow_fallback(n), name="p").run({"message": value}, engine=engine)["n"] == 1
+    assert flow(allow_fallback(n), name="p").run(pl.DataFrame({"message": [value]}), engine=engine)["n"].to_list() == [1]
+    assert returning(declared, value).run({"x": 1.0}, engine=engine)["out"] == value
+    if engine != "polars":   # which needs a column's dtype, and this type names none
+        assert row(declared, value, engine)[0] == value
+
+
+@pytest.mark.parametrize("declared, held", [
+    (Json, False), (list[Json], False), (Tree[int], False), (Tree[dt.datetime], True),
+    (Callable[[int], str], False), (tuple[Callable[[int], str], dt.datetime], True),
+], ids=str)
+def test_a_type_that_names_itself_or_cannot_be_hashed_is_searched_to_its_end(declared, held):
+    assert may_hold(declared, kind=dt.datetime) is held
 
 
 @pytest.mark.parametrize("declared, default", [
