@@ -1,6 +1,6 @@
 """Every value has a declared type, and a read has its writer's, or the pipeline does not build."""
 import datetime as dt
-from typing import Any, Literal, NewType, TypedDict
+from typing import Any, Iterable, Literal, Mapping, NewType, Sequence, TypedDict
 
 import polars as pl
 import pytest
@@ -36,6 +36,7 @@ class Page[T](TypedDict):
 type Rate = float
 type Goods = Item
 type MaybeRate = float | None
+type Rows[T] = list[T]
 Score = NewType("Score", int)
 
 
@@ -177,6 +178,11 @@ def test_a_read_at_its_writers_type_an_int_as_a_float_and_one_string_type_as_ano
     resolve(flow(writer(wrote), reader(read), name="p"))
 
 
+def test_a_sequence_may_be_read_as_a_sequence_of_other_items():
+    resolve(flow(writer(Sequence[int]), reader(Sequence[float]), name="p"))
+    resolve(flow(reader(Sequence[int], label="a"), reader(Sequence[float], label="b"), name="p"))
+
+
 @pytest.mark.parametrize("wrote, read", OTHER, ids=str)
 def test_a_read_at_another_type_is_refused(wrote, read):
     assert problem(writer(wrote), reader(read)).startswith("p/read reads 'v' as ")
@@ -213,7 +219,11 @@ def pick(kind: int) -> int:
 @pytest.mark.parametrize("arms", [(float, int), (Currency, Decimal[18, 2]), (str, float), (list[float], list[int]), (list, list[int]),
                                   (Item, Wide), (Item, dict), (Struct[Item], Wide), (list[Item], list[Wide]),
                                   (Columnar[Wide], list[Item]), (list[Item], list[dict]), (list[Item] | None, list),
-                                  (Page[int], Page[float])], ids=str)
+                                  (Page[int], Page[float]), (Sequence[int], Sequence[float]), (Sequence[Item], Sequence[Wide] | None),
+                                  (Iterable[Item], Iterable[Wide]), (tuple[Item, ...], tuple[Wide, ...]), (Sequence, Sequence[float]),
+                                  (list[Sequence[int]], list[Sequence[float]]), (Sequence[list[int]], Sequence[list[float]]),
+                                  (Sequence[dict[str, int]], Sequence[dict[str, float]]), (Rows[int], Rows[float]),
+                                  (Mapping[str, list[int]], Mapping[str, list[float]])], ids=str)
 def test_the_arms_of_a_branch_write_one_type(arms):
     one, two = (writer(t).named(n) for t, n in zip(arms, "ab"))
     assert problem(branch(pick, one, two, modifies=["v"], name="b")).startswith(
@@ -221,7 +231,8 @@ def test_the_arms_of_a_branch_write_one_type(arms):
 
 
 @pytest.mark.parametrize("arms", [(Item, Item | None), (Struct[Item], Item), (list[Item], Columnar[Item]), (list[Goods], list[Item]), (dict, dict[str, Any]),
-                                  (str, Literal["a"])], ids=str)
+                                  (str, Literal["a"]), (Sequence[Goods], Sequence[Item | None]), (Sequence[str], Sequence[Literal["a"]]),
+                                  (tuple[Rate, ...], tuple[float, ...]), (list[dict[str, int]], list[dict[str, float]])], ids=str)
 def test_the_arms_of_a_branch_may_write_one_type_in_their_own_way(arms):
     one, two = (writer(t).named(n) for t, n in zip(arms, "ab"))
     resolve(flow(branch(pick, one, two, modifies=["v"], name="b"), name="p"))
