@@ -112,6 +112,11 @@ engine runs.
 | `date`, `datetime`, `time`, `timedelta` | Python object | itself; a date and its midnight convert both ways | anything else |
 | anything else | Python object | the value as it is | nothing |
 
+The fields of a TypedDict or list that a Python step returns are checked and not converted (`check_output`), so a record
+gives back what the step made. An amount's field takes an amount, an int or a float that its scale holds exactly, and its
+frame column is a `Decimal(38, scale)`. Every reader of a TypedDict's fields goes through `item_schema`, which looks
+through an alias, keeps an amount's scale, and names a type that is imported only under `TYPE_CHECKING`.
+
 A step that returns what `np.where` or `np.select` makes of one row's values, an array of no dimensions, returns the
 value in it. An array with a dimension is refused for a number when the step runs in Python; a kernel takes its first
 element (`design_decisions/known-limitations.md`).

@@ -161,7 +161,7 @@ flow(wrapped, name="w").compile("interpreted").run({"cents": 10_000_000_000})
 
 ```text
 {'cents': 10000000000, 'wrapped': 3106511852580896768}
-OverflowError: Python int too large to convert to C long
+OutOfRangeError: step 'w/wrapped' output 'wrapped' is declared int but got int 40000000000000000000, which does not fit an int64
 ```
 
 The true product is 40,000,000,000,000,000,000; int64 keeps its low 64 bits. The modes disagree
