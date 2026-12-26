@@ -157,8 +157,8 @@ def _joined_type(annotation: Any) -> Any:
     if isinstance(dtype, pl.List):
         return list, _joined_type(dtype.inner)
     if isinstance(dtype, (pl.DataType, pl.datatypes.DataTypeClass)):
-        # Polars calls a dtype equal to its bare class, which leaves out the fields or the time zone.
-        return _PYTHON.get(dtype, (type(dtype), dtype))
+        # Polars calls `Datetime` equal to one with a time zone, at any depth. Their text differs.
+        return _PYTHON.get(dtype, (str(dtype), dtype))
     if args:
         return (list if origin is Columnar else origin, *map(_joined_type, args))
     return t if t is Text else base_annotation(origin or t)
