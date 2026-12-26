@@ -59,7 +59,7 @@ def may_hold(annotation: Any, *, kind: type) -> bool:
         if te.is_typeddict(a):
             if a not in seen:   # one that holds itself is looked at once
                 seen.add(a)
-                todo += te.get_type_hints(a).values()
+                todo += (t for _, t in item_schema(a))
         elif typing.get_origin(a) is not typing.Literal:
             todo += typing.get_args(a)
     return False

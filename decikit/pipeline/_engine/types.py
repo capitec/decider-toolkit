@@ -4,11 +4,12 @@ import sys
 from enum import Enum
 from functools import lru_cache, wraps
 from types import NoneType, UnionType
-from typing import (Annotated, Any, Literal, NamedTuple, NewType, TypeAliasType, Union, get_args, get_origin,
-                    get_type_hints)
+from typing import Annotated, Any, Literal, NamedTuple, NewType, TypeAliasType, Union, get_args, get_origin
 
 import polars as pl
+import typing_extensions as te
 
+from decikit.exceptions import IRError
 from decikit.types.measures import DecimalSpec
 from decikit.types.nested import Columnar
 from decikit.types.text import Text
@@ -113,8 +114,23 @@ def columnar_item(annotation: Any) -> Any | None:
 # tens of microseconds.
 @lru_cache(maxsize=None)
 def item_schema(item: Any) -> tuple[tuple[str, Any], ...]:
-    """`Item`'s fields in declaration order, as `(name, type)` pairs."""
-    return tuple(get_type_hints(item).items())
+    """`Item`'s fields in declaration order, as `(name, type)`: the one way to read them, each in its `canonical` form.
+
+    Metadata is dropped, but for a Decimal's scale.
+    """
+    try:
+        hints = te.get_type_hints(item, include_extras=True)
+    except NameError as e:
+        raise IRError(f"{type_name(item)}: the type of a field names {e.name!r}, which {item.__module__} does not have at "
+                      "run time. Import it there, and not only under `if TYPE_CHECKING:`") from None
+    return tuple((name, _field_type(t)) for name, t in hints.items())
+
+
+def _field_type(t: Any) -> Any:
+    while get_origin(inner := plain_annotation(t)) in (te.Required, te.NotRequired, te.ReadOnly):
+        t = get_args(inner)[0]
+    t = canonical(t)
+    return t if is_decimal(t) else plain_annotation(t)
 
 
 @annotation_cache
