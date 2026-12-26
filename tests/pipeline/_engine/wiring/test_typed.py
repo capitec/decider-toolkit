@@ -223,16 +223,22 @@ def pick(kind: int) -> int:
                                   (Iterable[Item], Iterable[Wide]), (tuple[Item, ...], tuple[Wide, ...]), (Sequence, Sequence[float]),
                                   (list[Sequence[int]], list[Sequence[float]]), (Sequence[list[int]], Sequence[list[float]]),
                                   (Sequence[dict[str, int]], Sequence[dict[str, float]]), (Rows[int], Rows[float]),
-                                  (Mapping[str, list[int]], Mapping[str, list[float]])], ids=str)
+                                  (Mapping[str, list[int]], Mapping[str, list[float]]),
+                                  (dict, dict[str, Any]), (dict[str, int], dict[str, float]), (dict[str, int], dict[str, dict]),
+                                  (dict[str, dt.timedelta], dict[str, dt.date]), (list[dict[str, int]], list[dict[str, str]]),
+                                  (bytes, str), (str | None, bytes | None), (pl.Binary, Text), (Literal["a"], pl.Binary()),
+                                  (list[bytes], list[str]), (pl.List(pl.Binary), list[str]), (Sequence[str], Sequence[bytes]),
+                                  (dict[str, bytes], dict[str, str])], ids=str)
 def test_the_arms_of_a_branch_write_one_type(arms):
     one, two = (writer(t).named(n) for t, n in zip(arms, "ab"))
     assert problem(branch(pick, one, two, modifies=["v"], name="b")).startswith(
         "branch p/b: the arms disagree on the type of 'v': p/b/a writes ")
 
 
-@pytest.mark.parametrize("arms", [(Item, Item | None), (Struct[Item], Item), (list[Item], Columnar[Item]), (list[Goods], list[Item]), (dict, dict[str, Any]),
+@pytest.mark.parametrize("arms", [(Item, Item | None), (Struct[Item], Item), (list[Item], Columnar[Item]), (list[Goods], list[Item]), (dict[str, int], dict[str, int | None]),
                                   (str, Literal["a"]), (Sequence[Goods], Sequence[Item | None]), (Sequence[str], Sequence[Literal["a"]]),
-                                  (tuple[Rate, ...], tuple[float, ...]), (list[dict[str, int]], list[dict[str, float]])], ids=str)
+                                  (tuple[Rate, ...], tuple[float, ...]), (str, Text), (Text | None, pl.String), (bytes, pl.Binary),
+                                  (list[bytes], pl.List(pl.Binary)), (list[str], pl.List(pl.String))], ids=str)
 def test_the_arms_of_a_branch_may_write_one_type_in_their_own_way(arms):
     one, two = (writer(t).named(n) for t, n in zip(arms, "ab"))
     resolve(flow(branch(pick, one, two, modifies=["v"], name="b"), name="p"))
@@ -245,6 +251,25 @@ def test_a_value_an_arm_leaves_alone_and_an_input_column_have_the_arms_type():
     assert "p/b/write_v writes float, the input column writes str" in problem(
         branch(pick, writer(float), reader(str), modifies=["v"], name="b"))
     assert resolve(flow(kept, name="p")).outputs["v"].annotation is float
+
+
+def test_an_input_column_a_step_reads_as_bytes_joins_text_or_bytes():
+    note = writer(int, "note")
+    keeps = flow(reader(bytes), note, name="keeps").emit("v")   # a tree reads all its text as bytes
+    for wrote, fits in ((str, True), (bytes, True), (float, False)):
+        writes = flow(writer(wrote), note, name="writes").emit("v")
+        for arms in ((keeps, writes), (writes, keeps)):
+            merged = branch(pick, *arms, modifies=["note"], name="b")
+            for pipeline in (merged, each("lines", merged, name="e")):
+                if fits:
+                    resolve(flow(pipeline, name="p"))
+                else:
+                    assert "disagree on the type of 'v': " in problem(pipeline)
+
+
+def test_the_message_tells_bytes_from_str():
+    said = problem(branch(pick, writer(bytes).named("a"), writer(str).named("b"), modifies=["v"], name="b"))
+    assert said == "branch p/b: the arms disagree on the type of 'v': p/b/a writes bytes, p/b/b writes str"
 
 
 def test_what_the_arms_emit_and_what_a_loop_starts_from_have_one_type():
