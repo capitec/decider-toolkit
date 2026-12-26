@@ -164,9 +164,10 @@ def _misread(path: str, decl: Input, v: NodeVersion, first: tuple[str, Input] | 
                    f"{_shown(decl.annotation)}; an {_place(v)} has one type. Annotate both the same, and convert in "
                    "the step that needs the other type.")
     elif not fits(have, want) and not (document and have is bool and want in (int, float)):
-        fix = f"Declare `{_shown(decl.annotation)}` in {v.producer}, or add a step before {path} that converts it." \
-            if document else "Annotate both the same, and convert in the step that needs the other."
-        yield f"{path} reads {v.name!r} as {_shown(decl.annotation)}, but {v.producer} writes it as {_shown(v.annotation)}. {fix}"
+        want = _shown(decl.annotation)
+        fix = (f"Declare `{want.removesuffix(' | None')}` in {v.producer}, or add a step before {path} that converts it."
+               if document else "Annotate both the same, and convert in the step that needs the other.")
+        yield f"{path} reads {v.name!r} as {want}, but {v.producer} writes it as {_shown(v.annotation)}. {fix}"
 
 
 def _place(v: NodeVersion) -> str:
