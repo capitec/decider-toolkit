@@ -112,11 +112,11 @@ def _untyped(call: Call, path: str) -> Iterator[str]:
     versions = {i.arg: v for i, v in zip(node.inputs, call.reads)}
     for d in args:
         v = versions.get(d.arg)
-        fix = f"write its type, for example `{d.arg}: float`" if v is None or not v.producer or kind(v.annotation) is None \
-            else f"write `{d.arg}: {_shown(v.annotation)}`, as {v.producer} writes it"
+        fix = f"write its type, for example `{d.arg}: {_example(d.annotation)}`" \
+            if v is None or not v.producer or kind(v.annotation) is None else f"write `{d.arg}: {_shown(v.annotation)}`, as {v.producer} writes it"
         yield f"{path}: argument {d.arg!r} {_said(d.annotation)}; {fix}"
     for o in outputs:
-        like = f"Decimal[18, {o.annotation.scale}]" if isinstance(o.annotation, pl.Decimal) else "float"
+        like = _example(o.annotation)
         fix = f"writes={{{o.name!r}: {like}}}" if frame else f"-> {like}"
         yield f"{path}: output {o.name!r} {_said(o.annotation)}; write its type, for example `{fix}`"
     for v in versions.values() if frame else ():
@@ -185,6 +185,17 @@ def _shown(annotation: Any) -> str:
     if kind(annotation) is str:
         return "str | None" if nullable(annotation) else "str"
     return type_name(annotation)
+
+
+def _example(annotation: Any) -> str:
+    """What to write in place of `annotation`, which does not say one type."""
+    if isinstance(annotation, pl.Decimal):
+        return f"Decimal[18, {annotation.scale}]"
+    if get_origin(annotation) is Literal and None in get_args(annotation):
+        choices = Literal[tuple(x for x in get_args(annotation) if x is not None)]
+        if kind(choices) is not None:
+            return type_name(choices | None)
+    return "float"
 
 
 def _said(annotation: Any) -> str:

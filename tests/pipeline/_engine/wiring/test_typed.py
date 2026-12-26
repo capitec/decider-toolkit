@@ -77,6 +77,12 @@ def test_a_type_that_does_not_is_refused_on_an_argument_and_on_an_output(annotat
     assert "p/write_v: output 'v' " in problem(writer(annotation))
 
 
+def test_a_literal_holding_none_is_refused_and_the_message_writes_it_as_an_optional():
+    said = "is declared Literal['a', 'b', None], which is not one type; write its type, for example "
+    assert problem(reader(Literal["a", "b", None])) == f"p/read: argument 'v' {said}`v: Literal['a', 'b'] | None`"
+    assert problem(writer(Literal["a", "b", None])) == f"p/write_v: output 'v' {said}`-> Literal['a', 'b'] | None`"
+
+
 def test_a_missing_annotation_is_refused_and_the_message_writes_the_type_its_writer_declares():
     def ratio(debt, income: float) -> float:
         return debt / income
