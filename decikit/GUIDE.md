@@ -224,7 +224,8 @@ assert result["fee"].dtype == pl.Decimal(38, 4) and result["fee"].to_list()[0] =
   scale, 0 to 9999). A Decimal output of a coarser scale rounds half-even, and an int return is
   whole units.
 - A frame column is read at the annotation's scale (rescaled half-even; a value that does not
-  fit int64 names its column); an integer column is whole units, a float column is refused.
+  fit int64 names its column); an integer column is whole units, a float or text column is
+  converted value by value, as `Currency(x)` converts it.
   Two steps naming one value at different scales is a wiring error.
 - A result outside int64 raises `OverflowError` in Python and wraps in a compiled step; the
   `int64_overflow` check (DCD101) flags the products that can reach it.
@@ -749,7 +750,8 @@ kernel stores a dict, so a step returning one runs in Python and is checked on e
 pydantic validation (`@allow_fallback` steps too): `{"v": "high"}` for `v: float` raises a `ValueError`
 naming the step, row, field and value. An int is a valid float; a str or bool is not, and a float is not a
 valid `int` field, not even `7.0` (unlike an `-> int` output). A numpy number counts as the Python number it
-is. A `Struct` or
+is. A field declared `Currency` or `Decimal[p, s]` takes an amount, an int or a float of no more decimals than its
+scale; one of more is refused, never rounded. A `Struct` or
 `Columnar` step returning tuples that can't be the declared record (wrong arity, a float for an `int`
 field) is caught when it compiles and falls back with that reason.
 

@@ -87,20 +87,15 @@ def span_array(pairs: np.ndarray, kept: object = None) -> SpanArray:
     return out
 
 
-def spans_of(values, optional: bool, null) -> SpanArray:
-    """`values`' UTF-8 bytes as an array of spans, holding the `bytes` the addresses point into.
-
-    `null(k)` is raised for a `None` at index `k` unless `optional`.
-    """
+def spans_of(values) -> SpanArray:
+    """The strings `values`' UTF-8 bytes as an array of spans, holding the `bytes` the addresses point into."""
     kept: list[bytes] = []
     flat: list[int] = []
-    for k, value in enumerate(values):
+    for value in values:
         if value is None:
-            if not optional:
-                raise null(k)
             flat += (0, -1)
             continue
-        encoded = str.encode(value)   # unbound: a non-str value raises TypeError, as a kernel refuses one
+        encoded = value.encode()
         kept.append(encoded)
         flat += (_address(encoded), len(encoded))
     return span_array(np.array(flat, np.int64), kept)

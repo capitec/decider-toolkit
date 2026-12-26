@@ -23,6 +23,7 @@ from decikit._settings import get_settings
 from decikit._utils.project import src_paths
 from decikit.pipeline.config import ConfigStore, Version
 from decikit.pipeline import Engine, Executable, FusedEngine, NumbaEngine
+from decikit.pipeline._engine.run.state import input_rules, level_inputs
 from decikit.pipeline._engine.run.zones import row_steps_only
 from decikit.pipeline._engine.run.loose import rows_frame
 from decikit.pipeline.ir import base_annotation, has_optional_key
@@ -46,6 +47,8 @@ class Live(t.NamedTuple):
     zones: bool = True
     # The inputs that may hold a `datetime` below the top level, where a record can mix naive and aware ones.
     nested: frozenset[str] = frozenset()
+    # The inputs read as text, which a CSV body is parsed with: inferred, the code "0071" would arrive as the int 71.
+    text: frozenset[str] = frozenset()
 
 
 def _json_fallback(value: t.Any) -> str:
@@ -171,7 +174,7 @@ class RequestHandler:
             self.warm_fn(exe, params)
             dates = _dates(exe)
             self._staged = Live(versioned.version, exe, params, dates, _dates(exe, has_optional_key),
-                                row_steps_only(exe.plan), _nested(dates))
+                                row_steps_only(exe.plan), _nested(dates), _text(exe))
             return versioned.version
 
     def activate(self) -> Version:
@@ -247,8 +250,10 @@ class RequestHandler:
             raise UnsupportedContentTypeError(f"Unsupported content type: {content_type!r}")
         if params.get("charset", "utf-8").lower() not in ("utf-8", "utf8"):
             raise UnsupportedContentTypeError(f"Unsupported charset in content type {content_type!r}: send UTF-8")
+        live = self._active
+        # A version activated before the run refuses a column whose type it changed.
         try:
-            return handler(data)
+            return handler(data, text=live.text) if kind == "text/csv" and live is not None else handler(data)
         except Exception as e:
             raise InputParsingError(str(e))
 
@@ -333,6 +338,14 @@ def _dates(exe: Executable, also: t.Callable[[t.Any], bool] = lambda _: False) -
 
 def _nested(dates: t.Mapping[str, t.Any]) -> frozenset[str]:
     return frozenset(n for n, a in dates.items() if has_nested_datetime(a))
+
+
+def _text(exe: Executable) -> frozenset[str]:
+    # A column a scorecard's text levels read stays inferred: as text, its special code -999 would silently score the
+    # default. A step that reads it as well refuses a number there.
+    rules, levels = input_rules(exe.plan), level_inputs(exe.plan)
+    return frozenset(v.name for v in exe.plan.versions
+                     if v.producer is None and v.id not in levels and str in (rules[v.id].takes or ()))
 
 
 def _as_sent(annotation: t.Any) -> t.Any:

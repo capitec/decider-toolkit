@@ -606,7 +606,7 @@ DCD506 constant_output info | output 'band' is 1 on all 3 rows of this data | ri
 
 When that run raises, `ctx.outputs` is `None`, the exception is stored on `ctx.crash`, and both checks stay quiet.
 No built-in check reads `ctx.crash`. In the example above, the unscaled `multiplier` column made `exposure`
-overflow (`OverflowError('Python int too large to convert to C long')`), and the same two checks returned no
+overflow (an `OutOfRangeError`: `int 18000000000000000000, which does not fit an int64`), and the same two checks returned no
 findings at all. `crash_probe` doesn't cover this case, because it runs over generated cases rather than over
 `data=`. Run the flow over the data yourself when these two checks are silent.
 

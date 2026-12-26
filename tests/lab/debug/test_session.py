@@ -189,7 +189,7 @@ def test_set_casts_to_the_declared_dtype():
 
 def test_set_rejects_a_value_that_does_not_cast():
     s = pipeline.session(FRAME)
-    with pytest.raises(ValueError, match="doesn't cast"):
+    with pytest.raises(ValueError, match="can't set 'net_income' to 'lots': .* is declared float but got str 'lots'"):
         s.set("net_income", "lots")
     with pytest.raises(ValueError, match="3 values"):
         s.set("net_income", [1.0, 2.0])

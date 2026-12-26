@@ -9,7 +9,7 @@ from pydantic.fields import FieldInfo
 from decikit.pipeline._engine.ir.decls import Input, NullPolicy, ParamDecl
 from decikit.pipeline._engine.ir.nodes import CallNode
 from decikit.pipeline._engine.params import InputRef, ParamSpec, call_with_defaults, harvest
-from decikit.pipeline._engine.params.harvest import named_tuple_of
+from decikit.pipeline._engine.params.harvest import named_tuple_of, param_decl
 from decikit.pipeline.steps._base import Bindable, DataclassStep
 
 if TYPE_CHECKING:
@@ -140,9 +140,8 @@ def _wire(decl: Input, ref: InputRef) -> Input:
 
 def _bind(decl: ParamDecl, value: Any) -> ParamDecl:
     if isinstance(value, ParamSpec):
-        info = value.field_info if value.field_info is not None else decl.field_info
-        return replace(decl, default=value.default, required=value.required, field_info=info,
-                       shared_key=value.shared_key, on_invalid=value.on_invalid)
+        new = param_decl(decl.name, decl.annotation, value)
+        return replace(new, field_info=new.field_info or decl.field_info, schema=new.schema or decl.schema)
     info = None if decl.field_info is None else FieldInfo.merge_field_infos(decl.field_info, default=value)
     return replace(decl, default=value, required=False, field_info=info)
 

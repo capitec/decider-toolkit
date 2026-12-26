@@ -1,13 +1,26 @@
 """Dicts and lists as polars columns: records whose lists mix ints and floats, and outputs no type describes."""
 from __future__ import annotations
 
+import decimal
 from typing import Any, Mapping, Sequence
 
 import numpy as np
 import polars as pl
 
+from decikit.pipeline._engine.codec import PLAIN_TYPES, throughout
+from decikit.types.decimal import Decimal
+
 # Narrowest first; numpy's own scalars count as the Python type beside them.
 _NUMBERS = ((bool, np.bool_), (int, np.integer), (float, np.floating))
+
+
+def amounts(x: Any) -> Any:
+    """`x` with every `Decimal` of ours in it as Python's own, which polars reads exactly and not through a float."""
+    return throughout(_amount, x)
+
+
+def _amount(x: Any) -> Any:
+    return decimal.Decimal(x.raw).scaleb(-x.scale) if isinstance(x, Decimal) else x
 
 
 def rows_frame(rows: list, schema_overrides: Mapping[str, Any] | None = None) -> pl.DataFrame:
@@ -55,7 +68,7 @@ def _widened(rows: list) -> list:
 
 
 def loosen(name: str, values: Sequence) -> list:
-    """`values` with every dict key turned into text, so JSON, CSV and Arrow can carry them.
+    """`values` with every dict key turned into text and every amount exact, so JSON, CSV and Arrow can carry them.
 
     Raises `ValueError` if one field holds different kinds of value (a number
     beside text): polars would turn the numbers into text. An int beside a
@@ -73,6 +86,8 @@ def loosen(name: str, values: Sequence) -> list:
         if isinstance(x, list):
             kinds.setdefault(path, set()).add("list")
             return [walk(v, (*path, "[]")) for v in x]
+        if type(x) not in PLAIN_TYPES:   # a tuple is one value here, with whatever amounts it holds
+            x = amounts(x)
         kinds.setdefault(path, set()).add("number" if isinstance(x, (int, float, np.integer, np.floating))
                                           and not isinstance(x, bool) else type(x).__name__)
         return x

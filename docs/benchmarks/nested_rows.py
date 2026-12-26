@@ -19,7 +19,7 @@ import polars as pl
 from decikit.pipeline import SteppedEngine, flow
 from decikit.types import Columnar
 from decikit.pipeline._engine.compile.rows import build_rows
-from decikit.pipeline._engine.run.state import from_series
+from decikit.pipeline._engine.boundary.convert import from_series
 
 N = int(sys.argv[1]) if len(sys.argv) > 1 else 200_000
 ITEMS = int(sys.argv[2]) if len(sys.argv) > 2 else 3

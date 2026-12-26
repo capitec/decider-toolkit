@@ -52,6 +52,8 @@ class Call:
     codecs: tuple[tuple[Codec, ...], tuple[Codec, ...], tuple[Codec, ...]] = field(init=False, repr=False)
     # For a frame step, what `returned` holds each column it writes to; worked out on its first run.
     expected: tuple | None = field(default=None, init=False, repr=False)
+    # The interpreter's `PythonBody` for the call, also built on its first run.
+    body: Any = field(default=None, init=False, repr=False)
 
     def __post_init__(self) -> None:
         node = self.node

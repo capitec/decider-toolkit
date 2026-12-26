@@ -2,18 +2,15 @@
 from __future__ import annotations
 
 import datetime as dt
-import typing
 from functools import lru_cache
 from typing import Any
 from zoneinfo import ZoneInfo
 
 import polars as pl
-import typing_extensions as te
 
 from decikit.exceptions import EngineError
 
-from decikit.pipeline._engine.ir.decls import base_annotation
-from decikit.pipeline._engine.types import annotation_cache
+from decikit.pipeline._engine.codec import PLAIN_TYPES
 from decikit.pipeline._engine.wiring.plan import Plan
 
 
@@ -22,27 +19,6 @@ from decikit.pipeline._engine.wiring.plan import Plan
 def row_steps_only(plan: Plan) -> bool:
     # No frame step, so a record runs without a polars frame.
     return not any(c.node.kind == "frame" for c in plan.calls)
-
-
-@annotation_cache
-def holds_datetime(annotation: Any) -> bool:
-    # A bare `dict` or `Any` may hold one. A TypedDict that holds itself is looked at once.
-    seen, todo = set(), [annotation]
-    while todo:
-        x = todo.pop()
-        a = base_annotation(x)
-        if a is dt.datetime or x is None or a in (Any, object):
-            return True
-        if te.is_typeddict(a):
-            if a not in seen:
-                seen.add(a)
-                todo += te.get_type_hints(a).values()
-        elif typing.get_origin(a) is not typing.Literal:
-            args = typing.get_args(a)
-            if not args and a in (dict, list, tuple):
-                return True
-            todo += args
-    return False
 
 
 def zone_paths(value: Any, path: tuple = (), into: dict | None = None) -> dict[tuple, set]:
@@ -65,13 +41,16 @@ def zone_paths(value: Any, path: tuple = (), into: dict | None = None) -> dict[t
 def _kinds(value: Any, seen: set) -> set:
     if isinstance(value, dt.datetime):
         seen.add(value.tzinfo is None)
-    elif isinstance(value, dict):
-        for v in value.values():
-            _kinds(v, seen)
-    elif isinstance(value, (list, tuple)):
-        for v in value:
-            _kinds(v, seen)
+    elif isinstance(value, (dict, list, tuple)):
+        for v in value.values() if isinstance(value, dict) else value:
+            if type(v) not in PLAIN_TYPES:   # a record's list of items is mostly these, and a call each costs more
+                _kinds(v, seen)
     return seen
+
+
+def holds_zone(value: Any) -> bool:
+    """Whether `value` is a `datetime` with a time zone or has one anywhere inside it."""
+    return type(value) not in PLAIN_TYPES and False in _kinds(value, set())
 
 
 def mixes_zones(value: Any) -> bool:

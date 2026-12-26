@@ -6,13 +6,12 @@ from functools import partial
 from typing import Any, Iterable, Iterator, NamedTuple
 
 import numpy as np
-from numba.core.dispatcher import Dispatcher
 
 from decikit.exceptions import MissingInputError
 from decikit.pipeline._engine.compile import Fallback, Kernel, Packed, Unit, compile_plan, numpy_dtype
 from decikit.pipeline._engine.compile.kernel import NOT_WHOLE
 from decikit.pipeline._engine.compile.rows import build_ragged, build_rows, rows_needs_no_fill
-from decikit.pipeline._engine.compile.structs import build_struct
+from decikit.pipeline._engine.compile.structs import build_struct, struct_rows
 from decikit.pipeline._engine.ir.decls import Input, NullPolicy, base_annotation, is_typed, read_key, stored_fill
 from decikit.pipeline._engine.run.params import RunParams
 from decikit.pipeline._engine.run.representations import span_objects, spans
@@ -118,7 +117,7 @@ class SteppedRunner(InterpretedRunner):
         fallbacks: dict[str, str] = {}
         for unit in units:
             # A fallback backed by a dispatcher still runs compiled, just one call per row.
-            compiled = isinstance(unit.fn, Dispatcher)
+            compiled = not unit.python
             for c in unit.calls:
                 path = c.node.origin.path
                 fallbacks[path] = f"@allow_fallback: {unit.reason}" if unit.declared else unit.reason
@@ -163,7 +162,7 @@ class SteppedRunner(InterpretedRunner):
         # A genuinely interpreted fallback runs Python code, which takes Python values: real strings,
         # not codes. A fallback backed by a compiled dispatcher (`Columnar[Item]`) still wants
         # typed/representation values, same as a `Kernel`.
-        python = isinstance(unit, Fallback) and not isinstance(unit.fn, Dispatcher)
+        python = isinstance(unit, Fallback) and unit.python
         # Every call of a unit runs on every row the unit runs on, so validating
         # them all here is validating exactly the nodes that run.
         ctx = scope.ctx
@@ -176,7 +175,7 @@ class SteppedRunner(InterpretedRunner):
         for decl, v, path, want, kind, build, raw, key in compiled.reads[id(unit)]:
             x, mask = state.read(v, rows)
             filled = False
-            # `Text` and `Columnar[...]` are a contract about the value, not an optimisation, so
+            # `Text`, `Struct[...]` and `Columnar[...]` are a contract about the value, not an optimisation, so
             # their representation is built for a step running in Python too, where every other
             # annotation wants the Python value instead.
             if _records(kind, python) or (x.dtype == object and (raw or not python)):
@@ -212,8 +211,12 @@ class SteppedRunner(InterpretedRunner):
             # and a subset of rows would mislabel records from the buffer's
             # row-major offsets.
             top = scope.rows is None and scope.arm is None and scope.iteration is None
-            captured = (unit.run(values, valid, bundles, n, trace, ctx.table)
-                        if trace is not None and isinstance(unit, Kernel) and top else unit.run(values, valid, bundles, n))
+            if trace is not None and top and isinstance(unit, Kernel):
+                captured = unit.run(values, valid, bundles, n, trace, ctx.table)
+            elif rows is None or isinstance(unit, Kernel):
+                captured = unit.run(values, valid, bundles, n)
+            else:
+                captured = unit.run(values, valid, bundles, n, rows=rows)
         except Exception as e:
             paths = [c.node.origin.path for c in unit.calls]
             where = (f"step {paths[0]}" if len(paths) == 1 else
@@ -221,7 +224,8 @@ class SteppedRunner(InterpretedRunner):
             if isinstance(e, NotIntegralError) and e.message == NOT_WHOLE:
                 # The kernel is shared by content, so its message can't name the step.
                 raise NotIntegralError(f"in {where}: {e.message}") from None
-            e.add_note(f"in {where}")
+            if not isinstance(unit, Fallback):   # which has named the step and the row
+                e.add_note(f"in {where}")
             raise
         if captured is None and isinstance(unit, Kernel):
             # Split at this launch, with nothing run: its steps run as Python steps instead.
@@ -263,7 +267,7 @@ def _external(unit: Unit) -> tuple[tuple[Input, NodeVersion, str, np.dtype | Non
     kernel = not isinstance(unit, Fallback)
     # A genuinely interpreted fallback runs a Python body, which compares whole values, so it needs
     # `Text` objects; a compiled body reads the `(address, length)` pairs through span overloads.
-    python = isinstance(unit, Fallback) and not isinstance(unit.fn, Dispatcher)
+    python = isinstance(unit, Fallback) and unit.python
     return tuple((i, v, path, numpy_dtype(b) if is_typed(b := base_annotation(i.annotation)) else None,
                   *_boxed(i, row, path, kernel, python), _declared(i.annotation, row), read_key(v, i)) for i, v, path in reads)
 
@@ -272,9 +276,12 @@ def _boxed(decl: Input, row: bool, path: str, kernel: bool = False,
            python: bool = False) -> tuple[Any, Any]:
     # The `(kind, build)` pair `State.representation` needs for an object array of `decl`, or
     # `(None, dtype)` for a boxed number, which is only ever cast.
-    item = struct_item(decl.annotation)
+    annotation = base_annotation(decl.annotation)
+    item = struct_item(annotation)
     if item is not None:
         fields = item_schema(item)
+        if python:   # the same key interpreted uses
+            return ("dicts", fields), lambda values, source, alive: struct_rows(fields, values, decl.name)
         return ("struct", fields), lambda values, source, alive: build_struct(fields, values, source, decl.name, path)
     item = columnar_item(decl.annotation)
     if item is not None:
@@ -284,7 +291,6 @@ def _boxed(decl: Input, row: bool, path: str, kernel: bool = False,
         if kernel and not row:
             return ("ragged", schema), lambda values, source, alive: build_ragged(values, schema, source, alive)
         return ("rows", schema), lambda values, source, alive: build_rows(values, schema, source, alive)
-    annotation = base_annotation(decl.annotation)
     if annotation not in (str, bytes):
         return None, numpy_dtype(annotation)
     kind = representation_for(decl.annotation, row=row)
@@ -303,9 +309,10 @@ def _boxed(decl: Input, row: bool, path: str, kernel: bool = False,
 
 
 def _declared(annotation: Any, row: bool) -> bool:
-    # `Text` and `Columnar[...]` say how the value is read, so they hold when the step runs in Python
-    # too. A scalar step's `bytes` says the same; a row node falling back matches on the strings.
-    return is_raw(annotation) or (not row and base_annotation(annotation) is bytes)
+    # `Text`, `Struct[...]` and `Columnar[...]` say how the value is read, so they hold when the step runs in
+    # Python too. A scalar step's `bytes` says the same; a row node falling back matches on the strings.
+    base = base_annotation(annotation)
+    return is_raw(annotation) or struct_item(base) is not None or not row and base is bytes
 
 
 def _records(kind: Any, python: bool) -> bool:

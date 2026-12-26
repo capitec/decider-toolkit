@@ -195,7 +195,7 @@ A new namespace directory with the same one-module-per-function layout. It is re
 | `exposure_headroom(max_exposure, existing_exposure, settled_exposure=0)` | `max(0, max − existing + settled)`. |
 | `max_interest_rate(repo_rate, margin, multiplier=1, cap=None)` | `multiplier·repo + margin`, capped at `cap`. |
 | `cost_of_credit(principal, instalment, term)` | `instalment·term − principal`. |
-| `max_term_by_age(birth_date, observation_date, max_age)` | Whole months to the `max_age` birthday, floored at 0. Dates go through the engine's date type, to be checked against `pipeline/_engine/boundary/dtypes.py`. |
+| `max_term_by_age(birth_date, observation_date, max_age)` | Whole months to the `max_age` birthday, floored at 0. Dates go through the engine's date type, to be checked against `pipeline/_engine/boundary/convert.py`. |
 | `tiered_fee(amount, bracket, first_rate, excess_rate, cap=None)` | `first·min(amount, bracket) + excess·max(0, amount − bracket)`, capped, rounded to cents. |
 | `offer_qualifies(min_loan, max_loan, max_instalment, affordable_instalment, max_exposure, minimum_amount=0)` | `bool`. |
 | `minimum_expenses(gross_income, bands)` | `bands` is a `param_table()` (`pipeline/_engine/params/tables.py`) with columns `lower_bound, fixed_amount, share`. It finds the band, then `fixed + share·(income − lower)`. |

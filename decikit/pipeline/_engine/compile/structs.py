@@ -14,8 +14,9 @@ from typing import Any
 import numpy as np
 import polars as pl
 
-from decikit.pipeline._engine.boundary.whole import int64_array, refuse_text
+from decikit.pipeline._engine.boundary.convert import PLAIN, Rule, Subject, array_of, in_rows, one, rule_for
 from decikit.pipeline._engine.ir.decls import KIND_DTYPES, TYPED, Input, NullPolicy, feature_kind
+from decikit.pipeline._engine.types import plain_annotation
 from decikit.exceptions import MissingInputError
 
 Schema = tuple[tuple[str, Any], ...]
@@ -40,7 +41,7 @@ def struct_dtype(schema: Schema) -> np.dtype:
     """
     bad = bad_field(schema)
     if bad is not None:
-        raise TypeError(f"Struct[...] field {bad[0]!r} is {bad[1]}; a record field must be float, int or "
+        raise TypeError(f"Struct[...] field {bad[0]!r} is {plain_annotation(bad[1])}; a record field must be float, int or "
                         "bool. A field that is itself a list or struct is nested data, which Struct[...] "
                         "cannot hold: annotate the input as dict instead.")
     return np.dtype([(name, KIND_DTYPES[feature_kind(t)]) for name, t in schema], align=True)
@@ -102,39 +103,59 @@ def _from_arrow(schema: Schema, source: pl.Series, out: np.ndarray, name: str, p
         out[f] = col.values
 
 
-def check_fields(schema: Schema, values: np.ndarray, name: str) -> None:
-    """Refuse text in a float, int or bool field of `values`' dicts, and a float that is not whole in an `int` field."""
-    numbers = [(f, t) for f, t in schema if t in TYPED]
-    for i, row in enumerate(values.tolist() if numbers else ()):
-        if isinstance(row, Mapping):
-            for f, t in numbers:
-                if type(x := row.get(f)) is not t and x is not None:
-                    _number(x, t, name, f, i, len(values))
+@functools.cache
+def _numbers(schema: Schema) -> tuple[tuple[str, type, Rule, frozenset], ...]:
+    # Each number field with its rule and the types stored without a look at the value, once per schema: a record's
+    # run has no time to look them up.
+    return tuple((f, t, rule := rule_for(t), PLAIN[rule.dtype.kind]) for f, t in schema if t in TYPED)
 
 
-def _number(value: Any, t: type, name: str, field: str, row: int, n: int) -> None:
-    subject = lambda _: f"input '{name}.{field}'" + (f" (row {row})" if n > 1 else "")
-    refuse_text((value,), KIND_DTYPES[feature_kind(t)], subject)
-    if t is int:
-        int64_array([value], subject)
+def _field(name: str, field: str, n: int) -> Subject:
+    return in_rows(f"input '{name}.{field}'", n)
+
+
+def struct_rows(schema: Schema, values: np.ndarray, name: str) -> np.ndarray:
+    """The dicts of a struct column for a step that runs in Python, each float, int or bool field as a kernel reads it.
+
+    A null field stays `None`, and a field of another type is left as it is.
+    """
+    rows, numbers = values.tolist(), _numbers(schema)
+    odd = {f for row in rows if type(row) is dict or isinstance(row, Mapping) for f, t, _, _ in numbers
+           if (x := row.get(f)) is not None and (type(x) is not t or t is int and not -2**63 <= x < 2**63)}
+    if not odd:
+        return values
+    rows = [dict(row) if isinstance(row, Mapping) else row for row in rows]
+    for f, _, rule, _ in numbers:
+        if f in odd:
+            sent = [row.get(f) if isinstance(row, dict) else None for row in rows]
+            stored, _ = array_of(sent, rule.dtype, _field(name, f, len(rows)))
+            for row, was, x in zip(rows, sent, stored.tolist()):
+                if was is not None:
+                    row[f] = x
+    return np.fromiter(rows, object, len(rows))
 
 
 def _from_dicts(schema: Schema, values: np.ndarray, out: np.ndarray, name: str, path: str) -> None:
-    views = [out[f] for f, _ in schema]
-    for i, row in enumerate(values):
+    rows, numbers = values.tolist(), _numbers(schema)
+
+    def other(x: Any, i: int, f: str, rule: Rule) -> Any:
+        if x is _MISSING:
+            raise ValueError(f"input {name!r} of step {path!r} has no field {f!r} on row {i}; the value has {sorted(rows[i])}")
+        if x is None:
+            raise MissingInputError(f"{name}.{f}", path, 1, len(rows),
+                                    fix=f"Fill the field, or declare '{name}' as a plain `dict`.")
+        return one(x, rule, lambda _: _field(name, f, len(rows))(i))
+
+    for i, row in enumerate(rows):
         if row is None:
-            continue
-        if not isinstance(row, Mapping):
+            rows[i] = dict.fromkeys(out.dtype.names, 0)
+        elif type(row) is not dict and not isinstance(row, Mapping):
             raise TypeError(f"input {name!r} of step {path!r} is declared Struct[...], but row {i} holds "
                             f"{type(row).__name__}, not a struct; declare the type the data has")
-        for (f, t), view in zip(schema, views):
-            value = row.get(f, _MISSING)
-            if value is _MISSING:
-                raise ValueError(f"input {name!r} of step {path!r} has no field {f!r} on row {i}; "
-                                 f"the value has {sorted(row)}")
-            if value is None:
-                raise MissingInputError(f"{name}.{f}", path, 1, len(values),
-                                        fix=f"Fill the field, or declare '{name}' as a plain `dict`.")
-            if type(value) is not t:
-                _number(value, t, name, f, i, len(values))
-            view[i] = value
+    try:
+        out[:] = [tuple([x if type(x := row.get(f, _MISSING)) in plain else other(x, i, f, rule)
+                         for f, _, rule, plain in numbers]) for i, row in enumerate(rows)]
+    except OverflowError:
+        for f, _, rule, _ in numbers:   # a plain number too large for its field: said by the rule
+            array_of([row[f] for row in rows], rule.dtype, _field(name, f, len(rows)))
+        raise

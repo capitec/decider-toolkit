@@ -36,7 +36,7 @@ def codec_for(annotation: Any) -> Codec:
     ```
     """
     decode = None
-    encode: Callable[[Any], Any] = _unwrap
+    encode: Callable[[Any], Any] = plain
     if (info := decimal_info(annotation)) is not None:
         cls, scale, units, _ = info
 
@@ -44,16 +44,53 @@ def codec_for(annotation: Any) -> Codec:
             return None if raw is None else cls.from_raw(raw, scale, units)
 
         def encode(x: Any) -> Any:
-            return None if x is None else to_raw(_unwrap(x), scale)
+            return None if x is None else to_raw(plain(x), scale)
     elif (dicts := to_dicts(annotation)) is not None:
         def encode(x: Any) -> Any:
             return None if x is None else dicts(x)
     return Codec(decode, encode)
 
 
-def _unwrap(x: Any) -> Any:
-    # A `Text` a step hands on is the `str` it spans.
-    return x.text if isinstance(x, Text) else x
+# Read by a caller, and by polars, as they are.
+PLAIN_TYPES = frozenset((str, float, int, bool, type(None)))
+_all_plain = PLAIN_TYPES.issuperset
+
+
+def plain(x: Any) -> Any:
+    """`x` as a caller reads it: a `Text` is its `str | None`, a numpy number its Python one.
+
+    So is an array of no dimensions, which `np.where` and `np.select` make of one number.
+    """
+    if type(x) in PLAIN_TYPES:
+        return x
+    if isinstance(x, Text):
+        return x.text
+    if isinstance(x, np.ndarray) and x.ndim == 0:
+        x = x[()]   # not `item()`, which reads a masked value as 0.0
+    return x.item() if isinstance(x, np.generic) and x.dtype.kind in "biuf" else x
+
+
+def throughout(f: Callable[[Any], Any], x: Any) -> Any:
+    """`x` with `f` applied to every value in it that is not plain, at any depth; a NamedTuple stays one.
+
+    A dict or a list of only plain values is not copied.
+
+    Examples
+    --------
+    ```python
+    throughout(plain, {"names": [Text("Ann")]})   # {"names": ["Ann"]}
+    ```
+    """
+    if type(x) in PLAIN_TYPES:
+        return x
+    if isinstance(x, dict):
+        return x if _all_plain(map(type, x.values())) else {k: throughout(f, v) for k, v in x.items()}
+    if isinstance(x, list):
+        return x if _all_plain(map(type, x)) else [throughout(f, v) for v in x]
+    if isinstance(x, tuple):
+        parts = [throughout(f, v) for v in x]
+        return x._make(parts) if hasattr(x, "_make") else tuple(parts)
+    return f(x)
 
 
 @annotation_cache

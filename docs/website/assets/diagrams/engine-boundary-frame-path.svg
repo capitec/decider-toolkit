@@ -12,8 +12,8 @@
   <text x="32" y="82" font-size="13" fill="#14532d">Arrow memory; absent</text>
   <text x="32" y="100" font-size="13" fill="#14532d">columns become all-null</text>
   <rect x="265" y="36" width="215" height="84" rx="8" fill="#ccfbf1" stroke="#0d9488" stroke-width="1.5"/>
-  <text x="277" y="60" font-size="14" font-weight="600" fill="#134e4a">plan_column per input</text>
-  <text x="277" y="82" font-size="13" fill="#134e4a">native, one cast, or refuse</text>
+  <text x="277" y="60" font-size="14" font-weight="600" fill="#134e4a">_schema_plan per input</text>
+  <text x="277" y="82" font-size="13" fill="#134e4a">native, or converted first</text>
   <text x="277" y="100" font-size="13" fill="#134e4a">(lru_cache per schema)</text>
   <rect x="510" y="36" width="215" height="84" rx="8" fill="#ccfbf1" stroke="#0d9488" stroke-width="1.5"/>
   <text x="522" y="60" font-size="14" font-weight="600" fill="#134e4a">cast_frame</text>
@@ -72,6 +72,6 @@
   <line x1="725" y1="378" x2="753" y2="378" stroke="#374151" stroke-width="1.5" marker-end="url(#bf-arrow)"/>
 
   <rect x="20" y="440" width="960" height="46" rx="8" fill="#fee2e2" stroke="#dc2626" stroke-width="1.5"/>
-  <text x="32" y="461" font-size="13" fill="#7f1d1d">Refusals name the column: NeedsKernelSplit (nested, object, an overflowing Decimal) before any export,</text>
-  <text x="32" y="479" font-size="13" fill="#7f1d1d">ArrowKindError (an Arrow type the kind can't read) from sm_resolve_all, MissingInputError for a REQUIRED null.</text>
+  <text x="32" y="461" font-size="13" fill="#7f1d1d">Refusals name the column and the row: ArrowKindError, NotIntegralError or OutOfRangeError from the conversion</text>
+  <text x="32" y="479" font-size="13" fill="#7f1d1d">rules before any export, MissingInputError for a REQUIRED null in the runner.</text>
 </svg>

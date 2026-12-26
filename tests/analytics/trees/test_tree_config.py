@@ -381,9 +381,17 @@ def test_a_string_feature_given_a_number_is_a_type_error_naming_it():
         "output": {"data": [{"r": 1}], "default": {"r": 0}, "dtypes": [["r", "Int64"]]},
     })
     for mode in ("interpreted", "stepped", "fused"):
-        with pytest.raises(TypeError, match="'s' is a string input"):
+        with pytest.raises(TypeError, match="^input 's' is declared str but got int 1;"):
             Engine.resolve(mode)().bind(cfg).run({"s": 1})
     for mode in ("interpreted", "stepped", "fused", "polars"):
         for column in ([5, 7, 9], [1.5], [True]):
-            with pytest.raises(TypeError, match="'s' is a string input"):
+            with pytest.raises(TypeError, match=r"^input 's'( \(row 0\))? is declared str but got (int|float|bool) "):
                 Engine.resolve(mode)().bind(cfg).run(pl.DataFrame({"s": column}))
+
+
+@pytest.mark.parametrize("mode", ["interpreted", "stepped", "fused", "polars"])
+@pytest.mark.parametrize("text, value", [("inf", float("inf")), ("-Infinity", float("-inf")), ("0.5", 0.5)])
+def test_a_number_a_document_writes_as_text_is_the_output_in_every_mode(mode, text, value):
+    cfg = _risk(output={"data": [{"r": text}], "default": {"r": text}, "dtypes": [["r", "Float64"]]})
+    assert cfg.run({"ratio": 0.9}, engine=mode)["r"] == value
+    assert cfg.run(FRAME, engine=mode)["r"].to_list() == [value] * 3

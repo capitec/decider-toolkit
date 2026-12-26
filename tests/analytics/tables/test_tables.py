@@ -5,7 +5,7 @@ import pytest
 from decikit.pipeline.steps import flow
 from decikit.pipeline._engine import Engine, InterpretedEngine
 from decikit.analytics.tables import DecisionTableConfig
-from decikit.analytics.tables.schema import BoundMode
+from decikit.analytics.tables.schema import BoundMode, bounds, groups
 from decikit.analytics.trees.schema import RangeEndLogic
 
 BANDS = [{"lo": None, "hi": 30.0, "pts": 1}, {"lo": 30.0, "hi": 70.0, "pts": 2}, {"lo": 70.0, "hi": None, "pts": 3}]
@@ -47,7 +47,7 @@ def test_a_string_variable_given_a_number_column_is_a_type_error_naming_it(mode)
     table = DecisionTableConfig(
         name="first", columns={"key": "String", "pts": "Int64"}, rows=[{"key": "5", "pts": 1}],
         expression={"type": "eq", "variable": "k", "value_column": "key"}, outputs=["pts"], default=[0])
-    with pytest.raises(TypeError, match="'k' is a string input"):
+    with pytest.raises(TypeError, match=r"^input 'k'( \(row 0\))? is declared str but got int [57];"):
         Engine.resolve(mode)().bind(table).run(pl.DataFrame({"k": [5, 7]}))
 
 
@@ -288,6 +288,19 @@ def test_each_group_of_equal_keys_is_its_own_band_ladder_with_open_edges(run):
 def test_a_gap_or_open_edge_inside_one_group_is_rejected(rows, message):
     with pytest.raises(ValueError, match=message):
         _graded(rows)
+
+
+def test_a_missing_bound_is_the_opposite_one_of_the_nearest_row_of_its_grade(run):
+    rows = [{"grade": 1, "lo": None, "hi": 10.0, "rate": 0.1}, {"grade": 2, "lo": None, "hi": 20.0, "rate": 0.2},
+            {"grade": 1, "lo": None, "hi": 30.0, "rate": 0.3}, {"grade": 2, "lo": 20.0, "hi": None, "rate": 0.4},
+            {"grade": 1, "lo": 30.0, "hi": None, "rate": 0.5}, {"grade": 2, "lo": 40.0, "hi": None, "rate": 0.6}]
+    config = _graded(rows)
+    leaf = config.expression.expressions[1]
+    # Worked out by hand: every engine reads these.
+    assert list(bounds(leaf, rows, groups(config.expression, rows))) == [
+        (None, 10.0), (None, 20.0), (10.0, 30.0), (20.0, 40.0), (30.0, None), (40.0, None)]
+    frame = pl.DataFrame({"grade": [1, 1, 1, 2, 2, 2], "amount": [9.0, 10.0, 30.0, 19.0, 39.0, 40.0]})
+    assert run(config, frame)["rate"].to_list() == [0.1, 0.3, 0.5, 0.2, 0.4, 0.6]
 
 
 def test_packing_string_outputs_does_not_compare_every_choice_per_row():

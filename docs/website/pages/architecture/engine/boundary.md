@@ -10,9 +10,9 @@ It lives in `decikit/pipeline/_engine/boundary/`:
 
 | File | What it holds |
 |---|---|
-| `boundary/dtypes.py` | which polars dtypes each kind reads natively, which need one cast, which can't cross (`plan_column`, `cast_frame`, `decimal_mantissa`) |
+| `boundary/convert.py` | the conversion rules: what each declared type takes, how it is stored, and how a refusal is worded |
 | `boundary/extract.py` | `extract_frame`: every declared input of a frame in one Arrow export |
-| `boundary/errors.py` | `ArrowKindError`, `NeedsKernelSplit`, `ArrowImportError` |
+| `boundary/errors.py` | `ArrowKindError`, `OutOfRangeError`, `ArrowImportError` |
 | `boundary/_arrow/_build.py` | builds the C shim with `cc` into a content-keyed cache |
 | `boundary/_arrow/_shim.py` | loads it with `ctypes` and declares every function's signature |
 | `boundary/_arrow/plan.py` | `FramePlan`: what depends only on the declared columns |
@@ -31,7 +31,7 @@ semantics](kernels.md).
 ## A frame, traced
 
 <div class="diagram" markdown>
-![A polars frame goes through plan_column, cast_frame and one Arrow export; the C shim imports it, resolves each column and fills one buffer; numpy views over that buffer become ExtractedColumns, then State arrays, then the runner applies each reader's null policy and launches the kernel](../../../assets/diagrams/engine-boundary-frame-path.svg)
+![A polars frame goes through _schema_plan, cast_frame and one Arrow export; the C shim imports it, resolves each column and fills one buffer; numpy views over that buffer become ExtractedColumns, then State arrays, then the runner applies each reader's null policy and launches the kernel](../../../assets/diagrams/engine-boundary-frame-path.svg)
 
 *The path of a frame from polars to a kernel's `cols` tuple.*
 </div>
@@ -40,16 +40,16 @@ semantics](kernels.md).
 list of all-empty lists) to the type its readers declare. A column no step reads keeps its dtype. Then
 `State.from_frame` calls `extract_frame` for the plan's typed inputs (`float`, `int`, `bool` and
 `Decimal`), all read as OPTIONAL so that nulls survive as a mask. Each reading step applies its own
-policy later, in the runner. Every other input column (a `str`, a list, a struct, a date) is kept as
-Python objects, together with the polars Series it came from, so a `Text` or `Columnar[...]` reader
+policy later, in the runner. Every other input column (a `str`, a list, a struct, a date) is held to its
+declared type by `store_series` and kept as Python objects, together with the polars Series it came from, so a `Text` or `Columnar[...]` reader
 can still read that column's Arrow buffers in place (`State.source`).
 
 `extract_frame(frame, inputs)` does this:
 
 1. `_schema_plan(inputs, columns, dtypes)` is cached by the whole schema. For each input, which
-   must be a column of the frame, `plan_column` decides from the dtype alone whether its kind
-   reads it natively, needs one frame-tier cast, or cannot read it.
-2. `cast_frame` applies the casts to a clone with `replace_column`, which the source comment puts
+   must be a column of the frame, it decides from the dtype alone whether the import reads it
+   natively or it has to be converted first.
+2. `cast_frame` puts the converted columns into a clone with `replace_column`, which the source comment puts
    at about 10 µs a column against about 40 µs through `with_columns`. The caller's frame is
    never re-typed.
 3. A `FrameView` for the plan is taken from a per-thread pool, bound to the frame, and asked
@@ -94,55 +94,91 @@ numba array and share a kernel specialisation. The Int32 column arrived as int64
 cast: the C code widens it as it copies. The Decimal arrived as its int64 mantissa at
 `Currency`'s scale of 4.
 
-## Kinds and casts
+## The conversion rules
 
-Each declared input has a `FeatureKind`, from its annotation:
+`boundary/convert.py` holds one rule per declared type, and every way into a run goes through it: a frame column, a
+record, an item of an `each`, a field of a `Struct[Item]` or `Columnar[Item]`, what a frame step or a Python step
+returns, and a debug or experiment override. So one value has one answer, whichever way it arrives and whatever
+engine runs.
 
-| Kind | Annotation | Array dtype | Reads natively | One frame-tier cast from |
-|---|---|---|---|---|
-| F64 | `float`, and any annotation not listed here | float64 | Float64, Float32 | other numerics, Boolean, temporals (by storage integer) |
-| I64 | `int`, `Decimal`, `Currency` | int64 | every integer width, Date, Datetime, Duration, Time | other numerics, Boolean; a Decimal or integer column for a `Decimal` input |
-| BOOL | `bool` | bool | Boolean | numerics |
-| CODE | `str` | none: `plan_column` refuses it | none | none |
-| STR | `bytes`, `Text` | `(n, 2)` int64 spans | String (exported as `string_view`) | Categorical, Enum |
+| Declared | Stored as | Takes | Refuses |
+|---|---|---|---|
+| `float` | float64 | any number or bool | anything else |
+| `int` | int64 | a whole number that fits int64, bool | `7.5`, NaN, `2**63`, anything else |
+| `bool` | bool | any number or bool | anything else, `"False"` included |
+| `Decimal[p, s]`, `Currency` | int64 at the scale | a Decimal, int, float or text, as the constructor does | bool, NaN, beyond int64, anything else |
+| `str`, a `Literal` or enum of strings | Python object | text | anything else |
+| `Text`, `bytes` | Python object, or spans | text, and `bytes` | anything else |
+| `date`, `datetime`, `time`, `timedelta` | Python object | itself; a date and its midnight convert both ways | anything else |
+| anything else | Python object | the value as it is | nothing |
 
-A List, Struct, Array, Object, Binary or Unknown column raises `NeedsKernelSplit` before any
-export. A pair with no cast (a String declared `float`) is left for the import to refuse by its
-Arrow type, with a hint for the common mistakes:
+The fields of a TypedDict or list that a Python step returns are checked and not converted (`check_output`), so a record
+gives back what the step made. An amount's field takes an amount, an int or a float that its scale holds exactly, and its
+frame column is a `Decimal(38, scale)`. Every reader of a TypedDict's fields in the engine goes through `item_schema`,
+which looks through an alias, a generic one included, keeps an amount's scale, and names a type that is imported only
+under `TYPE_CHECKING`. The schema that lets pydantic check an amount is given only to the adapters of this check and of a
+request's dates (`amount_adapter`), so a param or a model of your own that holds one is still refused or takes only an
+amount.
+
+A step that returns what `np.where` or `np.select` makes of one row's values, an array of no dimensions, returns the
+value in it. An array with a dimension is refused for a number when the step runs in Python; a kernel takes its first
+element (`design_decisions/known-limitations.md`).
+
+A value that is refused raises one of three errors, each naming what was declared and what arrived:
 
 ```text
-ArrowKindError : column 'x' is Arrow string_view but is declared F64,
-  which cannot read it.
-NeedsKernelSplit : column 'x' (List(Float64)) has no flat-array extraction;
-  needs the kernel-split escape (nested/object columns do not enter the kernel)
-ArrowKindError : column 'x' is declared str; the boundary reads float, int,
-  bool, Decimal and bytes inputs
+ArrowKindError : input 'postal' is declared str but got int 71;
+  convert it, or declare the type the data has
+NotIntegralError : input 'n' (row 3) is declared int but got float 7.5: a float must be
+  a whole number (7.0), and is never truncated; round it in a step, or declare the value float
+OutOfRangeError : frame step p/s column 'n' (row 0) is declared int but got
+  int 9223372036854775808, which does not fit an int64
 ```
 
-A failed cast (a Rust panic included, which surfaces as pyo3's `PanicException`, not an
-`Exception`) is caught and re-raised as `NeedsKernelSplit` naming the column.
+`OutOfRangeError` is an `ArrowKindError` and an `OverflowError`. The row is left out when there is only one. The
+polars engine hands a segment its rows in batches, so a row it names is counted within its batch.
+
+`rule_for(annotation)` gives the `Rule` of a declared type. `array_of` is the one place a list of Python numbers
+becomes an array, and `refuse` the one place an error is worded. Between them, `store` takes Python values and
+`series_of` and `store_series` take a polars column, which is converted as a whole wherever polars can say which rows
+do not fit; only a column of another kind (a float or text column of money) is judged value by value.
+
+Three differences are intended:
+
+- A step's own result is held to more than data is: a step declared `-> Currency` returns a `Currency`, a `Decimal` or
+  an int, and never a float or text, because its author can write `Currency(x)`.
+- A kernel's int arithmetic wraps at int64, where Python raises (`design_decisions/known-limitations.md`).
+- A scorecard's text level also matches a number or a bool, so a column that only scorecards read has no rule. A step, a tree or a table
+  that reads it as well is given text only.
+
+### What the import reads natively
+
+| Array | Read without a conversion | Converted first |
+|---|---|---|
+| float64 | Float64, Float32 | other numbers, Boolean |
+| int64 | every integer width but UInt64 | floats, Boolean, UInt64 and 128-bit integers, Decimal; every column of a `Decimal` input |
+| bool | Boolean | numbers |
+| `(n, 2)` spans, for a `bytes` or `Text` input | String (exported as `string_view`) | Categorical, Enum |
+
+`_schema_plan` decides this from the schema alone, and `cast_frame` converts the columns that need it with
+`series_of`.
 
 ### Decimals
 
-A `Decimal[p, s]` or `Currency` input reads a polars Decimal or integer column as the int64
-mantissa at the declared scale: the column is cast to `Decimal(38, s)` (polars rescales half-even,
-and an integer column is whole units) and then to its physical int64. A value that does not fit
-int64 at that scale fails by name: `a value does not fit a Decimal at scale 2 in int64 (at most
-...)`. A float column declared a Decimal is refused. The runner stores a
-`missing_as` fill on a Decimal input as its int64 too (`stored_fill`).
+A `Decimal[p, s]` or `Currency` input is read as the int64 at the declared scale. A Decimal or integer column is cast
+to `Decimal(38, s)` (polars rescales half-even, and an integer column is whole units) and then to its physical
+integers. A float or text column goes through the constructor, value by value, as a record's value does: a few µs a
+row, so cast a large one in polars first. The runner stores a `missing_as` fill on a Decimal input as its int64 too
+(`stored_fill`).
 
 ### Codes and code tables
 
-A `str` input does not cross the boundary: `plan_column` refuses it before any export. A
-Categorical or Enum column declared `bytes` is cast to String first and read as spans. The shim
-can still read a dictionary-encoded column as CODE indices (-1 for a null), but nothing in the
-engine declares one.
-
-The engine's runners no longer send a semantic `str` input into a kernel as a code. A step reading
-`str` runs in Python, and one reading `Text` gets spans (see [kernel semantics](kernels.md) for the
-measurement behind that). On the way out, a row node's `Literal` or `lookup(...)` output is an int64
-index into a `CodeTable` built once per kernel, decoded to Python values for `run(record)` and gathered
-into a polars column for `run()` ([compilation](compile.md) has the details).
+A `str` input does not enter a kernel. A step reading `str` runs in Python, and one reading `Text` gets spans (see
+[kernel semantics](kernels.md) for the measurement behind that). A Categorical or Enum column is read as its strings.
+The shim can still read a dictionary-encoded column as CODE indices (-1 for a null), but nothing in the engine
+declares one. On the way out, a row node's `Literal` or `lookup(...)` output is an int64 index into a `CodeTable`
+built once per kernel, decoded to Python values for `run(record)` and gathered into a polars column for `run()`
+([compilation](compile.md) has the details).
 
 ## Inside the shim
 
@@ -214,7 +250,9 @@ arrays from the Python values instead; [compilation](compile.md) covers the 256-
 which it always does.
 
 A `Struct[Item]` column is unnested (zero-copy: polars hands back the child Series) and each field
-goes through `extract_frame` as an ordinary column.
+goes through `extract_frame` as an ordinary column. A record's dict, or one a step made, is read field by field
+(`build_struct` in `compile/structs.py`). A step that runs in Python reads the dicts themselves, and `struct_rows` holds
+their number fields to the same rules, so it sees `3.0`, not `3`, in a `float` field.
 
 ### Calling the shim from numba
 
@@ -290,27 +328,30 @@ sequenceDiagram
     participant R as runner
     participant K as kernels
     C->>X: run(record dict, params)
-    alt the pipeline has a frame step
-        X->>X: pl.DataFrame([record]), then the frame path
-    else no frame step
-        X->>S: State(plan, empty frame, 1)
-        X->>S: load_record per dtype group
-        Note over S: one read-only array per dtype,<br/>a one-row view per input,<br/>Decimals as int64 mantissas
-        X->>R: iterate(plan, state, params)
-        R->>K: unit.run (spans for Text from<br/>each value's own bytes)
-        K-->>R: one-row outputs
-        R-->>X: state holds every output
-        X-->>C: dict: inputs not dropped, plus outputs<br/>(Decimals boxed, structs as dicts)
+    X->>S: State(plan, empty frame, 1)
+    X->>S: load_record per dtype group
+    Note over S: one read-only array per dtype,<br/>a one-row view per input,<br/>Decimals as int64 mantissas
+    opt the pipeline has a frame step
+        X->>S: state.frame = record_frame(state, record, amounts)
     end
+    X->>R: iterate(plan, state, params)
+    R->>K: unit.run (spans for Text from<br/>each value's own bytes)
+    K-->>R: one-row outputs
+    R-->>X: state holds every output
+    X-->>C: dict: inputs not dropped, plus outputs<br/>(Decimals boxed, structs as dicts)
 ```
 
-A pipeline without frame steps never builds a polars frame for one record. `Executable` groups the
-plan's input versions by dtype once, at bind time. Per call, `load_record` writes the record's
-values for each group into one array, marks it read-only like a frame column (so one kernel
+A record is loaded the same way whether or not the pipeline has a frame step; only a frame step makes
+`Executable` build a one-row polars frame (`record_frame`). That frame holds the values as they were sent, not as they
+were loaded, so a frame step sees of a record what it sees of the record's one-row frame: `12` for a `float` input is an
+Int64 there. An amount is the exception, because a record may spell one as text: it is in a column of its declared
+scale. `input_groups` groups the
+plan's input versions by dtype once, at bind time, each with its rule. Per call, `load_record` holds the
+record's values to those rules and writes each group into one array, marks it read-only like a frame column (so one kernel
 specialisation serves both paths) and gives each input a one-row view of it; a `None` becomes a
-zero with a false validity bit. A `Decimal` input arrives as a str, int, float, `Decimal` or
-`decimal.Decimal` and is converted to its int64 mantissa at the input's scale. Inputs the kernel
-does not type (a `Text`, a list) go into one object array, element by element. The output dict
+zero with a false validity bit. A group of plain numbers has no rule to ask, so numpy converts it in
+one call. Inputs the kernel does not type (a `Text`, a date, a list) go into one object array, element
+by element. The way in and out of one record is in `run/records.py`. The output dict
 starts from the record's own keys, minus dropped ones, and adds each output: `None` where its
 validity is false, a boxed `Decimal`, or a dict for a struct record.
 
@@ -350,8 +391,8 @@ through `run(record)`.
 
 ## Debugging the boundary
 
-- `plan_column(name, dtype, kind)` shows the cast a column takes, or raises naming why it cannot
-  cross.
+- `rule_for(annotation)` in `boundary/convert.py` shows what a declared type takes and how it is stored, and
+  `store_series(column, rule, lambda i: f"row {i}")` converts one column or raises naming the row.
 - `FrameView(FramePlan(...)).bind(df).arrow_type(name)` shows the Arrow type nanoarrow saw, and
   `child_view(name)` the `ArrowArrayView` the `sm_view_*` accessors read.
 - `decikit.pipeline._engine.boundary._arrow.diagnose()` shows whether the shim loaded, from which file, and

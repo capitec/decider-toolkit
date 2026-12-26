@@ -269,7 +269,7 @@ on_run_end completed
 
 1. Input overrides (`overrides` without `at`) are written into the batch columns before anything runs. With `row`, only that record is set, and only in the batch that holds it.
 2. `exe.prepare(batch, params)` builds the state; then the runner's `iterate` generator is drained checkpoint by checkpoint.
-3. At the `after` checkpoint of the node at `at`, `_set_values` writes the override into the state. It writes every version of that name produced so far (and the input column of that name, if there is one), the same way a debug session's `set` does, because later nodes may read any of them. The value is cast to the version's type with the engine's `cast_values`; a value that does not cast raises, which fails the scenario: `ValueError: can't set 'ratio' to 'high': it doesn't cast to float64`.
+3. At the `after` checkpoint of the node at `at`, `_set_values` writes the override into the state. It writes every version of that name produced so far (and the input column of that name, if there is one), the same way a debug session's `set` does, because later nodes may read any of them. The value is held to the declared type by the rules a record is held to ([boundary](../engine/boundary.md#the-conversion-rules)); one the type does not take raises, which fails the scenario: `ValueError: can't set 'ratio' to 'high': 'ratio' (row 0) is declared float but got str 'high'; convert it, or declare the type the data has`. An override of an input column is held to the input's declared type, not to the dtype the column has.
 4. At each `after` checkpoint whose path matches a selector glob or whose durable id is selected, it reads what the node wrote into a small frame and records a `NodeBatch`. A call node hands its output columns. A branch node hands its `modifies` names merged over every record. A step inside a branch arm hands its outputs only for the records that arm took, and `NodeBatch.rows` holds their batch positions. Sequences and loops hand nothing.
 5. It returns `exe.output(state)` and the node batches.
 
@@ -421,7 +421,7 @@ print(r.status, [(s.name, s.status.value, s.error) for s in r.scenarios], list(r
 ```
 
 ```text
-RunStatus.PARTIAL [('baseline', 'completed', None), ('bad_cast', 'failed', "ValueError: can't set 'ratio' to 'high': it doesn't cast to float64"), ('tight', 'completed', None)] ['baseline', 'tight']
+RunStatus.PARTIAL [('baseline', 'completed', None), ('bad_cast', 'failed', "ValueError: can't set 'ratio' to 'high': 'ratio' (row 0) is declared float but got str 'high'; convert it, or declare the type the data has"), ('tight', 'completed', None)] ['baseline', 'tight']
 ```
 
 A flow whose step reads a counter that changes between calls gives `RunStatus.NON_REPRODUCIBLE` with `nondeterministic=True`.
@@ -770,7 +770,7 @@ The first experiment module routed execution, compared outputs with a per-elemen
 
 - Comparing only summaries, with each scenario run on its own. It is simpler, but loses the row-level "which records changed", which is the comparison people ask for most.
 - Live per-row hooks before each call. They force interpreted mode. A column per node gives the same information, and node-level hooks over whole columns measured about 25% overhead in stepped mode.
-- Session replay (a debug-session fork) for overrides. The runner writes an override into the state at the `at` checkpoint directly, with the same cast a debug session uses.
+- Session replay (a debug-session fork) for overrides. The runner writes an override into the state at the `at` checkpoint directly, held to the declared type as a debug session's is.
 
 Revision scenarios run whole in a worker and are read back batch by batch. A streaming worker (Arrow batches over stdin) would give live progress for revisions too, at the price of a protocol to maintain; the run-whole worker module is about 40 lines.
 

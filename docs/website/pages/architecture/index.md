@@ -288,16 +288,15 @@ sequenceDiagram
     participant S as State
     participant R as runner
     U->>X: run(record, params)
-    alt plan has a frame step
-        X->>X: one-row frame, run path
-    else no frame step
-        X->>S: State(plan, n=1)
-        X->>S: load_record per dtype
-        X->>R: iterate(plan, state)
-        R->>S: read and write versions
-        X->>S: read outputs
-        X-->>U: dict of inputs and outputs
+    X->>S: State(plan, n=1)
+    X->>S: load_record per dtype
+    opt plan has a frame step
+        X->>S: a one-row frame for it
     end
+    X->>R: iterate(plan, state)
+    R->>S: read and write versions
+    X->>S: read outputs
+    X-->>U: dict of inputs and outputs
 ```
 
 `run` takes a record as a dict rather than keyword arguments. In decider2's measurements, binding 400 keyword arguments cost 1190 µs at p50 against 60 µs for a dict, about 6% of a 20 ms budget. Converted

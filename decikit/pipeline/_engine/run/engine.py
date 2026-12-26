@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import decimal
 import json
 import threading
 import warnings
@@ -15,19 +14,16 @@ from decikit.pipeline._engine.params import NodeParams, ParamsCache, check_names
 from decikit.pipeline._engine.params.validate import warn_shadowed_tables
 from decikit.pipeline._engine.run.gathered import fitted, gathered_dtype
 from decikit.pipeline._engine.run.params import RunParams, RunReport
-from decikit.pipeline._engine.run.representations import despan
+from decikit.pipeline._engine.run.records import amount_inputs, in_a_frame, input_groups, load_record, read_back, record_frame
 from decikit.pipeline._engine.run.runners.base import Runner
 from decikit.pipeline._engine.run.runners.interpreted import InterpretedRunner
 from decikit.pipeline._engine.run.runners.stepped import SteppedRunner
-from decikit.pipeline._engine.ir.decls import ParamDecl, base_annotation
+from decikit.pipeline._engine.ir.decls import ParamDecl
 from decikit.pipeline._engine.run.zones import row_steps_only
-from decikit.pipeline._engine.run.loose import rows_frame
-from decikit.pipeline._engine.run.state import State, declared_dtype, dtype_of, holds_no_type, load_record, record_value
-from decikit.pipeline._engine.types import decimal_boxer, decimal_info, to_raw_input
+from decikit.pipeline._engine.run.state import State, declared_dtype, holds_no_type
 from decikit.pipeline._engine.wiring import Plan
-from decikit.pipeline._engine.wiring.plan import Call, NodeVersion, ScatterGather, walk
+from decikit.pipeline._engine.wiring.plan import Call, ScatterGather, walk
 from decikit.exceptions import EngineError, MissingInputError
-from decikit.types.nested import struct_item
 
 if TYPE_CHECKING:
     from decikit.pipeline._engine.debug import Session
@@ -82,22 +78,16 @@ class Executable:
         self._watched = self._produced | self._params_at.keys()
         self._warned = Cache()
         self._emitted = frozenset(plan.emitted_inputs)
-        self._declared = {i.name: _declared(i.annotation) for i in plan.inputs}
-        inputs: dict[np.dtype, list[NodeVersion]] = {}
-        for v in plan.versions:
-            if v.producer is None:
-                inputs.setdefault(dtype_of(base_annotation(v.annotation)), []).append(v)
-        self._inputs = list(inputs.items())
-        self._results = [(k, v) for k, v in plan.outputs.items() if v.producer is not None]
-        # A Decimal output is stored as its int64 and handed back as a Decimal.
-        self._boxers = {k: box for k, v in self._results if (box := decimal_boxer(v.annotation)) is not None}
-        # Only a struct output's annotation shapes its record; looking up any other per call hashes it,
-        # and hashing a `Literal` of thousands of choices cost more than the rest of a record's run.
-        self._structs = {k: v.annotation for k, v in self._results if struct_item(base_annotation(v.annotation))}
+        self._annotations = {i.name: i.annotation for i in plan.inputs}
+        self._declared = {k: declared_dtype(a) for k, a in self._annotations.items()}
+        self._inputs = input_groups(plan)
+        self._amounts = amount_inputs(plan)
+        # Each output and how its stored value is handed back in a record, `None` for a number, which is as stored.
+        self._results = [(k, v, read_back(v.annotation)) for k, v in plan.outputs.items() if v.producer is not None]
         self._gathers = {sg.out.id: sg for sg in sgs}
-        self._gathered = {k: self._gathers[v.id] for k, v in self._results if v.id in self._gathers}
-        self._hidden = set(plan.drops) | {k for k, _ in self._results}
-        self._record_path = row_steps_only(plan)
+        self._gathered = {k: self._gathers[v.id] for k, v, _ in self._results if v.id in self._gathers}
+        self._hidden = set(plan.drops) | {k for k, *_ in self._results}
+        self._row_steps_only = row_steps_only(plan)
         # The trace's per-run constant table: step ref (call index + 1) -> durable origin.
         self._trace_table = tuple(c.node.origin for c in plan.calls)
 
@@ -114,12 +104,13 @@ class Executable:
         ```
         """
         self._check_columns(df.columns)
+        state = State.from_frame(self.plan, self._typed(df), n)
+        return state, self._params(params, state.n)
+
+    def _typed(self, df: pl.DataFrame) -> pl.DataFrame:
         # A column that is all null, or all empty lists, infers a `Null` dtype; its declared type is the one it has.
         fix = {c: d for c, t in df.schema.items() if holds_no_type(t) and (d := self._declared.get(c)) is not None}
-        if fix:
-            df = df.with_columns(pl.col(c).cast(t) for c, t in fix.items())
-        state = State.from_frame(self.plan, df, n)
-        return state, self._params(params, state.n)
+        return df.with_columns(pl.col(c).cast(t) for c, t in fix.items()) if fix else df
 
     def _check_columns(self, columns) -> None:
         if self._emitted and (missing := sorted(self._emitted.difference(columns))):
@@ -168,9 +159,8 @@ class Executable:
 
         A `DataFrame` returns a `DataFrame`: the input columns plus every
         output, minus drops. A `LazyFrame` is collected first. A dict returns
-        a dict of the output row, through the same kernels; a pipeline without
-        frame steps never builds a polars frame for it, so this is the fast
-        path for one record.
+        a dict of the output row, through the same kernels; only a frame step
+        makes it build a polars frame, so this is the fast path for one record.
 
         `params` is treated as immutable: pass the same document object call
         after call and it is never hashed or validated again, so a value
@@ -200,42 +190,27 @@ class Executable:
 
     def _run_record(self, record: Mapping[str, Any], params: Mapping[str, Any] | None = None,
                     trace=None) -> dict[str, Any]:
-        if not self._record_path:
-            # A money input reads as `load_record` reads it, into a column of its declared scale.
-            row = dict(record)
-            money = {k: t for k in row if isinstance(t := self._declared.get(k), pl.Decimal)}
-            for k, t in money.items():
-                if row[k] is not None:
-                    row[k] = decimal.Decimal(to_raw_input(row[k], t.scale)).scaleb(-t.scale)
-            state, run = self.prepare(rows_frame([row], schema_overrides=money), params, n=1)
-            self._iterate(state, run, trace)
-            # A record keeps its items as built, not the declared shape a frame gives them.
-            out = self._output(state, typed=False).row(0, named=True)
-            for k, v in self._results:
-                if k in self._boxers and out[k] is not None:
-                    out[k] = self._boxers[k](state.read(v)[0].tolist()[0])
-            # An amount nothing wrote over goes back as the caller spelled it; a frame step may rewrite any column.
-            kept = (out.keys() & money.keys()) - self._hidden
-            return out | {k: record[k] for k in kept if type(out[k]) is type(row[k]) and out[k] == row[k]}
-        # A pipeline without frame steps never needs a frame: the record goes
-        # straight into one-row arrays and the result straight into a dict.
         self._check_columns(record.keys())
+        rows_only = self._row_steps_only
+        if not rows_only:
+            # A frame holds one zone per column, so its rows read a time with an offset in UTC; a record does as well.
+            record = {k: in_a_frame(k, x, self._annotations.get(k)) for k, x in record.items()}
+        # The record goes straight into one-row arrays and the result straight into a dict; only a frame step needs a
+        # frame.
         state = State(self.plan, _NO_FRAME, 1)
-        for dtype, versions in self._inputs:
-            load_record(state, record, versions, dtype)
+        for group in self._inputs:
+            load_record(state, record, group)
+        if not rows_only:
+            state.frame = self._typed(record_frame(state, record, self._amounts))
         run = self._params(params, 1)
         self._iterate(state, run, trace)
         out = {k: x for k, x in record.items() if k not in self._hidden}
-        for k, v in self._results:
+        for k, v, back in self._results:
             values, valid = state.read(v)
-            if valid is not None and not valid[0]:
-                out[k] = None
-            elif (box := self._boxers.get(k)) is not None:
-                out[k] = box(values.tolist()[0])
-            elif (annotation := self._structs.get(k)) is not None:
-                out[k] = record_value(values.tolist()[0], annotation)
-            else:
-                out[k] = despan(values.tolist()[0])
+            x = None if valid is not None and not valid[0] else values.tolist()[0]
+            out[k] = x if back is None or x is None else back(x)
+        if not rows_only:
+            out |= {k: in_a_frame(k, out[k], v.annotation) for k, v, _ in self._results}
         return out
 
     def _iterate(self, state: State, run: RunParams, trace) -> None:
@@ -297,18 +272,13 @@ class Executable:
 
     def output(self, state: State) -> pl.DataFrame:
         """The output frame of a finished run: unread frame columns, then every produced output."""
-        return self._output(state, typed=True)
-
-    def _output(self, state: State, typed: bool) -> pl.DataFrame:
         frame = state.frame
-        results = [self._column(state, k, v) if typed and k in self._gathered else state.column(k, v)
-                   for k, v in self._results]
+        results = [self._column(state, k, v) if k in self._gathered else state.column(k, v) for k, v, _ in self._results]
         names = frame.columns
         if names and self._hidden.isdisjoint(names):
             # Every frame column passes through: hstack is several times cheaper than a new frame.
             return frame.hstack(results)
         return pl.DataFrame([frame.get_column(c) for c in names if c not in self._hidden] + results)
-
 
     def _column(self, state: State, name: str, v: NodeVersion) -> pl.Series:
         # The gather builds its list from Python values, so the data alone would type it; the declarations fix it.
@@ -319,11 +289,6 @@ class Executable:
             return s
         cast = fitted(s, dtype)
         return s if cast is None else cast
-
-
-def _declared(annotation: Any) -> pl.DataType | None:
-    info = decimal_info(annotation)
-    return pl.Decimal(38, info.scale) if info is not None else declared_dtype(annotation)
 
 
 def _where(path: str, decl: ParamDecl) -> str:

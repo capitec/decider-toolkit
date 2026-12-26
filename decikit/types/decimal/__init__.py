@@ -3,10 +3,11 @@ from __future__ import annotations
 import builtins
 import math
 import operator
+from contextvars import ContextVar
 from decimal import Decimal as _Std
 from enum import IntEnum
 from fractions import Fraction
-from typing import Annotated
+from typing import Annotated, Any, Callable
 
 import numpy as np
 from numba.extending import register_jitable
@@ -279,6 +280,11 @@ class Decimal:
         return Annotated[cls, spec]
 
     @classmethod
+    def __get_pydantic_core_schema__(cls, source, handler):
+        # With a `DecimalSpec` beside it, the spec's own scale is the one checked.
+        return amount_schema(source, handler, 4 if issubclass(cls, Currency) else 18)
+
+    @classmethod
     def from_raw(cls, raw: int, scale: int, units: str | None = None) -> Decimal:
         """The Decimal whose int64 is `raw` at `scale`: `Decimal.from_raw(265, 2)` is 2.65."""
         self = object.__new__(cls)
@@ -346,6 +352,52 @@ for _name in ("add", "sub"):
     setattr(Decimal, f"__r{_name}__", _arithmetic(_name, True))
 for _name in ("eq", "ne", "lt", "le", "gt", "ge"):
     setattr(Decimal, f"__{_name}__", _compare(_name))
+
+
+# How the adapter being built reads an amount, given its scale. Only `amount_adapter` sets it: for any other use an amount
+# is a class pydantic does not know, so a param or a model that holds one is refused or takes nothing else.
+_reading: ContextVar[Callable[[int], Any] | None] = ContextVar("_reading", default=None)
+
+
+def amount_schema(source, handler, scale: int):
+    reading = _reading.get()
+    return handler(source) if reading is None else reading(scale)
+
+
+def amount_adapter(annotation, reading: Callable[[int], Any], **options):
+    """A pydantic `TypeAdapter` in which an amount, at any depth, has the core schema `reading(scale)`."""
+    from pydantic import TypeAdapter
+
+    token = _reading.set(reading)
+    try:
+        return TypeAdapter(annotation, **options)
+    finally:
+        _reading.reset(token)
+
+
+def exact_amount(scale: int):
+    """How a returned record's amount is checked: a value of more decimals is refused, never rounded."""
+    from pydantic_core import PydanticCustomError, core_schema
+
+    def check(x):
+        if not _exact(x, scale):
+            raise PydanticCustomError("amount", f"Input should be an amount of at most {scale} decimals; return Decimal(x, {scale})")
+        return x
+
+    return core_schema.no_info_plain_validator_function(check)
+
+
+def _exact(x, scale: int) -> bool:
+    if isinstance(x, Decimal):
+        return x.scale <= scale or x.raw % 10 ** (x.scale - scale) == 0
+    if isinstance(x, bool) or not isinstance(x, (int, float, _Std)):
+        return False
+    try:
+        held = Decimal(x, scale)
+    except (ValueError, OverflowError):
+        return False
+    # Past 15 digits a float no longer says which decimal it was written as.
+    return held == x and not (isinstance(x, float) and abs(held.raw) > 10 ** 15)
 
 
 def _spec(cls: type, key) -> DecimalSpec:

@@ -8,18 +8,18 @@ from __future__ import annotations
 
 import typing
 from functools import lru_cache
-from typing import Any, Callable, Sequence
+from typing import Any, Sequence
 
 import numpy as np
 import typing_extensions as te
 from numba.core import types
 from pydantic import PydanticSchemaGenerationError, PydanticUserError, TypeAdapter, ValidationError
 
-from decikit.pipeline._engine.codec import to_dicts
+from decikit.pipeline._engine.codec import plain, throughout
 from decikit.pipeline._engine.ir.decls import Output, base_annotation
-from decikit.pipeline._engine.types import columnar_item, item_schema, type_name
+from decikit.pipeline._engine.types import annotation_cache, columnar_item, item_schema, type_name
+from decikit.types.decimal import amount_adapter, exact_amount
 from decikit.types.nested import struct_item
-from decikit.types.text import Text
 
 
 def _bare(t: Any) -> bool:
@@ -48,6 +48,25 @@ def schema_of(annotation: Any) -> Any:
     return None
 
 
+@annotation_cache
+def may_hold(annotation: Any, *, kind: type) -> bool:
+    """Whether a value declared `annotation` may be a `kind` or have one inside it, as a bare `dict` or `Any` may."""
+    seen, todo = [], [annotation]   # a list, as the `[int]` of `Callable[[int], str]` has no hash
+    while todo:
+        x = todo.pop()
+        a = base_annotation(x)
+        if x is None or a in (Any, object, dict, list, tuple) or isinstance(a, type) and issubclass(a, kind):
+            return True
+        if a in seen:   # one that holds itself is looked at once
+            continue
+        seen.append(a)
+        if te.is_typeddict(a):
+            todo += (t for _, t in item_schema(a))
+        elif typing.get_origin(a) is not typing.Literal:
+            todo += typing.get_args(a)
+    return False
+
+
 def is_untyped_container(annotation: Any) -> bool:
     """Whether the output is a plain `dict` or `list[dict]`, with no shape declared."""
     t = base_annotation(annotation)
@@ -57,43 +76,39 @@ def is_untyped_container(annotation: Any) -> bool:
 # Raw `lru_cache`, not `annotation_cache`: a step asks this on every call, and its key is hashed
 # straight, a fifth of the cost; an annotation carrying unhashable metadata is built uncached.
 @lru_cache(maxsize=256)
-def _prepared(annotation: Any) -> tuple[TypeAdapter, Callable[[Any], Any] | None] | None:
+def _adapter(annotation: Any) -> TypeAdapter | None:
     t = schema_of(annotation)
     if t is None:
         return None
     try:
-        adapter = TypeAdapter(list[typing.Optional[t]])
+        return amount_adapter(list[typing.Optional[t]], exact_amount)
     except (PydanticUserError, PydanticSchemaGenerationError):
         return None  # a type pydantic has no schema for is left unchecked
-    # A `Struct` or `Columnar` step may return its records as tuples of the fields.
-    return adapter, to_dicts(annotation)
 
 
-def check_output(step: str, output: Output, values: Sequence, rows: np.ndarray | None = None) -> None:
-    """Raise a `ValueError` naming `step`, the output, the row and field if a value isn't the declared type.
+def check_output(step: str, output: Output, values: list, rows: np.ndarray | None = None) -> list | None:
+    """Raise a `ValueError` naming `step`, the output, the row and field if a stored value isn't the declared type.
 
     Strict: an int is a valid float, a str or bool is not. A `None` is a
     null, left to the output's null policy. `rows` maps positions in `values`
-    to the frame rows a step ran on.
+    to the frame rows a step ran on. Returns the values to store instead when
+    they fit only with the numpy numbers in them as Python ones.
     """
     try:
-        prepared = _prepared(output.annotation)
+        adapter = _adapter(output.annotation)
     except TypeError:
-        prepared = _prepared.__wrapped__(output.annotation)
-    if prepared is None:
-        return
-    adapter, dicts = prepared
-    if dicts is not None:
-        values = [None if x is None else dicts(x) for x in values]
-    values = values if type(values) is list else list(values)
+        adapter = _adapter.__wrapped__(output.annotation)
+    if adapter is None:
+        return None
     try:
         adapter.validate_python(values, strict=True)
-        return
+        return None
     except ValidationError:
         pass
-    values = [_plain(x) for x in values]
+    values = [throughout(plain, x) for x in values]
     try:
         adapter.validate_python(values, strict=True)
+        return values
     except ValidationError as e:
         err = e.errors(include_url=False)[0]
         row, *field = err["loc"]
@@ -101,17 +116,6 @@ def check_output(step: str, output: Output, values: Sequence, rows: np.ndarray |
         at += f", field {'.'.join(map(str, field))}" if field else ""
         raise ValueError(f"step {step}: output '{output.name}'{at}: {err['msg']} (got {err['input']!r}), "
                          f"declared {type_name(output.annotation)}") from None
-
-
-def _plain(x: Any) -> Any:
-    # What the caller reads: a `Text` (from a `Columnar` input) is its `str`, a numpy scalar its Python number.
-    if isinstance(x, Text):
-        return x.text
-    if isinstance(x, np.generic):
-        return x.item()
-    if isinstance(x, dict):
-        return {k: _plain(v) for k, v in x.items()}
-    return type(x)(map(_plain, x)) if type(x) in (list, tuple) else x
 
 
 def tuple_mismatch(output: Output, item: Any, parts: Sequence) -> str | None:

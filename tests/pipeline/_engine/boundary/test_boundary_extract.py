@@ -9,8 +9,7 @@ import pytest
 
 pytest.importorskip("decikit.pipeline._engine.boundary._arrow._shim", exc_type=ImportError, reason="the Arrow shim can't be built here")
 
-from decikit.pipeline._engine.boundary.errors import ArrowKindError  # noqa: E402
-from decikit.pipeline._engine.boundary.dtypes import NeedsKernelSplit  # noqa: E402
+from decikit.pipeline._engine.boundary.errors import ArrowKindError, OutOfRangeError  # noqa: E402
 from decikit.pipeline._engine.boundary.extract import _local, _schema_plan, extract_frame  # noqa: E402
 from decikit.pipeline._engine.ir.decls import Input, NullPolicy  # noqa: E402
 from decikit.types.decimal import Currency  # noqa: E402
@@ -39,11 +38,6 @@ _DTYPE_ROWS = {
     "u32": (pl.Series([2 ** 32 - 1, None, 2], dtype=pl.UInt32), int),
     "u64": (pl.Series([2 ** 62 + 1, None, 2 ** 63 - 1], dtype=pl.UInt64), int),
     "bool": (pl.Series([True, None, False], dtype=pl.Boolean), bool),
-    "date": (pl.Series([date(2024, 2, 29), None, date(1969, 12, 31)], dtype=pl.Date), int),
-    "dt": (pl.Series([datetime(2024, 2, 29, 12, 34, 56, 789), None, datetime(1970, 1, 1)], dtype=pl.Datetime("us")), int),
-    "dt_ms": (pl.Series([datetime(2024, 2, 29, 12, 34, 56), None, datetime(1970, 1, 1)], dtype=pl.Datetime("ms")), int),
-    "dur": (pl.Series([timedelta(days=1, seconds=5), None, timedelta(0)], dtype=pl.Duration("ms")), int),
-    "time": (pl.Series([time(12, 34, 56), None, time(0)], dtype=pl.Time), int),
 }
 
 
@@ -54,7 +48,7 @@ def test_every_dtype_of_the_table_round_trips_exactly_as_python_sees_it(name):
     out = extract_frame(frame, [Input(name, annotation, NullPolicy.OPTIONAL)]).columns[name]
     expected_dtype = {float: np.float64, int: np.int64, bool: np.bool_}[annotation]
     assert out.values.dtype == expected_dtype
-    expected = series.to_physical().to_list() if series.dtype.is_temporal() else series.to_list()
+    expected = series.to_list()
     got = _nullable(out.values.tolist(), out.validity)
     if annotation is float:
         assert [None if v is None else float(v) for v in expected] == got
@@ -221,20 +215,16 @@ def test_a_zero_row_frame_extracts_zero_length_columns_of_the_right_dtype():
 
 # --- what is refused, and how it says so ---------------------------------------
 
-def test_a_list_or_struct_column_is_reported_for_the_kernel_split_before_any_export():
-    for frame, name in ((pl.DataFrame({"amounts": [[1.0, 2.0], [3.0]]}), "amounts"),
-                        (pl.DataFrame({"st": [{"a": 1}, {"a": 2}]}), "st")):
-        with pytest.raises(NeedsKernelSplit) as exc_info:
-            extract_frame(frame, [Input(name, float)])
-        assert exc_info.value.column == name and isinstance(exc_info.value, ArrowKindError)
-
-
-def test_a_pair_the_table_has_no_cast_for_is_refused_by_column_arrow_type_and_kind():
-    with pytest.raises(ArrowKindError, match=r"column 's' is Arrow string_view but is declared F64") as exc_info:
-        extract_frame(pl.DataFrame({"s": ["a"]}), [Input("s", float)])
-    assert (exc_info.value.column, exc_info.value.arrow_type) == ("s", "string_view")
-    with pytest.raises(ArrowKindError, match=r"column 'c' is Arrow dictionary\(uint32\)<string_view> but is declared I64"):
-        extract_frame(pl.DataFrame({"c": pl.Series(["a"], dtype=pl.Categorical)}), [Input("c", int)])
+@pytest.mark.parametrize("values, declared, said", [
+    ([[1.0, 2.0], [3.0]], float, r"float but got list \[1.0, 2.0\]"), ([{"a": 1}, {"a": 2}], float, r"float but got dict \{'a': 1\}"),
+    (["a", "b"], float, "float but got str 'a'"), (pl.Series(["a", "b"], dtype=pl.Categorical), int, "int but got str 'a'"),
+    ([1, 2], bytes, "str but got int 1"), ([date(2024, 2, 29)] * 2, int, r"int but got datetime.date\(2024, 2, 29\)"),
+    ([timedelta(1)] * 2, float, r"float but got datetime.timedelta\(days=1\)"), ([time(9)] * 2, int, r"int but got datetime.time\(9, 0\)"),
+    ([datetime(2024, 2, 29)] * 2, int, r"int but got datetime.datetime\(2024, 2, 29, 0, 0\)"),
+], ids=str)
+def test_a_column_of_another_type_is_refused_by_name_and_row(values, declared, said):
+    with pytest.raises(ArrowKindError, match=rf"^input 'x' \(row 0\) is declared {said}; convert it"):
+        extract_frame(pl.DataFrame({"x": values}), [Input("x", declared)])
 
 
 def test_a_decimal_column_crosses_as_its_int64_mantissa_at_the_declared_scale():
@@ -248,8 +238,15 @@ def test_a_decimal_column_crosses_as_its_int64_mantissa_at_the_declared_scale():
 
 def test_a_decimal_that_overflows_int64_at_its_scale_fails_by_name_not_by_crash():
     frame = pl.DataFrame({"m": pl.Series([Decimal("9" * 30)], dtype=pl.Decimal(38, 0))})
-    with pytest.raises(NeedsKernelSplit, match=r"column 'm'.*does not fit a Decimal at scale 4"):
+    with pytest.raises(OutOfRangeError, match=r"^input 'm' is declared Currency but got Decimal\(.* does not fit an int64$"):
         extract_frame(frame, [Input("m", Currency)])
+
+
+def test_a_converted_column_never_retypes_the_callers_frame():
+    frame = pl.DataFrame({"a": [1.0, 2.0], "s": pl.Series(["x", "y"], dtype=pl.Categorical), "k": [3, 4]})
+    ex = extract_frame(frame, [Input("a", int), Input("s", bytes)])
+    assert ex.columns["a"].values.tolist() == [1, 2] and ex.kernel_frame.dtypes == [pl.Int64, pl.String, pl.Int64]
+    assert frame.dtypes == [pl.Float64, pl.Categorical, pl.Int64] and ex.kernel_frame.columns == frame.columns
 
 
 # --- the schema plan is decided once; the FrameView is pooled per thread -------

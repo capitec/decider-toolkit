@@ -291,7 +291,7 @@ def test_a_compiled_representation_is_rebuilt_after_its_values_change():
         return x
 
     plan = resolve(flow(same, name="p"))
-    state = State.from_frame(plan, pl.DataFrame({"x": [1.0, 2.0]}))
+    state = State.from_frame(plan, pl.DataFrame({"x": ["z", "z"]}))
     version = plan.calls[0].writes[0]
     state.write(version, np.array(["a", "b"], object))
     first = state.representation(version, "upper", lambda values, source, alive: np.array([s.upper() for s in values]))

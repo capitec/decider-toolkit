@@ -45,6 +45,14 @@ def _slice(arr, lo, hi):
     return arr[lo:hi]
 
 
+def _value(arr):
+    return arr[()]
+
+
+def _value_or_none(arr):
+    return None if arr is None else arr[()]
+
+
 class Spec(NamedTuple):
     """One call inside a fused kernel.
 
@@ -345,6 +353,13 @@ def _row_body(program: tuple, outputs: tuple[tuple, ...], variables: tuple[np.dt
             rt = call_sig.return_type
             parts = ([(builder.extract_value(res, k), rt.types[k]) for k in range(len(spec.dtypes))]
                      if spec.unpack else [(res, rt)])
+            for k, (v, t) in enumerate(parts):
+                # What `np.where` makes of one number: read here, so that it is checked as one, and freed.
+                arr = t.type if isinstance(t, types.Optional) else t
+                if isinstance(arr, types.Array) and arr.ndim == 0:
+                    fn, ret = (_value, arr.dtype) if arr is t else (_value_or_none, types.Optional(arr.dtype))
+                    parts[k] = context.compile_internal(builder, fn, signature(ret, t), [v]), ret
+                    context.nrt.decref(builder, t, v)
             wants = [types.Optional(from_dtype(d)) if o else from_dtype(d) for d, o in zip(spec.dtypes, spec.nullable)]
             for k, scale in enumerate(spec.scales):
                 if scale is not None:

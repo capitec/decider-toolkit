@@ -18,8 +18,7 @@ from decikit.pipeline._engine.boundary._arrow.kernels import string_spans
 from decikit.pipeline._engine.boundary._arrow.plan import FramePlan
 from decikit.pipeline._engine.boundary._arrow.view import FrameView, _Borrowed
 from decikit.pipeline._engine.boundary.errors import ArrowImportError
-from decikit.pipeline._engine.boundary.whole import refuse
-from decikit.pipeline._engine.compile.rows import NULL_STR, item_at, null_item
+from decikit.pipeline._engine.compile.rows import NULL_STR, null_item
 from decikit.types.text._numba import SPAN_DTYPE, span_array
 
 # nanoarrow storage types (enum values are API): the list kinds, by offset width.
@@ -53,11 +52,12 @@ def _plan(name: str) -> FramePlan:
 
 
 def _struct_fields(series: pl.Series) -> dict[str, int] | None:
-    # polars keeps the struct's field order on export, so the declared names map to child indices.
+    # polars keeps the struct's field order on export, so the declared names map to child indices. Without the dates
+    # and times, whose buffer holds a number.
     dtype = series.dtype
     if not isinstance(dtype, pl.List) or not isinstance(dtype.inner, pl.Struct):
         return None
-    return {f.name: k for k, f in enumerate(dtype.inner.fields)}
+    return {f.name: k for k, f in enumerate(dtype.inner.fields) if not f.dtype.is_temporal()}
 
 
 def read_nested(series: pl.Series, schema, dtypes, optional) -> Nested | None:
@@ -141,19 +141,12 @@ def _field(child, dtype: np.dtype, optional: bool, name: str, base: int, count: 
     else:
         x = _buffer(child, 1, at, count, _FIELD_DTYPE[storage], view)
         if dtype == np.int64 and x.dtype.kind == "f":
-            bad = ~np.isfinite(x) | (x != np.floor(x))
-            if valid is not None:
-                bad &= valid
-            if bad.any():
-                k = int(bad.argmax())
-                raise refuse(f"field '{name}' in {item_at(k, starts)}", float(x[k]))
-            # Every float this large is whole, and the cast would wrap it.
-            big = (x < -(2.0 ** 63)) | (x >= 2.0 ** 63)
-            if valid is not None:
-                big &= valid
-            if big.any():
-                k = int(big.argmax())
-                raise OverflowError(f"field '{name}' in {item_at(k, starts)}: {float(x[k])!r} does not fit an int64")
+            with np.errstate(invalid="ignore"):
+                whole = x.astype(dtype)
+            # One that is not whole, or past int64, is refused where the values are read one by one.
+            if not ((whole == x) & (x < 2.0 ** 63)).all():
+                return None
+            x = whole
         if x.dtype != dtype:
             x = x.astype(dtype)
     return x if valid is None else np.where(valid, x, np.nan)

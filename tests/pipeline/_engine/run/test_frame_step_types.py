@@ -91,23 +91,39 @@ def test_an_int_or_a_bool_that_may_be_null_does_not_become_a_float(engine, decla
 
 
 @pytest.mark.parametrize("declared, value, error, said", [
-    (float, pl.lit("0071"), TypeError, "as float but returned String"),
-    (int, pl.lit("7"), TypeError, "as int but returned String"),
-    (int, pl.lit(7.9), NotIntegralError, "as int but returned Float64"),
-    (int | None, pl.lit(7.9), NotIntegralError, r"as int \| None but returned Float64"),
-    (int | None, pl.lit(float("nan")), NotIntegralError, r"as int \| None but returned Float64"),
-    (Currency, pl.lit(1.5), TypeError, "as Currency but returned Float64"),
-    (Currency, pl.lit("1.5"), TypeError, "as Currency but returned String"),
-    (str, N, TypeError, "as str but returned Int64"),
-    (dt.date, pl.lit("2026-01-01"), TypeError, "as date but returned String"),
-    (dict, pl.concat_list(N), TypeError, r"as dict but returned List\(Int64\)"),
-    (list[float], pl.lit("a"), TypeError, r"as list\[float\] but returned String"),
+    (float, pl.lit("0071"), TypeError, "float but got str '0071'"), (bool, pl.lit("False"), TypeError, "bool but got str 'False'"),
+    (int, pl.lit("7"), TypeError, "int but got str '7'"), (int, pl.lit(7.9), NotIntegralError, "int but got float 7.9: a float must be"),
+    (int | None, pl.lit(7.9), NotIntegralError, "int but got float 7.9: "),
+    (int | None, pl.lit(float("nan")), NotIntegralError, "int but got float nan: "),
+    (int, pl.lit(2**63, pl.UInt64), OverflowError, "int but got int 9223372036854775808, which does not fit an int64"),
+    (int, pl.lit(dt.date(2026, 1, 1)), TypeError, r"int but got datetime.date\(2026, 1, 1\)"),
+    (Currency, pl.lit(1.5), TypeError, "Currency but got float 1.5"), (Currency, pl.lit("1.5"), TypeError, "Currency but got str '1.5'"),
+    (Currency, pl.lit(True), TypeError, "Currency but got bool True"),
+    (Currency, pl.lit(10**15), OverflowError, "Currency but got int 1000000000000000, which does not fit an int64"),
+    (str, pl.lit(71), TypeError, "str but got int 71"), (str, pl.lit(D("1.5")), TypeError, "str but got Decimal"),
+    (dt.date, pl.lit("2026-01-01"), TypeError, "date but got str '2026-01-01'"),
 ], ids=str)
-def test_a_returned_column_its_declared_type_cannot_hold_is_refused(engine, declared, value, error, said):
+def test_a_returned_value_its_declared_type_cannot_hold_is_refused(engine, declared, value, error, said):
+    exe = flow(returning(declared, value), name="p").compile(engine)
+    for data, row in ((pl.DataFrame({"n": [1, 2]}), r" \(row 0\)"), ({"n": 1}, "")):
+        with pytest.raises((error, DecikitError), match=f"^frame step p/load column 'out'{row} is declared {said}") as e:
+            exe.run(data)
+        assert issubclass(e.type, error)
+
+
+@pytest.mark.parametrize("declared, value, said", [
+    (dict, pl.concat_list(N), r"as dict but returned List\(Int64\)"), (list[float], pl.lit("a"), r"as list\[float\] but returned String"),
+], ids=str)
+def test_a_returned_column_of_another_shape_is_refused(engine, declared, value, said):
     exe = flow(returning(declared, value), name="p").compile(engine)
     for data in (pl.DataFrame({"n": [1, 2]}), {"n": 1}):
-        with pytest.raises((error, DecikitError), match=f"frame step p/load declares 'out' {said}"):
+        with pytest.raises((TypeError, DecikitError), match=f"frame step p/load declares 'out' {said}"):
             exe.run(data)
+
+
+def test_a_midnight_and_a_number_a_frame_step_returns_have_the_declared_type(engine):
+    assert outputs([returning(dt.date, pl.lit(dt.datetime(2026, 1, 1)))], engine, [0, 1]).to_list() == [dt.date(2026, 1, 1)] * 2
+    assert outputs([returning(bool, N / 2)], engine, [0, 1]).to_list() == [False, True]
 
 
 @pytest.mark.parametrize("declared, write", [(Sequence[int], "list[int]"), (Iterable[int] | None, "list[int] | None"),

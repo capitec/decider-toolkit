@@ -212,6 +212,8 @@ def reference(tree: Tree, inputs: t.Sequence[t.Any], kinds: dict[str, str],
                 out.append(leaf if column is None else SEP.join(walked) or None)
                 continue
             v = rows[-1 if leaf is None else tree.nodes[leaf].data.result_idx].get(column)
+            if isinstance(v, str) and choices is None:
+                v = float(v)   # "inf", which JSON has no number for
             out.append(str(v) if isinstance(choices, tuple) and v is not None
                        else copy.deepcopy(v) if choices is not None and not shared else v)
         return tuple(out)

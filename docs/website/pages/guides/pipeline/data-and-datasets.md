@@ -60,7 +60,7 @@ print(df.height)
 2
 ```
 
-CSV types are inferred by polars, so cast in the step's annotation or in polars if that matters.
+CSV types are inferred by polars, so a code such as `0071` is read as the number 71, which an input declared `str` refuses. Read such a file with polars and name the column's type: `pl.read_csv(path, schema_overrides={"postal": pl.String})`. A CSV request to a served pipeline does not need this: serving reads the columns the pipeline takes as text as text.
 
 ## Record keys
 

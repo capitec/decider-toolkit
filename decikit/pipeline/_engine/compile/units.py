@@ -6,11 +6,10 @@ from typing import Any, Iterator, Mapping, Union
 import numpy as np
 from numba.core.dispatcher import Dispatcher
 
-from decikit.pipeline._engine.boundary.whole import refuse
-from decikit.pipeline._engine.compile.declared import check_output
 from decikit.pipeline._engine.compile.kernel import Spec, SrcKind, fused_kernel
 from decikit.pipeline._engine.compile.njit import FALLBACK_ERRORS, compile_call, parameters
 from decikit.pipeline._engine.compile.outputs import CodeTable, coded, coded_values, output_dtype
+from decikit.pipeline._engine.compile.python import PythonBody
 from decikit.pipeline._engine.compile.sink import Sink, items
 from decikit.pipeline._engine.compile.structs import Schema
 from decikit.pipeline._engine.ir.decls import Input, NullPolicy, base_annotation, is_typed, nullable, read_key
@@ -137,8 +136,7 @@ class Fallback:
     Same `run` and `writes` as `Kernel`; it stores every version it writes.
     """
 
-    __slots__ = ("calls", "fn", "reason", "declared", "writes", "_boxes", "_encodes", "_tables", "_whole", "_checks",
-                 "_ks", "_python")
+    __slots__ = ("calls", "fn", "reason", "declared", "writes", "python", "_body", "_keys", "_tables")
 
     def __init__(self, call: Call, fn, reason: str, declared: bool = False):
         self.calls = (call,)
@@ -151,72 +149,33 @@ class Fallback:
              or is_typed(base_annotation(o.annotation)) else np.dtype(object))
             for v, o in zip(call.writes, call.node.outputs)
         )
-        # A Decimal reaches the Python body as a Decimal, and what it returns is stored as its int64.
         node = call.node
-        in_codecs, param_codecs, out_codecs = call.codecs
-        self._boxes = ({i.arg: c.decode for i, c in zip(node.inputs, in_codecs) if c.decode}
-                       | {d.arg: c.decode for d, c in zip(node.params, param_codecs) if c.decode})
-        self._encodes = tuple(c.encode for c in out_codecs)
+        # Whether `fn` runs in Python, not compiled one row at a time.
+        self.python = not isinstance(fn, Dispatcher)
+        self._body = PythonBody(call, fn, [dtype for _, dtype in self.writes])
+        self._keys = [read_key(v, i) for i, v in zip(node.inputs, call.reads)]
         self._tables = tuple(CodeTable(*c) if node.kind == "row" and (c := coded_values(o.annotation)) is not None
                              else None for o in node.outputs)
-        self._ks = range(len(self.writes))
-        self._python = not isinstance(fn, Dispatcher)
-        self._whole = tuple(dtype == np.int64 for _, dtype in self.writes)
-        # A number, Decimal or bool has its declared type already; only an object output can be a wrong shape.
-        self._checks = tuple(node.kind == "scalar" and dtype == object for _, dtype in self.writes)
 
-    def run(self, values: Values, valid: Values, bundles: Mapping[int, tuple], n: int) -> None:
+    def run(self, values: Values, valid: Values, bundles: Mapping[int, tuple], n: int,
+            rows: np.ndarray | None = None) -> None:
         call = self.calls[0]
         node = call.node
-        bundle = bundles[call.id] if node.params else ()
-        # A null `Text` is `Text(None)`, as a kernel's span of length -1 is, so only other inputs take a mask.
-        cols = [(i.arg, _per_row(values[k if (k := read_key(v, i)) in values else v.id], self._python),
-                 valid.get(v.id) if i.null_policy is NullPolicy.OPTIONAL and base_annotation(i.annotation) is not bytes
-                 else None) for i, v in zip(node.inputs, call.reads)]
-        outs = [np.empty(n, dtype) for _, dtype in self.writes]
-        masks: list = [None] * len(outs)  # made when a null turns up
-        consts = tuple(v for _, v in node.consts)
-        fixed = dict(node.consts) | {d.arg: b for d, b in zip(node.params, bundle)}
-        boxes = self._boxes
-        fixed = {a: boxes[a](x) if a in boxes else x for a, x in fixed.items()}
-        encodes, whole, ks = self._encodes, self._whole, self._ks
-        single = len(outs) == 1 and node.kind == "scalar"
-        for r in range(n):
-            args = [(a, None if m is not None and not m[r] else boxes[a](col[r]) if a in boxes else col[r])
-                    for a, col, m in cols]
-            if node.kind == "row":
-                result = self.fn(tuple(x for _, x in args), bundle, consts)
-            else:
-                result = self.fn(**dict(args), **fixed)
-            if single:
-                result = (result,)
-            elif len(result) != len(ks):
-                raise ValueError(f"{node.origin.path}: returned {len(result)} values per row, "
-                                 f"but declares {len(ks)} outputs")
-            for k, x in zip(ks, result):
-                x = encodes[k](x)
-                if x is None:
-                    if masks[k] is None:
-                        masks[k] = np.ones(n, np.bool_)
-                    # An object column holds a null as None, as every other writer leaves one.
-                    masks[k][r], x = False, None if outs[k].dtype == object else 0
-                elif whole[k] and isinstance(x, (float, np.floating)) and not x.is_integer():
-                    raise refuse(f"step '{node.origin.path}' output '{call.writes[k].name}'"
-                                 + (f" (row {r})" if n > 1 else ""), x)
-                outs[k][r] = x
-        for k, checked in enumerate(self._checks):
-            if checked:
-                mask = masks[k]
-                check_output(node.origin.path, node.outputs[k],
-                             outs[k].tolist() if mask is None else [x if m else None for x, m in zip(outs[k], mask)])
-        for v, out, mask, table in zip(call.writes, outs, masks, self._tables):
-            values[v.id] = out
+        cols = []
+        for i, v, k in zip(node.inputs, call.reads, self._keys):
+            col = _per_row(values[k if k in values else v.id], self.python)
+            # A null `Text` is `Text(None)`, as a kernel's span of length -1 is, so only other inputs take a mask.
+            if (i.null_policy is NullPolicy.OPTIONAL and (mask := valid.get(v.id)) is not None
+                    and base_annotation(i.annotation) is not bytes):
+                col = [x if ok else None for x, ok in zip(col, mask)]
+            cols.append(col)
+        stored = self._body.run(cols, bundles[call.id] if node.params else (), n, rows)
+        for v, table, (out, mask) in zip(call.writes, self._tables, stored):
             if mask is not None:
                 valid[v.id] = mask
-            if table is not None:
-                if mask is not None:
+                if table is not None:
                     out[~mask] = -1
-                values[v.id] = coded(out, table, valid, v.id)
+            values[v.id] = out if table is None else coded(out, table, valid, v.id)
 
 
 def _ragged_values(hi: np.ndarray, sink: Sink, schema: Schema) -> np.ndarray:

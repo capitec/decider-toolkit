@@ -4,12 +4,12 @@ import sys
 from enum import Enum
 from functools import lru_cache, wraps
 from types import NoneType, UnionType
-from typing import (Annotated, Any, Literal, NamedTuple, NewType, TypeAliasType, Union, get_args, get_origin,
-                    get_type_hints)
+from typing import Annotated, Any, Literal, NamedTuple, NewType, TypeAliasType, TypeVarTuple, Union, get_args, get_origin
 
-import numpy as np
 import polars as pl
+import typing_extensions as te
 
+from decikit.exceptions import IRError
 from decikit.types.measures import DecimalSpec
 from decikit.types.nested import Columnar
 from decikit.types.text import Text
@@ -38,10 +38,21 @@ def plain_annotation(annotation: Any) -> Any:
 
 
 def unalias(annotation: Any) -> Any:
-    """The type a `NewType` or a `type X = ...` alias names, else the annotation itself."""
-    while isinstance(annotation, (NewType, TypeAliasType)):
-        annotation = annotation.__supertype__ if isinstance(annotation, NewType) else annotation.__value__
-    return annotation
+    """The type a `NewType` or a `type X = ...` alias names, else the annotation itself.
+
+    A generic alias has its arguments put in place: for `type Opt[T] = T | None`, `Opt[float]` is `float | None`.
+    """
+    while True:
+        if isinstance(annotation, NewType):
+            annotation = annotation.__supertype__
+        elif isinstance(annotation, TypeAliasType):
+            annotation = annotation.__value__
+        elif isinstance(alias := get_origin(annotation), TypeAliasType):
+            # Python fills in type variables by the order they are first written in, so the alias's own go first.
+            order = [x for p in alias.__type_params__ for x in (p if isinstance(p, TypeVarTuple) else (p,))]
+            annotation = get_args(tuple[(*order, alias.__value__)][get_args(annotation)])[-1]
+        else:
+            return annotation
 
 
 def canonical(annotation: Any) -> Any:
@@ -114,8 +125,23 @@ def columnar_item(annotation: Any) -> Any | None:
 # tens of microseconds.
 @lru_cache(maxsize=None)
 def item_schema(item: Any) -> tuple[tuple[str, Any], ...]:
-    """`Item`'s fields in declaration order, as `(name, type)` pairs."""
-    return tuple(get_type_hints(item).items())
+    """`Item`'s fields in declaration order, as `(name, type)`: the one way to read them, each in its `canonical` form.
+
+    Metadata is dropped, but for a Decimal's scale.
+    """
+    try:
+        hints = te.get_type_hints(item, include_extras=True)
+    except NameError as e:
+        raise IRError(f"{type_name(item)}: the type of a field names {e.name!r}, which {item.__module__} does not have at "
+                      "run time. Import it there, and not only under `if TYPE_CHECKING:`") from None
+    return tuple((name, _field_type(t)) for name, t in hints.items())
+
+
+def _field_type(t: Any) -> Any:
+    while get_origin(inner := plain_annotation(t)) in (te.Required, te.NotRequired, te.ReadOnly):
+        t = get_args(inner)[0]
+    t = canonical(t)
+    return t if is_decimal(t) else plain_annotation(t)
 
 
 @annotation_cache
@@ -151,22 +177,6 @@ def representation_for(annotation: Any, *, row: bool = False) -> Representation:
     if base is str and not is_raw(annotation):
         return Representation.SEMANTIC_STRING
     raise TypeError(f"no representation for {annotation!r}")
-
-
-def cast_values(name: str, value: Any, dtype: np.dtype, n: int) -> tuple[np.ndarray, np.ndarray | None]:
-    raw = np.empty(n, object)
-    try:
-        raw[:] = value
-    except ValueError:
-        raise ValueError(f"can't set {name!r}: give one value or {n} values, not {value!r}") from None
-    valid = np.array([v is not None for v in raw], bool)
-    if dtype != object:
-        try:
-            # same_kind: 1.5 into an int column or "abc" into a float one is an error, not a silent truncation.
-            raw = np.array([v if ok else 0 for v, ok in zip(raw, valid)]).astype(dtype, casting="same_kind")
-        except (TypeError, ValueError):
-            raise ValueError(f"can't set {name!r} to {value!r}: it doesn't cast to {dtype}") from None
-    return raw, None if valid.all() else valid
 
 
 class _NoDecimal:
@@ -288,14 +298,3 @@ def to_raw_input(value: Any, scale: int) -> int:
     """`to_raw` for what a caller hands in: also a float, a str or a `decimal.Decimal`, by the construction rules."""
     Decimal = _decimals()[0]
     return to_raw(value, scale) if isinstance(value, (int, Decimal)) else Decimal(value, scale).raw
-
-
-
-def raw_values(annotation: Any, value: Any) -> Any:
-    """`value` (one value or a list of them, `None` for null) as the int64s a Decimal annotation stores; others unchanged."""
-    scale = decimal_scale(annotation)
-    if scale is None:
-        return value
-    if isinstance(value, list):
-        return [None if x is None else to_raw_input(x, scale) for x in value]
-    return None if value is None else to_raw_input(value, scale)

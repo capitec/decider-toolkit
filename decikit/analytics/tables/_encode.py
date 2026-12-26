@@ -58,7 +58,7 @@ def dtypes(columns: t.Mapping[str, t.Any]) -> dict[str, t.Any]:
 class Rows(collections.namedtuple("Rows", ["ints", "floats", "chars", "n"])):
     """A table's rows packed for the matcher: three array addresses and the row count.
 
-    `data` holds the rows as dicts (what the Python matcher reads) and
+    `data` holds the rows as dicts and `bands` each `between`'s bounds (what the Python matcher reads), and
     `arrays` the arrays the addresses point into, which must outlive every call.
     """
 
@@ -276,10 +276,12 @@ def pack(data: list[dict], shape: Shape) -> Rows:
     def head(k: int, i: int, f: int) -> None:
         ints[2 * k], ints[2 * k + 1] = i, f
 
+    # Each `between`'s resolved bounds, which the Python matcher reads too.
+    resolved = {id(leaf): bounds(leaf, data, ladders) for leaf in conds if isinstance(leaf, BetweenExpression)}
     for k, leaf in enumerate(conds):
         int_lane = shape.kinds[leaf.variable] == "int"
         if isinstance(leaf, BetweenExpression):
-            bands = bounds(leaf, data, ladders)
+            bands = resolved[id(leaf)]
             if int_lane:
                 head(k, put([lo is not None for lo, _ in bands] + [hi is not None for _, hi in bands]
                             + [lo or 0 for lo, _ in bands] + [hi or 0 for _, hi in bands], ints), 0)
@@ -322,5 +324,5 @@ def pack(data: list[dict], shape: Shape) -> Rows:
     arrays = [np.array(ints or [0], np.int64), np.array(floats or [0.0], np.float64),
               np.frombuffer(bytes(chars) or bytes(1), np.uint8).copy()]
     rows = Rows(arrays[0].ctypes.data, arrays[1].ctypes.data, arrays[2].ctypes.data, n)
-    rows.data, rows.arrays = data, arrays
+    rows.data, rows.arrays, rows.bands = data, arrays, resolved
     return rows

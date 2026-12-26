@@ -7,7 +7,7 @@ each term is reported: this box is shared, and the minimum is what the term
 costs when nothing preempts it. HTTP framing is measured over a socket in
 `benchmarks/serving_transports.py`.
 
-    uv run python benchmarks/serving_latency.py [flagship|tree|gated|all] [--reps 3]
+    uv run python benchmarks/serving_latency.py [flagship|struct|reasons|tree|gated|all] [--reps 3]
 """
 import gc
 import io
@@ -15,15 +15,18 @@ import json
 import sys
 import tempfile
 import time
+from typing import TypedDict
 
 import numpy as np
 import polars as pl
 from pydantic_core import from_json, to_json
 
-from decikit.pipeline import flow, param
+from decikit.pipeline import allow_fallback, flow, param
+from decikit.types import Struct
 from decikit.pipeline.config import JsonFileStore
 from decikit.pipeline._engine.run.engine import _NO_FRAME
-from decikit.pipeline._engine.run.state import State, load_record as _load
+from decikit.pipeline._engine.run.records import load_record as _load
+from decikit.pipeline._engine.run.state import State
 from decikit._tooling.serving._handler import RequestHandler
 from decikit._tooling.serving._parse import coerce_record, parse_application_json
 
@@ -54,11 +57,37 @@ FLAGSHIP_ROW = {"net_income": 4100.0, "expenses": 1500.0, "instalment": 800.0,
 TREE_ROW = {k: v for k, v in tree_walk.ROW.items() if k != "channel"}
 
 
+class Applicant(TypedDict):
+    income: float
+    expenses: float
+    age: int
+    dependants: int
+
+
+def afford(applicant: Struct[Applicant]) -> float:
+    return (applicant["income"] - applicant["expenses"]) / (1 + applicant["dependants"]) + applicant["age"]
+
+
+STRUCT_ROW = {"applicant": {"income": 4100.0, "expenses": 1500.0, "age": 41, "dependants": 2}}
+
+
+class Reason(TypedDict):
+    code: str
+    points: float
+
+
+@allow_fallback
+def reasons(net_income: float) -> list[Reason]:
+    return [{"code": "A1", "points": net_income} for _ in range(20)]
+
+
 def cases():
     from decikit.pipeline import TreeConfig
 
     return {
         "flagship": (flow(disposable_income, affordability_ratio, cap_by_income_band), FLAGSHIP_ROW),
+        "struct": (flow(afford, name="struct"), STRUCT_ROW),
+        "reasons": (flow(reasons, name="reasons"), {"net_income": 4100.0}),
         "tree": (TreeConfig(name="campaign", tree=tree_walk.DOC, feature_types=tree_walk.TYPES), TREE_ROW),
         "gated": (TreeConfig(name="campaign", tree=tree_walk._gated(tree_walk.DOC),
                              feature_types=tree_walk.TYPES), tree_walk.ROW),
@@ -116,8 +145,8 @@ def terms(pipeline, row):
 
     def build():
         state = State(plan, _NO_FRAME, 1)
-        for dtype, versions in exe._inputs:
-            _load(state, row, versions, dtype)
+        for group in exe._inputs:
+            _load(state, row, group)
         return state
 
     def prepared():
@@ -132,9 +161,10 @@ def terms(pipeline, row):
     def scored():
         state = ran()
         out = {k: x for k, x in row.items() if k not in exe._hidden}
-        for k, v in exe._results:
+        for k, v, back in exe._results:
             values, valid = state.read(v)
-            out[k] = None if valid is not None and not valid[0] else values.tolist()[0]
+            x = None if valid is not None and not valid[0] else values.tolist()[0]
+            out[k] = x if back is None or x is None else back(x)
         return out
 
     ipc = _ipc(pl.DataFrame([row]))
@@ -213,8 +243,8 @@ def _floors(exe, state, run, row, result):
             ("floor: unit.run (+ per-call allocs)", via_run)]
 
     # Inputs written into the arrays the kernels already hold, outputs read out of theirs.
-    slots = [(v.name, own[v.id]) for _, versions in exe._inputs for v in versions if v.name in row and v.id in own]
-    result_slots = [(k, a) for k, v in exe._results for a in [own.get(v.id)] if a is not None]
+    slots = [(v.name, own[v.id]) for g in exe._inputs for v in g.versions if v.name in row and v.id in own]
+    result_slots = [(k, a) for k, v, _ in exe._results for a in [own.get(v.id)] if a is not None]
     if len(slots) != len(row):
         return rows
     if len(result_slots) != len(exe._results):

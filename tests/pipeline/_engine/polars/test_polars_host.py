@@ -343,5 +343,5 @@ def test_batch_value_its_declared_dtype_cannot_hold_is_refused_not_truncated():
         return df.with_columns(pl.Series("x", [v / 7 for v in df["income"]]))
 
     pipe = flow(frame_step(scaled, reads={"income": float}, writes={"x": int}), name="p")
-    with pytest.raises(NotIntegralError, match="frame step p/scaled declares 'x' as int but returned Float64"):
+    with pytest.raises(NotIntegralError, match=r"frame step p/scaled column 'x' \(row 0\) is declared int but got float 142.857"):
         PolarsEngine().bind(pipe).run(DF.lazy()).collect()

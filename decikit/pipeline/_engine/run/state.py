@@ -1,26 +1,25 @@
 from __future__ import annotations
 
 import copy
+import datetime as dt
 import typing
 from functools import lru_cache
-from typing import Any, Hashable, Mapping
+from typing import Any, Hashable
 
 import numpy as np
 import polars as pl
 import typing_extensions
 
-from decikit.pipeline._engine.boundary.errors import ArrowKindError
-from decikit.pipeline._engine.boundary.whole import int64_array, refuse_text
-from decikit.pipeline._engine.compile.declared import is_untyped_container, schema_of
+from decikit.pipeline._engine.boundary.convert import Rule, from_series, in_rows, rule_for, store_override, store_series
+from decikit.pipeline._engine.compile.declared import is_untyped_container, may_hold, schema_of
 from decikit.pipeline._engine.compile.outputs import Coded, coded_values
-from decikit.pipeline._engine.ir.absent import has_optional_key, without_absent
 from decikit.pipeline._engine.ir.decls import Input, NullPolicy, base_annotation, is_typed
-from decikit.pipeline._engine.run.loose import loosen
-from decikit.pipeline._engine.run.representations import despan
-from decikit.pipeline._engine.run.zones import has_datetime_dtype, holds_datetime, row_steps_only, zoned_series
-from decikit.pipeline._engine.wiring.plan import Plan, NodeVersion
+from decikit.pipeline._engine.run.loose import amounts, loosen
+from decikit.pipeline._engine.run.zones import has_datetime_dtype, row_steps_only, zoned_series
+from decikit.pipeline._engine.wiring.plan import Call, NodeVersion, Plan
+from decikit.types.decimal import Decimal
 from decikit.types.nested import struct_item
-from decikit.pipeline._engine.types import annotation_cache, columnar_item, decimal_info, is_decimal, item_schema, to_raw_input
+from decikit.pipeline._engine.types import annotation_cache, columnar_item, decimal_info, item_schema
 
 
 class State:
@@ -65,6 +64,7 @@ class State:
 
         state = cls(plan, frame, n)
         names = frame.columns
+        rules = input_rules(plan)
         typed = [i for i in _typed(plan) if i.name in names]
         extracted = extract_frame(frame, typed).columns if typed else {}
         for v in plan.versions:
@@ -76,17 +76,10 @@ class State:
             elif v.name in names:
                 # ponytail: a string column becomes Python objects even when only kernels read it
                 # (as spans, from `source`); convert on first Python read if big string batches matter.
-                series = frame.get_column(v.name)
-                if base_annotation(v.annotation) is bytes and (series.dtype.is_numeric() or series.dtype == pl.Boolean):
-                    # A kernel would read each number as a null string; a record holding one is refused too.
-                    raise ArrowKindError(f"'{v.name}' is a string input, but its column is {series.dtype}; "
-                                         "cast it to a string, or declare the type the data has")
-                values, valid = from_series(series)
-                if has_optional_key(v.annotation):
-                    for i, x in enumerate(values):
-                        values[i] = without_absent(x, v.annotation)
+                column = frame.get_column(v.name)
+                values, valid = store_series(column, rules[v.id], in_rows(f"input '{v.name}'", frame.height))
                 state.write(v, values, valid=valid)
-                state._sources[v.id] = (values, series)
+                state._sources[v.id] = (values, column)
         return state
 
     def write(self, version: NodeVersion, values: np.ndarray, rows: np.ndarray | None = None,
@@ -138,7 +131,7 @@ class State:
         """`version`'s values and validity mask (`None` = all valid) on `rows`; never written means all null."""
         values, valid = self.values.get(version.id), self.valid.get(version.id)
         if values is None:
-            dtype = dtype_of(base_annotation(version.annotation))
+            dtype = rule_for(version.annotation).dtype
             values = np.full(self.n, None, object) if dtype == object else np.zeros(self.n, dtype)
             valid = np.zeros(self.n, bool)
         elif isinstance(values, Coded):
@@ -192,6 +185,17 @@ class State:
         self.write(v, values, valid=valid)
         return v
 
+    def override(self, name: str, versions: list[NodeVersion], value: Any) -> tuple[np.ndarray, np.ndarray | None]:
+        """Write `value`, one for every row or a list of one per row, over each of `versions` of `name`.
+
+        The declared type of the last takes it as it takes a record's; `ValueError` when it does not.
+        """
+        rule = input_rules(self.plan).get(versions[-1].id) or rule_for(versions[-1].annotation)
+        values, valid = store_override(name, value, rule, self.n)
+        for v in versions:
+            self.write(v, values.copy(), valid=None if valid is None else valid.copy())
+        return values, valid
+
     def restore(self, old: State, keep: set[int]) -> None:
         """Take back from `old` the values of the versions in `keep`, every override it recorded, and its chains.
 
@@ -242,7 +246,7 @@ class State:
         values = self.values.get(v.id)
         if isinstance(values, Coded):
             return values.series(spec)
-        return _series(spec, *self.read(v), v.annotation, row_steps_only(self.plan))
+        return series(spec, *self.read(v), v.annotation, row_steps_only(self.plan))
 
     def frame_of(self, base: pl.DataFrame, names: dict[str, NodeVersion], rows: np.ndarray | None) -> pl.DataFrame:
         """`base` with the current value of every name in `names` on `rows`, for a frame step."""
@@ -252,11 +256,35 @@ class State:
             if source is not None:
                 cols.append(source if rows is None else source.gather(rows))
             else:
-                cols.append(_series(name, *self.read(v, rows), v.annotation))
+                cols.append(series(name, *self.read(v, rows), v.annotation))
         return base.with_columns(cols) if cols else base
 
 
-# Keyed by the plan's identity; a fill value may not be hashable.
+def level_inputs(plan: Plan) -> set[int]:
+    """The versions a scorecard's text levels read, by id: they also match a bool (as "true"), a NaN and a special code."""
+    return {v.id for c in plan.calls for i, v in zip(c.node.inputs, c.reads) if _is_level(c, i)}
+
+
+def _is_level(call: Call, decl: Input) -> bool:
+    # Trees and tables are row nodes too, but read text as `bytes`.
+    return call.node.kind == "row" and _is_str(decl)
+
+
+def _is_str(decl: Input) -> bool:
+    return rule_for(decl.annotation).takes == (str,)
+
+
+# Both keyed by the plan's identity; a fill value may not be hashable.
+@lru_cache(maxsize=64)
+def input_rules(plan: Plan) -> dict[int, Rule]:
+    """The rule of each value a caller hands in, by version id: an input column, a field of an `each` item."""
+    # One that only scorecards read is taken as it comes, and one that a `str` and a `bytes` step read is text.
+    reads = [(c, i, v.id) for c in plan.calls for i, v in zip(c.node.inputs, c.reads)]
+    free = level_inputs(plan) - {vid for c, i, vid in reads if not _is_level(c, i)}
+    text = {vid for _, i, vid in reads if _is_str(i)}
+    return {v.id: rule_for(None if v.id in free else str if v.id in text else v.annotation) for v in plan.versions}
+
+
 @lru_cache(maxsize=64)
 def _typed(plan: Plan) -> tuple[Input, ...]:
     return tuple(t for i in plan.inputs if (t := typed_input(i.name, i.annotation)) is not None)
@@ -270,14 +298,16 @@ def typed_input(name: str, annotation: Any) -> Input | None:
     return Input(name, annotation if decimal_info(annotation) else base, NullPolicy.OPTIONAL)
 
 
-def _series(name: str, values: np.ndarray, valid: np.ndarray | None, annotation: Any = None,
+def series(name: str, values: np.ndarray, valid: np.ndarray | None, annotation: Any = None,
             keep_zones: bool = False) -> pl.Series:
     if values.dtype == object:
         rows = (values if valid is None else np.where(valid, values, None))
         # A struct output read back into Python is a numpy record or a tuple; polars reads dicts (not
         # tuples) for a Struct with nulls, so spell it as the dict a step returns.
-        values = [record_value(x, annotation) for x in rows.tolist()]
-        if not holds_datetime(annotation):
+        values = rows.tolist()
+        if struct_item(base_annotation(annotation)) is not None:
+            values = [record_value(x, annotation) for x in values]
+        if not may_hold(annotation, kind=dt.datetime):
             return _from_values(name, values, annotation)
         # Built first, and walked for zones only when what polars made can hide one, or it refused to build without
         # widening: widened, an aware time becomes UTC text or a number.
@@ -309,18 +339,19 @@ def _series(name: str, values: np.ndarray, valid: np.ndarray | None, annotation:
 def _from_values(name: str, values: list, annotation: Any, widen: bool = True) -> pl.Series:
     # Polars infers a list's element type from its first row: `[[1, 2], [1.5]]` would become ints,
     # and an all-null `Literal` column `Null`.
-    info = decimal_info(annotation)
-    dtype = pl.Decimal(38, info.scale) if info is not None else declared_dtype(annotation)
+    if is_untyped_container(annotation):
+        return pl.Series(name, loosen(name, values), strict=False)
+    if may_hold(annotation, kind=Decimal):
+        values = [amounts(x) for x in values]
+    dtype = declared_dtype(annotation)
     keep = isinstance(dtype, (pl.List, pl.Struct, pl.Array)) or coded_values(base_annotation(annotation))
     if keep:
         return pl.Series(name, values, dtype=dtype)
-    if is_untyped_container(annotation):
-        return pl.Series(name, loosen(name, values), strict=False)
     if schema_of(annotation) is not None:
         # The step's values were checked against the declaration, so what polars widens (an int
         # beside a float) is the same number; its strict inference would truncate a later float.
         # A part with no polars type (a date, a `dict[str, float]`) is left to polars to infer.
-        dtype = annotated_dtype(annotation, lambda t: _POLARS_FIELD.get(base_annotation(t)))
+        dtype = annotated_dtype(annotation, lambda t: declared_dtype(t) if decimal_info(t) else _POLARS_FIELD.get(base_annotation(t)))
         return pl.Series(name, values, dtype=dtype, strict=False)
     try:
         s = pl.Series(name, values)
@@ -355,57 +386,7 @@ def record_value(value: Any, annotation: Any = None) -> Any:
     if item is not None and value is not None and not isinstance(value, dict):
         return dict(zip((name for name, _ in item_schema(item)),
                         value.tolist() if isinstance(value, np.void) else value))
-    return despan(value)
-
-
-def load_record(state: State, record: Mapping[str, Any], versions: list[NodeVersion], dtype: np.dtype) -> None:
-    """Write `record`'s value of every one-row `versions` `dtype` groups into `state`.
-
-    One array per dtype, viewed per input, is far cheaper than one array per
-    input. Text for a number is refused (`refuse_text`), as it is in an
-    `each` item's fields.
-    """
-    given = [v for v in versions if v.name in record]
-    if not given:
-        return
-    xs = [record[v.name] for v in given]
-    if dtype == np.int64:
-        xs = [x if (info := decimal_info(v.annotation)) is None or x is None else to_raw_input(x, info.scale)
-              for x, v in zip(xs, given)]
-    nulls = [x is None for x in xs]
-    if dtype == object:
-        # Element by element, so a list or tuple value stays one element.
-        block = np.fromiter(xs, object, len(xs))
-    else:
-        refuse_text(xs, dtype, lambda k: f"input '{given[k].name}'")
-        xs = [0 if null else x for x, null in zip(xs, nulls)] if any(nulls) else xs
-        # Ints are the common case and numpy already types them int64; anything else (a float, a bool,
-        # a string) goes through the check, which refuses a float that is not whole.
-        ints = dtype.kind == "i"
-        block = np.array(xs) if ints else np.array(xs, dtype)
-        if ints and block.dtype != dtype:
-            block = int64_array(xs, lambda k: f"input '{given[k].name}'")
-        # Read-only like a column read from a frame, so one kernel specialisation serves both.
-        block.flags.writeable = False
-    for k, (v, null) in enumerate(zip(given, nulls)):
-        state.write(v, block[k:k + 1], valid=np.zeros(1, bool) if null else None)
-
-
-def from_series(s: pl.Series) -> tuple[np.ndarray, np.ndarray | None]:
-    """A polars Series as `(values, valid)`; nulls hold a zero (or `None` for objects) and are masked."""
-    if s.dtype.is_nested() or s.dtype.is_temporal() or s.dtype == pl.Null:
-        # numpy turns structs into float rows, dates into epoch ints, lists into arrays and nulls into NaN; keep
-        # Python objects.
-        values = np.fromiter(s.to_list(), object, len(s))
-        return values, (s.is_not_null().to_numpy() if s.null_count() else None)
-    if not s.null_count():
-        return s.to_numpy(), None
-    valid = s.is_not_null().to_numpy()
-    if s.dtype.is_numeric():
-        s = s.fill_null(0)
-    elif s.dtype == pl.Boolean:
-        s = s.fill_null(False)
-    return s.to_numpy(), valid
+    return value
 
 
 def fill_missing(values: np.ndarray, valid: np.ndarray, fill: Any) -> np.ndarray:
@@ -428,7 +409,6 @@ def holds_no_type(dtype: pl.DataType) -> bool:
     return dtype == pl.Null or isinstance(dtype, (pl.List, pl.Array)) and holds_no_type(dtype.inner)
 
 
-@annotation_cache
 def declared_dtype(annotation: Any) -> pl.DataType | None:
     """The polars dtype of `annotation` (`list[float]` -> `List(Float64)`), or `None` when polars can't say.
 
@@ -436,6 +416,13 @@ def declared_dtype(annotation: Any) -> pl.DataType | None:
     `List` of it, so an all-empty such column still keeps its declared shape
     rather than inferring `Null`.
     """
+    # Outside the cache, whose key drops the metadata a Decimal's scale is in.
+    info = decimal_info(annotation)
+    return _python_dtype(annotation) if info is None else pl.Decimal(38, info.scale)
+
+
+@annotation_cache
+def _python_dtype(annotation: Any) -> pl.DataType | None:
     if annotation is None:
         return None
     if (values := coded_values(base_annotation(annotation))) is not None:
@@ -478,13 +465,3 @@ _POLARS_FIELD = {float: pl.Float64, int: pl.Int64, bool: pl.Boolean, str: pl.Str
 
 def _item_dtype(item: Any) -> pl.Struct:
     return pl.Struct([pl.Field(name, declared_dtype(t) or pl.Object()) for name, t in item_schema(item)])
-
-
-_DTYPES = {t: np.dtype(d) for t, d in {float: np.float64, int: np.int64, bool: np.bool_, object: object}.items()}
-
-
-def dtype_of(annotation: Any) -> np.dtype:
-    """The array dtype a value of `annotation` is stored in: float64, int64, bool, else object."""
-    if (dtype := _DTYPES.get(annotation)) is not None:
-        return dtype
-    return _DTYPES[int] if is_decimal(annotation) else _DTYPES[object]

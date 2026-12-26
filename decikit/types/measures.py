@@ -58,6 +58,11 @@ class DecimalSpec(FieldMetadata):
     scale: int
     units: str | None = None
 
+    def __get_pydantic_core_schema__(self, source: Any, handler: Any) -> Any:
+        from decikit.types.decimal import amount_schema
+
+        return amount_schema(source, handler, self.scale)
+
 
 def metadata_of(annotation: Any) -> FieldMetadata | None:
     """The `FieldMetadata` in an `Annotated[...]` type, or `None`.

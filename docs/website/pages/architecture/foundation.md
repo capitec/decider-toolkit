@@ -215,7 +215,7 @@ flowchart LR
     root --> v["also ValueError<br/>WiringError · ParamsError · EngineError<br/>ExprError · MissingInputError (400)<br/>NotIntegralError (400)"]:::error
     v --> sce["StrictCompileError"]:::error
     root --> ty["also TypeError<br/>IRError · ArrowKindError"]:::error
-    ty --> nks["NeedsKernelSplit"]:::error
+    ty --> oor["also OverflowError<br/>OutOfRangeError"]:::error
     root --> lk["also LookupError<br/>RegistryError"]:::error
     root --> rt["also RuntimeError<br/>ArrowImportError"]:::error
     root --> mnf["also ModuleNotFoundError<br/>DecikitMissingDependencyError"]:::error
@@ -237,7 +237,7 @@ flowchart LR
 | `RegistryError` | `exceptions.py` | a `type` tag names no registered class, an engine tag included |
 | `ExprError` | `exceptions.py` | an expression outside the admitted grammar (also exported by `decikit.pipeline.steps.expr`) |
 | `DecikitMissingDependencyError` | `exceptions.py` | an optional dependency is missing; raised through `wrap_import_errors(extra)` |
-| `ArrowKindError`, `NeedsKernelSplit`, `ArrowImportError` | `pipeline/_engine/boundary/errors.py` | the Arrow boundary can't read a column as its declared kind |
+| `ArrowKindError`, `OutOfRangeError`, `ArrowImportError` | `pipeline/_engine/boundary/errors.py` | a value is not one its declared type takes, on any way into a run; a number does not fit the int64 it is stored in; nanoarrow refused the frame |
 | `UnsupportedContentTypeError` (415), `InputParsingError` (400), `UnsupportedAcceptError` (406), `OutputFormattingError` (500) | `_tooling/serving/_errors.py` | HTTP request handling |
 | `LoadError` | `lab/_load.py` | reading data |
 

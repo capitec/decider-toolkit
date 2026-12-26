@@ -18,7 +18,7 @@ from decikit.pipeline._engine.run import Engine, FusedEngine
 from decikit.pipeline.steps import allow_fallback, flow, step
 from decikit.pipeline.config import JsonFileStore
 from decikit.exceptions import FallbackWarning
-from decikit.types import Columnar, Struct
+from decikit.types import Columnar, Struct, Text
 from decikit._tooling.serving import RequestHandler
 
 pytestmark = pytest.mark.filterwarnings("ignore::decikit.exceptions.FallbackWarning")  # dict outputs run in Python
@@ -441,3 +441,28 @@ def test_a_dict_for_a_struct_beside_other_outputs_runs_in_python(mode):
     exe = bound(quote_dict, mode)
     assert exe.run({"months": 2.5})["offer"] == {"term": 1, "rate": 2.5}
     assert exe.run(pl.DataFrame({"months": [2.5]}))["offer"].to_list() == [{"term": 1, "rate": 2.5}]
+
+
+class Named(TypedDict):
+    name: str
+
+
+def in_a_dict(s: Text) -> dict[str, str]:
+    return {"name": s}
+
+
+def in_records(s: Text) -> list[Named]:
+    return [{"name": s}]
+
+
+def in_a_list(s: Text) -> list[str]:
+    return [s]
+
+
+@pytest.mark.parametrize("engine", MODES)
+@pytest.mark.parametrize("fn, want", [(in_a_dict, {"name": "ab"}), (in_records, [{"name": "ab"}]), (in_a_list, ["ab"])])
+def test_text_a_step_puts_inside_its_output_is_a_str_to_the_caller(engine, fn, want):
+    exe = flow(allow_fallback(fn), name="p").compile(engine)
+    got = exe.run({"s": "ab"})[fn.__name__]
+    assert got == want and "Text" not in repr(got)
+    assert exe.run(pl.DataFrame({"s": ["ab"]}))[fn.__name__].to_list() == [want]
