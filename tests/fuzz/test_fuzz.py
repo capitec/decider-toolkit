@@ -6,7 +6,7 @@ from decikit.pipeline import flow, step
 from tests.fuzz import pool
 from tests.fuzz.generate import Case, case, draft, refused
 from tests.fuzz.harness import ENGINES, failures, report, same, script
-from tests.fuzz.known import ACCEPTED, KNOWN, known, relabel_onto_a_used_name
+from tests.fuzz.known import ACCEPTED, KNOWN, arm_hides_the_name_it_changes, known, relabel_onto_a_used_name
 from tests.fuzz.reference import expected
 
 CHUNKS = [(ENGINES, start, 30) for start in range(0, 300, 30)]
@@ -47,6 +47,18 @@ def test_a_known_bug_is_still_open(bug):
 @bugs()
 def test_a_known_bug_matches_its_own_example(bug):
     assert known(bug.example, "polars frame") == [bug.name]
+
+
+def test_a_hidden_name_counts_under_the_name_a_relabel_gives_it():
+    bug = next(b for b in KNOWN if b.matches is arm_hides_the_name_it_changes)
+    (branch,) = bug.example.tree.nodes
+    (arm,) = branch.arms
+    halve, inner = arm.nodes
+    (body,) = inner.arms
+    renamed = body._replace(nodes=(halve._replace(out="x"), *body.nodes[1:]), writes={"x": "z"})
+    case = bug.example._replace(tree=bug.example.tree._replace(nodes=(branch._replace(
+        arms=(arm._replace(nodes=(halve, inner._replace(arms=(renamed,)))),)),)))
+    assert failures(case) and known(case, "interpreted") == [bug.name]
 
 
 def test_pool_steps_compile():

@@ -10,7 +10,7 @@ from decikit.types import Currency
 from tests.fuzz import pool
 from tests.fuzz.generate import Case, refused
 from tests.fuzz.harness import attempt, build
-from tests.fuzz.nodes import Branch, Call, Each, Flow, Loop, everything, hands_on
+from tests.fuzz.nodes import Branch, Call, Each, Flow, Loop, everything, hands_on, inside
 from tests.fuzz.reference import Wiring, read_first
 
 
@@ -49,6 +49,18 @@ def names(node: Flow, *roles: str) -> list[str]:
                     uses |= {"read": n.reads.values(), "write": n.writes.values()}
         found += [name for role in roles or uses for name in uses.get(role, ())]
     return found
+
+
+def written(node) -> set[str]:
+    """Every name written in `node`, as what is around it calls that name."""
+    found = {name for child in inside(node) for name in written(child)}
+    return {node.writes.get(n, n) for n in found} if isinstance(node, Flow) else found | hands_on(node)
+
+
+def hidden(node) -> set[str]:
+    """The names with a value that stays inside a branch, loop or each in `node`, as what is around `node` calls them."""
+    found = {name for child in inside(node) for name in hidden(child)}
+    return {node.writes.get(n, n) for n in found} if isinstance(node, Flow) else found | written(node) - hands_on(node)
 
 
 def flows(tree: Flow) -> list[Flow]:
@@ -97,10 +109,8 @@ def item_field_hides_a_column(case: Case) -> bool:
 
 
 def arm_hides_the_name_it_changes(case: Case) -> bool:
-    return any(isinstance(n, Call) and n.out in hands_on(arm) and n.out not in hands_on(inner)
-               for branch in everything(case.tree) if isinstance(branch, Branch)
-               for arm in branch.arms for inner in everything(arm) if isinstance(inner, (Branch, Loop, Each))
-               for n in everything(inner))
+    return any(hidden(arm) & hands_on(arm)
+               for branch in everything(case.tree) if isinstance(branch, Branch) for arm in branch.arms)
 
 
 def arms_emit_a_name_they_change(case: Case) -> bool:
