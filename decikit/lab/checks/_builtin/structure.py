@@ -11,7 +11,7 @@ from decikit.pipeline.ir import BranchNode, LoopNode, base_annotation
 from decikit.analytics.tables import DecisionTableConfig
 from decikit.analytics.trees import TreeConfig
 
-__all__ = ["DeadOutput", "OpaqueFrameStep", "ShadowedWrite", "TableGap", "TableOverlap", "UnboundedLoop",
+__all__ = ["DeadOutput", "ShadowedWrite", "TableGap", "TableOverlap", "UnboundedLoop",
            "UnreachableBranch", "UnusedInput"]
 
 HUGE_ITERATIONS = 100_000

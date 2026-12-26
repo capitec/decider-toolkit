@@ -451,19 +451,17 @@ produced it comes from outside, so `reads` applies; a name read after one of the
 Inputs keep their `arg`. Branch arms are relabelled independently and loops carry their renamed `carries`. A carry's
 starting value, and the value a branch row keeps when its arm leaves a `modifies` name alone, are reads like any
 other, so `reads` can give them other names than the carry or the modified name; `LoopNode.initial` and
-`BranchNode.prior` hold them. For a frame
-step with both `reads=` and `writes=` declared, the function is wrapped to copy the renamed columns in and out:
+`BranchNode.prior` hold them. A frame step's function is wrapped to copy the renamed columns in and out:
 
 ```text
 CallNode[scalar] 'dti'  (disposable_income, monthly_instalment<-instalment) -> (dti_ratio)  source=__main__:dti
 ```
 
-!!! warning "Two relabel gaps"
+!!! warning "An `each` cannot be relabelled"
     `relabel(reads=...)` on an `each`, or on a flow that contains one, is accepted, but building the IR raises
     `TypeError: can't relabel ScatterGatherNode`. `relabel(writes=...)` can't name the `each` output: on
     `each("items", w, output="out")` it raises `WiringError: ... it writes no 'out'; it writes ['w']`, the body's
-    writes. And a frame step without declared `reads=` and `writes=` accepts any relabel and ignores it:
-    `add.relabel(writes={"b": "c"})` still writes `b`.
+    writes.
 
 ## Paths, origins and the two maps
 
