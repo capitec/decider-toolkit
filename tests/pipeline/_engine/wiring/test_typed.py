@@ -2,9 +2,11 @@
 import datetime as dt
 from typing import Any, Iterable, Literal, Mapping, NewType, Sequence, TypedDict
 
+import numpy as np
 import polars as pl
 import pytest
 
+from decikit.analytics.tables import DecisionTableConfig
 from decikit.exceptions import WiringError
 from decikit.lab import checks, describe
 from decikit.pipeline import branch, each, flow, frame_step, loop, missing_as, param, step
@@ -216,32 +218,40 @@ def pick(kind: int) -> int:
     return kind
 
 
-@pytest.mark.parametrize("arms", [(float, int), (Currency, Decimal[18, 2]), (str, float), (list[float], list[int]), (list, list[int]),
-                                  (Item, Wide), (Item, dict), (Struct[Item], Wide), (list[Item], list[Wide]),
-                                  (Columnar[Wide], list[Item]), (list[Item], list[dict]), (list[Item] | None, list),
-                                  (Page[int], Page[float]), (Sequence[int], Sequence[float]), (Sequence[Item], Sequence[Wide] | None),
-                                  (Iterable[Item], Iterable[Wide]), (tuple[Item, ...], tuple[Wide, ...]), (Sequence, Sequence[float]),
-                                  (list[Sequence[int]], list[Sequence[float]]), (Sequence[list[int]], Sequence[list[float]]),
-                                  (Sequence[dict[str, int]], Sequence[dict[str, float]]), (Rows[int], Rows[float]),
-                                  (Mapping[str, list[int]], Mapping[str, list[float]]),
-                                  (dict, dict[str, Any]), (dict[str, int], dict[str, float]), (dict[str, int], dict[str, dict]),
-                                  (dict[str, dt.timedelta], dict[str, dt.date]), (list[dict[str, int]], list[dict[str, str]]),
-                                  (bytes, str), (str | None, bytes | None), (pl.Binary, Text), (Literal["a"], pl.Binary()),
-                                  (list[bytes], list[str]), (pl.List(pl.Binary), list[str]), (Sequence[str], Sequence[bytes]),
-                                  (dict[str, bytes], dict[str, str])], ids=str)
-def test_the_arms_of_a_branch_write_one_type(arms):
-    one, two = (writer(t).named(n) for t, n in zip(arms, "ab"))
-    assert problem(branch(pick, one, two, modifies=["v"], name="b")).startswith(
-        "branch p/b: the arms disagree on the type of 'v': p/b/a writes ")
+# Each row is one type in every way it may be written; two rows are never one type.
+ONE_TYPE = [
+    (float, Rate, MaybeRate, np.float32), (int, Score, Literal[1, 2], np.int32 | None), (bool, pl.Boolean),
+    (str, str | None, Text, Text | None, Literal["a", "b"], pl.String), (bytes, bytes | None, pl.Binary, pl.Binary()),
+    (dt.date, pl.Date), (dt.datetime, pl.Datetime("us")), (pl.Datetime,), (pl.Datetime("ms"),), (pl.Datetime("us", "UTC"),),
+    (dt.timedelta, pl.Duration("us")), (pl.Duration,), (pl.Duration("ms"),), (pl.Categorical,), (pl.Enum(["a"]),), (pl.Enum(["b"]),),
+    (Currency, Currency["R"]), (Decimal[18, 2], Decimal[10, 2] | None), (Decimal[18, 4],),
+    (Item, Goods, Item | None, Struct[Item]), (Other,), (Wide, Struct[Wide]), (Page[int],), (Page[float],),
+    (dict,), (dict[str, Any],), (dict[str, int], dict[str, int | None]), (dict[str, float], dict[str, Rate]), (dict[str, dict],),
+    (dict[str, dt.date],), (dict[str, dt.timedelta],), (dict[str, bytes],), (dict[str, str], dict[str, Literal["a"]]), (dict[Text, str],),
+    (Mapping[str, list[int]],), (Mapping[str, list[float]],), (pl.Struct,), (pl.Struct({"price": pl.Int64}),), (pl.Struct({"price": pl.Float64}),),
+    (list, list | None), (pl.List,), (list[dict],), (list[dict[str, int]],), (list[dict[str, str]],), (list[int], pl.List(pl.Int64)),
+    (pl.List(pl.Int8),), (pl.Array(pl.Int64, 1),), (pl.Array(pl.Int64, 2),), (list[float], pl.List(pl.Float64)),
+    (list[str], pl.List(pl.String)), (list[bytes], pl.List(pl.Binary)), (list[Text],), (Rows[int],), (Rows[float],),
+    (list[dt.datetime], pl.List(pl.Datetime("us"))), (pl.List(pl.Datetime("ms")),),
+    (list[Item], list[Goods], list[Item] | None, Columnar[Item], list[Struct[Item]]), (list[Wide], Columnar[Wide]),
+    (Sequence,), (Sequence[int],), (Sequence[float], Sequence[Rate | None]), (Sequence[str], Sequence[Literal["a"]]), (Sequence[bytes],),
+    (Sequence[Text],), (Sequence[Item], Sequence[Goods | None]), (Sequence[Wide],), (Sequence[list[int]],), (Sequence[list[float]],),
+    (Sequence[dict[str, int]],), (Sequence[dict[str, float]],), (list[Sequence[int]],), (list[Sequence[float]],),
+    (Iterable[Item],), (Iterable[Wide],), (tuple[Item, ...],), (tuple[Wide, ...],), (tuple[float, ...], tuple[Rate, ...])]
 
 
-@pytest.mark.parametrize("arms", [(Item, Item | None), (Struct[Item], Item), (list[Item], Columnar[Item]), (list[Goods], list[Item]), (dict[str, int], dict[str, int | None]),
-                                  (str, Literal["a"]), (Sequence[Goods], Sequence[Item | None]), (Sequence[str], Sequence[Literal["a"]]),
-                                  (tuple[Rate, ...], tuple[float, ...]), (str, Text), (Text | None, pl.String), (dict[str, Text], dict[str, str]), (bytes, pl.Binary),
-                                  (list[bytes], pl.List(pl.Binary)), (list[str], pl.List(pl.String))], ids=str)
-def test_the_arms_of_a_branch_may_write_one_type_in_their_own_way(arms):
-    one, two = (writer(t).named(n) for t, n in zip(arms, "ab"))
-    resolve(flow(branch(pick, one, two, modifies=["v"], name="b"), name="p"))
+def arms(one, two):
+    return branch(pick, writer(one).named("a"), writer(two).named("b"), modifies=["v"], name="b")
+
+
+@pytest.mark.parametrize("types", ONE_TYPE, ids=str)
+def test_the_arms_of_a_branch_may_write_one_type_in_their_own_way_and_no_other(types):
+    for t in types:
+        resolve(flow(arms(types[0], t), arms(t, types[0]).named("c"), name="p"))
+    for other in ONE_TYPE:
+        if other is not types:
+            for two in other:
+                assert problem(arms(types[-1], two)).startswith("branch p/b: the arms disagree on the type of 'v': p/b/a writes ")
 
 
 def test_a_value_an_arm_leaves_alone_and_an_input_column_have_the_arms_type():
@@ -253,14 +263,23 @@ def test_a_value_an_arm_leaves_alone_and_an_input_column_have_the_arms_type():
     assert resolve(flow(kept, name="p")).outputs["v"].annotation is float
 
 
-def test_an_input_column_a_step_reads_as_bytes_joins_text_or_bytes():
+def bands():
+    return DecisionTableConfig.load({
+        "type": "decision_table", "name": "bands", "columns": {"band": "String", "code": "String"},
+        "rows": [{"band": "a", "code": "t"}], "outputs": ["band"], "default": ["z"],
+        "expression": {"type": "eq", "variable": "v", "value_column": "code"}})
+
+
+def test_an_input_column_joins_only_the_type_its_first_reader_declares():
     note = writer(int, "note")
-    # A tree reads all its text as bytes.
-    for read, wrote, fits in ((bytes, str, True), (bytes, bytes, True), (bytes, float, False), (Text, str, True), (Text, bytes, False)):
-        keeps = flow(reader(read), note, name="keeps").emit("v")
+    # A table, like a tree, declares the text it reads as bytes, and nothing says which of the two the column holds.
+    for reads, wrote, fits in ((reader(bytes), bytes, True), (reader(bytes), str, False), (reader(bytes | None), str, False),
+                               (reader(Text), str, True), (reader(Text), bytes, False), (reader(str), Text, True),
+                               (bands(), bytes, True), (bands(), str, False), (flow(reader(str), bands()), str, True)):
+        keeps = flow(reads, note, name="keeps").emit("v")
         writes = flow(writer(wrote), note, name="writes").emit("v")
-        for arms in ((keeps, writes), (writes, keeps)):
-            merged = branch(pick, *arms, modifies=["note"], name="b")
+        for pair in ((keeps, writes), (writes, keeps)):
+            merged = branch(pick, *pair, modifies=["note"], name="b")
             for pipeline in (merged, each("lines", merged, name="e")):
                 if fits:
                     resolve(flow(pipeline, name="p"))
@@ -268,9 +287,13 @@ def test_an_input_column_a_step_reads_as_bytes_joins_text_or_bytes():
                     assert "disagree on the type of 'v': " in problem(pipeline)
 
 
-def test_the_message_tells_bytes_from_str():
-    said = problem(branch(pick, writer(bytes).named("a"), writer(str).named("b"), modifies=["v"], name="b"))
-    assert said == "branch p/b: the arms disagree on the type of 'v': p/b/a writes bytes, p/b/b writes str"
+@pytest.mark.parametrize("one, two, said", [
+    (bytes, str, "p/b/a writes bytes, p/b/b writes str"),
+    (Literal["a", "b"], bytes | None, "p/b/a writes str, p/b/b writes bytes | None"),
+    (str, pl.Categorical, "p/b/a writes str, p/b/b writes Categorical"),
+    (dt.datetime, pl.Datetime("us", "UTC"), "p/b/a writes datetime, p/b/b writes Datetime(time_unit='us', time_zone='UTC')")], ids=str)
+def test_the_message_tells_the_two_types_apart(one, two, said):
+    assert problem(arms(one, two)) == f"branch p/b: the arms disagree on the type of 'v': {said}"
 
 
 def test_what_the_arms_emit_and_what_a_loop_starts_from_have_one_type():
@@ -337,8 +360,6 @@ def test_a_relabelled_name_is_checked_under_the_name_it_reads_and_writes():
 
 
 def test_a_tree_reads_its_features_at_the_type_a_step_writes():
-    from decikit.analytics.tables import DecisionTableConfig
-
     table = DecisionTableConfig.load({
         "type": "decision_table", "name": "bands", "columns": {"band": "String"},
         "rows": [{"band": "a"}], "outputs": ["band"], "default": ["z"],
