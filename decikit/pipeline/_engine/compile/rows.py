@@ -21,6 +21,7 @@ from decikit.pipeline._engine.boundary.convert import Rule, rule_for, store
 from decikit.pipeline._engine.concurrency import Cache, once
 from decikit.pipeline._engine.compile.structs import Schema
 from decikit.pipeline._engine.ir.decls import NullPolicy, base_annotation
+from decikit.pipeline._engine.types import plain_annotation
 
 # Above this, reading the Arrow buffers beats iterating the Python values; below it the export
 # costs more than it saves.
@@ -60,7 +61,7 @@ def _field(name: str, annotation: Any) -> tuple[np.dtype, bool]:
     optional = base is not annotation
     if dtype is None:
         raise TypeError(
-            f"Columnar[Item] field '{name}' is {annotation}; a field must be float, int, bool, str, "
+            f"Columnar[Item] field '{name}' is {plain_annotation(annotation)}; a field must be float, int, bool, str, "
             "`float | None` or `str | None`. A field that is itself a list or struct is nested data, "
             "which Columnar[Item] cannot hold: annotate the input as list[dict] instead.")
     if optional and base not in (float, str):

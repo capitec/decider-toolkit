@@ -46,11 +46,12 @@ def without_absent(value: Any, annotation: Any) -> Any:
 
     Polars gives every struct the union of the keys its rows had, so a key one item left out reads back as null.
     """
-    a = base_annotation(annotation)
+    # Asked of every such input of every record, so nothing is looked up that is not needed.
+    a = annotation if te.is_typeddict(annotation) else base_annotation(annotation)
     if isinstance(value, list) and get_origin(a) is list:
         return [without_absent(v, get_args(a)[0]) for v in value]
     if isinstance(value, dict) and te.is_typeddict(a):
         fields = _fields(a)
-        return {k: without_absent(v, fields[k][0]) if k in fields else v for k, v in value.items()
-                if not (v is None and k in fields and fields[k][1])}
+        return {k: without_absent(v, fields[k][0]) if isinstance(v, (dict, list)) and k in fields else v
+                for k, v in value.items() if not (v is None and k in fields and fields[k][1])}
     return value

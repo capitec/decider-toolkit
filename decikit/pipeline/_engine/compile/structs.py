@@ -16,6 +16,7 @@ import polars as pl
 
 from decikit.pipeline._engine.boundary.convert import PLAIN, Rule, Subject, array_of, in_rows, one, rule_for
 from decikit.pipeline._engine.ir.decls import KIND_DTYPES, TYPED, Input, NullPolicy, feature_kind
+from decikit.pipeline._engine.types import plain_annotation
 from decikit.exceptions import MissingInputError
 
 Schema = tuple[tuple[str, Any], ...]
@@ -40,7 +41,7 @@ def struct_dtype(schema: Schema) -> np.dtype:
     """
     bad = bad_field(schema)
     if bad is not None:
-        raise TypeError(f"Struct[...] field {bad[0]!r} is {bad[1]}; a record field must be float, int or "
+        raise TypeError(f"Struct[...] field {bad[0]!r} is {plain_annotation(bad[1])}; a record field must be float, int or "
                         "bool. A field that is itself a list or struct is nested data, which Struct[...] "
                         "cannot hold: annotate the input as dict instead.")
     return np.dtype([(name, KIND_DTYPES[feature_kind(t)]) for name, t in schema], align=True)
