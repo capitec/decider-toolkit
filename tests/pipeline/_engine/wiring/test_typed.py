@@ -237,7 +237,7 @@ def test_the_arms_of_a_branch_write_one_type(arms):
 
 @pytest.mark.parametrize("arms", [(Item, Item | None), (Struct[Item], Item), (list[Item], Columnar[Item]), (list[Goods], list[Item]), (dict[str, int], dict[str, int | None]),
                                   (str, Literal["a"]), (Sequence[Goods], Sequence[Item | None]), (Sequence[str], Sequence[Literal["a"]]),
-                                  (tuple[Rate, ...], tuple[float, ...]), (str, Text), (Text | None, pl.String), (bytes, pl.Binary),
+                                  (tuple[Rate, ...], tuple[float, ...]), (str, Text), (Text | None, pl.String), (dict[str, Text], dict[str, str]), (bytes, pl.Binary),
                                   (list[bytes], pl.List(pl.Binary)), (list[str], pl.List(pl.String))], ids=str)
 def test_the_arms_of_a_branch_may_write_one_type_in_their_own_way(arms):
     one, two = (writer(t).named(n) for t, n in zip(arms, "ab"))
@@ -255,8 +255,9 @@ def test_a_value_an_arm_leaves_alone_and_an_input_column_have_the_arms_type():
 
 def test_an_input_column_a_step_reads_as_bytes_joins_text_or_bytes():
     note = writer(int, "note")
-    keeps = flow(reader(bytes), note, name="keeps").emit("v")   # a tree reads all its text as bytes
-    for wrote, fits in ((str, True), (bytes, True), (float, False)):
+    # A tree reads all its text as bytes.
+    for read, wrote, fits in ((bytes, str, True), (bytes, bytes, True), (bytes, float, False), (Text, str, True), (Text, bytes, False)):
+        keeps = flow(reader(read), note, name="keeps").emit("v")
         writes = flow(writer(wrote), note, name="writes").emit("v")
         for arms in ((keeps, writes), (writes, keeps)):
             merged = branch(pick, *arms, modifies=["note"], name="b")

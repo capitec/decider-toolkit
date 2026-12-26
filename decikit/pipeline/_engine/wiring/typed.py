@@ -10,7 +10,7 @@ from typing_extensions import is_typeddict
 
 from decikit.exceptions import WiringError
 from decikit.pipeline._engine.ir.decls import Input, base_annotation, nullable
-from decikit.pipeline._engine.types import decimal_info, type_name, unalias
+from decikit.pipeline._engine.types import decimal_info, text_as_str, type_name, unalias
 from decikit.pipeline._engine.wiring.plan import Branch, Call, Loop, NodeVersion, Resolved, ScatterGather, walk
 from decikit.types.nested import Columnar, Struct
 
@@ -134,7 +134,7 @@ def _joined_kind(annotation: Any) -> Any:
     k = kind(annotation)
     if k in (None, float, int, bool):
         return k
-    t = base_annotation(annotation)
+    t = base_annotation(text_as_str(annotation))
     if k is str:
         return bytes if t in (bytes, pl.Binary) else str
     if isinstance(t, (pl.List, pl.Array)):
