@@ -82,7 +82,7 @@ def affordability(disposable_income: float, instalment: float) -> float:
 def approved(affordability: float, min_ratio: float = param(1.5)) -> bool:
     return affordability >= min_ratio
 
-@frame_step(reads=["client_id"], writes=["bureau_score"])
+@frame_step(reads={"client_id": int}, writes={"bureau_score": float})
 def join_bureau(df: pl.DataFrame) -> pl.DataFrame:
     return df.with_columns(bureau_score=pl.lit(640.0))
 
@@ -213,8 +213,7 @@ grouping serves both a batch and `run(record)`, so there is one code path and on
 pipeline output, a branch merge input or output, a loop carry, a branch or loop condition, a
 scatter-gather field, or when a call outside this kernel reads it. In the example `affordability`
 is read only by `approved` in the same kernel, so it is never stored: it lives in a register for
-the length of one row. A plan with a frame call of unknown lineage keeps everything, since that
-step may read any column. In `stepped` mode every written value is kept.
+the length of one row. In `stepped` mode every written value is kept.
 
 ## The kernel program
 

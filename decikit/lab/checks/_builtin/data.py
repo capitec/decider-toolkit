@@ -9,7 +9,7 @@ import polars as pl
 
 from decikit.lab.checks._base import Check, CheckContext
 from decikit.lab.checks._report import Finding, Severity
-from decikit.pipeline.ir import CallNode, NullPolicy
+from decikit.pipeline.ir import NullPolicy
 
 __all__ = ["ConstantOutput", "Int64Range", "MissingRequired", "NanOutput"]
 
@@ -28,7 +28,7 @@ class MissingRequired(Check):
     def run(self, ctx: CheckContext) -> Iterator[Finding]:
         readers: dict[str, object] = {}
         for call in ctx.plan.calls:
-            for v in call.reads or ():
+            for v in call.reads:
                 if v.producer is None:
                     readers.setdefault(v.name, call.node)
         for inp in ctx.plan.inputs:
@@ -115,7 +115,7 @@ class Int64Range(Check):
             if src is None:
                 continue
             env: dict[str, Any] = {}
-            for i in node.inputs or ():
+            for i in node.inputs:
                 if i.name in ctx.frame.columns:
                     env[i.arg] = _observed(ctx.frame[i.name], _is_int(i.annotation))
             fn = next((n for n in ast.walk(src.tree) if isinstance(n, ast.FunctionDef)), None)

@@ -101,12 +101,9 @@ class Step(ABC):
 
         node = IRContext().build(self)
         calls = [n for n in iter_nodes(node) if isinstance(n, CallNode)]
-        # Unknown lineage: any name may be real, so nothing can be checked.
-        known_reads = None if any(c.inputs is None for c in calls) else node.interface()[0]
-        known_writes = None if any(c.outputs is None for c in calls) else {o.name for c in calls for o in c.outputs}
         return self._replace(
-            reads=_compose(self, "reads", self.reads, reads, known_reads),
-            writes=_compose(self, "writes", self.writes, writes, known_writes),
+            reads=_compose(self, "reads", self.reads, reads, node.interface()[0]),
+            writes=_compose(self, "writes", self.writes, writes, {o.name for c in calls for o in c.outputs}),
         )
 
     def _with_fields(self, *, name: str | None = None, suppress_checks: Sequence[str] | None = None) -> Self:
@@ -301,14 +298,14 @@ def _walk(step: Step, parent: str) -> Iterator[tuple[str, Step]]:
                 yield from _walk(member, path)
 
 
-def _compose(step: Step, kind: str, old: tuple, new: dict | None, known: set[str] | None) -> tuple:
+def _compose(step: Step, kind: str, old: tuple, new: dict | None, known: set[str]) -> tuple:
     from decikit.exceptions import WiringError
     from decikit._utils.suggest import hint
 
     mapping = dict(old)
     current = {v: k for k, v in mapping.items()}
     for key, target in (new or {}).items():
-        if key not in current and key not in mapping and known is not None and key not in known:
+        if key not in current and key not in mapping and key not in known:
             raise WiringError(
                 f"{step.name or type(step).__name__}.relabel({kind}={{{key!r}: {target!r}}}): it {kind} no "
                 f"{key!r}; it {kind} {sorted(known)}.{hint(key, known)}"

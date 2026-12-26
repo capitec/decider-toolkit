@@ -39,8 +39,7 @@ flowchart TD
   read). Typed values are `float64`, `int64` or `bool` arrays; Decimals are `int64` mantissas; everything else is
   an object array.
 - `valid`: a boolean mask per version that has nulls. A version with no entry is valid on every row.
-- `frame`: the frame unread columns pass through from. It is the input frame, or what an unknown-lineage frame
-  step returned.
+- `frame`: the input frame, which unread columns pass through from.
 - `chains`: every version of each name, copied from the plan so a debug override can append to it.
 - `_sources`: for a version read straight from a frame column, the polars `Series` it came from, so a compiled
   call can read its Arrow buffers in place while the values are still that column's.
@@ -194,10 +193,22 @@ the frame row: `in step credit/affordable, row 0`.
 
 `_frame` builds the frame the step sees with `state.frame_of(scope.base, scope.names, scope.rows)`: the scope's
 frame with every value computed so far overlaid. It calls `fn(df, **params)` and checks the result: it must be a
-polars DataFrame, with the same number of rows, holding every column the step declares or later steps read.
-Filtering belongs outside the pipeline. Each written column is read back into the state, keeping its `Series` as
-the source. After an unknown-lineage frame step, the scope's frame becomes what it returned and the names in sight
-are cleared, matching the barrier the [wiring](wiring.md) put there.
+polars DataFrame, with the same number of rows, holding every column the step declares. Filtering belongs outside the
+pipeline.
+
+The function is free code, so `returned` (`run/returned.py`) holds each column to its declared type. A column of
+another dtype is read as an input column is: an Int64 column declared `bool` becomes bools, a whole float declared
+`int` an int, a Decimal takes its declared scale, and a column of only nulls or empty lists has the declared dtype. What the type
+cannot hold is an error with a note naming the step:
+
+```text
+ArrowKindError: column 'bureau_score' is Arrow string_view but is declared
+  F64, which cannot read it.
+frame step risk/join declares 'bureau_score' as float but returned String
+```
+
+A column of text, times, lists or records that is of the declared kind is stored as it came, keeping its `Series` as
+the source, so its exact dtype (an `Enum`, a list of ints for a `list[float]`) is the step's own.
 
 ## Branches: rows split and merge
 
@@ -205,9 +216,8 @@ are cleared, matching the barrier the [wiring](wiring.md) put there.
 index: `np.where(picked, 0, 1)` for a bool, the value itself for an int. An index outside the arms raises
 `ValueError` naming the branch, the arm and the row count. Each arm with at least one row runs in a child scope
 narrowed to its rows, with `arm` set. Then each `Merge` copies, arm by arm, the arm's version (or the prior one when
-the arm left the name alone) on that arm's rows into the merged version. When the merged version is a Decimal,
-`stored_as` turns what is not a mantissa yet into one: the nulls of a name nothing wrote, and the amounts of a value
-nothing declares, such as a frame step's column. A loop copies its carries the same way.
+the arm left the name alone) on that arm's rows into the merged version. All of them have one declared type, so they
+are stored alike and the copy converts nothing. A loop copies its carries the same way.
 
 <div class="diagram" markdown>
 ![Four rows enter the branch; the condition gives True, False, True, False; arm 0 computes salaried_limit on rows 0 and 2 and writes them into a full-length v5 with a validity mask; arm 1 does the same on rows 1 and 3 into v6; the merge v7 takes each row from its arm](../../../assets/diagrams/engine-branch-rows.svg)

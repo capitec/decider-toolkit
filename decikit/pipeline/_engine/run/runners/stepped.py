@@ -184,7 +184,7 @@ class SteppedRunner(InterpretedRunner):
                     # A boxed number (a `missing_as` fill, an input absent from the frame): just cast it.
                     if mask is not None:
                         x = np.where(mask, x, 0)
-                    x = x.astype(build) if build is not None else _own_number(x, mask)
+                    x = x.astype(build)
                 elif _fills(decl, mask, kind):
                     # The fill belongs in the strings: a span or a code cannot be filled afterwards,
                     # and the fill is this reader's, not the shared representation's.
@@ -286,7 +286,7 @@ def _boxed(decl: Input, row: bool, path: str, kernel: bool = False,
         return ("rows", schema), lambda values, source, alive: build_rows(values, schema, source, alive)
     annotation = base_annotation(decl.annotation)
     if annotation not in (str, bytes):
-        return None, None if annotation is Any else numpy_dtype(annotation)
+        return None, numpy_dtype(annotation)
     kind = representation_for(decl.annotation, row=row)
     if kind is Representation.RAW_BYTES:
         # The same key interpreted uses, so both share one built representation.
@@ -300,15 +300,6 @@ def _boxed(decl: Input, row: bool, path: str, kernel: bool = False,
     # A step reading semantic strings runs one compiled call per row, which takes the Python
     # values as they are: numba types them as its own unicode.
     return kind, lambda values, source, alive: values
-
-
-def _own_number(x: np.ndarray, mask: np.ndarray | None) -> np.ndarray:
-    # An untyped number is a float, so a record of any number type runs the one kernel, unless it is an int
-    # a float would round: that keeps its own type, as a frame column of it does. With a null it is a float.
-    values = x.tolist()
-    if mask is None and any(isinstance(v, (int, np.integer)) and not -2**53 <= v <= 2**53 for v in values):
-        return np.array(values)
-    return x.astype(np.float64)
 
 
 def _declared(annotation: Any, row: bool) -> bool:
@@ -336,8 +327,7 @@ def _fills(decl: Input, mask: np.ndarray | None, kind: Any) -> bool:
 
 
 def _reads_span(call: Call) -> bool:
-    # A frame node's lineage is unknown, so it has no declared inputs.
-    for i in call.node.inputs or ():
+    for i in call.node.inputs:
         if base_annotation(i.annotation) is bytes:
             return True
         if (item := columnar_item(i.annotation)) is not None and any(

@@ -17,7 +17,7 @@ from pydantic import PydanticSchemaGenerationError, PydanticUserError, TypeAdapt
 
 from decikit.pipeline._engine.codec import to_dicts
 from decikit.pipeline._engine.ir.decls import Output, base_annotation
-from decikit.pipeline._engine.types import columnar_item, item_schema
+from decikit.pipeline._engine.types import columnar_item, item_schema, type_name
 from decikit.types.nested import struct_item
 from decikit.types.text import Text
 
@@ -69,10 +69,6 @@ def _prepared(annotation: Any) -> tuple[TypeAdapter, Callable[[Any], Any] | None
     return adapter, to_dicts(annotation)
 
 
-def _name(annotation: Any) -> str:
-    return annotation.__qualname__ if isinstance(annotation, type) and typing.get_origin(annotation) is None else str(annotation)
-
-
 def check_output(step: str, output: Output, values: Sequence, rows: np.ndarray | None = None) -> None:
     """Raise a `ValueError` naming `step`, the output, the row and field if a value isn't the declared type.
 
@@ -104,7 +100,7 @@ def check_output(step: str, output: Output, values: Sequence, rows: np.ndarray |
         at = f" row {int(rows[row]) if rows is not None else row}"
         at += f", field {'.'.join(map(str, field))}" if field else ""
         raise ValueError(f"step {step}: output '{output.name}'{at}: {err['msg']} (got {err['input']!r}), "
-                         f"declared {_name(output.annotation)}") from None
+                         f"declared {type_name(output.annotation)}") from None
 
 
 def _plain(x: Any) -> Any:
@@ -124,7 +120,7 @@ def tuple_mismatch(output: Output, item: Any, parts: Sequence) -> str | None:
         return f"returns a tuple of {len(parts)} for output '{output.name}', declared {len(item_schema(item))} fields"
     for (name, t), part in zip(item_schema(item), parts):
         if not _fits(t, part):
-            return f"returns {types.unliteral(part)} for field '{name}' of output '{output.name}', declared {_name(t)}"
+            return f"returns {types.unliteral(part)} for field '{name}' of output '{output.name}', declared {type_name(t)}"
     return None
 
 

@@ -117,20 +117,20 @@ def test_a_mixed_int_float_bool_pipeline_fused_equals_per_call_bit_for_bit(run):
     def split(bucket: int, odd: bool, truthy: bool) -> tuple[float, int]:
         return bucket * 0.1 + odd, bucket + truthy
 
-    def unannotated(lo, hi):
-        return lo * hi  # no annotation: stored as float64
+    def product(lo: float, hi: int) -> float:
+        return lo * hi
 
-    plan = resolve(flow(ratio, bucket, odd, truthy, split, unannotated).emit("ratio", "bucket", "odd", "truthy", "lo", "hi"))
+    plan = resolve(flow(ratio, bucket, odd, truthy, split, product).emit("ratio", "bucket", "odd", "truthy", "lo", "hi"))
     rng = np.random.default_rng(3)
     inputs = {"a": rng.normal(0, 50, 1000), "b": rng.normal(0, 5, 1000)}
     fused, _ = run(plan, inputs)
     stepped, _ = run(plan, inputs, fuse=False)
-    assert set(fused) == set(stepped) >= {"lo", "hi", "unannotated"}
+    assert set(fused) == set(stepped) >= {"lo", "hi", "product"}
     for name in stepped:
         assert fused[name].dtype == stepped[name].dtype
         assert fused[name].tobytes() == stepped[name].tobytes()
     assert fused["truthy"].dtype == np.bool_ and fused["hi"].dtype == np.int64
-    assert fused["unannotated"].dtype == np.float64
+    assert fused["product"].dtype == np.float64
 
 
 def test_a_step_defined_inside_a_function_fuses(run):

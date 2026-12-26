@@ -8,8 +8,8 @@ from pydantic import Field, TypeAdapter
 
 from decikit.pipeline._engine.ir.decls import ParamDecl
 from decikit.pipeline._engine.ir.nodes import CallNode, IRNode, ScatterGatherNode
-from decikit.pipeline._engine.params.models import NodeParams, tuned_type, type_name
-from decikit.pipeline._engine.types import decimal_info
+from decikit.pipeline._engine.params.models import NodeParams, tuned_type
+from decikit.pipeline._engine.types import decimal_info, type_name
 from decikit.pipeline._engine.params.validate import Validation, check_namespaces, validate_node
 from decikit.exceptions import ParamsError
 

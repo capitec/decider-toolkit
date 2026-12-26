@@ -22,10 +22,10 @@ from decikit.pipeline._engine.run.runners.stepped import SteppedRunner
 from decikit.pipeline._engine.ir.decls import ParamDecl, base_annotation
 from decikit.pipeline._engine.run.zones import row_steps_only
 from decikit.pipeline._engine.run.loose import rows_frame
-from decikit.pipeline._engine.run.state import State, declared_dtype, dtype_of, load_record, record_value
+from decikit.pipeline._engine.run.state import State, declared_dtype, dtype_of, holds_no_type, load_record, record_value
 from decikit.pipeline._engine.types import decimal_boxer, decimal_info, to_raw_input
 from decikit.pipeline._engine.wiring import Plan
-from decikit.pipeline._engine.wiring.plan import NodeVersion, ScatterGather, walk
+from decikit.pipeline._engine.wiring.plan import Call, NodeVersion, ScatterGather, walk
 from decikit.exceptions import EngineError, MissingInputError
 from decikit.types.nested import struct_item
 
@@ -71,7 +71,9 @@ class Executable:
         self.cache = ParamsCache()
         self._checked = Cache()
         self._latest = threading.local()
-        written = {o.name for c in plan.calls for o in c.node.outputs or ()}
+        # What an item's steps write goes into the items, so a column of the same name is no clash.
+        items = {r.id for sg in sgs for r in walk(sg.body) if isinstance(r, Call)}
+        written = {o.name for c in plan.calls if c.id not in items for o in c.node.outputs}
         self._produced = written - {i.name for i in plan.inputs}
         self._params_at = {d.shared_key or d.name: _where(n.path, d) for n in self.nodes.values() for d in n.decls}
         for i in plan.inputs:
@@ -112,8 +114,8 @@ class Executable:
         ```
         """
         self._check_columns(df.columns)
-        # A column that is all null, or all empty lists, infers a `Null` dtype, which the Arrow import rejects.
-        fix = {c: self._declared.get(c) or k for c, t in df.schema.items() if (k := _concrete(t)) != t}
+        # A column that is all null, or all empty lists, infers a `Null` dtype; its declared type is the one it has.
+        fix = {c: d for c, t in df.schema.items() if holds_no_type(t) and (d := self._declared.get(c)) is not None}
         if fix:
             df = df.with_columns(pl.col(c).cast(t) for c, t in fix.items())
         state = State.from_frame(self.plan, df, n)
@@ -332,16 +334,3 @@ def _where(path: str, decl: ParamDecl) -> str:
     for part in reversed(path.split("/")):
         doc = {part: doc}
     return json.dumps(doc)
-
-
-def _concrete(dtype: pl.DataType) -> pl.DataType:
-    # `dtype` with every `Null` inside it made `String`: any concrete type holds all-null values.
-    # A `Struct` field is left alone; a null field is still a field, not an empty column, and a
-    # reader falls back to Python rather than silently re-type it.
-    if dtype == pl.Null:
-        return pl.String
-    if isinstance(dtype, pl.List):
-        return pl.List(_concrete(dtype.inner))
-    if isinstance(dtype, pl.Array):
-        return pl.Array(_concrete(dtype.inner), dtype.size)
-    return dtype

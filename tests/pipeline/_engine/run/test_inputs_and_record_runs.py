@@ -19,8 +19,8 @@ def test_a_record_run_preserves_int_precision_above_2_53(bind):
     assert exe.run({"n": n})["big"] == exe.run(pl.DataFrame({"n": [n]}))["big"][0] == n * 3 + 1
 
 
-def test_a_record_run_keeps_an_untyped_int_input_whole(bind):
-    def bucket(customer_id) -> int:
+def test_a_record_run_keeps_a_wide_int_input_whole_through_a_modulo(bind):
+    def bucket(customer_id: int) -> int:
         return customer_id % 100
 
     exe = bind(flow(bucket))
@@ -29,8 +29,8 @@ def test_a_record_run_keeps_an_untyped_int_input_whole(bind):
 
 
 @pytest.mark.parametrize("mode, rate", [("stepped", 0.015), ("fused", 0.025)])
-def test_an_untyped_record_number_of_another_type_reuses_the_kernel(mode, rate):
-    def fee(amount) -> float:
+def test_a_record_number_of_another_type_reuses_the_kernel(mode, rate):
+    def fee(amount: float) -> float:
         return amount * rate
 
     exe = Engine.resolve(mode)().bind(flow(fee))

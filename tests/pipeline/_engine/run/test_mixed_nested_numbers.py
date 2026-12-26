@@ -34,7 +34,7 @@ def loose_total(limits: dict) -> float:
     return float(sum(x["cap"] for x in limits["steps"]))
 
 
-@frame_step(reads=["score"], writes={"rank": pl.Float64})
+@frame_step(reads={"score": int}, writes={"rank": float})
 def rank(df):
     return df.with_columns(rank=pl.col("score").rank())
 

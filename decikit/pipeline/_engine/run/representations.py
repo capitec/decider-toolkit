@@ -10,8 +10,6 @@ import numpy as np
 import polars as pl
 
 from decikit.pipeline._engine.ir.decls import Input, NullPolicy
-from decikit.pipeline._engine.types import is_decimal, raw_values
-from decikit.pipeline._engine.wiring.plan import NodeVersion
 from decikit.types.text import Text
 
 # A `bytes` object's own buffer, without the microsecond `np.ndarray.ctypes.data` costs.
@@ -72,24 +70,3 @@ def _borrowed(x: np.ndarray, alive: list) -> np.ndarray:
         flat += (_address(b), len(b))
     alive.append(kept)
     return np.array(flat, np.int64).reshape(len(x), 2)
-
-
-def stored_as(version: NodeVersion, source: NodeVersion, values: np.ndarray,
-              valid: np.ndarray | None) -> tuple[np.ndarray, np.ndarray | None]:
-    """`source`'s values and mask as `version`, which a branch or loop copies them into, stores them.
-
-    A Decimal is stored as its int64 mantissa, but a source nothing wrote
-    reads as null objects, and one nothing declares (a frame step's column)
-    holds amounts.
-    """
-    if not is_decimal(version.annotation) or (values.dtype != object and is_decimal(source.annotation)):
-        return values, valid
-    if valid is not None and not valid.any():
-        return np.zeros(len(values), np.int64), valid
-    amounts = values if valid is None else np.where(valid, values, None)
-    try:
-        raw = raw_values(version.annotation, amounts.tolist())
-    except Exception as e:
-        e.add_note(f"in {version.producer}, storing the '{version.name}' of {source.producer} as a Decimal")
-        raise
-    return np.array([0 if x is None else x for x in raw], np.int64), valid

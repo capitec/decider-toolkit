@@ -15,7 +15,7 @@ def _both(pipeline, record):
 
 
 def test_list_of_struct_frame_output_materialises():
-    @frame_step(reads=["x"], writes=["z"])
+    @frame_step(reads={"x": float}, writes={"z": list[dict]})
     def fs(df):
         return df.with_columns(pl.Series("z", [[{"a": 1}]] * len(df)))
 
@@ -24,11 +24,11 @@ def test_list_of_struct_frame_output_materialises():
 
 
 def test_list_of_struct_passes_from_one_frame_step_to_another():
-    @frame_step(reads=["x"], writes=["accts"])
+    @frame_step(reads={"x": float}, writes={"accts": list[dict]})
     def merge(df):
         return df.with_columns(pl.Series("accts", [[{"amt": 1.0}, {"amt": 2.0}]] * len(df)))
 
-    @frame_step(reads=["accts"], writes=["total"])
+    @frame_step(reads=["accts"], writes={"total": float})
     def total(df):
         return df.with_columns(total=pl.col("accts").list.eval(pl.element().struct.field("amt")).list.sum())
 
@@ -39,11 +39,11 @@ def test_list_of_struct_passes_from_one_frame_step_to_another():
 def test_all_empty_nested_frame_output_keeps_its_declared_dtype():
     SCHEMA = pl.List(pl.Struct({"price": pl.Float64}))
 
-    @frame_step(reads=["items"], writes={"clean": SCHEMA})
+    @frame_step(reads={"items": list[dict]}, writes={"clean": SCHEMA})
     def clean(df):
         return df.with_columns(clean=pl.col("items").list.eval(pl.struct(price=pl.lit(0.0))).cast(SCHEMA))
 
-    @frame_step(reads=["clean"], writes=["seen"])
+    @frame_step(reads=["clean"], writes={"seen": str})
     def seen(df):
         return df.with_columns(seen=pl.lit(str(df.schema["clean"])))
 
@@ -52,14 +52,14 @@ def test_all_empty_nested_frame_output_keeps_its_declared_dtype():
     assert exe.run(pl.DataFrame({"items": [[]]}))["seen"][0] == "List(Struct({'price': Float64}))"
 
 
-def test_all_empty_nested_frame_output_keeps_its_dtype_without_a_declaration():
+def test_all_empty_nested_frame_output_keeps_its_dtype_when_its_fields_are_not_declared():
     SCHEMA = pl.List(pl.Struct({"price": pl.Float64}))
 
-    @frame_step(reads=["items"], writes=["clean"])
+    @frame_step(reads={"items": list[dict]}, writes={"clean": list[dict]})
     def clean(df):
         return df.with_columns(clean=pl.col("items").list.eval(pl.struct(price=pl.lit(0.0))).cast(SCHEMA))
 
-    @frame_step(reads=["clean"], writes=["seen"])
+    @frame_step(reads=["clean"], writes={"seen": str})
     def seen(df):
         return df.with_columns(seen=pl.lit(str(df.schema["clean"])))
 
@@ -70,7 +70,7 @@ def test_all_empty_nested_frame_output_keeps_its_dtype_without_a_declaration():
 def test_all_empty_nested_frame_output_keeps_its_dtype_in_the_final_result():
     SCHEMA = pl.List(pl.Struct({"price": pl.Float64}))
 
-    @frame_step(reads=["items"], writes=["clean"])
+    @frame_step(reads={"items": list[dict]}, writes={"clean": list[dict]})
     def clean(df):
         return df.with_columns(clean=pl.col("items").list.eval(pl.struct(price=pl.lit(0.0))).cast(SCHEMA))
 
@@ -79,7 +79,7 @@ def test_all_empty_nested_frame_output_keeps_its_dtype_in_the_final_result():
 
 
 def test_list_of_list_frame_output_stays_nested_lists():
-    @frame_step(reads=["x"], writes=["z"])
+    @frame_step(reads={"x": float}, writes={"z": list[list[int]]})
     def fl(df):
         return df.with_columns(pl.Series("z", [[[1, 2], [3]]] * len(df)))
 
@@ -92,11 +92,11 @@ def test_list_of_date_stays_dates_between_frame_steps():
     days = [dt.date(2026, 1, 1), dt.date(2025, 6, 1)]
     seen = {}
 
-    @frame_step(reads=["x"], writes=["ev_date"])
+    @frame_step(reads={"x": float}, writes={"ev_date": list[dt.date]})
     def s1(df):
         return df.with_columns(pl.Series("ev_date", [days] * len(df)))
 
-    @frame_step(reads=["ev_date"], writes=["seen"])
+    @frame_step(reads=["ev_date"], writes={"seen": int})
     def s2(df):
         seen["dtype"], seen["value"] = df.schema["ev_date"], df["ev_date"].to_list()[0]
         return df.with_columns(seen=pl.lit(1))
@@ -106,7 +106,7 @@ def test_list_of_date_stays_dates_between_frame_steps():
 
 
 def test_list_of_str_with_empty_rows_materialises():
-    @frame_step(reads=["x"], writes=["y"])
+    @frame_step(reads={"x": int}, writes={"y": list[str]})
     def f(df):
         return df.with_columns(pl.Series("y", [["a", "b"], [], ["c"]], dtype=pl.List(pl.Utf8)))
 
@@ -118,7 +118,7 @@ def test_list_of_struct_input_reaches_a_plain_step_as_dicts():
     def first(accounts: list[dict]) -> str:
         return repr(accounts[0])
 
-    @frame_step(reads=["first"], writes=["n"])
+    @frame_step(reads=["first"], writes={"n": int})
     def f(df):
         return df.with_columns(n=pl.col("first").str.len_chars())
 
@@ -143,7 +143,7 @@ def test_one_record_with_empty_list_or_lone_none_runs_with_a_frame_step(record, 
     def count(hist: list[float], last: dt.date | None = None, v: float | None = None) -> int:
         return len(hist) + (last is not None) + (v is not None)
 
-    @frame_step(reads=["count"], writes=["m"])
+    @frame_step(reads=["count"], writes={"m": int})
     def fm(df):
         return df.with_columns(m=pl.col("count") + 1)
 
@@ -157,7 +157,7 @@ def test_missing_as_empty_list_fills_each_absent_row(with_frame_step):
         hist.append(1.0)  # must not leak into the declared fill or other rows
         return float(len(hist))
 
-    @frame_step(reads=["total"], writes=["t2"])
+    @frame_step(reads=["total"], writes={"t2": float})
     def t2(df):
         return df.with_columns(t2=pl.col("total") * 2)
 

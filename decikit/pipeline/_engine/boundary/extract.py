@@ -48,8 +48,14 @@ class ExtractedFrame:
 # ponytail: unbounded, bound it if schemas ever vary per request.
 @lru_cache(maxsize=None)
 def _schema_plan(inputs: tuple[Input, ...], columns: tuple[str, ...], dtypes: tuple[pl.DataType, ...]
-                 ) -> tuple[tuple[tuple[int, ColumnPlan], ...], FramePlan]:
-    # The casts as (position, plan), and the frame plan of the declared columns.
+                 ) -> tuple[list[str] | None, tuple[tuple[int, ColumnPlan], ...], FramePlan]:
+    # The columns to export (`None` for the frame as it is), the casts as (position, plan), and the frame plan of
+    # the declared columns.
+    kept = None
+    if any("Null" in str(t) for t in dtypes):
+        # The Arrow import refuses polars' `Null`, even inside a struct, which a column nobody reads may hold.
+        kept = [i.name for i in inputs]
+        dtypes, columns = tuple(dtypes[columns.index(name)] for name in kept), tuple(kept)
     position = {name: k for k, name in enumerate(columns)}
     casts, specs = [], []
     for decl in inputs:
@@ -58,7 +64,7 @@ def _schema_plan(inputs: tuple[Input, ...], columns: tuple[str, ...], dtypes: tu
         if plan.cast is not None:
             casts.append((position[decl.name], plan))
         specs.append((decl.name, kind))
-    return tuple(casts), FramePlan(specs, columns)
+    return kept, tuple(casts), FramePlan(specs, columns)
 
 
 # FrameViews hold row buffers, so they're pooled per thread: serving runs concurrent calls on one pipeline.
@@ -83,7 +89,9 @@ def extract_frame(frame: pl.DataFrame, inputs: Sequence[Input]) -> ExtractedFram
     ex.columns["bonus"].validity  # bool mask, or None without nulls
     ```
     """
-    casts, fp = _schema_plan(tuple(inputs), tuple(frame.columns), tuple(frame.dtypes))
+    kept, casts, fp = _schema_plan(tuple(inputs), tuple(frame.columns), tuple(frame.dtypes))
+    if kept is not None:
+        frame = frame.select(kept)
     kernel_frame = cast_frame(frame, casts) if casts else frame
     columns: dict[str, ExtractedColumn] = {}
     views = _local.__dict__.setdefault("views", {})

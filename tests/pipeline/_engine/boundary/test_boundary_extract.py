@@ -268,7 +268,7 @@ def test_frame_views_are_pooled_per_thread_not_per_process():
     inputs = [Input("a", float)]
     frame = pl.DataFrame({"a": [1.0, 2.0]})
     extract_frame(frame, inputs)
-    _, plan = _schema_plan(tuple(inputs), tuple(frame.columns), tuple(frame.dtypes))
+    plan = _schema_plan(tuple(inputs), tuple(frame.columns), tuple(frame.dtypes))[2]
     mine = _local.views[plan]
     seen = {}
 

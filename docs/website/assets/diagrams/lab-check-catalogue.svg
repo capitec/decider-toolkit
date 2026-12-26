@@ -75,19 +75,16 @@
   <text x="526" y="168" font-size="13" font-family="ui-monospace, monospace" fill="#1e3a8a">DCD205</text>
   <text x="596" y="168" font-size="13" font-family="ui-monospace, monospace" fill="#1e3a8a">unbounded_loop</text>
   <text x="964" y="168" text-anchor="end" font-size="13" font-weight="400" fill="#1e3a8a">warning</text>
-  <text x="526" y="192" font-size="13" font-family="ui-monospace, monospace" fill="#1e3a8a">DCD206</text>
-  <text x="596" y="192" font-size="13" font-family="ui-monospace, monospace" fill="#1e3a8a">opaque_frame_step</text>
+  <text x="526" y="192" font-size="13" font-family="ui-monospace, monospace" fill="#1e3a8a">DCD207</text>
+  <text x="596" y="192" font-size="13" font-family="ui-monospace, monospace" fill="#1e3a8a">table_overlap</text>
+  <rect x="828" y="178" width="56" height="19" rx="9" fill="#ffffff" stroke="#2563eb" stroke-width="1.2" stroke-dasharray="3 2"/>
+  <text x="856" y="192" text-anchor="middle" font-size="12" fill="#1e3a8a">opt-in</text>
   <text x="964" y="192" text-anchor="end" font-size="13" font-weight="400" fill="#1e3a8a">info</text>
-  <text x="526" y="216" font-size="13" font-family="ui-monospace, monospace" fill="#1e3a8a">DCD207</text>
-  <text x="596" y="216" font-size="13" font-family="ui-monospace, monospace" fill="#1e3a8a">table_overlap</text>
+  <text x="526" y="216" font-size="13" font-family="ui-monospace, monospace" fill="#1e3a8a">DCD208</text>
+  <text x="596" y="216" font-size="13" font-family="ui-monospace, monospace" fill="#1e3a8a">table_gap</text>
   <rect x="828" y="202" width="56" height="19" rx="9" fill="#ffffff" stroke="#2563eb" stroke-width="1.2" stroke-dasharray="3 2"/>
   <text x="856" y="216" text-anchor="middle" font-size="12" fill="#1e3a8a">opt-in</text>
   <text x="964" y="216" text-anchor="end" font-size="13" font-weight="400" fill="#1e3a8a">info</text>
-  <text x="526" y="240" font-size="13" font-family="ui-monospace, monospace" fill="#1e3a8a">DCD208</text>
-  <text x="596" y="240" font-size="13" font-family="ui-monospace, monospace" fill="#1e3a8a">table_gap</text>
-  <rect x="828" y="226" width="56" height="19" rx="9" fill="#ffffff" stroke="#2563eb" stroke-width="1.2" stroke-dasharray="3 2"/>
-  <text x="856" y="240" text-anchor="middle" font-size="12" fill="#1e3a8a">opt-in</text>
-  <text x="964" y="240" text-anchor="end" font-size="13" font-weight="400" fill="#1e3a8a">info</text>
   <rect x="510" y="276" width="470" height="144" rx="10" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/>
   <text x="526" y="302" font-size="15" font-weight="600" fill="#14532d">params</text>
   <text x="964" y="302" text-anchor="end" font-size="13" fill="#14532d">_builtin/params.py</text>

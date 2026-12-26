@@ -220,7 +220,7 @@ sequenceDiagram
 
 1. `prepare` first checks the frame's columns against `_watched`. A column the pipeline also produces raises
    `EngineError`; a column named like a param warns. It then casts any column whose dtype is `Null` (all null, or
-   all empty lists) to the declared type or to `String`, because the Arrow import rejects `Null`.
+   all empty lists) to the type its readers declare; a column no step reads keeps its dtype.
 2. `State.from_frame` reads every input column. Typed ones (`float`, `int`, `bool`, Decimal) go through
    `boundary.extract_frame`, which returns a numpy array and a validity mask per column. Other columns become
    object arrays through `from_series`. The [boundary](boundary.md) page covers the extraction.
@@ -339,8 +339,10 @@ in step credit/affordable, row 0
 
 `decikit/pipeline/_engine/types.py` answers questions about annotations that every layer asks, so the answers agree:
 
-- `plain_annotation` strips `Annotated[...]`; `hoist_metadata` rewrites `Optional[Annotated[T, M]]` as
-  `Annotated[T | None, M]` so the metadata sits in one place.
+- `plain_annotation` strips `Annotated[...]`; `canonical` rewrites `Optional[Annotated[T, M]]` as
+  `Annotated[T | None, M]` so the metadata sits in one place, and a `NewType` or `type X = ...` alias as the type
+  it names (`unalias`). Every `Input` and `Output` holds the canonical form.
+- `type_name` writes a type as a signature does, for messages and the params schema.
 - `is_raw`, `raw_base` and `columnar_item` recognise `Text` and `Columnar[Item]`, the annotations that say how a
   value is read rather than what it is.
 - `Representation` (`SEMANTIC_STRING`, `SEMANTIC_BYTES`, `RAW_BYTES`) and `representation_for` say how a compiled

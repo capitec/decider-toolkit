@@ -131,6 +131,30 @@ a null value or an absent column raises `MissingInputError`. To default it for a
 step you reuse as it is, put a step in front that writes the column
 (`def income(income: float = missing_as(0.0)) -> float: return income`).
 
+Every argument and every output needs a type, or the pipeline does not build: one `WiringError` lists each value
+with none and what to write. `Any`, `object`, `int | str` and a lambda give none; `T | None`, a `Literal`, a
+TypedDict, a bare `list` or `dict` and `param(5.0)` do. A step reads a value at the type its writer declares (an
+`int` may be read as a `float`, and a tree, table or scorecard reads a `bool` as 1 or 0), and an input column has one
+type for every step reading it. A `@frame_step` gives the type of each column it writes, and what it returns is held
+to it. A column only frame steps read needs its type in `reads={"client_id": int}`; `reads=["client_id"]` is enough
+where another step types it.
+
+```python
+from decikit.exceptions import WiringError
+from decikit.pipeline import flow
+
+def ratio(debt: float, income: float) -> float:
+    return debt / income
+
+def band(ratio: int) -> str:                  # reads a float as an int
+    return "high" if ratio > 0 else "low"
+
+try:
+    flow(ratio, band, name="credit").compile()
+except WiringError as error:
+    assert "credit/band reads 'ratio' as int, but credit/ratio writes it as float" in str(error)
+```
+
 For one record, pass a dict to `run`, never a one-row frame: a frame is exported
 through Arrow and an output frame assembled, which costs about five times as much
 on the same record.
@@ -233,7 +257,7 @@ def pay(balance: float, instalment: float, rate: float = param(0.01)) -> float:
 def tick(months: int) -> int:
     return months + 1
 
-@frame_step(reads=["client_id"], writes=["prior_defaults"])
+@frame_step(reads={"client_id": int}, writes={"prior_defaults": int})
 def join_history(df: pl.DataFrame) -> pl.DataFrame:
     return df.join(pl.DataFrame({"client_id": [1, 2], "prior_defaults": [2, 0]}), on="client_id", how="left")
 
@@ -1016,7 +1040,7 @@ def ratio(income: float, debt: float) -> float:
 def approved(ratio: float, limit: float = param(0.4)) -> bool:
     return ratio <= limit
 
-@frame_step(reads=["income"], writes=["income_rank"])
+@frame_step(reads=["income"], writes={"income_rank": float})
 def rank_income(df: pl.DataFrame) -> pl.DataFrame:        # cross-row: it needs the whole frame
     return df.with_columns(pl.col("income").rank().alias("income_rank"))
 
@@ -1065,12 +1089,11 @@ except EngineError as e:
 - **Refused, with an `EngineError` saying what to do:** `trace=` and `session()` (debug and trace on the
   numba engine: the same pipeline gives the same answers there); a qualified emit (`.emit("x@path")`; relabel
   the step so the version has its own name); an output polars has no dtype for until it holds values (a plain
-  `dict`, a bare `list`, `Any`: annotate a TypedDict or `list[float]`; an `each`'s gathered list needs its
+  `dict` or a bare `list`: annotate a TypedDict or `list[float]`; an `each`'s gathered list needs its
   items' type and its body's outputs declared); at `collect()`, a batch its declared type cannot hold
   unchanged (a fraction in an `int` column, a record whose keys differ from its TypedDict's, or come in
   another order outside an `each`); a frame step that fails on an empty
-  frame (the engine runs each frame step once on zero rows to learn its columns), or one that leaves a column
-  empty there (declare it: `writes={"band": pl.String}`).
+  frame (the engine runs each frame step once on zero rows to learn its columns).
 - `assert_equivalent` checks the polars engine with the others; an engine that refuses a pipeline is skipped
   with a warning.
 

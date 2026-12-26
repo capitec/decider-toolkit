@@ -38,7 +38,7 @@ def corpus(step: Any, baseline: float = 1.0) -> dict[str, pl.DataFrame]:
     first row, `"chunked"` the same rows in two chunks, `"empty"` no rows.
     A step with no inputs gets a one-row `"boundary"` holding only `case`.
     A `date` or `datetime` input gets 2020-01-01 as its baseline and the
-    epoch as its zero, and an untyped (or `Any`) one gets floats. An input
+    epoch as its zero, and one that is only emitted gets floats. An input
     of any other type (a list, a record...) raises `TypeError`, since values
     of another type would crash the step.
 
@@ -50,7 +50,7 @@ def corpus(step: Any, baseline: float = 1.0) -> dict[str, pl.DataFrame]:
     ```
     """
     plan = resolve(step)
-    required = {v.name for c in plan.calls for i, v in zip(c.node.inputs or (), c.reads or ())
+    required = {v.name for c in plan.calls for i, v in zip(c.node.inputs, c.reads)
                 if v.producer is None and i.null_policy is NullPolicy.REQUIRED}
     decimals = {i.name: info.scale for i in plan.inputs if (info := decimal_info(i.annotation))}
     types = {i.name: Decimal if i.name in decimals else _scalar(i.name, i.annotation) for i in plan.inputs}
@@ -93,7 +93,7 @@ _DTYPES = {bool: pl.Boolean, int: pl.Int64, float: pl.Float64, str: pl.String, d
 
 def _scalar(name: str, annotation: Any) -> type:
     t = base_annotation(annotation)
-    if t in (None, Any):
+    if t is None:   # only emitted, so any type does
         return float
     if t not in _DTYPES:
         raise TypeError(f"no boundary values for input {name!r} of type {t!r}: only bool, int, float, str, date, datetime and Decimal")

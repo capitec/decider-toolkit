@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 def condition_node(ctx: IRContext, condition: Step, where: str) -> CallNode:
     """Build a condition's IR, which must be one call producing one value."""
     node = ctx.build(condition)
-    if not isinstance(node, CallNode) or len(node.outputs or ()) != 1:
+    if not isinstance(node, CallNode) or len(node.outputs) != 1:
         raise IRError(f"{where}: the condition must be one function step producing one value")
     return node
 

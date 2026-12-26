@@ -178,9 +178,9 @@ def step(
     name : str | None
         the step's name in paths (default: the function's name).
     output : str | None
-        the one name it writes (default: the function's name, or
-        `name` for a lambda; the fields of a returned `NamedTuple`). Several steps writing one name in a `flow`
-        is a waterfall: later wins.
+        the one name it writes (default: the function's name; the fields
+        of a returned `NamedTuple`). Several steps writing one name in a
+        `flow` is a waterfall: later wins.
     outputs : tuple[str, ...] | None
         several names it writes; the return annotation must be a
         `tuple[...]` of the same length.
@@ -202,18 +202,14 @@ def step(
     @step(outputs=("band", "band_score"))
     def banding(ratio: float) -> tuple[int, float]:
         return (1, 10.0) if ratio > 2 else (0, 0.0)
-
-    double = step(lambda x: x * 2, name="dbl")   # writes "dbl"
     ```
     """
     if output is not None and outputs is not None:
         raise TypeError("step() takes output= or outputs=, not both")
 
     def make(fn: Callable) -> FunctionStep:
-        # A lambda's __name__ is "<lambda>", never a useful column name.
-        default = name if name is not None and fn.__name__ == "<lambda>" else fn.__name__
         returned = named_tuple_of(fn)
-        names = (output,) if output is not None else tuple(outputs) if outputs is not None else returned._fields if returned else (default,)
+        names = (output,) if output is not None else tuple(outputs) if outputs is not None else returned._fields if returned else (fn.__name__,)
         return FunctionStep(fn, names, nogil, name=fn.__name__ if name is None else name, id=id, suppress_checks=tuple(suppress_checks))
 
     return make if fn is None else make(fn)

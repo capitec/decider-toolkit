@@ -287,16 +287,13 @@ def _relabel(node: IRNode, reads: dict, writes: dict, produced: set) -> IRNode:
         return writes.get(name, name) if name in produced else reads.get(name, name)
 
     if isinstance(node, CallNode):
-        inputs = None if node.inputs is None else tuple(replace(i, name=read(i.name)) for i in node.inputs)
-        outputs = None if node.outputs is None else tuple(replace(o, name=writes.get(o.name, o.name)) for o in node.outputs)
-        produced.update(o.name for o in node.outputs or ())
+        inputs = tuple(replace(i, name=read(i.name)) for i in node.inputs)
+        outputs = tuple(replace(o, name=writes.get(o.name, o.name)) for o in node.outputs)
+        produced.update(o.name for o in node.outputs)
         fn = node.fn
         if node.kind == "frame":
-            into = {i.name: j.name for i, j in zip(node.inputs or (), inputs or ()) if i.name != j.name}
-            out = {o.name: p.name for o, p in zip(node.outputs or (), outputs or ()) if o.name != p.name}
-            if (into or out) and (node.inputs is None or node.outputs is None):
-                raise IRError(f"{node.origin.path}: relabel needs a frame step's reads= and writes= declared, "
-                              "so it knows which columns to rename; declare them or rename in the function")
+            into = {i.name: j.name for i, j in zip(node.inputs, inputs) if i.name != j.name}
+            out = {o.name: p.name for o, p in zip(node.outputs, outputs) if o.name != p.name}
             if into or out:
                 fn = _renamed_frame(fn, into, out)
         return replace(node, fn=fn, inputs=inputs, outputs=outputs)

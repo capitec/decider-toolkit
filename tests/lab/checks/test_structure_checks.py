@@ -4,7 +4,7 @@ import sys
 import polars as pl
 import pytest
 
-from decikit.pipeline.steps import branch, flow, frame_step, loop, step
+from decikit.pipeline.steps import branch, flow, loop, step
 from decikit.pipeline._engine.params import param
 from decikit.lab import checks
 from decikit.types.decimal import Currency
@@ -12,8 +12,7 @@ from decikit.analytics.tables import DecisionTableConfig
 from decikit.analytics.trees import TreeConfig, expr_condition
 
 OUT = {"data": [{"o": 0}, {"o": 1}], "default": {"o": -1}, "dtypes": [["o", "Int64"]]}
-STRUCTURE = ["unreachable_branch", "dead_output", "shadowed_write", "unused_input", "unbounded_loop",
-             "opaque_frame_step"]
+STRUCTURE = ["unreachable_branch", "dead_output", "shadowed_write", "unused_input", "unbounded_loop"]
 
 
 def _found(pipeline, alias):
@@ -332,25 +331,6 @@ def test_a_bounded_loop_over_its_carries_is_quiet():
         return n < 5
 
     assert not _found(_loop(below), "unbounded_loop")
-
-
-# -- DCD206 --
-
-def test_a_frame_step_with_unknown_lineage_is_reported():
-    @frame_step
-    def opaque(df: pl.DataFrame) -> pl.DataFrame:
-        return df
-
-    (f,) = _found(flow(opaque, name="term"), "opaque_frame_step")
-    assert (f.code, f.step.path) == ("DCD206", "term/opaque")
-
-
-def test_a_frame_step_declaring_its_columns_is_quiet():
-    @frame_step(reads=["x"], writes=["y"])
-    def known(df: pl.DataFrame) -> pl.DataFrame:
-        return df.with_columns(y=pl.col("x"))
-
-    assert not _found(flow(known, name="term"), "opaque_frame_step")
 
 
 # -- the whole family --

@@ -53,7 +53,7 @@ class Scope:
         self.types: dict[str, str | None] = {}
         self.positive: set[str] = set()
         self.inputs: set[str] = set()
-        for i in node.inputs or ():
+        for i in node.inputs:
             self._declare(i.arg, i.annotation, _meta(i.annotation))
             self.inputs.add(i.arg)
         for p in node.params:
@@ -158,7 +158,7 @@ class Scope:
 
     def money_output(self) -> bool:
         """Whether an output is an amount of money: a Decimal or Currency."""
-        return any(decimal_info(o.annotation) is not None for o in self.node.outputs or ())
+        return any(decimal_info(o.annotation) is not None for o in self.node.outputs)
 
 
 def scopes(ctx: CheckContext) -> Iterator[tuple[CallNode, Any, Scope]]:

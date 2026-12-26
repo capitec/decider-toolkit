@@ -11,18 +11,7 @@ from decikit.pipeline._engine.ir.decls import ParamDecl
 from decikit.pipeline._engine.params.bundles import bundle_class
 from decikit.exceptions import IRError
 from decikit.pipeline._engine.ir.decls import base_annotation, nullable
-from decikit.pipeline._engine.types import decimal_info, to_raw_input
-
-
-def type_name(annotation: Any) -> str:
-    """A readable name for a param's annotation.
-
-    >>> type_name(float), type_name(list[int])
-    ('float', 'list[int]')
-    """
-    if (info := decimal_info(annotation)) is not None:
-        return info.cls.__name__ if info.cls.__name__ == "Currency" and info.units is None else f"Decimal[{info.precision}, {info.scale}]"
-    return annotation.__name__ if isinstance(annotation, type) else repr(annotation)
+from decikit.pipeline._engine.types import decimal_info, to_raw_input, type_name
 
 
 def record_shared_type(types: dict[str, tuple[Any, str]], decl: ParamDecl, path: str) -> None:

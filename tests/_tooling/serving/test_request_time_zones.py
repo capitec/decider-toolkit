@@ -5,7 +5,6 @@ import json
 
 import polars as pl
 import pytest
-from typing import Any
 from typing_extensions import TypedDict
 
 from decikit._tooling.serving import RequestHandler
@@ -65,25 +64,25 @@ def as_dict(ts: dt.datetime) -> dict:
     return {"at": ts, "n": 1}
 
 
-def as_any(ts: dt.datetime) -> Any:
-    return ts
+def as_list(ts: dt.datetime) -> list:
+    return [ts]
 
 
 def mixed_list(ts: dt.datetime) -> list[dt.datetime]:
     return [ts, ts.replace(tzinfo=None)]
 
 
-@frame_step(reads=["x"], writes=["y"])
+@frame_step(reads={"x": float}, writes={"y": float})
 def double(df: pl.DataFrame) -> pl.DataFrame:
     return df.with_columns(y=pl.col("x") * 2)
 
 
-@frame_step(reads={"ts": dt.datetime}, writes=["hour_of"])
+@frame_step(reads={"ts": dt.datetime}, writes={"hour_of": int})
 def hour_of_frame(df: pl.DataFrame) -> pl.DataFrame:
     return df.with_columns(hour_of=pl.col("ts").dt.hour())
 
 
-@frame_step(reads={"events": list[Event]}, writes=["n"])
+@frame_step(reads={"events": list[Event]}, writes={"n": int})
 def count_events(df: pl.DataFrame) -> pl.DataFrame:
     return df.with_columns(n=pl.col("events").list.len())
 
@@ -269,7 +268,7 @@ def test_a_record_mixing_timestamps_with_and_without_a_zone_in_a_list_is_refused
 
 
 @pytest.mark.parametrize("engine", ENGINES)
-@pytest.mark.parametrize("step", [shifts, as_event, as_dict, as_any], ids=lambda f: f.__name__)
+@pytest.mark.parametrize("step", [shifts, as_event, as_dict, as_list], ids=lambda f: f.__name__)
 def test_a_nested_datetime_output_of_an_array_keeps_the_offset_a_record_keeps(tmp_path, engine, step):
     handler = _handler(tmp_path, step, engine=engine, sample={"ts": NAIVE})
     rows = [{"ts": P2}, {"ts": M530}, {"ts": Z}]
@@ -288,11 +287,11 @@ def test_a_sample_request_mixing_timestamps_with_and_without_a_zone_fails_warm_u
         _handler(tmp_path, event_clocks, sample={"events": [{"at": NAIVE}, {"at": P2}]})
 
 
-def untyped_mix(ts: dt.datetime) -> Any:
+def untyped_mix(ts: dt.datetime) -> list:
     return [ts, ts.replace(tzinfo=None)]
 
 
-def untyped_text(ts: dt.datetime) -> Any:
+def as_text(ts: dt.datetime) -> str:
     return ts.isoformat()
 
 
@@ -301,27 +300,16 @@ def untyped_dict(ts: dt.datetime) -> dict:
 
 
 @pytest.mark.parametrize("engine", ENGINES)
-def test_an_untyped_output_holding_no_datetime_is_built_as_before(tmp_path, engine):
-    handler = _handler(tmp_path, untyped_text, untyped_dict, engine=engine, sample={"ts": NAIVE})
+def test_an_output_holding_no_datetime_is_built_as_before(tmp_path, engine):
+    handler = _handler(tmp_path, as_text, untyped_dict, engine=engine, sample={"ts": NAIVE})
     for stamp in (NAIVE, P2):
         rows = _send(handler, [{"ts": stamp}] * 2)
-        assert [r["untyped_text"] for r in rows] == [stamp] * 2
+        assert [r["as_text"] for r in rows] == [stamp] * 2
         assert [r["untyped_dict"] for r in rows] == [{"hour": 10, "when": stamp}] * 2
 
 
 @pytest.mark.parametrize("engine", ENGINES)
-def test_an_untyped_output_mixing_naive_and_aware_datetimes_is_an_error_in_a_batch(tmp_path, engine):
+def test_a_bare_list_mixing_naive_and_aware_datetimes_is_an_error_in_a_batch(tmp_path, engine):
     handler = _handler(tmp_path, untyped_mix, engine=engine, sample={"ts": NAIVE})
     with pytest.raises(DecikitError, match="time zone"):
         _send(handler, [{"ts": P2}, {"ts": M530}])
-
-
-def clock_and_tag(ts: dt.datetime) -> Any:
-    return [ts, "tag"]
-
-
-@pytest.mark.parametrize("engine", ENGINES)
-def test_an_untyped_output_holding_an_aware_time_beside_text_keeps_its_offset_in_a_batch(tmp_path, engine):
-    handler = _handler(tmp_path, clock_and_tag, engine=engine, sample={"ts": NAIVE})
-    assert _send(handler, {"ts": M530})["clock_and_tag"] == [M530, "tag"]
-    assert [r["clock_and_tag"] for r in _send(handler, [{"ts": P2}, {"ts": M530}])] == [[P2, "tag"], [M530, "tag"]]

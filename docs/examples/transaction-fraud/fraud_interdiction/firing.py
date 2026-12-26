@@ -1,6 +1,7 @@
 """Which rules fired: applicability, stale velocity, and the effect of the overlays on each firing."""
 from __future__ import annotations
 
+from datetime import date
 from typing import TYPE_CHECKING
 
 import polars as pl
@@ -78,12 +79,13 @@ def firing_step(rules: tuple[Rule, ...]):
     """
     live = tuple(pack(r) for r in rules if r.status == "live")
     shadow = tuple(pack(r) for r in rules if r.status == "shadow")
-    reads = tuple([f"{r.rule_id}.fired" for r in rules]
-                  + [f"{r.rule_id}.fired_base" for r in rules if r.status == "live" and r.base_condition]
-                  + ["event_type_code", "decision_date", "client_segments", "degraded_mode_code",
-                     *STATE_COLUMN.values()])
+    results = [f"{r.rule_id}.fired" for r in rules] + [
+        f"{r.rule_id}.fired_base" for r in rules if r.status == "live" and r.base_condition]
+    types = {**dict.fromkeys(results, bool), "event_type_code": int, "decision_date": date, "client_segments": list[str],
+             "degraded_mode_code": int, **dict.fromkeys(STATE_COLUMN.values(), int)}
+    reads = tuple(types)
 
-    @frame_step(reads=list(reads), writes=WRITES)
+    @frame_step(reads=types, writes=dict.fromkeys(WRITES, list[str]))
     def resolve_firing(df: pl.DataFrame) -> pl.DataFrame:
         rows = [_row(row, live, shadow) for row in df.select(list(reads)).to_dicts()]
         return df.with_columns(pl.DataFrame(rows, schema={w: pl.List(pl.Utf8) for w in WRITES}))

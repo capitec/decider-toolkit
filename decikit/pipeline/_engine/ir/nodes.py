@@ -26,8 +26,7 @@ class IRNode(ABC):
 
         A branch writes only its `modifies`, a loop only its `carries` and an
         `each` reads its list column and writes its output (its child's names
-        are the element's fields, not the pipeline's); a frame step of unknown
-        lineage reads and writes nothing known.
+        are the element's fields, not the pipeline's).
 
         Examples
         --------
@@ -59,8 +58,8 @@ class CallNode(IRNode):
     - `row`: `fn(row, params, consts)`, all three tuples in declared order
       (`consts` holds the values only); returns a tuple of outputs.
       `reference(row, params, consts, visit)` is its plain-Python twin.
-    - `frame`: `fn(df) -> df`. `inputs`/`outputs` of `None` mean unknown
-      lineage: names read after it are checked at run time.
+    - `frame`: `fn(df) -> df`. An input whose annotation is `Any` takes the
+      type another step gives the column.
 
     `consts` are named literal arguments, such as a config's inline
     `Value[T]`. Like params they arrive as arguments at run time, never baked
@@ -77,8 +76,8 @@ class CallNode(IRNode):
     origin: Origin
     kind: Literal["scalar", "row", "frame"]
     fn: Callable
-    inputs: tuple[Input, ...] | None
-    outputs: tuple[Output, ...] | None
+    inputs: tuple[Input, ...]
+    outputs: tuple[Output, ...]
     params: tuple[ParamDecl, ...]
     reference: Callable | None = None
     nogil: bool = False
@@ -88,7 +87,7 @@ class CallNode(IRNode):
         return ()
 
     def interface(self) -> tuple[set[str], set[str]]:
-        return {i.name for i in self.inputs or ()}, {o.name for o in self.outputs or ()}
+        return {i.name for i in self.inputs}, {o.name for o in self.outputs}
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -180,6 +179,18 @@ class ScatterGatherNode(IRNode):
 
     def interface(self) -> tuple[set[str], set[str]]:
         return {self.column}, {self.output}
+
+
+def read_first(node: IRNode) -> set[str]:
+    """The names some step of `node` reads before any of its steps writes them, whatever branch or loop the two are in."""
+    def steps(n: IRNode) -> Iterator[IRNode]:
+        if isinstance(n, (CallNode, ScatterGatherNode)):
+            yield n
+        # The names in the body of an `each`, its first child, are its items' own.
+        for child in n.children()[isinstance(n, ScatterGatherNode):]:
+            yield from steps(child)
+
+    return _in_order(tuple(steps(node)))[0]
 
 
 def iter_nodes(node: IRNode) -> Iterator[IRNode]:

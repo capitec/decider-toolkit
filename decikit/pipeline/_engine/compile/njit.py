@@ -31,7 +31,7 @@ from decikit.pipeline._engine.params import NodeParams
 from decikit.pipeline.steps._helpers import allows_fallback, helper_signatures
 from decikit.types.decimal._numba import DecimalType
 from decikit.types.nested import struct_item
-from decikit.pipeline._engine.types import decimal_scale, is_raw, columnar_item, item_schema
+from decikit.pipeline._engine.types import decimal_scale, is_raw, columnar_item, item_schema, type_name
 
 # UnsupportedBytecodeError (e.g. an `import` inside a step) isn't a NumbaError.
 FALLBACK_ERRORS = (NumbaError, UnsupportedBytecodeError)
@@ -130,7 +130,7 @@ def compile_call(node: CallNode) -> tuple[str, Callable, str | None, bool]:
         return key, dispatcher.py_func, struct_reason, declared
     # numba would type a `date` or `list` input as the float64 it can't be converted to.
     odd = next((i for i in node.inputs if i not in columnar_inputs and i not in struct_inputs
-                and base_annotation(i.annotation) not in (float, int, bool, str, bytes, Any)
+                and base_annotation(i.annotation) not in (float, int, bool, str, bytes)
                 and (node.kind == "row" or decimal_scale(i.annotation) is None)), None)
     if odd is not None:
         return key, dispatcher.py_func, f"reads '{odd.name}' as {odd.annotation}, which no kernel takes", declared
@@ -215,8 +215,7 @@ def compile_call(node: CallNode) -> tuple[str, Callable, str | None, bool]:
 
 def _stored(annotation: Any) -> bool:
     # What no kernel column holds: a container (an array would be cut to its first element), a time or bytes
-    # (stored as the float64 of a body that only returns None). A column does hold `Any`, a numpy number or a
-    # NewType of float, which a list of what it stores would refuse.
+    # (stored as the float64 of a body that only returns None).
     container = (get_origin(annotation) or annotation) in (dict, list, tuple, set, frozenset, np.ndarray)
     return not (container or te.is_typeddict(annotation) or annotation in _UNSTORED)
 
@@ -250,14 +249,7 @@ def _unstored(name: str, annotation: Any) -> str:
                f"(a one-field {item} for a list of numbers)")
     else:
         fix = "no compiled step returns one; accept it with @allow_fallback"
-    return f"writes '{name}' as {_shown(annotation)}, which no kernel stores; {fix}"
-
-
-def _shown(annotation: Any) -> str:
-    args = get_args(annotation)
-    if not args:
-        return getattr(annotation, "__name__", str(annotation))
-    return f"{_shown(get_origin(annotation))}[{', '.join(_shown(a) for a in args)}]"
+    return f"writes '{name}' as {type_name(annotation)}, which no kernel stores; {fix}"
 
 
 def _ragged_reason(output: Output, item: Any, dispatcher: Dispatcher, sig: tuple) -> str | None:

@@ -356,7 +356,7 @@ def test_allow_fallback_refuses_a_step_it_could_not_reach(bad):
         "flow": lambda: flow(half, name="p"),
         "scorecard": lambda: ScorecardConfig(name="c", variables=[ScoredVariable(
             variable_name="s", bins=[ValuesBin(value=1.0, items=["v"])], default=DefaultBin(value=0.0))]),
-        "frame_step": lambda: frame_step(reads=["x"], writes=["y"])(lambda df: df),
+        "frame_step": lambda: frame_step(reads={"x": float}, writes={"y": float})(lambda df: df),
     }
     with pytest.raises(TypeError, match=r"takes a function, or step\(\) of one"):
         allow_fallback(targets[bad]())

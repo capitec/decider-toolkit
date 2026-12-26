@@ -70,7 +70,7 @@ cases, so it needs the same go-ahead as `run_flow`. Listing
 `{type: crash_probe}` under `checks:` in a checks file and passing it as
 `config` reports `DCD501 ... ZeroDivisionError: division by zero`: the real
 version of the `DCD104` warning above. Its synthetic values follow each input's
-type (floats for an untyped one), so judge each finding by whether real data
+type, so judge each finding by whether real data
 could reach it; an input of a type it can't generate (a list, a record) lists
 the check under `skipped`. Guard the
 division, then re-run. `ok` stays true while findings are below `fail_on`; the user decides

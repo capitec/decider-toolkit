@@ -9,7 +9,7 @@ from decikit.pipeline._engine.run import FusedEngine
 from decikit.pipeline._engine.run.engines import PolarsEngine
 from decikit.pipeline.steps import allow_fallback, branch, each, flow, frame_step, step
 from decikit.pipeline._engine.params import missing_as, param
-from decikit.exceptions import EngineError, ParamsError
+from decikit.exceptions import EngineError, NotIntegralError, ParamsError
 
 
 def ratio(income: float, debt: float) -> float:
@@ -20,7 +20,7 @@ def affordable(ratio: float, limit: float = param(0.4)) -> bool:
     return ratio <= limit
 
 
-@frame_step(reads=["income"], writes=["rank"])
+@frame_step(reads=["income"], writes={"rank": float})
 def rank_income(df: pl.DataFrame) -> pl.DataFrame:
     return df.with_columns(pl.col("income").rank().alias("rank"))
 
@@ -197,7 +197,7 @@ def test_names_written_inside_a_branch_arm_stay_inside_it():
 
 
 def test_frame_step_that_cannot_run_on_zero_rows_gets_a_clear_error():
-    @frame_step(reads=["income"], writes=["top"])
+    @frame_step(reads={"income": float}, writes={"top": float})
     def top_income(df: pl.DataFrame) -> pl.DataFrame:
         return df.with_columns(top=pl.lit(df["income"][0]))
 
@@ -209,12 +209,8 @@ def test_frame_step_column_empty_on_zero_rows_takes_its_declared_dtype():
     def labelled(df: pl.DataFrame) -> pl.DataFrame:
         return df.with_columns(pl.Series("label", ["big" if x > 95_000 else None for x in df["income"]]))
 
-    undeclared = flow(frame_step(labelled, reads=["income"], writes=["label"]), name="p")
-    with pytest.raises(EngineError, match="'label', written by p/labelled.*writes=\\{'label': pl.Float64\\}"):
-        PolarsEngine().bind(undeclared).run(DF.lazy())
-    declared = flow(frame_step(labelled, reads=["income"], writes={"label": pl.String}), name="p")
-    out = streamed(PolarsEngine().bind(declared).run(DF.lazy()))
-    assert_frame_equal(out, fused(declared))
+    pipe = flow(frame_step(labelled, reads={"income": float}, writes={"label": str}), name="p")
+    assert_frame_equal(streamed(PolarsEngine().bind(pipe).run(DF.lazy())), fused(pipe))
 
 
 def test_str_and_date_outputs_keep_their_dtype_when_a_batch_is_all_null():
@@ -346,6 +342,6 @@ def test_batch_value_its_declared_dtype_cannot_hold_is_refused_not_truncated():
     def scaled(df: pl.DataFrame) -> pl.DataFrame:
         return df.with_columns(pl.Series("x", [v / 7 for v in df["income"]]))
 
-    pipe = flow(frame_step(scaled, reads=["income"], writes={"x": pl.Int64}), name="p")
-    with pytest.raises(EngineError, match="'x' came back as Float64.*declared Int64"):
+    pipe = flow(frame_step(scaled, reads={"income": float}, writes={"x": int}), name="p")
+    with pytest.raises(NotIntegralError, match="frame step p/scaled declares 'x' as int but returned Float64"):
         PolarsEngine().bind(pipe).run(DF.lazy()).collect()

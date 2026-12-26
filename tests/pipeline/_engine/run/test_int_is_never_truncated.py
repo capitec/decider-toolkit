@@ -30,10 +30,6 @@ def source(y: float) -> float:
     return y
 
 
-def reader(source: int) -> bool:
-    return source > 0
-
-
 def band_points(band: str) -> int:
     return 1.5 if band == "a" else 2
 
@@ -186,11 +182,6 @@ def test_a_tree_int_feature_refuses_a_fraction_in_a_record_and_a_frame(bind):
         exe.run({"n": 7.5})
     with pytest.raises(NotIntegralError, match="input 'n'"):
         exe.run(pl.DataFrame({"n": [7.0, 7.5]}))
-
-
-def test_an_int_input_next_to_a_float_step_is_read_unchanged(bind):
-    exe = bind(flow(source, reader, name="p"))
-    assert exe.run({"y": 0.5})["reader"] is True
 
 
 class App(TypedDict):

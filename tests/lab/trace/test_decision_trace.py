@@ -47,7 +47,7 @@ def term_cap(requested_term: float) -> float:
     return requested_term
 
 
-@frame_step(reads=["client_id"], writes=["bureau_score"])
+@frame_step(reads={"client_id": int}, writes={"bureau_score": int})
 def join_bureau(df: pl.DataFrame) -> pl.DataFrame:
     return df.join(pl.DataFrame({"client_id": [1, 2], "bureau_score": [700, 650]}), on="client_id", how="left")
 

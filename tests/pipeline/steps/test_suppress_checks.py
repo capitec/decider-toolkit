@@ -45,7 +45,7 @@ def test_step_decorator_and_call_carry_suppressions_on_the_origin():
 
 
 def test_frame_step_carries_suppressions():
-    @frame_step(suppress_checks=NAMES)
+    @frame_step(reads=[], writes={}, suppress_checks=NAMES)
     def passthrough(df: pl.DataFrame) -> pl.DataFrame:
         return df
 

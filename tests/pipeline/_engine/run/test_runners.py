@@ -210,22 +210,7 @@ def test_a_loop_leaves_the_input_column_alone_until_it_ends(bind):
     assert bind(flow(search, doubled)).run(FRAME)["doubled"].to_list() == [24.0, 24.0, 40.0]
 
 
-def enrich(df: pl.DataFrame) -> pl.DataFrame:
-    return df.with_columns(disposable_income=pl.col("net_income") - 100.0)
-
-
-def ratio(disposable_income: float, instalment: float) -> float:
-    return disposable_income / instalment
-
-
 INCOME = pl.DataFrame({"net_income": [1100.0, 2100.0], "instalment": [100.0, 200.0], "client_id": [7, 8]})
-
-
-def test_names_read_after_an_unknown_lineage_frame_come_from_what_it_returns(bind):
-    out = bind(flow(frame_step(enrich), ratio)).run(INCOME)
-    assert out["ratio"].to_list() == [10.0, 10.0]
-    assert out["client_id"].to_list() == [7, 8]
-    assert out["disposable_income"].to_list() == [1000.0, 2000.0]
 
 
 def test_a_frame_step_sees_values_computed_before_it(bind):
@@ -238,31 +223,26 @@ def test_a_frame_step_sees_values_computed_before_it(bind):
         seen.update(df.to_dict(as_series=False))
         return df
 
-    bind(flow(doubled, frame_step(look))).run(INCOME)
+    bind(flow(doubled, frame_step(look, reads=["doubled"], writes={}))).run(INCOME)
     assert seen["doubled"] == [2200.0, 4200.0]
 
 
-def test_a_barrier_missing_a_column_later_steps_read_is_an_error(bind):
-    with pytest.raises(ValueError, match="frame step drop_it returned no column 'instalment', which later steps read"):
-        bind(flow(frame_step(lambda df: enrich(df).drop("instalment"), name="drop_it"), ratio)).run(INCOME)
-
-
 def test_a_frame_step_missing_a_declared_column_is_an_error(bind):
-    lazy = frame_step(lambda df: df, name="lazy", reads=["client_id"], writes=["bureau_score"])
+    lazy = frame_step(lambda df: df, name="lazy", reads={"client_id": int}, writes={"bureau_score": float})
     with pytest.raises(ValueError, match="frame step lazy returned no column 'bureau_score', which it declares"):
         bind(lazy).run(INCOME)
 
 
 def test_a_frame_step_changing_the_row_count_is_an_error(bind):
     with pytest.raises(ValueError, match="frame step head returned 1 rows for 2"):
-        bind(frame_step(lambda df: df.head(1), name="head")).run(INCOME)
+        bind(frame_step(lambda df: df.head(1), name="head", reads=[], writes={})).run(INCOME)
 
 
 def test_a_frame_step_inside_an_arm_sees_only_that_arms_rows(bind):
     def mark(df: pl.DataFrame) -> pl.DataFrame:
         return df.with_columns(term_cap=pl.col("term_cap") - pl.len().cast(pl.Float64))
 
-    arm = frame_step(mark, name="mark", reads=["term_cap"], writes=["term_cap"])
+    arm = frame_step(mark, name="mark", reads=["term_cap"], writes={"term_cap": float})
     pipeline = flow(term_cap, branch(is_private, arm, cap_public, modifies=["term_cap"], name="by"))
     out = bind(pipeline).run(pl.DataFrame({"requested_term": [72.0, 72.0, 72.0], "sector_code": [1, 2, 1]}))
     assert out["term_cap"].to_list() == [70.0, 60.0, 70.0]
@@ -307,7 +287,10 @@ def test_a_compiled_representation_is_rebuilt_after_its_values_change():
     from decikit.pipeline._engine.run.state import State
     from decikit.pipeline._engine.wiring import resolve
 
-    plan = resolve(flow(lambda x: x, name="p"))
+    def same(x: str) -> str:
+        return x
+
+    plan = resolve(flow(same, name="p"))
     state = State.from_frame(plan, pl.DataFrame({"x": [1.0, 2.0]}))
     version = plan.calls[0].writes[0]
     state.write(version, np.array(["a", "b"], object))

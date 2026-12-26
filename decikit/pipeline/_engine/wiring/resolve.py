@@ -8,13 +8,14 @@ from typing import Any, get_origin
 
 from typing_extensions import is_typeddict
 
-from decikit.pipeline._engine.ir.decls import Input, base_annotation
+from decikit.pipeline._engine.ir.decls import base_annotation
 from decikit.types.nested import struct_item
-from decikit.pipeline._engine.types import columnar_item, decimal_scale, is_decimal, item_schema
+from decikit.pipeline._engine.types import columnar_item, item_schema
 from decikit.pipeline._engine.ir.nodes import (BranchNode, CallNode, IRNode, LoopNode, ScatterGatherNode, SequenceNode,
-                                     iter_nodes)
+                                     iter_nodes, read_first)
 from decikit.pipeline._engine.wiring.plan import (Branch, Call, Carry, Loop, Merge, Plan, Resolved, ScatterGather, Sequence,
-                                        NodeVersion, as_read, carried_type, common_type, kind_of, type_name, typed_inputs)
+                                        NodeVersion)
+from decikit.pipeline._engine.wiring.typed import check_types
 from decikit.exceptions import WiringError
 from decikit._utils.suggest import TYPO_CUTOFF, hint, suggest
 
@@ -30,8 +31,8 @@ def resolve(ir: Any) -> Plan:
     node or anything `to_ir` accepts.
 
     Raises `WiringError` (a `ValueError`), naming the node path, for: a likely
-    typo, readers declaring one input column with different types, a table
-    or tree reading as `int` a value a step writes as `float`, a node
+    typo, a value with no declared type, a read at another type than its
+    writer or an earlier reader declares (`check_types`), a node
     reading an input column that a later node overwrites, a read or bare
     emit of a name written only inside a branch arm, branch condition or loop
     body that doesn't pass it on, an emit or drop of a name close to an
@@ -39,7 +40,7 @@ def resolve(ir: Any) -> Plan:
     `name@path` whose path produces no such name, a `modifies` name no arm
     writes, a `carries` name the loop body never writes, and branch arms (or
     a loop's starting value and body) writing or emitting one name at
-    different types or Decimal scales, and some loops that start undeclared but leave a Decimal (annotate the start).
+    different types or Decimal scales.
 
     Examples
     --------
@@ -52,8 +53,7 @@ def resolve(ir: Any) -> Plan:
         from decikit.pipeline._engine.ir.context import to_ir
         ir = to_ir(ir)
     declared = frozenset(n for node in iter_nodes(ir) if isinstance(node, SequenceNode) for n in node.inputs)
-    written = {o.name: o.annotation for n in iter_nodes(ir) if isinstance(n, CallNode) for o in n.outputs or ()}
-    resolver = _Resolver(written, declared, typed_inputs(ir, written))
+    resolver = _Resolver(declared)
     scope = _Scope()
     return resolver.finish(resolver.walk(ir, scope), scope)
 
@@ -61,12 +61,13 @@ def resolve(ir: Any) -> Plan:
 @dataclass(slots=True)
 class _Scope:
     names: dict[str, NodeVersion] = field(default_factory=dict)
-    barrier: Call | None = None
     # name -> path of the first node that read it as an input column
     leaf_readers: dict[str, str] = field(default_factory=dict)
+    # Inside an `each`: its path, the item's fields read so far, and the names its body uses first by reading them
+    item: tuple[str, dict[str, NodeVersion], set[str]] | None = None
 
     def child(self) -> _Scope:
-        return _Scope(dict(self.names), self.barrier, dict(self.leaf_readers))
+        return _Scope(dict(self.names), dict(self.leaf_readers), self.item)
 
     def absorb(self, other: _Scope) -> None:
         for name, reader in other.leaf_readers.items():
@@ -74,13 +75,12 @@ class _Scope:
 
 
 class _Resolver:
-    def __init__(self, annotations: dict[str, Any], declared: frozenset[str], typed: dict[str, Input]) -> None:
-        self.annotations, self.typed = annotations, typed
+    def __init__(self, declared: frozenset[str]) -> None:
         self.declared = declared
+        self.fields: set[int] = set()   # the versions that are an item's own field, which no step wrote
         self.versions: list[NodeVersion] = []
         self.calls: list[Call] = []
         self.leaves: dict[str, NodeVersion] = {}
-        self.inputs: dict[str, Input] = {}
         self.chains: dict[str, list[NodeVersion]] = {}
         self.read: set[int] = set()
         self.passthrough: set[int] = set()
@@ -88,8 +88,6 @@ class _Resolver:
         self.drops: list[tuple[str, str]] = []
         # Finished branch/loop path -> the names it passes on, for errors about the ones it hides.
         self.closed: dict[str, str] = {}
-        # Input column -> (first typed reader, its type), so every reader agrees on the column's type.
-        self.input_types: dict[str, tuple[str, Any]] = {}
 
     def new(self, name: str, producer: str | None, annotation: Any, chain: bool = True) -> NodeVersion:
         v = NodeVersion(len(self.versions), name, producer, annotation)
@@ -118,81 +116,34 @@ class _Resolver:
     def call(self, node: CallNode, scope: _Scope) -> Call:
         path = node.origin.path
         _check_item_fields(node, path)
-        own = {o.name for o in node.outputs or ()}
-        reads = None
-        if node.inputs is not None:
-            reads = tuple(self.lookup(i.name, scope, path, own, i) for i in node.inputs)
-            for i, v in zip(node.inputs, reads):
-                if v.producer is None:
-                    scope.leaf_readers.setdefault(v.name, path)
-                # A row node (a table or tree) takes its inputs as one tuple typed by their writers, so a float
-                # where it reads an int is not converted: compiled modes would read the wrong slot.
-                elif node.kind == "row" and base_annotation(i.annotation) is int and base_annotation(v.annotation) is float:
-                    raise WiringError(
-                        f"{path} reads {v.name!r} as int, but {v.producer} writes it as float. Annotate both the "
-                        f"same, and convert in the step that needs the other.")
-        call = Call(len(self.calls), as_read(node, reads), reads, ())
+        own = {o.name for o in node.outputs}
+        reads = tuple(self.lookup(i.name, scope, path, own) for i in node.inputs)
+        for v in reads:
+            if v.producer is None:
+                scope.leaf_readers.setdefault(v.name, path)
+        call = Call(len(self.calls), node, reads, ())
         self.calls.append(call)
-        if node.outputs is None:
-            # Unknown lineage: the frame may have rewritten anything, so every
-            # later read that isn't produced after it comes from it.
-            scope.names.clear()
-            scope.barrier = call
-        else:
-            call.writes = tuple(self.write(o.name, o.annotation, path, scope) for o in node.outputs)
+        call.writes = tuple(self.write(o.name, o.annotation, path, scope) for o in node.outputs)
         return call
 
-    def lookup(self, name: str, scope: _Scope, reader: str, own: set[str] = frozenset(), decl: Input | None = None) -> NodeVersion:
+    def lookup(self, name: str, scope: _Scope, reader: str, own: set[str] = frozenset()) -> NodeVersion:
         v = scope.names.get(name)
         if v is None:
-            v = scope.names[name] = self.unbound(name, scope, reader, own, decl)
-        if v.producer is not None and decl is not None:
-            self.same_scale(name, v, decl, reader)
-        if v.producer is None and decl is not None:
-            self.same_type(name, decl, reader)
-            if base_annotation(self.inputs[name].annotation) in (None, Any):
-                # An untyped reader (a frame step) came first: the column is described by the first typed one.
-                self.inputs[name] = decl
+            v = scope.names[name] = self.unbound(name, scope, reader, own)
         self.read.add(v.id)
         return v
 
-    def same_scale(self, name: str, v: NodeVersion, decl: Input, reader: str) -> None:
-        # A Decimal is stored as its int64 at the writer's scale: a reader taking another scale, or
-        # a plain number, would read the wrong digits.
-        if base_annotation(decl.annotation) in (None, Any) or decimal_scale(v.annotation) == decimal_scale(decl.annotation):
-            return
-        raise WiringError(
-            f"{reader} reads {name!r} as {type_name(kind_of(decl.annotation))}, but {v.producer} writes it as "
-            f"{type_name(kind_of(v.annotation))}. Annotate both the same, and convert in the step that needs the other."
-        )
-
-    def same_type(self, name: str, decl: Input, reader: str) -> None:
-        # One column arrives as one type, so a reader declaring another would silently get the first's.
-        if base_annotation(decl.annotation) in (None, Any):
-            return
-        # `str`, `Text` and `bytes` are each their own read of one string column.
-        t = kind_of(decl.annotation)
-        t = str if t is bytes else t
-        first, ft = self.input_types.setdefault(name, (reader, t))
-        if ft != t:
-            raise WiringError(
-                f"{first} reads input column {name!r} as {type_name(ft)}, but {reader} reads it as "
-                f"{type_name(t)}; an input column has one type. Annotate both the same, and convert "
-                f"in the step that needs the other type."
-            )
-
-    def unbound(self, name: str, scope: _Scope, reader: str, own: set[str], decl: Input | None) -> NodeVersion:
-        annotation = decl.annotation if decl is not None else self.annotations.get(name)
-        if scope.barrier is not None:
-            return self.from_barrier(name, scope.barrier, annotation)
-        hidden = self.hidden(name)
-        if hidden is not None:
+    def unbound(self, name: str, scope: _Scope, reader: str, own: set[str]) -> NodeVersion:
+        # What a nested `each` reads and writes is in its own items, so this item still has its field of that name.
+        if (hidden := self.hidden(name, scope, by_each=scope.item is None)) is not None:
             v, owner = hidden
             raise WiringError(
                 f"{reader} reads {name!r}, but the only step writing it, {v.producer}, is inside {owner}, "
                 f"so {name!r} is not visible after it. List {name!r} there to pass it on, or rename one of "
                 f"them if {reader} means an input column."
             )
+        if scope.item is not None:
+            return self.item_field(name, *scope.item[:2])
         # A node's own outputs are no typo: `term_cap_a` may read `term_cap`.
         produced = {n: v for n, v in scope.names.items() if v.producer is not None and n not in own}
         near = None if name in self.declared else suggest(name, produced, TYPO_CUTOFF)
@@ -210,24 +161,18 @@ class _Resolver:
                     stacklevel=2,
                 )
         if name not in self.leaves:
-            # ponytail: the first typed reader describes the column (to an untyped one before it too); Calls keep theirs.
-            decl = self.typed.get(name, decl) if base_annotation(annotation) in (None, Any) else decl
-            self.leaves[name] = self.new(name, None, annotation if decl is None else decl.annotation)
-            self.inputs[name] = decl or Input(name, annotation)
-            if decl is None and is_decimal(annotation):
-                # Loaded at the scale of the step writing the name, which a branch or loop keeps it beside.
-                self.input_types.setdefault(name, (reader, kind_of(annotation)))
+            self.leaves[name] = self.new(name, None, None)   # `check_types` gives it its readers' type
             self.passthrough.add(self.leaves[name].id)
         return self.leaves[name]
 
-    def from_barrier(self, name: str, barrier: Call, annotation: Any) -> NodeVersion:
-        for v in barrier.writes:
-            if v.name == name:
-                return v
-        v = self.new(name, barrier.node.origin.path, annotation)
-        barrier.writes += (v,)
-        self.passthrough.add(v.id)
-        return v
+    def item_field(self, name: str, path: str, fields: dict[str, NodeVersion]) -> NodeVersion:
+        if name not in fields:
+            v = fields[name] = self.new(name, path, None, chain=False)
+            self.fields.add(v.id)
+            # The item had it before any step of the body wrote the name.
+            chain = self.chains.setdefault(name, [])
+            chain.insert(sum(not w.producer.startswith(path + "/") for w in chain), v)
+        return fields[name]
 
     def write(self, name: str, annotation: Any, writer: str, scope: _Scope) -> NodeVersion:
         old = scope.names.get(name)
@@ -241,21 +186,22 @@ class _Resolver:
         v = scope.names[name] = self.new(name, writer, annotation)
         return v
 
-    def hidden(self, name: str) -> tuple[NodeVersion, str] | None:
-        """The last version of `name`, if it was written inside a finished branch or loop, and that branch or loop."""
+    def hidden(self, name: str, scope: _Scope, by_each: bool = True) -> tuple[NodeVersion, str] | None:
+        """The last version of `name`, if it was written inside a finished branch, loop or `each`, and which one."""
+        if scope.item is not None and name in scope.item[2]:
+            return None   # the item's own value, read before any step wrote the name, is still in sight
         # Only the last: an earlier one may have been passed on, into a sibling arm's scope say.
-        for v in self.chains.get(name, ())[-1:]:
+        for v in reversed(self.chains.get(name, ())):
             owners = [p for p in self.closed if v.producer.startswith(p + "/")]
-            if owners:
-                return v, self.closed[max(owners, key=len)]
+            owner = self.closed[max(owners, key=len)] if owners else ""
+            if by_each or not (owner.startswith("each ") or v.id in self.fields):
+                return (v, owner) if owners else None
         return None
 
     def final(self, name: str, inner: _Scope, owner: str) -> NodeVersion | None:
         """The version of `name` that nodes under `owner` left in `inner`, or `None` if they left it alone."""
         prefix = owner + "/"
         v = inner.names.get(name)
-        if v is None and inner.barrier is not None and inner.barrier.node.origin.path.startswith(prefix):
-            v = self.from_barrier(name, inner.barrier, self.annotations.get(name))
         return v if v is not None and v.producer is not None and v.producer.startswith(prefix) else None
 
     def branch(self, node: BranchNode, scope: _Scope) -> Branch:
@@ -273,11 +219,8 @@ class _Resolver:
             written = [v for v in finals if v is not None]
             if not written:
                 raise WiringError(f"branch {path}: modifies {name!r}, but no arm writes it")
-            # A relabelled kept value is the modified name under another name, so an input column has its type.
-            self.annotations.setdefault(kept, self.annotations.get(name))
             prior = self.lookup(kept, cond, path) if None in finals else None
-            kind = common_type(f"branch {path}: the arms", name, (*written, *([prior] if prior else ())))
-            merges.append(Merge(self.new(name, path, kind), prior, finals))
+            merges.append(Merge(self.new(name, path, written[0].annotation), prior, finals))
         for s in (cond, *arm_scopes):
             scope.absorb(s)
         self.closed[path] = f"branch {path}, which passes on only modifies={list(node.modifies)}"
@@ -288,7 +231,8 @@ class _Resolver:
             versions = list(dict.fromkeys(v for v in sources if v is not None))
             if len(versions) > 1 and key not in node.modifies:
                 name = key.partition("@")[0]
-                kind = common_type(f"branch {path}: the arms", name, versions)
+                # An arm may hand on an input column, an item field or a carry, none of which has its type yet.
+                kind = next((v.annotation for v in versions if v.annotation is not None), None)
                 # Each row outputs its own arm's version, or, where its arm emits none, one nothing writes: null.
                 null = self.new(name, path, kind, chain=False) if None in sources else None
                 versions.append(self.new(name, path, kind, chain=False))
@@ -298,12 +242,8 @@ class _Resolver:
 
     def loop(self, node: LoopNode, scope: _Scope) -> Loop:
         path = node.origin.path
-        for start, c in zip(node.initial, node.carries):
-            # A relabelled start is the carry under another name, so an input column of that name has its type.
-            self.annotations.setdefault(start, self.annotations.get(c))
         initials = [self.lookup(c, scope, path) for c in node.initial or node.carries]
-        carried = [self.new(c, path, carried_type(v.annotation, node.body, c) or self.annotations.get(c))
-                   for c, v in zip(node.carries, initials)]
+        carried = [self.new(c, path, None) for c in node.carries]
         inner = scope.child()
         inner.names.update(zip(node.carries, carried))
         cond = inner.child()
@@ -315,9 +255,7 @@ class _Resolver:
             last = self.final(c, inner, path)
             if last is None:
                 raise WiringError(f"loop {path}: carries {c!r}, but the body never writes it")
-            common_type(f"loop {path}: the starting value and the body", c, (initial, last))
-            if is_decimal(last.annotation) and decimal_scale(last.annotation) != decimal_scale(v.annotation):
-                raise WiringError(f"loop {path}: {last.producer} writes {c!r} as a Decimal; annotate its starting value too")
+            v.annotation = last.annotation
             carries.append(Carry(v, initial, last))
             # The body's versions come before what the loop hands on, so a bare emit among them gives way to it.
             if self.emitted.get(c, v).id > v.id:
@@ -333,62 +271,41 @@ class _Resolver:
 
     def scatter_gather(self, node: ScatterGatherNode, scope: _Scope) -> ScatterGather:
         path = node.origin.path
-        column = self.lookup(node.column, scope, path, {node.output}, Input(node.column, list[dict]))
-        # The item's fields are the names the body reads but never writes; each is a synthetic version
-        # the runner fills from the element, so it is not a pipeline input and never leaves the node.
-        reads: dict[str, Any] = {}
-        writes: set[str] = set()
-        # A nested `each` reads its list column and writes its output; its own child's names are
-        # that element's fields, not this one's. A name is a field when it is read before any write.
-        pending = [node.each]
-        while pending:
-            n = pending.pop(0)
-            if isinstance(n, ScatterGatherNode):
-                ins, outs = {n.column: list[dict]}, (n.output,)
-            elif isinstance(n, CallNode):
-                ins, outs = {i.name: i.annotation for i in n.inputs or ()}, [o.name for o in n.outputs or ()]
-            else:
-                pending[:0] = n.children()
-                continue
-            for name, annotation in ins.items():
-                if name not in writes:
-                    reads.setdefault(name, annotation)
-            writes.update(outs)
-        inner = scope.child()
-        fields: list[tuple[str, NodeVersion]] = []
-        for name, annotation in reads.items():
-            v = self.new(name, path, annotation)
-            fields.append((name, v))
-            inner.names[name] = v
-        outer, self.emitted = self.emitted, {}   # an item's emits are its fields, gathered anyway
-        body, self.emitted = self.walk(node.each, inner), outer
+        column = self.lookup(node.column, scope, path, {node.output})
+        # The body is wired as a pipeline of its own, on one item: a name it has not written yet is a field, which the
+        # runner fills from the element. No pipeline input or outer step is in sight.
+        fields: dict[str, NodeVersion] = {}
+        inner = _Scope(item=(path, fields, read_first(node.each)))
+        outer, self.emitted, self.closed = (self.emitted, self.closed), {}, {}
+        body = self.walk(node.each, inner)
+        self.emitted, self.closed = outer
         new_fields = tuple(v for v in inner.names.values()
                            if v.producer is not None and v.producer.startswith(path + "/"))
         out = self.write(node.output, list[dict], path, scope)
         self.closed[path] = f"each {path}, which passes on only its gathered output"
         accumulate = self.call(node.accumulate, scope) if node.accumulate is not None else None
-        return ScatterGather(node, column, body, tuple(fields), new_fields, out, accumulate)
+        return ScatterGather(node, column, body, tuple(fields.items()), new_fields, out, accumulate)
 
     def emit(self, where: str, spec: str, scope: _Scope) -> None:
         label = where or "<root>"
         name, at, producer = spec.partition("@")
         if not at:
             v = scope.names.get(name)
-            if v is None and scope.barrier is not None:
-                v = self.from_barrier(name, scope.barrier, self.annotations.get(name))
             if v is None:
-                if (hidden := self.hidden(name)) is not None:
+                if (hidden := self.hidden(name, scope)) is not None:
                     raise WiringError(
                         f"{label}: emit({spec!r}): {name!r} is only written inside {hidden[1]}. "
                         f"Emit that version as '{name}@{hidden[0].producer}', or list {name!r} there to pass it on."
                     )
-                if near := hint(name, [*scope.names, *self.chains]):
+                if not (scope.item and name in self.chains) and (near := hint(name, [*scope.names, *self.chains])):
                     raise WiringError(
                         f"{label}: emit({spec!r}): no step produces {name!r}.{near} (Input columns pass through "
                         "to the output without an emit.)"
                     )
+                if scope.item:
+                    return   # the gathered item keeps its own fields
                 # An input column nothing reads: it passes through, and emitting it makes it required.
-                v = self.unbound(name, scope, label, frozenset(), None)
+                v = self.unbound(name, scope, label, frozenset())
             # A name an arm emitted after `v` keeps that version, as `finish` gives a later write precedence.
             self.emitted[name] = max(v, self.emitted.get(name, v), key=lambda x: x.id)
             return
@@ -430,14 +347,14 @@ class _Resolver:
                     f"{where or '<root>'}: drop({name!r}): {name!r} is an internal value, not an input "
                     "column, a final value or an emitted one, so there is nothing in the output to drop."
                 )
-            near = suggest(name, [*outputs, *self.chains], TYPO_CUTOFF) if scope.barrier is None else None
+            near = suggest(name, [*outputs, *self.chains], TYPO_CUTOFF)
             if near is not None:
                 raise WiringError(f"{where or '<root>'}: drop({name!r}): no such value. Did you mean {near!r}?")
         drops = tuple(dict.fromkeys(name for _, name in self.drops))
         for name in drops:
             outputs.pop(name, None)
         return Plan(
-            root, tuple(self.calls), tuple(self.versions), tuple(self.inputs.values()), outputs, drops,
+            root, tuple(self.calls), tuple(self.versions), check_types(root, self.versions), outputs, drops,
             {name: tuple(chain) for name, chain in self.chains.items()},
             tuple(n for n, v in self.emitted.items() if v.producer is None and v.id not in self.read and n in outputs),
         )
@@ -447,7 +364,7 @@ def _check_item_fields(node: CallNode, path: str) -> None:
     # A field that is itself a list or struct is nested data, which neither `Columnar[Item]` nor
     # `Struct[Item]` can hold. Refuse it at declaration time and point at the Python spelling, which
     # falls back safely, rather than failing later when the column is built.
-    for inp in node.inputs or ():
+    for inp in node.inputs:
         item = columnar_item(inp.annotation)
         if item is not None:
             _reject_nested(path, inp.name, "Columnar", item, "list[dict]")

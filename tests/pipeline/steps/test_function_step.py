@@ -165,7 +165,5 @@ def test_named_renames_a_copy():
     assert again.fn is s.fn
 
 
-def test_a_named_lambda_writes_its_name_while_a_named_function_keeps_its_own():
-    assert step(lambda x: x * 2, name="dbl").outputs == ("dbl",)
-    assert step(lambda x: x * 2, name="dbl", output="twice").outputs == ("twice",)
+def test_a_renamed_function_still_writes_its_own_name():
     assert step(affordability_ratio, name="ratio").outputs == ("affordability_ratio",)

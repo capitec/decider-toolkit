@@ -154,7 +154,7 @@ def balance_total(plain: list[Plain]) -> float:
     return float(sum(a["balance"] for a in plain))
 
 
-@frame_step(reads=["score"], writes=["rank"])
+@frame_step(reads={"score": float}, writes={"rank": float})
 def rank(df):
     return df.with_columns(rank=pl.col("score").rank())
 
@@ -284,7 +284,7 @@ def amount(n: float) -> float:
     return n
 
 
-def is_one(n) -> float:
+def is_one(n: float) -> float:
     return 1.0 if n == 1 else 0.0
 
 

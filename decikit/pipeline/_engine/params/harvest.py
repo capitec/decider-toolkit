@@ -8,7 +8,7 @@ from decikit.pipeline._engine.ir.decls import Input, NullPolicy, Output, ParamDe
 from decikit.pipeline._engine.params.declare import MissingAs, ParamSpec, is_plain_marker
 from decikit.pipeline._engine.params.tables import table_type
 from decikit.exceptions import IRError
-from decikit.pipeline._engine.types import decimal_info, hoist_metadata
+from decikit.pipeline._engine.types import canonical, decimal_info, unalias
 
 _EMPTY = inspect.Parameter.empty
 
@@ -38,17 +38,17 @@ def named_tuple_of(fn: Callable) -> type | None:
 
 def _outputs(fn: Callable, names: tuple[str, ...], ret: Any) -> tuple[Output, ...]:
     if len(names) == 1:
-        return (Output(names[0], hoist_metadata(ret)),)
+        return (Output(names[0], ret),)
     if (record := named_tuple_of(fn)) is not None and len(record._fields) == len(names):
         hints = typing.get_type_hints(record)
-        return tuple(Output(n, hoist_metadata(hints[f])) for n, f in zip(names, record._fields))
+        return tuple(Output(n, hints[f]) for n, f in zip(names, record._fields))
     args = typing.get_args(ret) if typing.get_origin(ret) is tuple else ()
     if len(args) != len(names) or Ellipsis in args:
         raise IRError(
             f"{fn.__qualname__}: outputs {names} need a return annotation tuple[...] "
             f"of {len(names)} types, got {ret!r}"
         )
-    return tuple(Output(n, hoist_metadata(a)) for n, a in zip(names, args))
+    return tuple(map(Output, names, args))
 
 
 def harvest(
@@ -91,9 +91,9 @@ def harvest(
             params.append(ParamDecl(name, ann, d.default, d.field_info, d.required, d.shared_key, d.on_invalid,
                                     schema=d.schema, seeded_from=d.seeded_from, allow_override=d.allow_override))
             continue
-        ann = hoist_metadata(ann)
+        ann = canonical(ann)
         if isinstance(d, MissingAs):
-            inputs.append(Input(name, type(d.fill) if ann is Any else ann, NullPolicy.MISSING_AS, d.fill, arg=name))
+            inputs.append(Input(name, ann, NullPolicy.MISSING_AS, d.fill, arg=name))
         elif nullable(ann):
             inputs.append(Input(name, ann, NullPolicy.OPTIONAL, arg=name))
         elif d is not _EMPTY:
@@ -104,7 +104,7 @@ def harvest(
             )
         else:
             inputs.append(Input(name, ann, NullPolicy.REQUIRED, arg=name))
-    ret = Any if sig.return_annotation is _EMPTY else sig.return_annotation
+    ret = Any if sig.return_annotation is _EMPTY else unalias(sig.return_annotation)
     return tuple(inputs), tuple(params), _outputs(fn, outputs or (fn.__name__,), ret)
 
 

@@ -20,8 +20,7 @@ _NUMERIC = ("int64_overflow", "float_money", "bare_round", "division_by_variable
             "pow_exp_overflow", "float_equality", "nan_propagation", "accumulator_dtype", "unsafe_cast")
 STANDARD = ("wall_clock", "impure", "mutates_input", *_NUMERIC, "param_unconstrained", "param_default_out_of_bounds",
             "param_unused", "durable_ids", "duplicate_ids", "unknown_suppression",
-            "unreachable_branch", "dead_output", "shadowed_write", "unused_input", "unbounded_loop",
-            "opaque_frame_step")
+            "unreachable_branch", "dead_output", "shadowed_write", "unused_input", "unbounded_loop")
 
 
 class Check(BaseRegistryModule, root=True, group="checks"):
@@ -71,7 +70,7 @@ Check.lazy({
     "param_unused": "decikit.lab.checks._builtin.params",
     "unreachable_branch": "decikit.lab.checks._builtin.structure", "dead_output": "decikit.lab.checks._builtin.structure",
     "shadowed_write": "decikit.lab.checks._builtin.structure", "unused_input": "decikit.lab.checks._builtin.structure",
-    "unbounded_loop": "decikit.lab.checks._builtin.structure", "opaque_frame_step": "decikit.lab.checks._builtin.structure",
+    "unbounded_loop": "decikit.lab.checks._builtin.structure",
     "table_overlap": "decikit.lab.checks._builtin.structure", "table_gap": "decikit.lab.checks._builtin.structure",
     "missing_required": "decikit.lab.checks._builtin.data", "invalid_params_doc": "decikit.lab.checks._builtin.params",
     "nan_output": "decikit.lab.checks._builtin.data", "int64_range": "decikit.lab.checks._builtin.data",
@@ -135,7 +134,7 @@ class CheckContext:
         """
         from decikit.pipeline import InterpretedEngine
 
-        producers = {o.name: n for n in self.nodes if isinstance(n, CallNode) for o in n.outputs or ()}
+        producers = {o.name: n for n in self.nodes if isinstance(n, CallNode) for o in n.outputs}
         try:
             return InterpretedEngine().bind(self.pipeline).run(self.frame, self.params), producers
         except Exception as e:
@@ -173,7 +172,7 @@ class CheckContext:
         """The parsed source of `node`'s function, or `None` when it isn't available."""
         key = id(node.fn)
         if key not in self._sources:
-            self._sources[key] = parse(node.fn, {i.arg: i.annotation for i in node.inputs or ()})
+            self._sources[key] = parse(node.fn, {i.arg: i.annotation for i in node.inputs})
         return self._sources[key]
 
     def finding(self, node: IRNode, message: str, fix: str | None = None, *, line: int | None = None,

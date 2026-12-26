@@ -1,4 +1,6 @@
 """Emits inside a branch arm or an `each` item: a row outputs the value of the arm it took, an item keeps its own."""
+import datetime as dt
+
 import polars as pl
 import pytest
 
@@ -138,3 +140,20 @@ def test_an_arm_re_emitting_a_value_from_before_the_branch_gives_it_on_that_arms
     out = assert_equivalent(pipeline.emit("pts") if emitted_again else pipeline,
                             pl.DataFrame({"x": [5.0, 15.0, 25.0]}))
     assert out["pts"].to_list() == [105.0, 115.0, -1.0]
+
+
+@pytest.mark.parametrize("annotation, came, computed", [
+    (float, [7.5, 8.5], 2.25), (int, [7, 8], 2), (bool, [False, True], True), (str, ["a", "b"], "w"),
+    (dt.date, [dt.date(2026, 1, 1), dt.date(2026, 1, 2)], dt.date(2026, 2, 1))], ids=str)
+@pytest.mark.parametrize("swapped", [False, True])
+@pytest.mark.filterwarnings("error:assert_equivalent skipped")
+def test_an_input_column_one_arm_emits_beside_a_computed_value_is_right_on_every_engine(annotation, came, computed, swapped):
+    @step(output="v")
+    @allow_fallback
+    def compute(x: float) -> annotation:
+        return computed
+
+    arms = flow(double, name="keeps").emit("v"), flow(compute, double, name="writes").emit("v")
+    pipeline = flow(branch(big, *(arms[::-1] if swapped else arms), modifies=["score"], name="br"), name="p")
+    out = assert_equivalent(pipeline, pl.DataFrame({"x": [5.0, 25.0], "v": came}))
+    assert out["v"].to_list() == ([came[0], computed] if swapped else [computed, came[1]])

@@ -55,7 +55,7 @@ def lookup(values: typing.Sequence[Any], dtype: pl.DataType) -> type[Lookup]:
     Output("actions", lookup(([{"code": 1}], [{"code": 1}, {"code": 2}]), pl.List(pl.Struct({"code": pl.Int64}))))
     ```
     """
-    return type("Lookup", (Lookup,), {"values": tuple(values), "dtype": dtype})
+    return type(str(dtype), (Lookup,), {"values": tuple(values), "dtype": dtype})
 
 
 def coded_values(annotation: Any) -> tuple[tuple, pl.DataType] | None:

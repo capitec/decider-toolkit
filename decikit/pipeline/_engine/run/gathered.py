@@ -1,12 +1,12 @@
 """The polars dtype an `each` gathers into, derived from the pipeline's declarations; every engine uses it."""
 from __future__ import annotations
 
-import typing
 from typing import Any
 
 import polars as pl
 
 from decikit.pipeline._engine.run.state import annotated_dtype
+from decikit.pipeline._engine.types import type_name
 from decikit.pipeline._engine.wiring.plan import NodeVersion, ScatterGather
 from decikit.exceptions import EngineError
 
@@ -17,7 +17,7 @@ def gathered_dtype(sg: ScatterGather, gathers: dict, known: dict, schema: Any) -
     column = version_dtype(sg.column, gathers, known, schema)
     if not (isinstance(column, pl.List) and isinstance(column.inner, pl.Struct)):
         how = (f"reaches it as {column}" if sg.column.producer is None
-               else f"{sg.column.producer} writes as {named(sg.column.annotation)}")
+               else f"{sg.column.producer} writes as {type_name(sg.column.annotation)}")
         raise EngineError(
             f"the polars engine needs every column's dtype before any row arrives, and {path} gathers "
             f"'{sg.out.name}' from the items of '{sg.column.name}', which {how}, with no item type. Annotate "
@@ -29,7 +29,7 @@ def gathered_dtype(sg: ScatterGather, gathers: dict, known: dict, schema: Any) -
         if (dtype := version_dtype(v, gathers, known, schema)) is None:
             raise EngineError(
                 f"the polars engine needs every column's dtype before any row arrives, and {path} gathers "
-                f"'{v.name}', written by {v.producer} as {named(v.annotation)}, into every item of "
+                f"'{v.name}', written by {v.producer} as {type_name(v.annotation)}, into every item of "
                 f"'{sg.out.name}'. Annotate {v.producer} with a type polars can name (a TypedDict, "
                 f"list[float], str), or run the pipeline on the numba engine.")
         fields[v.name] = dtype
@@ -45,11 +45,6 @@ def version_dtype(v: NodeVersion, gathers: dict, known: dict, schema: Any) -> pl
     if v.producer is None:
         return schema.get(v.name)
     return annotated_dtype(v.annotation)
-
-
-def named(annotation: Any) -> str:
-    # `list[dict].__name__` is "list".
-    return str(annotation) if typing.get_args(annotation) else getattr(annotation, "__name__", str(annotation))
 
 
 def fitted(s: pl.Series, dtype: pl.DataType, exact: bool = False) -> pl.Series | None:

@@ -3,10 +3,12 @@ from __future__ import annotations
 import sys
 from enum import Enum
 from functools import lru_cache, wraps
-from types import UnionType
-from typing import Annotated, Any, NamedTuple, Union, get_args, get_origin, get_type_hints
+from types import NoneType, UnionType
+from typing import (Annotated, Any, Literal, NamedTuple, NewType, TypeAliasType, Union, get_args, get_origin,
+                    get_type_hints)
 
 import numpy as np
+import polars as pl
 
 from decikit.types.measures import DecimalSpec
 from decikit.types.nested import Columnar
@@ -35,17 +37,49 @@ def plain_annotation(annotation: Any) -> Any:
     return annotation.__origin__ if get_origin(annotation) is Annotated else annotation
 
 
-def hoist_metadata(annotation: Any) -> Any:
-    """`Optional[Annotated[T, M]]` as the equivalent `Annotated[T | None, M]`, else unchanged.
+def unalias(annotation: Any) -> Any:
+    """The type a `NewType` or a `type X = ...` alias names, else the annotation itself."""
+    while isinstance(annotation, (NewType, TypeAliasType)):
+        annotation = annotation.__supertype__ if isinstance(annotation, NewType) else annotation.__value__
+    return annotation
+
+
+def canonical(annotation: Any) -> Any:
+    """A declared type in the one form the engine reads: an alias as the type it names, a polars number as the Python
+    number it is stored as, and `Optional[Annotated[T, M]]` as the equivalent `Annotated[T | None, M]`.
 
     Declarations are canonicalised once so that `plain_annotation` and
     `metadata_of` each need to look in one place.
     """
-    args = get_args(annotation)
-    if get_origin(annotation) not in (Union, UnionType) or not any(get_origin(a) is Annotated for a in args):
+    annotation = unalias(annotation)
+    if isinstance(annotation, (pl.DataType, pl.datatypes.DataTypeClass)):
+        return python if (python := annotation.to_python()) in (float, int, bool) else annotation
+    if get_origin(annotation) not in (Union, UnionType):
+        return annotation
+    args = tuple(map(unalias, get_args(annotation)))
+    plain = tuple(map(plain_annotation, args))
+    if plain == get_args(annotation):
         return annotation
     metadata = tuple(m for a in args if get_origin(a) is Annotated for m in a.__metadata__)
-    return Annotated[(Union[tuple(plain_annotation(a) for a in args)], *metadata)]
+    return Annotated[(Union[plain], *metadata)] if metadata else Union[plain]
+
+
+def type_name(annotation: Any) -> str:
+    """How `annotation` is written in a signature, for a message or a params schema.
+
+    >>> type_name(list[int] | None), type_name(Literal["low", "high"])
+    ("list[int] | None", "Literal['low', 'high']")
+    """
+    if (info := decimal_info(annotation)) is not None:
+        name = info.cls.__name__ if info.cls.__name__ == "Currency" else f"Decimal[{info.precision}, {info.scale}]"
+        return f"{name} | None" if NoneType in get_args(plain_annotation(annotation)) else name
+    annotation = plain_annotation(annotation)
+    origin, args = get_origin(annotation), get_args(annotation)
+    if origin in (Union, UnionType):
+        return " | ".join("None" if a is NoneType else type_name(a) for a in args)
+    shown = ", ".join(map(repr if origin is Literal else type_name, args))
+    name = getattr(origin or annotation, "__name__", None) or repr(annotation)
+    return f"{name}[{shown}]" if args else name
 
 
 def annotation_cache(fn):
@@ -179,6 +213,7 @@ def _strip(annotation: Any) -> tuple[Any, DecimalSpec | None]:
     spec = None
     t = annotation
     for _ in range(3):
+        t = unalias(t)
         if get_origin(t) is Annotated:
             spec = spec or next((m for m in t.__metadata__ if isinstance(m, DecimalSpec)), None)
             t = t.__origin__

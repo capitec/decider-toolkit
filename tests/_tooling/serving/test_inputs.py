@@ -129,7 +129,7 @@ def test_a_typed_dict_declaring_only_its_dates_keeps_its_other_keys():
     assert out["one"] == {"opened_date": dt.date(2026, 1, 2), "x": 2}
 
 
-@frame_step(reads={"accounts": list[Dated]}, writes=["oldest_year"])
+@frame_step(reads={"accounts": list[Dated]}, writes={"oldest_year": int})
 def oldest_year(df: pl.DataFrame) -> pl.DataFrame:
     years = [min(a["opened_date"] for a in accounts).year for accounts in df["accounts"].to_list()]
     return df.with_columns(oldest_year=pl.Series(years))
@@ -144,7 +144,7 @@ def test_a_frame_step_reading_typed_dicts_gets_their_dates_from_json(tmp_path):
         "oldest_year"] == 2019
 
 
-@frame_step(reads=["decision_date"], writes=["seen"])
+@frame_step(reads=["decision_date"], writes={"seen": bool})
 def seen(df: pl.DataFrame) -> pl.DataFrame:
     return df.with_columns(seen=pl.lit(True))
 

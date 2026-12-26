@@ -48,7 +48,7 @@ The set started as `CallNode`, `SequenceNode`, `BranchNode` and `LoopNode`. `Sca
 |---|---|---|
 | `scalar` | `fn(**{i.arg: value for i in inputs}, **dict(consts), **{d.arg: v for d in params})` per row | declared |
 | `row` | `fn(row, params, consts)`: three tuples in declared order, returning a tuple of outputs | declared |
-| `frame` | `fn(df, **params) -> df` over the whole frame | declared, or `None` for unknown lineage |
+| `frame` | `fn(df, **params) -> df` over the whole frame | declared |
 
 `Input.arg` is the function argument an input feeds, and `Input.name` is the column it reads. A relabel changes
 only `name`, so a renamed input still reaches its argument. `ParamDecl.arg` does the same for params: the document
@@ -102,8 +102,8 @@ row Origin(path='risk', source='decikit.steps.trees:TreeConfig', ...)
 Those addresses change on every load, which is why the debugger's hot reload keys a config node by its document
 and class code instead of by its IR fields (`decikit/pipeline/_engine/debug/hot.py`).
 
-A `frame` node with `inputs=None` or `outputs=None` has unknown lineage: the function may read or rewrite any
-column. The resolver treats one with unknown outputs as a barrier ([wiring](wiring.md)).
+A `frame` node's inputs may have the annotation `Any` (`reads=["client_id"]`): the column then has the type another
+step declares, or [wiring](wiring.md#one-declared-type-per-value) refuses the pipeline. Its outputs always have a type.
 
 ### Control-flow nodes
 
@@ -355,10 +355,9 @@ those of the steps a step builds for itself, such as the loop inside `optimise`.
 
 `step.relabel(reads={...}, writes={...})` is applied to the built IR by `_relabel`. Outputs are renamed through
 `writes`. An input is renamed through `writes` if a node inside the relabelled step produced it earlier, and through
-`reads` otherwise, so a step can read its own earlier output under its new name. For a frame step with declared
-columns, the function is wrapped so it sees the old names and returns the new ones (copies, since the frame may
-already hold a column with the target name). A frame step of unknown lineage cannot be relabelled. `_relabel`
-handles calls, sequences, branches and loops, and raises `TypeError` for any other node type, such as the
+`reads` otherwise, so a step can read its own earlier output under its new name. For a frame step, the function is
+wrapped so it sees the old names and returns the new ones (copies, since the frame may already hold a column with the
+target name). `_relabel` handles calls, sequences, branches and loops, and raises `TypeError` for any other node type, such as the
 `ScatterGatherNode` an `each` builds.
 
 ### The build cache

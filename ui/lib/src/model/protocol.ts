@@ -36,9 +36,8 @@ export interface CallNodeJson {
   step_id?: string | null;
   kind: "call";
   callKind: "scalar" | "row" | "frame";
-  /** `null`: a frame step of unknown lineage. */
-  inputs: Array<string> | null;
-  outputs: Array<string> | null;
+  inputs: Array<string>;
+  outputs: Array<string>;
   params: Record<string, any>;
   /** The Python that runs in interpreted mode: `fn`, or a row node's `reference`. `bodyLine` is its first statement past a docstring, `endLine` its last line. */
   python: PythonLocation | null;
