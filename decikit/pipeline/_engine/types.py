@@ -4,7 +4,7 @@ import sys
 from enum import Enum
 from functools import lru_cache, wraps
 from types import NoneType, UnionType
-from typing import Annotated, Any, Literal, NamedTuple, NewType, TypeAliasType, Union, get_args, get_origin
+from typing import Annotated, Any, Literal, NamedTuple, NewType, TypeAliasType, TypeVarTuple, Union, get_args, get_origin
 
 import polars as pl
 import typing_extensions as te
@@ -38,10 +38,21 @@ def plain_annotation(annotation: Any) -> Any:
 
 
 def unalias(annotation: Any) -> Any:
-    """The type a `NewType` or a `type X = ...` alias names, else the annotation itself."""
-    while isinstance(annotation, (NewType, TypeAliasType)):
-        annotation = annotation.__supertype__ if isinstance(annotation, NewType) else annotation.__value__
-    return annotation
+    """The type a `NewType` or a `type X = ...` alias names, else the annotation itself.
+
+    A generic alias has its arguments put in place: for `type Opt[T] = T | None`, `Opt[float]` is `float | None`.
+    """
+    while True:
+        if isinstance(annotation, NewType):
+            annotation = annotation.__supertype__
+        elif isinstance(annotation, TypeAliasType):
+            annotation = annotation.__value__
+        elif isinstance(alias := get_origin(annotation), TypeAliasType):
+            # Python fills in type variables by the order they are first written in, so the alias's own go first.
+            order = [x for p in alias.__type_params__ for x in (p if isinstance(p, TypeVarTuple) else (p,))]
+            annotation = get_args(tuple[(*order, alias.__value__)][get_args(annotation)])[-1]
+        else:
+            return annotation
 
 
 def canonical(annotation: Any) -> Any:

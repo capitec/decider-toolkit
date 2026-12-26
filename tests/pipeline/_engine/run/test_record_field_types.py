@@ -11,6 +11,7 @@ import pytest
 from decikit._tooling.serving import RequestHandler
 from decikit.exceptions import IRError
 from decikit.pipeline import param
+from decikit.pipeline._engine.types import unalias
 from decikit.pipeline.config import JsonFileStore
 from decikit.pipeline.steps import allow_fallback, each, flow, step
 from decikit.types import Currency, Decimal
@@ -23,6 +24,11 @@ D = decimal.Decimal
 type Rate = float | None
 type Deeper = Rate | str
 type Rand = Currency["R"]
+type Opt[T] = T | None
+type Same[T] = T
+type Listed[T] = list[T]
+type Swapped[K, V] = dict[V, K]
+type Several[*Ts] = tuple[*Ts]
 
 
 class Quote(TypedDict):
@@ -43,6 +49,8 @@ class Shapes(TypedDict):
     inner: Quote
     readonly: ReadOnly[Decimal[18, 3]]
     noted: Annotated[NotRequired[Decimal[18, 2]], "a note"]
+    generic: Opt[Decimal[18, 2]]
+    generics: Listed[Decimal[18, 2]]
     share: Annotated[float, Percent()]
 
 
@@ -67,12 +75,13 @@ QUOTE = pl.Struct({"fee": pl.Decimal(38, 2), "months": pl.Int64})
     (Quote, {"fee": Decimal("1.25", 2), "months": 12}, {"fee": D("1.25"), "months": 12}, QUOTE),
     (list[Quote], [{"fee": Decimal("1.25", 2), "months": 12}], [{"fee": D("1.25"), "months": 12}], pl.List(QUOTE)),
     (Shapes, {"direct": Decimal("1.25", 2), "maybe": None, "alias": Currency(2), "listed": [Decimal("1.5", 1)],
-              "inner": {"fee": Decimal(3, 2), "months": 1}, "readonly": Decimal("1.125", 3), "share": 0.5},
+              "inner": {"fee": Decimal(3, 2), "months": 1}, "readonly": Decimal("1.125", 3),
+              "generic": Decimal("1.25", 2), "generics": [Decimal("1.25", 2)], "share": 0.5},
      {"direct": D("1.25"), "maybe": None, "alias": D(2), "listed": [D("1.5")], "inner": {"fee": D(3), "months": 1},
-      "readonly": D("1.125"), "noted": None, "share": 0.5},
+      "readonly": D("1.125"), "noted": None, "generic": D("1.25"), "generics": [D("1.25")], "share": 0.5},
      pl.Struct({"direct": pl.Decimal(38, 2), "maybe": pl.Decimal(38, 2), "alias": pl.Decimal(38, 4),
                 "listed": pl.List(pl.Decimal(38, 1)), "inner": QUOTE, "readonly": pl.Decimal(38, 3),
-                "noted": pl.Decimal(38, 2), "share": pl.Float64})),
+                "noted": pl.Decimal(38, 2), "generic": pl.Decimal(38, 2), "generics": pl.List(pl.Decimal(38, 2)), "share": pl.Float64})),
 ], ids=["a record", "a list of them", "every way to write a field"])
 def test_an_amount_in_a_returned_record_is_a_decimal_column_of_its_own_scale(engine, declared, value, want, dtype):
     assert row(declared, value, engine) == (want, dtype)
@@ -102,6 +111,7 @@ def test_a_service_answers_with_an_amount_in_a_returned_record(tmp_path):
     (Money, {"fee": 922337203685477.5, "months": 2}, "fee", "at most 4 decimals"),
     (Quote, {"fee": Currency("1.255"), "months": 2}, "fee", r"at most 2 decimals; return Decimal\(x, 2\)"),
     (list[Money], [{"fee": Currency(3), "months": 2.7}], "0.months", "valid integer"),
+    (Opt[Money], {"fee": Currency(3), "months": 2.7}, "months", "valid integer"),
 ])
 def test_a_returned_record_that_holds_an_amount_is_checked_like_any_other(engine, data, declared, value, field, said):
     with pytest.raises(ValueError, match=rf"step p/out: output 'out' row 0, field {field}: .*{said}"):
@@ -130,10 +140,15 @@ class Loan(TypedDict):
     deeper: NotRequired[Deeper]
     anything: NotRequired[Any]
     choice: NotRequired[Literal["a", None]]
+    generic: NotRequired[Opt[float]]
+    noted: NotRequired[Annotated[Opt[float], "a note"]]
+    joined: NotRequired[Opt[float] | str]
+    same: NotRequired[Same[float | None]]
     term: NotRequired[int]
 
 
-SENT = {"amount": 1.0, "direct": None, "alias": None, "deeper": None, "anything": None, "choice": None}
+SENT = {"amount": 1.0, "direct": None, "alias": None, "deeper": None, "anything": None, "choice": None,
+        "generic": None, "noted": None, "joined": None, "same": None}
 
 
 def keys(loan: Loan) -> str:
@@ -172,6 +187,14 @@ def test_a_type_imported_only_for_a_type_checker_is_named_with_its_record(engine
     opened.__annotations__ = {"loan": _elsewhere(), "return": int}
     with pytest.raises(IRError, match=r"^Dated: the type of a field names 'dt', which .* does not have at run time\. Import it"):
         flow(opened, name="p").run({"loan": {"opened": dt.date(2026, 1, 1)}}, engine=engine)
+
+
+@pytest.mark.parametrize("alias, named", [
+    (Opt[float], float | None), (Same[Opt[int]], int | None), (Swapped[int, str], dict[str, int]),
+    (Several[int, str], tuple[int, str]),
+], ids=str)
+def test_a_generic_alias_is_the_type_it_names_with_its_arguments_in_place(alias, named):
+    assert unalias(alias) == named
 
 
 @pytest.mark.parametrize("declared, default", [

@@ -168,7 +168,9 @@ way.
    `ZeroDivisionError` as it does in a kernel instead of giving `inf` with a numpy warning.
 4. A Decimal input or param is boxed from its int64 into a `Decimal` for a scalar step.
 5. The function runs once per row. A `scalar` call gets keyword arguments by `Input.arg`, consts and params; a `row`
-   call gets `(row, bundle, consts)`, through `reference` with `visit` when the node has one.
+   call gets `(row, bundle, consts)`, through `reference` with `visit` when the node has one. What it returns is read
+   before the next row runs, so a step may fill one list or array with its outputs or fields and return it for every
+   row. A returned dict, or the list of a `list` output, is kept as it is.
 6. Each output column is converted for storage by the [conversion rules](boundary.md#the-conversion-rules): a
    struct step's tuple becomes a dict, a Decimal becomes its int64, a `Text` returned for a `str` output becomes its
    text, and a value the declared type does not take is refused with its row. A `None` result is a null, and
