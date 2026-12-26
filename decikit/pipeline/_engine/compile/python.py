@@ -6,7 +6,6 @@ from typing import Any, Callable, Iterable, Sequence
 
 import numpy as np
 
-from decikit.exceptions import DecikitError
 from decikit.pipeline._engine.boundary.convert import PLAIN, beyond, one, refuse, rule_for
 from decikit.pipeline._engine.codec import PLAIN_TYPES, plain, throughout
 from decikit.pipeline._engine.compile.declared import check_output, may_hold, schema_of
@@ -26,7 +25,7 @@ class PythonBody:
     ```
     """
 
-    __slots__ = ("call", "fn", "args", "consts", "decode", "decode_params", "stores", "single", "checked")
+    __slots__ = ("call", "fn", "args", "consts", "decode", "decode_params", "encode", "plain", "stores", "single", "checked")
 
     def __init__(self, call: Call, fn: Callable, dtypes: Sequence[np.dtype]):
         node = call.node
@@ -38,10 +37,9 @@ class PythonBody:
         # Only a function takes a Decimal as one; a row node reads its int64.
         self.decode = [c.decode if scalar else None for c in inputs]
         self.decode_params = [(d.arg, c.decode) for d, c in zip(node.params, params)]
-        # Per output: its dtype, the types stored as they are, how another is encoded, whether to look for a `Text` all
-        # through it, the encoded types stored without a look at the value (`None` for any), its rule, and what a null is
-        # stored as.
-        self.stores = []
+        # Per output: how a returned value is encoded; then its dtype, the encoded types stored without a look at the value
+        # (`None` for any), its rule, and what a null is stored as.
+        self.encode, self.stores = [], []
         # Only a step that reads a `Text` can return one, and the check of a declared shape finds it where the type names
         # every part. To look through each returned dict for one takes longer than the rest of the step.
         reads_text = scalar and any(is_raw(i.annotation) for i in node.inputs)
@@ -51,8 +49,10 @@ class PythonBody:
                 rule = rule_for(int)   # a compiled row node returns a text output as its code
             exact = PLAIN.get(dtype.kind) or (rule.exact if scalar else None)
             deep = reads_text and dtype == object and (schema_of(o.annotation) is None or may_hold(o.annotation, kind=Text))
-            ready = (exact or PLAIN_TYPES) - {type(None)} if codec.encode is plain else frozenset()
-            self.stores.append((k, dtype, ready, codec.encode, deep, exact, rule, None if dtype == object else 0))
+            self.encode.append((lambda x, f=codec.encode: f(throughout(plain, x))) if deep else codec.encode)
+            self.stores.append((k, dtype, exact, rule, None if dtype == object else 0))
+        # The returned types that every `encode` gives back as they are.
+        self.plain = PLAIN_TYPES if all(c.encode is plain for c in outputs) else frozenset((type(None),))
         self.single = scalar and len(outputs) == 1
         # A number, a Decimal or text has its declared type already; only a dict or a list can be a wrong shape.
         self.checked = [(k, o) for k, o in enumerate(node.outputs) if scalar and schema_of(o.annotation) is not None]
@@ -65,7 +65,7 @@ class PythonBody:
         if args is not None:
             fixed = self.consts if not bundle else self.consts | {a: d(b) if d else b
                                                                   for (a, d), b in zip(self.decode_params, bundle)}
-        results: list = []
+        encode, ready, results = self.encode, self.plain, []
         for row in zip(*cols) if cols else repeat((), n):
             try:
                 result = fn(row, bundle, self.consts, *visit) if args is None else fn(**dict(zip(args, row)), **fixed)
@@ -75,7 +75,16 @@ class PythonBody:
                 r = len(results)
                 e.add_note(f"in step {path}, row {r if rows is None else int(rows[r])}")
                 raise
-            results.append(result)
+            # Read before the next row runs, which may fill and return the same list or array again.
+            try:
+                if single:
+                    results.append(result if type(result) in ready else encode[0](result))
+                else:
+                    results.append(tuple(result) if ready.issuperset(map(type, result)) else
+                                   [f(x) for f, x in zip(encode, result)])
+            except (TypeError, OverflowError):
+                self._refuse((result,) if single else result, len(results), n, rows)
+                raise
         columns = (results,) if single else zip(*results) if results else repeat((), len(self.stores))
         stored = [self._store(store, column, rows) for store, column in zip(self.stores, columns)]
         for k, decl in self.checked:
@@ -83,31 +92,35 @@ class PythonBody:
                 stored[k] = np.fromiter(changed, object, n), stored[k][1]
         return stored
 
+    def _refuse(self, result: Sequence, r: int, n: int, rows: np.ndarray | None) -> None:
+        for encode, (k, _, _, rule, _), x in zip(self.encode, self.stores, result):
+            try:
+                encode(x)
+            except OverflowError:
+                raise beyond(self._output(k, r, n, rows), rule, x) from None
+            except TypeError:
+                raise refuse(self._output(k, r, n, rows), rule, x) from None
+
     def _store(self, store: tuple, column: Sequence, rows: np.ndarray | None) -> tuple[np.ndarray, np.ndarray | None]:
-        k, dtype, ready, encode, deep, exact, rule, null = store
-        n, mask = len(column), None
-        if ready.issuperset(map(type, column)):
+        k, dtype, exact, rule, null = store
+        n, mask, kinds = len(column), None, set(map(type, column))
+        if type(None) not in kinds and (exact is None or kinds <= exact):
             try:
                 return np.fromiter(column, dtype, n), None
             except OverflowError:
                 pass   # said below, with its row
         out = np.empty(n, dtype)
         for r, x in enumerate(column):
+            if x is None:
+                if mask is None:   # made when a null turns up
+                    mask = np.ones(n, np.bool_)
+                mask[r], x = False, null
+            elif exact is not None and type(x) not in exact:
+                x = one(x, rule, lambda _: self._output(k, r, n, rows))
             try:
-                x = encode(throughout(plain, x) if deep else x)
-                if x is None:
-                    if mask is None:   # made when a null turns up
-                        mask = np.ones(n, np.bool_)
-                    mask[r], x = False, null
-                elif exact is not None and type(x) not in exact:
-                    x = one(x, rule, lambda _: self._output(k, r, n, rows))
                 out[r] = x
-            except DecikitError:
-                raise
             except OverflowError:
                 raise beyond(self._output(k, r, n, rows), rule, x) from None
-            except TypeError:
-                raise refuse(self._output(k, r, n, rows), rule, x) from None
         return out, mask
 
     def _output(self, k: int, r: int, n: int, rows: np.ndarray | None) -> str:

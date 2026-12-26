@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 from decimal import Decimal as D
+from typing import TypedDict
 
+import numpy as np
 import polars as pl
 import pytest
 
 from decikit.exceptions import NotIntegralError
 from decikit.pipeline.steps import allow_fallback, branch, flow, step
+from decikit.types import Columnar, Struct
 from decikit.types.decimal import Currency
 
 ENGINES = ("interpreted", "stepped", "fused")
@@ -54,3 +57,32 @@ def test_a_value_the_declared_type_cannot_hold_names_the_step_and_the_row_inside
     pipe = flow(branch(third, *arms, modifies=["out"], name="b"), name="p")
     with pytest.raises(error, match=rf"^step 'p/b/bad' output 'out' is declared {said}"):
         pipe.compile(engine).run(pl.DataFrame({"n": [0, 1, 2, 3], "xs": [[1]] * 4}))
+
+
+class Pair(TypedDict):
+    a: float
+    b: float
+
+
+def _reused(kind: str):
+    # One object made once, and filled and returned for every row.
+    pair, array, number, rows = [0.0, 0.0], np.zeros(2), np.zeros(()), [[0.0, 0.0]]
+
+    def fill(x: float):
+        number[()] = x
+        for out in (pair, array, rows[0]):
+            out[0], out[1] = x, 2 * x
+        return {"list": pair, "array": array, "number": number, "record": pair, "rows": rows}[kind]
+
+    fill.__annotations__["return"] = {"number": float, "record": Struct[Pair], "rows": Columnar[Pair]}.get(kind, tuple[float, float])
+    return step(outputs=["a", "b"])(fill) if kind in ("list", "array") else step(output="a")(fill)
+
+
+@pytest.mark.filterwarnings("ignore::decikit.exceptions.HiddenStateWarning")
+@pytest.mark.parametrize("kind, want", [
+    ("list", lambda x: x), ("array", lambda x: x), ("number", lambda x: x), ("record", lambda x: {"a": x, "b": 2 * x}),
+    ("rows", lambda x: [{"a": x, "b": 2 * x}]),
+], ids=["list", "array", "number", "record", "rows"])
+def test_a_step_that_returns_one_object_for_every_row_keeps_each_rows_values(engine, kind, want):
+    out = flow(allow_fallback(_reused(kind)), name="p").run(pl.DataFrame({"x": [1.0, 2.0, 3.0]}), engine=engine)
+    assert out["a"].to_list() == [want(x) for x in (1.0, 2.0, 3.0)]
