@@ -5,12 +5,14 @@ import types
 from typing import Annotated, Any, Literal, NotRequired, ReadOnly, TypedDict
 
 import polars as pl
+import pydantic
 import pytest
 
 from decikit._tooling.serving import RequestHandler
 from decikit.exceptions import IRError
+from decikit.pipeline import param
 from decikit.pipeline.config import JsonFileStore
-from decikit.pipeline.steps import each, flow, step
+from decikit.pipeline.steps import allow_fallback, each, flow, step
 from decikit.types import Currency, Decimal
 from decikit.types.measures import Percent
 
@@ -170,3 +172,43 @@ def test_a_type_imported_only_for_a_type_checker_is_named_with_its_record(engine
     opened.__annotations__ = {"loan": _elsewhere(), "return": int}
     with pytest.raises(IRError, match=r"^Dated: the type of a field names 'dt', which .* does not have at run time\. Import it"):
         flow(opened, name="p").run({"loan": {"opened": dt.date(2026, 1, 1)}}, engine=engine)
+
+
+@pytest.mark.parametrize("declared, default", [
+    (list[Currency], [Currency(1)]), (dict[str, Currency], {"a": Currency(1)}), (Quote, {"fee": Decimal(1, 2), "months": 1}),
+], ids=["list", "dict", "record"])
+def test_a_param_that_holds_an_amount_inside_is_refused_when_the_pipeline_is_built(declared, default):
+    def cap(x: float, caps=param(default)) -> str:
+        return repr(caps)
+
+    cap.__annotations__["caps"] = declared
+    with pytest.raises(pydantic.errors.PydanticSchemaGenerationError, match="Unable to generate pydantic-core schema"):
+        flow(allow_fallback(cap), name="p").run({"x": 1.0})
+
+
+@pytest.mark.parametrize("declared", [Currency, Currency | None, Decimal[18, 2], Currency["R"]], ids=str)
+def test_a_pydantic_model_takes_only_an_amount_for_an_amount(declared):
+    model = pydantic.create_model("Fee", __config__={"arbitrary_types_allowed": True}, fee=declared)
+    assert model(fee=Currency(1) if declared != Decimal[18, 2] else Decimal(1, 2)).fee == 1
+    with pytest.raises(pydantic.ValidationError, match="Input should be an instance of"):
+        model(fee="junk")
+
+
+class Paid(TypedDict):
+    on: dt.date
+    fee: Currency
+    other: Decimal[18, 2] | None
+
+
+def test_a_service_reads_the_dates_of_a_record_and_leaves_its_amounts_as_sent(tmp_path):
+    def seen(paid: Paid) -> str:
+        return repr(paid)
+
+    store = JsonFileStore(basepath=str(tmp_path))
+    store.create_version({"params": {}})
+    handler = RequestHandler(store, flow(seen, name="p"))
+    handler.stage()
+    handler.activate()
+    sent = b'{"paid": {"on": "2026-01-31", "fee": 1.5, "other": "2.555"}}'
+    assert b"{'on': datetime.date(2026, 1, 31), 'fee': 1.5, 'other': '2.555'}" in handler.process_fn(
+        sent, "application/json", "application/json").content

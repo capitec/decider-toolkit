@@ -7,8 +7,10 @@ import polars as pl
 import typing_extensions as te
 from pydantic import ConfigDict, TypeAdapter, ValidationError
 from pydantic_core import from_json
+from pydantic_core.core_schema import any_schema
 
 from decikit._tooling.serving._errors import InputParsingError
+from decikit.types.decimal import amount_adapter
 from decikit.types.nested import struct_item
 from decikit.pipeline._engine.compile.declared import may_hold
 from decikit.pipeline._engine.run.loose import rows_frame
@@ -93,8 +95,8 @@ def _zone_mix(name: str) -> InputParsingError:
 @functools.cache
 def _adapter(annotation: t.Any) -> TypeAdapter:
     # Keeps the keys a TypedDict doesn't declare: one declaring only the date fields must not drop the rest.
-    # pydantic takes a config only for a container, hence the one-element list.
-    return TypeAdapter(list[annotation], config=ConfigDict(extra="allow"))
+    # pydantic takes a config only for a container, hence the one-element list. An amount beside a date stays as sent.
+    return amount_adapter(list[annotation], lambda scale: any_schema(), config=ConfigDict(extra="allow"))
 
 
 def coerce_record(record: t.Dict[str, t.Any], dates: t.Dict[str, t.Any],

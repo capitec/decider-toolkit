@@ -114,8 +114,11 @@ engine runs.
 
 The fields of a TypedDict or list that a Python step returns are checked and not converted (`check_output`), so a record
 gives back what the step made. An amount's field takes an amount, an int or a float that its scale holds exactly, and its
-frame column is a `Decimal(38, scale)`. Every reader of a TypedDict's fields goes through `item_schema`, which looks
-through an alias, keeps an amount's scale, and names a type that is imported only under `TYPE_CHECKING`.
+frame column is a `Decimal(38, scale)`. Every reader of a TypedDict's fields in the engine goes through `item_schema`,
+which looks through an alias, a generic one included, keeps an amount's scale, and names a type that is imported only
+under `TYPE_CHECKING`. The schema that lets pydantic check an amount is given only to the adapters of this check and of a
+request's dates (`amount_adapter`), so a param or a model of your own that holds one is still refused or takes only an
+amount.
 
 A step that returns what `np.where` or `np.select` makes of one row's values, an array of no dimensions, returns the
 value in it. An array with a dimension is refused for a number when the step runs in Python; a kernel takes its first

@@ -18,6 +18,7 @@ from pydantic import PydanticSchemaGenerationError, PydanticUserError, TypeAdapt
 from decikit.pipeline._engine.codec import plain, throughout
 from decikit.pipeline._engine.ir.decls import Output, base_annotation
 from decikit.pipeline._engine.types import annotation_cache, columnar_item, item_schema, type_name
+from decikit.types.decimal import amount_adapter, exact_amount
 from decikit.types.nested import struct_item
 
 
@@ -79,7 +80,7 @@ def _adapter(annotation: Any) -> TypeAdapter | None:
     if t is None:
         return None
     try:
-        return TypeAdapter(list[typing.Optional[t]])
+        return amount_adapter(list[typing.Optional[t]], exact_amount)
     except (PydanticUserError, PydanticSchemaGenerationError):
         return None  # a type pydantic has no schema for is left unchecked
 
