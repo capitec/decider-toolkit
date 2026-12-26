@@ -44,6 +44,13 @@ def test_guide_example_runs(block, credit_risk_project):
     exec(compile(block, "GUIDE.md", "exec"), {"__name__": "guide"})
 
 
+def test_the_guide_runs_as_one_notebook(credit_risk_project):
+    # Names pile up as in a notebook: a table called `price`, then a step that reads `items.price`.
+    namespace = {"__name__": "guide"}
+    for block in BLOCKS:
+        exec(compile(block, "GUIDE.md", "exec"), namespace)
+
+
 def test_the_package_docstring_quickstart_runs():
     quickstart = re.search(r"```python\n(.*?)```", decikit.pipeline.__doc__, re.S).group(1)
     exec(compile(textwrap.dedent(quickstart), "decikit.pipeline.__doc__", "exec"), {})
