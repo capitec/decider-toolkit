@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import datetime as dt
-import dis
 import inspect
 import types as py_types
 from typing import Any, Callable, Literal, get_args, get_origin
@@ -20,7 +19,7 @@ from decikit.types._numba import StepCompiler
 from decikit.pipeline._engine.concurrency import Cache, once
 from decikit.pipeline._engine.compile.declared import tuple_mismatch
 from decikit.pipeline._engine.compile.disk_cache import attach_cache
-from decikit.pipeline._engine.compile.fingerprint import NoContentKey, fingerprint
+from decikit.pipeline._engine.compile.fingerprint import NoContentKey, fingerprint, global_refs
 from decikit.pipeline._engine.compile.rows import rows_probe
 from decikit.types.text._numba import SPAN
 from decikit.pipeline._engine.compile.structs import bad_field, struct_dtype
@@ -324,7 +323,7 @@ def _prepare_function(fn: Callable, stack: tuple[int, ...] = ()) -> tuple[Callab
     globals_ = dict(fn.__globals__)
     changed = False
     undeclared: list[str] = []
-    for name, attr in sorted(_global_refs(fn.__code__), key=repr):
+    for name, attr in sorted(global_refs(fn.__code__), key=repr):
         owner = globals_.get(name)
         in_module = isinstance(owner, py_types.ModuleType)
         called = owner.__dict__.get(attr) if in_module else owner
@@ -358,21 +357,6 @@ def _prepare_function(fn: Callable, stack: tuple[int, ...] = ()) -> tuple[Callab
     if not changed:
         return fn, None, names
     return py_types.FunctionType(fn.__code__, globals_, fn.__name__, fn.__defaults__, fn.__closure__), None, names
-
-
-def _global_refs(code: py_types.CodeType) -> set[tuple[str, str | None]]:
-    # LOAD_GLOBAL only: `co_names` also holds attribute names, and `rates.rate` is not a call to `rate`.
-    # A global followed by an attribute is `(module, attribute)`: `caps.round_down(x)` reads a function off a module.
-    refs: set[tuple[str, str | None]] = set()
-    ins = list(dis.get_instructions(code))
-    for k, i in enumerate(ins):
-        if i.opname == "LOAD_GLOBAL":
-            nxt = ins[k + 1] if k + 1 < len(ins) else None
-            refs.add((i.argval, nxt.argval if nxt is not None and nxt.opname in ("LOAD_ATTR", "LOAD_METHOD") else None))
-    for const in code.co_consts:
-        if isinstance(const, py_types.CodeType):
-            refs |= _global_refs(const)
-    return refs
 
 
 def _compile_helper(fn: Callable, signatures: tuple[tuple[tuple[type, ...], type], ...]) -> tuple[str, Dispatcher]:

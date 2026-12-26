@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import dataclasses
 import datetime
+import dis
 import enum
 import fractions
 import functools
@@ -195,11 +196,16 @@ def _function(w: _Walk, fn: Any, root: bool = False) -> None:
     if not root:  # the step's own defaults are params, supplied at run time, not compiled in
         w.where = (fn.__qualname__, f"default argument of {fn.__qualname__}, {where}")
         _value(w, (fn.__defaults__, tuple(sorted((fn.__kwdefaults__ or {}).items()))), names)
-    for name in sorted(names):
+    refs = global_refs(code)
+    for name in sorted({name for name, _ in refs}):
         if name in fn.__globals__:
             w.h.update(name.encode())
             w.where = (name, f"module global in {where}")
-            _value(w, fn.__globals__[name], names)
+            value, read = fn.__globals__[name], {attr for n, attr in refs if n == name}
+            if isinstance(value, types.ModuleType) and None not in read:
+                _module(w, value, names, read)
+            else:
+                _value(w, value, names)
     w.where, w.found = outer, found
 
 
@@ -346,6 +352,20 @@ def _frame(w: _Walk, df: pl.DataFrame) -> None:
     w.h.update(rows.data)
 
 
+def global_refs(code: types.CodeType) -> set[tuple[str, str | None]]:
+    """The globals a function reads, each with the attribute read straight off it: `(caps, round_down)`, or None."""
+    # Not `co_names`: it also holds attribute names, and `math.log` is not a read of a global `log`.
+    refs: set[tuple[str, str | None]] = set()
+    ins = list(dis.get_instructions(code))
+    for i, following in zip(ins, [*ins[1:], None]):
+        if i.opname in ("LOAD_GLOBAL", "LOAD_NAME"):  # LOAD_NAME: in the body of a class
+            refs.add((i.argval, following.argval if following and following.opname in ("LOAD_ATTR", "LOAD_METHOD") else None))
+    for const in code.co_consts:
+        if isinstance(const, types.CodeType):
+            refs |= global_refs(const)
+    return refs
+
+
 def _names(code: types.CodeType) -> set[str]:
     names = set(code.co_names)
     for const in code.co_consts:
@@ -408,14 +428,15 @@ def _member(w: _Walk, value: enum.Enum) -> None:
     _value(w, value.value)  # compiled in as its value
 
 
-def _module(w: _Walk, value: types.ModuleType, names: frozenset | set) -> None:
+def _module(w: _Walk, value: types.ModuleType, names: frozenset | set, read: set | None = None) -> None:
     w.h.update(f"module:{value.__name__}".encode())
-    if w.repeated((id(value), frozenset(names))):
+    read = names if read is None else read
+    if w.repeated((id(value), frozenset(read), frozenset(names))):
         return
-    # `mod.f(x)` and `mod.K` read off the module: follow the attributes the function names, so editing one
-    # changes the key. `__dict__`, not getattr: a module's `__getattr__` can run code or raise.
+    # `mod.f(x)` and `mod.K` read off the module: follow the attributes the function reads off it (`read`; every
+    # attribute it names when that is not known, as after `m = mod`), so editing one changes the key. `__dict__`, not getattr: a module's `__getattr__` can run code or raise.
     contents, outer = getattr(value, "__dict__", {}), w.where
-    for name in sorted(names):
+    for name in sorted(read):
         if name in contents and not name.startswith("__"):
             w.h.update(name.encode())
             w.where = (f"{outer[0]}.{name}", outer[1])
